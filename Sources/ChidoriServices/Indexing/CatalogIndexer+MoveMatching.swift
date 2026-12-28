@@ -237,7 +237,7 @@ extension CatalogIndexer {
         summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
         summary.originalFolderByItemID[missing.id] = missing.folderID
         rescan.changes.itemFolderIDs.formUnion([provisional.folderID, missing.folderID])
-        rescan.changes.replacedItemIDs[provisional.id] = missing.id
+        rescan.changes.replacedItems[provisional.id] = candidate
         // A missing folder is only shown while it has items.
         if try store.folder(id: missing.folderID)?.isMissing == true {
             rescan.changes.hasFolderChanges = true

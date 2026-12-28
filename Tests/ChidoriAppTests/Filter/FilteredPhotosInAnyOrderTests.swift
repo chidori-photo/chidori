@@ -12,6 +12,14 @@ private struct SimplePhoto: Equatable {
     var hasRome = false
 }
 
+/// The file behind an item. Each one that is saved here has its own size and time.
+private struct SimpleFile: Equatable {
+    let size: Int64
+    let modifiedAt: Int64
+
+    init(_ item: MediaItem) { (size, modifiedAt) = (item.fileSize, item.modifiedAt) }
+}
+
 private struct SimpleFilter: Equatable {
     var labels: Set<ChidoriDomain.Label?> = []
     var needsThreeStars = false
@@ -42,6 +50,16 @@ private struct SimpleWindow {
     }
 
     var photos: [Int64: SimplePhoto]
+    /// The files that the catalog has now.
+    var files: [Int64: SimpleFile] = [:]
+    /// Those of the selected photos as I saw them when I selected them, or as they were when one was
+    /// selected for me. What I change is for these, and for no others.
+    var chosen: [Int64: SimpleFile] = [:]
+    /// Selected ones that may not be selected anymore, once the window has seen their new file.
+    var uncertain: Set<Int64> = []
+    /// Photos of which I may still see the file from before. If one is selected for me, it may be deselected
+    /// again once I see the new one.
+    var outdated: Set<Int64> = []
     /// What I chose, also before I see it.
     var order: FolderSortOrder
     var showsSubfolders = false
@@ -92,6 +110,13 @@ private struct SimpleWindow {
     mutating func selectRange(to end: Int64) {
         let (from, to) = (shown.firstIndex(of: active!)!, shown.firstIndex(of: end)!)
         selected = Set(shown[min(from, to)...max(from, to)])
+    }
+
+    /// Another file is saved in the place of a photo.
+    mutating func save(_ file: SimpleFile, inPlaceOf photo: Int64) {
+        files[photo] = file
+        outdated.insert(photo)
+        if selected.contains(photo) { uncertain.insert(photo) }
     }
 
     mutating func change(_ targets: Set<Int64>, _ edit: (inout SimplePhoto) -> Void) {
@@ -181,13 +206,19 @@ private struct SimpleWindow {
         for photo in gone {
             if let other = replacements[photo], new.contains(other) {
                 selected.insert(other)
+                chosen[other] = chosen[photo]
+                if uncertain.contains(photo) || files[other] != chosen[other] { uncertain.insert(other) }
                 if photo == before { active = other }
             }
         }
         if active == before, gone.contains(before) {
             active = Self.nearest(to: before, in: old, among: selected)
             // Not if the photo has left the folder.
-            if selected.isEmpty, let next = Self.nearest(to: before, in: all, among: Set(new)) { select(next) }
+            if selected.isEmpty, let next = Self.nearest(to: before, in: all, among: Set(new)) {
+                select(next)
+                chosen[next] = files[next]
+                if !gone.isDisjoint(with: uncertain) || outdated.contains(next) { uncertain.insert(next) }
+            }
         }
     }
 
@@ -220,6 +251,7 @@ private final class RandomUser {
     var random: FixedRandom
     var window: SimpleWindow
     var log: [String] = []
+    private typealias Change = (photos: Set<Int64>, chosen: [Int64: SimpleFile], edit: (inout SimplePhoto) -> Void)
     /// What I changed. Checks leave these alone, because undo would then leave them out.
     var mine: Set<Int64> = []
     /// The one that a check reported last as replaced, although it was in its place.
@@ -249,6 +281,7 @@ private final class RandomUser {
         window = SimpleWindow(
             folder: try await browser.folderInOrder(order, showsSubfolders: false), order: order,
             photos: Dictionary(uniqueKeysWithValues: photos.map { ($0, SimplePhoto()) }))
+        for photo in photos { window.files[photo] = SimpleFile(try browser.item(photo)) }
         await model.readKeywordTree()
     }
 
@@ -273,12 +306,14 @@ private final class RandomUser {
         let photos = window.shown.filter(window.folder.contains)
         model.loadItemsIfNeeded(ids: photos)
         await waitUntil { photos.allSatisfy { self.model.folderContents?.loadedItems[$0] != nil } }
+        await waitForReads()
         if hasUnseenPhoto {
             model.selectItem(nil)
             model.selectItem(photo)
             window.select(photo)
             hasUnseenPhoto = false
         }
+        forgetOtherFiles()
         switch Int.random(in: 0..<4, using: &random) {
         case 0:
             model.selectAllItems(activating: nil)
@@ -302,15 +337,40 @@ private final class RandomUser {
         // Chidori can't read one that isn't in the folder anymore. If it comes back, it is still one
         // that nobody saw.
         hasUnseenPhoto = !window.selected.isSubset(of: window.folder)
+        await noteChosen()
+    }
+
+    /// Selected again, a photo counts as I see it then.
+    private func forgetOtherFiles() {
+        guard !window.uncertain.isEmpty else { return }
+        model.selectItem(nil)
+        (window.selected, window.active, window.uncertain) = ([], nil, [])
+    }
+
+    /// What the window shows of the selected photos is what I choose. It doesn't have to be what the
+    /// catalog has. What it doesn't show, it reads now.
+    private func noteChosen() async {
+        for photo in window.selected {
+            let file = model.folderContents?.loadedItems[photo].map(SimpleFile.init) ?? window.files[photo]
+            window.chosen[photo] = file
+            if file != window.files[photo] { window.uncertain.insert(photo) }
+        }
+        await waitForReads()
+    }
+
+    /// Until the window has read all that it wants to know of the photos.
+    private func waitForReads() async {
+        await waitUntil { self.model.queuedItemLoadIDs.isEmpty && self.model.pendingItemLoads.isEmpty }
+        _ = await model.photosToChange.items()
     }
 
     /// Returns what it does once it is saved, or nil if there was nothing to press a key for.
-    func press() async -> ((inout SimpleWindow) -> Void)? {
-        if window.selected.isEmpty || hasUnseenPhoto || random.happens(60) { await select() }
+    private func press() async -> Change? {
+        // Also for one that was selected for me, but it asks about several of those.
+        if window.selected.isEmpty || random.happens(60) || hasUnseenPhoto && window.selected.count > 1 { await select() }
         let photos = window.selected
         // A change to one that is gone is refused. That is what RefusedChangeTests are about.
         guard !photos.isEmpty, photos.isSubset(of: window.folder) else { return nil }
-        mine.formUnion(photos)
         let edit: (inout SimplePhoto) -> Void
         switch Int.random(in: 0..<4, using: &random) {
         case 0, 1:
@@ -329,13 +389,44 @@ private final class RandomUser {
             edit = { $0.hasRome = adds }
             note("rome \(adds) \(photos.sorted())")
         }
-        return { $0.change(photos, edit) }
+        return (photos, window.chosen, edit)
     }
 
     func change() async throws {
-        let save = await press()
-        try await waitUntilSaved()
-        save?(&window)
+        if let change = await press() { try await finish(change) }
+    }
+
+    private func otherFiles(of change: Change) -> Set<Int64> {
+        change.photos.filter { window.files[$0] != change.chosen[$0] }
+    }
+
+    /// The only rule: a change reaches only the files that I chose, or nothing at all.
+    private func finish(_ change: Change) async throws {
+        let others = otherFiles(of: change)
+        guard !others.isEmpty else {
+            try await waitUntilSaved()
+            mine.formUnion(change.photos)
+            window.change(change.photos, change.edit)
+            return
+        }
+        note("refused \(others.sorted())")
+        window.folder = try await browser.folderInOrder(window.order, showsSubfolders: window.showsSubfolders)
+        window.isOutdated = true
+        try await openAnswer(afterRefusal: true)
+        try #require(others.isDisjoint(with: model.selection.itemIDs), steps)
+    }
+
+    /// Whether another file takes over the item. If it has a label, a rating or a keyword, the file gets
+    /// a new item instead. That is what the tests of the catalog are about. Undo leaves out those of mine.
+    private func canHaveAnotherFile(_ photo: Int64) -> Bool {
+        window.folder.contains(photo) && !mine.contains(photo) && window.photos[photo] == SimplePhoto()
+    }
+
+    private func saveAnotherFile(inPlaceOf photo: Int64) throws {
+        number += 1
+        try browser.saveAnotherFile(Int64(number), inPlaceOf: photo)
+        window.save(SimpleFile(try browser.item(photo)), inPlaceOf: photo)
+        note("another file \(photo)")
     }
 
     func takeBack() async {
@@ -349,7 +440,7 @@ private final class RandomUser {
     func check() async throws {
         number += 1
         let others = window.folder.filter { !mine.contains($0) && !window.selected.contains($0) }
-        switch Int.random(in: 0..<7, using: &random) {
+        switch Int.random(in: 0..<9, using: &random) {
         case 0, 1:
             note("new \(try addPhoto())")
         case 2:
@@ -361,17 +452,24 @@ private final class RandomUser {
         case 3, 4:
             // Another item stands for the photo that I selected. Checks tell only about those.
             guard window.request == nil || random.happens(50), let photo = pick(window.shown) else { return }
+            forgetOtherFiles()
             model.selectItem(photo)
             window.select(photo)
             // Its details may not be loaded.
             hasUnseenPhoto = true
-            let other = try pick(window.folder.filter { $0 != photo }).flatMap { random.happens(50) ? $0 : nil } ?? addPhoto()
+            await noteChosen()
+            let known = others.filter { $0 != photo && !window.replacements.values.contains($0) }
+            let other = try pick(known).flatMap { random.happens(50) ? $0 : nil } ?? addPhoto()
+            // The check then recognizes that one.
+            if random.happens(15), canHaveAnotherFile(photo) { try saveAnotherFile(inPlaceOf: photo) }
             // Or it is in its place again by the time the window looks.
             let isGone = random.happens(70)
             if isGone { try takeAway(photo) } else { stayed = photo }
-            browser.report(other, for: photo)
+            try browser.report(other, for: photo)
+            window.save(SimpleFile(try browser.item(other)), inPlaceOf: other)
             window.replacements[photo] = other
             note("replaced \(photo) by \(other)\(isGone ? "" : ", but there")")
+            if random.happens(15), window.photos[other] == SimplePhoto() { try saveAnotherFile(inPlaceOf: other) }
         case 5:
             // Rather one that I still see and that another one stands for. Checks don't know what I
             // changed, so undo wouldn't find those of mine in their place.
@@ -382,6 +480,17 @@ private final class RandomUser {
             }
             try browser.move(photo, to: place.folder, as: place.name)
             note("\(waiting.isEmpty ? "back" : "back-replaced") \(photo)")
+        case 6, 7:
+            // Rather one that I selected, or that is about to be.
+            let known = window.folder.filter(canHaveAnotherFile)
+            let relevant = known.filter { window.selected.contains($0) || window.replacements.values.contains($0) }
+            guard let photo = pick(relevant.isEmpty || random.happens(30) ? known : relevant) else { return }
+            try saveAnotherFile(inPlaceOf: photo)
+            // In another order it would have another place now.
+            if ![.captureDate, .dateModified].contains(window.order), random.happens(40) {
+                note("unnoticed")
+                return
+            }
         default:
             guard let photo = pick(others) else { return }
             let label = pick([nil, .red] as [ChidoriDomain.Label?])!
@@ -408,6 +517,7 @@ private final class RandomUser {
         let label = pick([nil, .red] as [ChidoriDomain.Label?])!
         if label != nil { try browser.label(label, [new]) }
         window.photos[new] = SimplePhoto(label: label)
+        window.files[new] = SimpleFile(try browser.item(new))
         return new
     }
 
@@ -468,9 +578,13 @@ private final class RandomUser {
         if !isHeld { try await openAnswer() }
     }
 
-    func openAnswer() async throws {
+    /// - Parameter afterRefusal: Then the window reads the photos again, which waits for the filter.
+    func openAnswer(afterRefusal: Bool = false) async throws {
         answer?.open()
         answer = nil
+        if afterRefusal {
+            await waitUntil { self.model.runningChangeCount == 0 && self.model.canChangePhotos }
+        }
         await settle()
         let selected = window.selected
         window.answer()
@@ -482,6 +596,7 @@ private final class RandomUser {
         await model.waitForFilter()
         for update in updates { await update.value }
         updates = []
+        await waitForReads()
         await waitUntil { !self.browser.comparison.isUpdating }
         await browser.finishComparing()
         await model.waitForFilter()
@@ -500,7 +615,7 @@ private final class RandomUser {
             try await openAnswer()
             return
         }
-        var save: ((inout SimpleWindow) -> Void)?
+        var save: Change?
         if window.selected.isSubset(of: window.folder), !window.shown.isEmpty, random.happens(30) {
             let gate = AppTestGate()
             line = gate
@@ -531,6 +646,15 @@ private final class RandomUser {
             try await openAnswer()
             return
         }
+        if random.happens(20), let photo = pick(save.photos.sorted()), canHaveAnotherFile(photo) {
+            try saveAnotherFile(inPlaceOf: photo)
+        }
+        if !otherFiles(of: save).isEmpty {
+            line?.open()
+            line = nil
+            try await finish(save)
+            return
+        }
         if fails || !isEarly { try await openAnswer() }
         // A message about the filter in view goes if all photos fit for a moment between two changes.
         // Whether a comparison sees that depends on its pace, so there is only one then.
@@ -539,10 +663,10 @@ private final class RandomUser {
         line = nil
         try await waitUntilSaved()
         note("saved")
-        save(&window)
+        try await finish(save)
         // What I asked for right after a change knows it, unless I changed others since.
         if more == nil, !fails { window.ask(fails: false) }
-        more?(&window)
+        if let more { try await finish(more) }
         try await openAnswer()
     }
 
@@ -556,6 +680,7 @@ private final class RandomUser {
     private var steps: Comment { Comment(rawValue: "after\n\(log.suffix(30).joined(separator: "\n"))") }
 
     func compare(isSettled: Bool = true) async throws {
+        await waitForReads()
         let catalog = try #require(browser.store.base as? any FilterCatalog)
         let photosWithRome = try await catalog.itemIDs(
             matching: MediaFilter(keywordIDs: [rome]), in: Population(folderID: browser.trip.id, includesSubfolders: true))
@@ -566,9 +691,19 @@ private final class RandomUser {
             try #require(item.colorLabel == photo.label && item.rating == photo.rating, "\(item.id) \(steps)")
         }
         try #require(browser.shown == window.shown, steps)
-        try #require(model.selection.itemIDs == window.selected && model.selection.activeID == window.active,
-            "\(model.selection), not \(window.selected) \(window.active ?? 0) \(steps)")
+        let selection = model.selection
+        if !window.uncertain.isEmpty {
+            // When the window sees another file depends on what it reads.
+            try #require(window.selected.symmetricDifference(selection.itemIDs).isSubset(of: window.uncertain), steps)
+            (window.selected, window.active) = (selection.itemIDs, selection.activeID)
+        }
+        try #require(selection.itemIDs == window.selected && selection.activeID == window.active,
+            "\(selection), not \(window.selected) \(window.active ?? 0) \(steps)")
         try #require(model.canChangePhotos, steps)
+        let loadedItems = try #require(model.folderContents).loadedItems
+        window.outdated = window.outdated.filter { photo in
+            loadedItems[photo].map { SimpleFile($0) != window.files[photo] } == true
+        }
         guard isSettled else { return }
         try #require(Set(window.folder) == Set(try #require(model.folderContents).allItems.itemIDs), steps)
         // A comparison finds that out as well.
@@ -603,8 +738,9 @@ extension ShuffledBrowser {
 /// Also while the filter is still looking, while an earlier change is still being saved, and after a
 /// search that failed.
 @MainActor
-// The last two fail if another item could take the place of a photo that is there, or is back.
-@Test(arguments: Array(1...12) + [35, 276] as [UInt64])
+// The next three fail if a change could reach another file than the one that I chose, and the last one if
+// another item could take the place of a photo that is there.
+@Test(arguments: Array(1...12) + [29, 46, 49, 110] as [UInt64])
 func inAnyOrderOfChangesTheViewIsThatOfASimpleModel(seed: UInt64) async throws {
     let user = try await RandomUser(seed: seed)
     defer { user.remove() }

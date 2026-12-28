@@ -180,6 +180,20 @@ Feature: Select several photos
       Then that photo is selected in its place
       But if the selected one is there again before I see that, it stays selected, and nothing takes its place later
 
+    @ui
+    Scenario Outline: Another photo is saved where the selected one was
+      Given a photo is selected, in any sort order, with or without a filter and the photos of subfolders
+      And chidori finds out that it is a photo that was moved here
+      When another photo is saved in its place <when>
+      And I label the selected photo
+      Then the other photo gets no label, and I have to select it before I can label it
+
+      Examples:
+        | when                                       |
+        | before chidori finds that out              |
+        | after that, before the window shows it     |
+        | while the filter is still looking          |
+
     @domain @ui
     Scenario: A selected photo is gone
       Given several photos are selected

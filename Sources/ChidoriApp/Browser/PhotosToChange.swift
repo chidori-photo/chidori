@@ -145,6 +145,55 @@ extension AppModel {
         unseenSelection.add(Set(details.keys), UnseenSelection.Read(Task { [details] in details }))
     }
 
+    /// The items that take the place of those that are gone, but none that the window knows to be
+    /// another photo than the user chose. Another file can be saved in any place, before the check
+    /// as well as after it.
+    func withoutOtherPhotos(_ replacements: [Int64: MediaItem]) -> [Int64: MediaItem] {
+        guard !replacements.isEmpty, let loadedItems = folderContents?.loadedItems else {
+            return [:]
+        }
+        return replacements.filter { itemID, other in
+            // What it hasn't loaded, `selectInstead` finds out about.
+            let now = loadedItems.needsReading(other.id) ? nil : loadedItems[other.id]
+            return loadedItems[itemID].map(other.isAnotherPhoto) != true
+                && now?.isAnotherPhoto(than: other) != true
+        }
+    }
+
+    /// Changes the selection so that these items take the place of some that are gone.
+    ///
+    /// What the user chose is still the photo from before. So a change reaches the new item only if
+    /// that stood for this photo when the check found it, and still does.
+    func selectInstead<Result>(_ others: [Int64: MediaItem], _ change: () -> Result) -> Result {
+        // If the user has selected the other one instead, it counts as it was then.
+        let replaced = others.filter { selection.contains($0.key) }
+        let batches = unseenSelection.batches.filter { !$0.ids.isDisjoint(with: replaced.keys) }
+        let result = change()
+        let new = replaced.filter { selection.contains($0.value.id) }
+        guard !new.isEmpty else {
+            return result
+        }
+        for other in new.values
+        where folderContents?.loadedItems[other.id]?.isAnotherPhoto(than: other) == true {
+            // From before the check, and not what the user chose.
+            folderContents?.loadedItems.remove(other.id)
+            thumbnails.remove(other.id)
+        }
+        unseenSelection.add(Set(new.values.map(\.id)), UnseenSelection.Read(Task {
+            // Two checks can find the same item in the places of two photos.
+            var details = Dictionary(new.values.map { ($0.id, $0) }) { first, _ in first }
+            for batch in batches {
+                let chosen = await batch.read.details
+                for (itemID, other) in new
+                where batch.ids.contains(itemID) && chosen[itemID].map(other.isAnotherPhoto) != false {
+                    details[other.id] = nil
+                }
+            }
+            return details
+        }))
+        return result
+    }
+
     private func readDetails(
         of itemIDs: Set<Int64>, in contents: OpenFolderContents, using environment: AppEnvironment
     ) -> UnseenSelection.Read {

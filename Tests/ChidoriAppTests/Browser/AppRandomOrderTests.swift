@@ -1430,7 +1430,7 @@ private func resultOnItsWay(
     let model = browser.model
     let order = try #require(model.newestOrder).update
     let before = model.replacedItems.now
-    browser.report(browser.shown[1], for: browser.shown[0])
+    try browser.report(browser.shown[1], for: browser.shown[0])
     let after = model.replacedItems.now
     model.noteOrder(order, readAfter: after)
     model.noteOrder(order, readAfter: before)

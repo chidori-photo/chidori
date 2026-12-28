@@ -385,7 +385,7 @@ extension AppModel {
     ///   - changeCount: `PhotoComparison.changeCount` from before the search.
     private func show(
         _ fitting: MediaIDSnapshot, of filter: MediaFilter, in all: MediaIDSnapshot,
-        replacements: [Int64: Int64], after changeCount: Int
+        replacements: [Int64: MediaItem], after changeCount: Int
     ) async {
         var found = fitting
         var changes = FitChanges(leavingCount: 0, arrivingCount: 0)
@@ -394,16 +394,19 @@ extension AppModel {
         if !filtering.showsOnlyWhatFits, let shown = folderContents, shown.filter == filter,
            let searched = filtering.searched {
             (found, changes) = await Self.keeping(
-                shown.snapshot, of: searched, addingNew: fitting, in: all, replacements: replacements)
+                shown.snapshot, of: searched, addingNew: fitting, in: all,
+                replacements: replacements.mapValues(\.id))
         }
         let gone = await findUndecidedPhotosThatAreGone()
         var before: Place
         var new: NewPlace
+        var others: [Int64: MediaItem]
         repeat {
+            others = withoutOtherPhotos(replacedItems.replacements(alsoFor: gone))
             before = Place(selection: selection, anchors: browserScrollAnchors)
             new = await Self.place(
                 before, from: folderContents?.snapshot, to: found, in: all,
-                replacements: replacedItems.replacements(alsoFor: gone))
+                replacements: others.mapValues(\.id))
             filtering.whilePlacing?()
             guard !Task.isCancelled else {
                 return
@@ -446,7 +449,7 @@ extension AppModel {
         forgetFailure(of: filter, after: changes)
         showComparison(changes, after: changeCount)
         if selection != new.place.selection {
-            selection = new.place.selection
+            selectInstead(others) { selection = new.place.selection }
             if isAnotherPhoto {
                 placeChanges.noteActivePhoto(by: .app)
             }

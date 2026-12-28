@@ -180,5 +180,7 @@ Feature: Photos stay in a filtered folder until I update it
     Scenario: Any order of changes, undo, updates and checks
       When I label, rate, add keywords, undo, redo, update, sort, filter and select in any order
       And photos come and go meanwhile, also while chidori is still searching or saving, or when a search fails
+      And other photos are saved in the place of some
       Then only new photos that fit come by themselves, and only those that left the folder go
       And Update Photos can be chosen exactly when it would change something
+      And what I change reaches only the photos that I saw when I selected them, or that were there when chidori selected them for me

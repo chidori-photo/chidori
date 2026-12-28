@@ -199,7 +199,7 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     await waitUntil { probe.searches.count == 1 }
     // A check found the photo of the first item again as the other one.
     try browser.move(all[2], to: browser.day)
-    browser.report(all[5], for: all[2])
+    try browser.report(all[5], for: all[2])
     await model.refreshLibrary()
     gate.open()
     await model.waitForFilter()
@@ -222,7 +222,7 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     defer { gate.open() }
     probe.holdNextSearch(with: gate)
     try browser.move(all[2], to: browser.day)
-    browser.report(all[5], for: all[2])
+    try browser.report(all[5], for: all[2])
     for number in 1...3 {
         try browser.save(Int64(number), as: "z\(number).jpg", in: browser.trip)
         await model.refreshLibrary()
@@ -246,7 +246,7 @@ func withoutAnySelectedPhotoLeftTheNextOneIsActive(active: Int, expected: Int) a
     defer { gate.open() }
     await model.filter(labels: [nil])
     probe.holdNextSearch(with: gate)
-    browser.report(browser.shown[8], for: browser.shown[2])
+    try browser.report(browser.shown[8], for: browser.shown[2])
     await model.setFolderSortOrder(.dateAdded)
     await waitUntil { probe.searches.count == 2 }
     await model.selectFolder(browser.other.id)

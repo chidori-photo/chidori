@@ -15,15 +15,23 @@ struct ReplacedItemsTests {
     private let before: ReplacedItems.Moment
     private var items = ReplacedItems()
 
-    init() {
+    /// - Parameter file: Its size and time tell what photo the item stands for.
+    private func item(_ id: Int64, file: Int64 = 1) throws -> MediaItem {
+        try MediaItem(
+            id: id, volumeID: 1, folderID: 1, kind: .photo, path: RelativePath("Trip/\(id).jpg"),
+            metadata: .photo(PhotoMetadata()), fileSize: file, modifiedAt: file * 1_000, dateAdded: 1,
+            contentFingerprint: nil)
+    }
+
+    init() throws {
         before = items.now
-        items.report([3: 8])
+        items.report([3: try item(8)])
     }
 
     @Test mutating func theFirstOrderWithoutTheOldItemHasTheOther() {
         #expect(items.replacements().isEmpty && items.undecidedIDs == [3])
         items.orderWasRead(Self.without3, after: items.now)
-        #expect(items.replacements() == [3: 8] && items.undecidedIDs.isEmpty)
+        #expect(items.replacements().mapValues(\.id) == [3: 8] && items.undecidedIDs.isEmpty)
         items.viewShows(Self.without3)
         #expect(items.isEmpty)
     }
@@ -40,13 +48,13 @@ struct ReplacedItemsTests {
         items.viewShows(Self.all)
         #expect(items.undecidedIDs == [3])
         items.orderWasRead(Self.without3, after: items.now)
-        #expect(items.replacements() == [3: 8])
+        #expect(items.replacements().mapValues(\.id) == [3: 8])
     }
 
     /// The moment of an order counts, also if other things were reported since.
-    @Test mutating func eachReportHasItsOwnOrder() {
+    @Test mutating func eachReportHasItsOwnOrder() throws {
         let between = items.now
-        items.report([5: 9])
+        items.report([5: try item(9)])
         items.orderWasRead(Self.all, after: between)
         #expect(items.undecidedIDs == [5])
         items.orderWasRead(Self.all, after: items.now)
@@ -58,7 +66,7 @@ struct ReplacedItemsTests {
     mutating func whatWaitsForTheFilterIsStillComparedWithTheNextOrder(next: [Int64]) {
         items.orderWasRead(Self.without3, after: items.now)
         items.orderWasRead(Self.without3, after: items.now)
-        #expect(items.confirmed == [3: 8])
+        #expect(items.confirmed.mapValues(\.id) == [3: 8])
         items.orderWasRead(next, after: items.now)
         #expect(items.isEmpty)
         items.orderWasRead(Self.without3, after: items.now)
@@ -73,14 +81,14 @@ struct ReplacedItemsTests {
     @Test mutating func anItemThatIsStillInViewWaitsForItsPlace() {
         items.orderWasRead(Self.without3, after: items.now)
         items.viewShows([2, 3])
-        #expect(items.replacements() == [3: 8])
+        #expect(items.replacements().mapValues(\.id) == [3: 8])
         items.viewShows([2, 8])
         #expect(items.isEmpty)
     }
 
-    @Test mutating func beforeAnyOrderOnlyThoseThatAreGoneAreReplaced() {
-        items.report([5: 9])
-        #expect(items.replacements(alsoFor: [3]) == [3: 8])
+    @Test mutating func beforeAnyOrderOnlyThoseThatAreGoneAreReplaced() throws {
+        items.report([5: try item(9)])
+        #expect(items.replacements(alsoFor: [3]).mapValues(\.id) == [3: 8])
         items.areThere([5])
         #expect(items.undecidedIDs == [3])
     }
@@ -92,12 +100,20 @@ struct ReplacedItemsTests {
         #expect(items.isEmpty)
     }
 
-    @Test mutating func aNewReportTakesThePlaceOfTheOldOne() {
+    /// It stands for the photo that the check found there, whatever the catalog has by now.
+    @Test mutating func theOtherItemIsAlwaysAsTheNewestCheckFoundIt() throws {
+        items.report([3: try item(8, file: 2)])
+        #expect(items.replacements(alsoFor: [3]) == [3: try item(8, file: 2)])
         items.orderWasRead(Self.without3, after: items.now)
-        items.report([3: 9])
+        #expect(items.replacements() == [3: try item(8, file: 2)])
+    }
+
+    @Test mutating func aNewReportTakesThePlaceOfTheOldOne() throws {
+        items.orderWasRead(Self.without3, after: items.now)
+        items.report([3: try item(9)])
         #expect(items.replacements().isEmpty && items.undecidedIDs == [3])
         items.orderWasRead(Self.without3, after: items.now)
-        #expect(items.replacements() == [3: 9])
+        #expect(items.replacements().mapValues(\.id) == [3: 9])
     }
 }
 
@@ -156,7 +172,7 @@ func aPhotoThatCameBackHasNoReplacementLater(view: ViewDuringACheck) async throw
     defer { browser.remove() }
     let shown = browser.shown
     browser.model.selectItem(shown[4])
-    browser.report(shown[9], for: shown[4])
+    try browser.report(shown[9], for: shown[4])
     await browser.refresh()
     try await browser.requireNothingTakesThePlace(of: shown[4], not: shown[9])
 }
@@ -202,8 +218,132 @@ func aPhotoThatCameBackBeforeAnotherOrderHasNoReplacementLater(order: OrderDurin
     // Also in view without the photos of subfolders.
     let photos = try browser.ids(in: browser.trip)
     browser.model.selectItem(photos[4])
-    try await browser.refresh(during: order) { browser.report(photos[9], for: photos[4]) }
+    try await browser.refresh(during: order) { try browser.report(photos[9], for: photos[4]) }
     try await browser.requireNothingTakesThePlace(of: photos[4], not: photos[9])
+}
+
+/// When another photo is saved where mine was, or where the check found it.
+enum OtherFile: CaseIterable {
+    case never, beforeTheCheck, afterTheCheck, duringTheRefresh
+}
+
+struct ReplacedPhotoInAView: CustomTestStringConvertible {
+    let view: ViewDuringACheck
+    let otherFile: OtherFile
+    /// Whether the window showed the photo before I selected it, or only knew that it is there.
+    let wasShown: Bool
+
+    static let all = ViewDuringACheck.all.flatMap { view in
+        OtherFile.allCases.flatMap { otherFile in
+            [false, true].map { Self(view: view, otherFile: otherFile, wasShown: $0) }
+        }
+    }
+
+    var testDescription: String { "\(view.testDescription), \(otherFile)\(wasShown ? ", shown before" : "")" }
+}
+
+/// However many files are saved in between, my label is for the photo that I chose.
+@MainActor
+@Test(arguments: ReplacedPhotoInAView.all)
+func myLabelReachesOnlyThePhotoThatIChose(replaced: ReplacedPhotoInAView) async throws {
+    let browser = try await open(replaced.view)
+    defer { browser.remove() }
+    let model = browser.model
+    let photos = try browser.ids(in: browser.trip)
+    let (photo, other) = (photos[4], photos[9])
+    if replaced.wasShown {
+        model.loadItemsIfNeeded(ids: [photo])
+        await waitUntil { model.folderContents?.loadedItems[photo] != nil }
+    }
+    model.selectItem(photo)
+    // What it was is read in the background.
+    #expect(await model.photosToChange.items().map(\.id) == [photo])
+
+    if replaced.otherFile == .beforeTheCheck { try browser.saveAnotherFile(77, inPlaceOf: photo) }
+    try browser.move(photo, to: browser.other)
+    try browser.report(other, for: photo)
+    if replaced.otherFile == .afterTheCheck { try browser.saveAnotherFile(77, inPlaceOf: other) }
+    if replaced.otherFile == .duringTheRefresh {
+        let probe = try #require(model.probeFilter())
+        let gate = AppTestGate()
+        defer { gate.open() }
+        if replaced.view.isFiltered { probe.holdNextSearch(with: gate) }
+        await model.refreshLibrary()
+        if replaced.view.isFiltered { await waitUntil { probe.searches.count == 1 } }
+        try browser.saveAnotherFile(77, inPlaceOf: other)
+        if replaced.view.isFiltered { await model.refreshLibrary() }
+        gate.open()
+        await model.waitForFilter()
+    } else {
+        await browser.refresh()
+    }
+
+    await model.setSelectedItemLabel(.red)
+    #expect(try browser.item(other).colorLabel == (replaced.otherFile == .never ? .red : nil))
+    await waitUntil { model.canChangePhotos }
+    #expect(model.selection == (replaced.otherFile == .never ? MediaSelection(other) : MediaSelection()))
+}
+
+/// The window has read the file already, so nothing has to be refused first. The next range starts at a
+/// photo that I chose, too.
+@MainActor
+@Test(arguments: [OtherFile.beforeTheCheck, .afterTheCheck], [false, true])
+func anotherPhotoThatTheWindowKnowsIsNotSelected(otherFile: OtherFile, isRange: Bool) async throws {
+    let browser = try await open(ViewDuringACheck())
+    defer { browser.remove() }
+    let model = browser.model
+    let photos = try browser.ids(in: browser.trip)
+    // The window reads the first ones of a folder together with their order.
+    let (photo, other) = (photos[4], photos[0])
+    model.loadItemsIfNeeded(ids: [photo])
+    await waitUntil { model.folderContents?.loadedItems[photo] != nil }
+    model.selectItem(photo)
+    if isRange { model.extendSelection(to: photos[6]) }
+    if otherFile == .beforeTheCheck { try browser.saveAnotherFile(77, inPlaceOf: photo) }
+    try browser.move(photo, to: browser.other)
+    try browser.report(other, for: photo)
+    if otherFile == .afterTheCheck { try browser.saveAnotherFile(77, inPlaceOf: other) }
+    await browser.refresh()
+    #expect(model.selection == (isRange ? MediaSelection([photos[5], photos[6]], activeID: photos[5]) : MediaSelection()))
+    if isRange {
+        model.extendSelection(to: photos[7])
+        #expect(model.selection.itemIDs == Set(photos[5...7]))
+    }
+}
+
+/// After the check, I select the other item myself. The window still shows its file from before.
+@MainActor
+@Test(arguments: [false, true])
+func anItemThatISelectMyselfCountsAsISawIt(isFiltered: Bool) async throws {
+    let browser = try await open(ViewDuringACheck(isFiltered: isFiltered))
+    defer { browser.remove() }
+    let model = browser.model
+    let photos = try browser.ids(in: browser.trip)
+    let (photo, other) = (photos[4], photos[9])
+    model.loadItemsIfNeeded(ids: [other])
+    await waitUntil { model.folderContents?.loadedItems[other] != nil }
+    model.selectItem(photo)
+    try browser.move(photo, to: browser.other)
+    try browser.report(other, for: photo)
+    model.selectItem(other)
+    await browser.refresh()
+    await model.setSelectedItemLabel(.red)
+    #expect(try browser.item(other).colorLabel == nil)
+}
+
+/// A photo was moved twice, and the window shows neither yet.
+@MainActor
+@Test func aPhotoThatWasRecognizedInTwoPlacesIsSelectedOnce() async throws {
+    let browser = try await open(ViewDuringACheck())
+    defer { browser.remove() }
+    let photos = try browser.ids(in: browser.trip)
+    browser.model.selection = MediaSelection([photos[4], photos[5]], activeID: photos[4])
+    for photo in photos[4...5] {
+        try browser.move(photo, to: browser.other)
+        try browser.report(photos[9], for: photo)
+    }
+    await browser.refresh()
+    #expect(browser.model.selection == MediaSelection(photos[9]))
 }
 
 /// The order that comes first has read its photos before the check, so it still has the old one.
@@ -216,7 +356,7 @@ func aRecognizedPhotoStaysSelectedInAnOrderFromBefore(order: OrderDuringACheck, 
     browser.model.selectItem(photos[4])
     try await browser.refresh(during: order) {
         try browser.move(photos[4], to: browser.other)
-        browser.report(photos[9], for: photos[4])
+        try browser.report(photos[9], for: photos[4])
     }
     #expect(!browser.shown.contains(photos[4]))
     #expect(browser.model.selection == MediaSelection(photos[9]))
@@ -232,7 +372,7 @@ func afterUpdatePhotosTheNextPhotoFollows(order: FolderSortOrder, isStillRefresh
     let model = browser.model
     let shown = browser.shown
     model.selectItem(shown[4])
-    browser.report(shown[9], for: shown[4])
+    try browser.report(shown[9], for: shown[4])
     browser.catalog.hold(orders: isStillRefreshing, refreshes: isStillRefreshing)
     let refresh = Task { await model.refreshLibrary() }
     if isStillRefreshing {
@@ -260,7 +400,7 @@ func afterUpdatePhotosTheNextPhotoFollows(order: FolderSortOrder, isStillRefresh
     browser.comparison.wait = { _ in }
     let shown = browser.shown
     browser.model.selectItem(shown[4])
-    browser.report(shown[9], for: shown[4])
+    try browser.report(shown[9], for: shown[4])
     await browser.model.filter(labels: [nil])
     try await browser.requireNothingTakesThePlace(of: shown[4], not: shown[9])
 }
@@ -281,7 +421,7 @@ func afterUpdatePhotosTheNextPhotoFollows(order: FolderSortOrder, isStillRefresh
     defer { gate.open() }
     probe.holdNextSearch(with: gate)
     try browser.move(photo, to: browser.other)
-    browser.report(other, for: photo)
+    try browser.report(other, for: photo)
     await model.refreshLibrary()
     await waitUntil { probe.searches.count == 1 }
     try browser.move(photo, to: browser.trip)
@@ -311,7 +451,7 @@ func afterUpdatingASmartCollectionTheNextPhotoFollows(refresh: RefreshOfACollect
     model.selectItem(photos[4])
     let asked = refresh == .duringAnotherOrder
         ? try await browser.startHeld { await $0.setFolderSortOrder(.filename) } : nil
-    browser.report(photos[9], for: photos[4])
+    try browser.report(photos[9], for: photos[4])
     if refresh != .never { await model.refreshLibrary() }
     browser.catalog.release()
     await asked?.value

@@ -1,5 +1,10 @@
+import ChidoriDomain
+
 /// The items that stand for selected photos whose own item is gone, because a check recognized the
 /// photo in another one. They are selected instead.
+///
+/// Each stands for one photo, and not for whatever its ID stands for later. So it is only here as the
+/// check found it, and who selects it says so with `AppModel.selectInstead`.
 ///
 /// What a check reports is true for the library as it was then. Later, the same item can stand for a
 /// photo that the user never chose, and it would get the next label. So the first order of the folder
@@ -23,7 +28,7 @@ struct ReplacedItems {
     }
 
     private struct Report {
-        let otherID: Int64
+        let other: MediaItem
         let number: Int
     }
 
@@ -31,7 +36,7 @@ struct ReplacedItems {
     private var reports: [Int64: Report] = [:]
     /// The old items that the newest order doesn't have, with those that it has instead. The view
     /// doesn't show this order yet, because the filter is still looking through it.
-    private(set) var confirmed: [Int64: Int64] = [:]
+    private(set) var confirmed: [Int64: MediaItem] = [:]
     private var reportCount = 0
 
     var now: Moment { Moment(reportCount: reportCount) }
@@ -39,14 +44,14 @@ struct ReplacedItems {
     /// The old items that no order has decided about.
     var undecidedIDs: [Int64] { Array(reports.keys) }
 
-    /// - Parameter found: The old items, each with the one that stands for its photo.
-    mutating func report(_ found: [Int64: Int64]) {
+    /// - Parameter found: The IDs of the old items, each with the item that stands for its photo.
+    mutating func report(_ found: [Int64: MediaItem]) {
         guard !found.isEmpty else {
             return
         }
         reportCount += 1
-        for (itemID, otherID) in found {
-            reports[itemID] = Report(otherID: otherID, number: reportCount)
+        for (itemID, other) in found {
+            reports[itemID] = Report(other: other, number: reportCount)
             confirmed[itemID] = nil
         }
     }
@@ -64,15 +69,15 @@ struct ReplacedItems {
         }
         // One pass through the order, which can have millions of IDs, however many were reported.
         var asked = Set(reports.keys).union(confirmed.keys)
-        asked.formUnion(reports.values.map(\.otherID))
-        asked.formUnion(confirmed.values)
+        asked.formUnion(reports.values.map(\.other.id))
+        asked.formUnion(confirmed.values.map(\.id))
         let missing = asked.subtracting(order)
-        confirmed = confirmed.filter { missing.contains($0.key) && !missing.contains($0.value) }
+        confirmed = confirmed.filter { missing.contains($0.key) && !missing.contains($0.value.id) }
         for (itemID, report) in reports {
             if missing.contains(itemID) {
                 reports[itemID] = nil
-                if !isOfCollection, !missing.contains(report.otherID) {
-                    confirmed[itemID] = report.otherID
+                if !isOfCollection, !missing.contains(report.other.id) {
+                    confirmed[itemID] = report.other
                 }
             } else if report.number <= moment.reportCount {
                 reports[itemID] = nil
@@ -90,8 +95,8 @@ struct ReplacedItems {
     /// What takes the place of items that leave the view now.
     ///
     /// - Parameter gone: Items that the catalog doesn't have anymore, although no order says so yet.
-    func replacements(alsoFor gone: Set<Int64> = []) -> [Int64: Int64] {
-        reports.filter { gone.contains($0.key) }.mapValues(\.otherID).merging(confirmed) { $1 }
+    func replacements(alsoFor gone: Set<Int64> = []) -> [Int64: MediaItem] {
+        reports.filter { gone.contains($0.key) }.mapValues(\.other).merging(confirmed) { $1 }
     }
 
     /// Forgets what was about items that aren't in view anymore. The others that stand for them have
