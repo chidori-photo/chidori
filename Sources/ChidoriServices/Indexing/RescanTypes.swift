@@ -21,7 +21,7 @@ public struct FoundChanges: Equatable, Sendable {
     /// The folders whose items may have changed.
     public internal(set) var itemFolderIDs: Set<Int64> = []
     /// The IDs of items whose place in a folder another item took when a photo was
-    /// recognized, with that other item as it was then, but without what the user added. The file
+    /// recognized, with that other item as it was then. Only its file details count. The file
     /// there was still the same one, so a selection can stay on it.
     public internal(set) var replacedItems: [Int64: MediaItem] = [:]
 
