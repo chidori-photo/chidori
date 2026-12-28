@@ -16,7 +16,7 @@
 
 A photo is unrated, is rejected, or has one to five stars. The maintainer knows this from Photo Supreme, where a rejected photo has the rating -1.
 
-- **Rejected means "to be deleted later".** chidori deletes nothing. There are no other flags.
+- **Rejected means "to be deleted later".** chidori deletes no file (system invariant [S1](../ARCHITECTURE.md#system-invariants)). There are no other flags.
 - **It replaces the stars,** and undo brings them back.
 - **In the domain it is a case of its own and not a number** (`Rating`). So nothing can include it by mistake, such as a rule "at most 2 stars". Only `Rating.Stars` can be compared.
 
@@ -50,7 +50,7 @@ Everything that protects labels and keywords protects ratings too ([decision 001
 
 ### 5. Giving ratings in the window
 
-- **A rating goes only to photos that are still as the user saw or selected them,** by the same rule as a label or keyword ([decision 0021, section 2](0021-keywords-in-the-catalog.md)), also in smart collections. One that has another file or place by then refuses the rating for all. The window then shows the photos as they are now.
+- **Which photos get it:** system invariant [S9](../ARCHITECTURE.md#system-invariants), as for a label or keyword ([how](0021-keywords-in-the-catalog.md#2-which-photo-has-them-after-a-change)), also in smart collections.
 - **From 100 photos on, or with some that nobody scrolled to, chidori asks first,** as for labels and keywords: after ⌘A, one key would otherwise reject a whole folder without a word.
 - **What is changed can be undone in one step,** also if a rating replaced different ones.
 - **A photo that no longer fits an open smart collection or the filter stays,** as after a label ([decision 0023](0023-smart-collections.md)).
