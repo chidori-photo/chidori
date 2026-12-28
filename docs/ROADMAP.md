@@ -8,7 +8,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 
 ### Steps only the maintainer can do
 - Index the first real group and check it on the NAS ([#125](https://github.com/chidori-photo/chidori/issues/125)), and later measure thumbnails on it ([#145](https://github.com/chidori-photo/chidori/issues/145)).
-- Try each new part of the window by hand, with the keyboard and VoiceOver.
+- Try each new part of the window by hand, also with the keyboard.
 - Restore a backup once, by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
 - Use chidori every day for two weeks. This follows 0.1.0 and doesn't hold it up.
 - Provide a writable test folder on the NAS, away from the library, before 0.3.
@@ -41,8 +41,8 @@ A fix or feature belongs here only if that goal needs it. Everything else waits,
 
 **0.1.0 doesn't wait for everything below.** The maintainer decided on 2026-12-24 that these don't hold it up. They stay open and are done afterwards:
 - Restoring a backup by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
-- 2,000 real photos with keywords in one session, the checks by hand with VoiceOver and the keyboard, and two weeks of daily use ([#267](https://github.com/chidori-photo/chidori/issues/267)).
-- Renaming and deleting keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)), what is left of the accessibility fixes, and small things in keywords ([#323](https://github.com/chidori-photo/chidori/issues/323)).
+- 2,000 real photos with keywords in one session, the checks by hand with the keyboard, and two weeks of daily use ([#267](https://github.com/chidori-photo/chidori/issues/267)).
+- Renaming and deleting keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)), and small things in keywords ([#323](https://github.com/chidori-photo/chidori/issues/323)).
 
 Small milestones, each of which ends in something the user can do. Their issues are in [GitHub's milestones](https://github.com/chidori-photo/chidori/milestones), and [Up next](https://github.com/chidori-photo/chidori/issues/243) has the order of work.
 
@@ -64,7 +64,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 
 ### 3. Two weeks of daily use
 - Soon after 0.1.0, and before thousands of photos have keywords, restore a backup once by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
-- Accessibility pass of the whole window: VoiceOver, keyboard focus, contrast, full screen.
+- One look at the whole window: with the keyboard only, in full screen, and whether everything is easy to read.
 - **Exit:** two weeks of daily use in which macOS records no hang over 2 seconds, `PRAGMA integrity_check` passes, and the numbers of labels and keywords only change between backups as the maintainer changed them.
 
 ---
@@ -152,6 +152,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 ## Decisions
 
 ### Made
+- chidori needs no accessibility features, because it has one user, by the maintainer on 2026-12-28: [PRODUCT.md](../PRODUCT.md#readable-and-quick).
 - One promise for each version from 0.2 to 0.8, and a standing permission to release each `0.x.0`, by the maintainer on 2026-12-27: [Summary](#summary). It replaces the plan with three large versions and the permission for 0.2.0 alone.
 - Swift, with AppKit for the grid, filmstrip and trees and SwiftUI for panels.
 - Chosen folders are checked before everything else, a photo that left them is only missing until its new folder is checked, and that check never counts as the daily one: [decision 0017](decisions/0017-folder-states-and-missing-files.md#chosen-folders).

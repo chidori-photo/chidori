@@ -50,7 +50,7 @@ Neutral graphite chrome with a single system-blue live state; photographs and th
 ### Named Rules
 **The Photo-Only Color Rule.** Interface chrome stays neutral; only photographs and the five named label colors are allowed to carry color, besides the single live blue. States never do.
 
-**The Five Names Rule.** A color label is never shown as color alone: every mark carries its name and a distinct shape or position. The name is the user's own if there is one, and no two labels are called the same. Where there is room for more, and for VoiceOver, the color is there as a word too: “To print (blue label)”. A long name is cut off and never makes a cell, a row or a bar larger; its tooltip has all of it. Before a state such as Missing, the name gives way and not the state. Below small photos in the grid, the word for a color does too, and then the tooltip has it. The first letter always stays ([decision 0027](docs/decisions/0027-own-names-for-color-labels.md)).
+**The Five Names Rule.** A color label is shown with its name, except where room is scarce and the color is enough: the sidebar will show only the dot ([#1037](https://github.com/chidori-photo/chidori/issues/1037)). The tooltip has the name there. The name is the user's own if there is one, and no two labels are called the same. Where there is room for more, and for VoiceOver, the color is there as a word too: “To print (blue label)”. A long name is cut off and never makes a cell, a row or a bar larger; its tooltip has all of it. Before a state such as Missing, the name gives way and not the state. Below small photos in the grid, the word for a color does too, and then the tooltip has it. The first letter always stays ([decision 0027](docs/decisions/0027-own-names-for-color-labels.md)).
 
 **The Single Live Blue Rule.** System blue belongs to selection and the primary action only. In the library window, that action is the one that starts or resumes indexing, while it is the suggested next step; Check for Changes, Pause and everything else are plain. With no folders left to choose, no button is blue. It is never decorative and never confusable with the blue color label.
 
@@ -217,7 +217,7 @@ A danger is in view as soon as it arrives, even if the user has scrolled in the 
 
 **The Dock Bar Rule.** While an index job runs, the app's icon has one thin bar at the bottom, with or without the window, and nothing else ever changes the icon. The bar is black with a white edge and fills up with white, so that it stands out on every icon and Dock, also at the smallest size. It has no color, because it is a state. A paused job has the pause sign on a black disc above it. The bar never moves back, and it jumps from one percent to the next without motion. The icon never bounces.
 
-**The One Symbol Rule.** Symbols are Apple's SF Symbols. Each has one meaning in the whole app and each meaning one symbol, in toolbars, menus and messages alike. The filled variant says that something is on or active, as in the filter, and the outline that it is off: never color alone, and VoiceOver says the state in words. A symbol without text beside it has a tooltip and a name for VoiceOver. If SF Symbols lacks one, a custom symbol in its format takes the place, not a second set of icons: macOS draws menu arrows, check marks and the sidebar's button itself, so there would be two styles. That is why Lucide was rejected on 2026-12-24. Some symbols from before this rule don't follow it yet: Add and Remove each have two symbols.
+**The One Symbol Rule.** Symbols are Apple's SF Symbols. Each has one meaning in the whole app and each meaning one symbol, in toolbars, menus and messages alike. The filled variant says that something is on or active, as in the filter, and the outline that it is off. A symbol without text beside it has a tooltip. If SF Symbols lacks one, a custom symbol in its format takes the place, not a second set of icons: macOS draws menu arrows, check marks and the sidebar's button itself, so there would be two styles. That is why Lucide was rejected on 2026-12-24. Some symbols from before this rule don't follow it yet: Add and Remove each have two symbols.
 
 **The Active Photo Rule.** Every selected photo has the same blue outline. Among several, the active one also has a filled name, as selected files do in Finder. In the filmstrip, which has no names, the line below the photo is filled instead, with a white edge around the label's dot, and a small triangle if it has nothing else to say. So it differs by shape and not only by color, and the selection covers nothing of the photo.
 
@@ -265,16 +265,16 @@ Standard macOS control geometry: toolbar buttons and groups take the system's ca
 - **Do** set every count, date, dimension, rating value and frame number in tabular numerals.
 - **Do** make selection and the primary action a single flat system-blue state, and give destructive actions deliberate empty space and an outlined resting state.
 - **Do** hold density for 3.5M items: fixed cells, recycled views, visible thumbnails first, optimistic instant labeling feedback.
-- **Do** meet the Lightroom Classic and Apple Photos craft bar for alignment, spacing rhythm, native controls, focus rings, empty and error states, and accessibility.
+- **Do** meet the Lightroom Classic and Apple Photos craft bar for alignment, spacing rhythm, native controls, focus rings, and empty and error states.
 - **Do** give explanations the color of all text and set them back by size and weight. The system's secondary gray has a contrast of only 3.9:1 in light mode, and its headings in a sidebar's list, as in the right panel, only 1.9:1. Headings are set off by their weight and place.
-- **Do** wrap text, keep readable contrast in light and dark appearance, and respect Reduce Motion and Increase Contrast. macOS has no text size for apps like this one (Typography).
+- **Do** wrap text and keep readable contrast in light and dark appearance. macOS has no text size for apps like this one (Typography).
 - **Do** show NAS status and partial index coverage honestly in plain words without freezing the interface.
 - **Do** label Not indexed, stale, missing and unindexed folders in plain language rather than showing them as empty.
 
 ### Don't:
 - **Don't** invent a decorative visual world, brand metaphor, illustration set, texture, gradient, decorative glass or display face; no irony and no smuggled quirk.
 - **Don't** use a bare developer-tool look of monochrome raw tables and controls with no photo-first hierarchy.
-- **Don't** use color alone to carry a label, rating, selection or state, and never tint a photo or draw anything over it but badges (The Badge Rule). Dimming a rejected one (The Rating Rule) and a missing one (The Missing Photo Rule) are the only exceptions.
+- **Don't** tint a photo or draw anything over it but badges (The Badge Rule). Dimming a rejected one (The Rating Rule) and a missing one (The Missing Photo Rule) are the only exceptions.
 - **Don't** add ambient motion, scroll effects, bouncy easing or any motion that doesn't show where something came from or what just changed.
 - **Don't** use modals for inline labeling tasks that need no interruption or protected focus.
 - **Don't** introduce Lightroom's Develop module, an editing workspace or any advanced editing UI; crop stays a mode.
