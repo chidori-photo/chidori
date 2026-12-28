@@ -66,15 +66,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private var replacedDetails: [OutlineDetail: OutlineDetail] = [:]
     /// See `setCounts`.
     private var counts: [ID: Int]?
-    /// What the longest name of each level needs, with what stands at the end of its row. Only rows
-    /// count that have one: what is inside a collapsed node doesn't.
-    private var longestNames: [CGFloat] = []
-    /// Whether `longestNames` is out of date. The next layout brings it up to date, once for all changes
-    /// since the last one, and not while the user drags the edge of the list.
-    private var needsMeasuring = false
-    /// Whether rows are gone, so that the names may need less than before. A mark or a number that is
-    /// gone isn't enough: a list that is scrolled to its end would move.
-    private var mayNeedLess = false
+    private var longestNames = OutlineLongestNames()
     private var hasAppliedInitialNodes = false
     /// A node to scroll to as soon as the view has a height.
     private var awaitingScrollID: ID?
@@ -89,8 +81,6 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private var syncedSelection: [ID]?
     private var isApplyingState = false
     let drag = OutlineDrag<ID>()
-    /// A name counts only up to this width, about 90 letters, so that a single one can't make the list endless.
-    private static var longestName: CGFloat { 600 }
 
     /// - Parameter memory: Knows which nodes are open, if an earlier view has shown this tree.
     init(memory: OutlineMemory<ID> = OutlineMemory()) {
@@ -194,7 +184,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// Gives the list the width of the view, all rows the same indentation, and the names as much room to
     /// scroll sideways as the longest one needs.
     private func fitWidth() {
-        measureNames()
+        longestNames.update(
+            from: rootBoxes,
+            // Our own set first, because asking AppKit takes longer.
+            isOpen: { openNodes.contains($0.id) && list.isItemExpanded($0) },
+            roomAtEnd: roomAtEnd)
         let viewport = outlineScrollView.contentSize.width
         // NSOutlineView extends its cell views 16 pt past the column width, and
         // a sidebar draws the selection 10 pt narrower than the row on each side.
@@ -211,11 +205,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         if list.numberOfRows > 0 {
             let besideNames = list.start(ofRow: 0) + OutlineRowCellView.spaceBesideName + OutlineListView.margin
             let step = OutlineIndentation.step(
-                width: viewport - besideNames, depth: longestNames.count - 1, roomAtEnd: usualRoomAtEnd)
+                width: viewport - besideNames, depth: longestNames.widths.count - 1, roomAtEnd: usualRoomAtEnd)
             if list.indentationPerLevel != step {
                 list.indentationPerLevel = step
             }
-            for (level, name) in longestNames.enumerated() {
+            for (level, name) in longestNames.widths.enumerated() {
                 width = max(width, (besideNames + CGFloat(level) * step + name).rounded(.up))
             }
         }
@@ -240,43 +234,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         OutlinePresentationMetrics.roomAtEnd(hasMark: true, hasDot: counts == nil, count: counts == nil ? nil : 1_000)
     }
 
-    private func measureNames() {
-        guard needsMeasuring else {
-            return
-        }
-        needsMeasuring = false
-        var longest: [CGFloat] = []
-        measure(rootBoxes, level: 0, into: &longest)
-        if !mayNeedLess {
-            for (level, name) in longestNames.enumerated() where longest.indices.contains(level) {
-                longest[level] = max(longest[level], name)
-            }
-        }
-        mayNeedLess = false
-        longestNames = longest
-    }
-
-    private func measure(_ boxes: [OutlineNodeBox<ID>], level: Int, into longest: inout [CGFloat]) {
-        if longest.count == level {
-            longest.append(0)
-        }
-        for box in boxes {
-            let name = box.nameWidth ?? NameWidth.of(box.title)
-            box.nameWidth = name
-            let atEnd = OutlinePresentationMetrics.roomAtEnd(
-                hasMark: (replacedMarks[box.id] ?? box.mark)?.symbolName != nil, hasDot: box.detail != nil,
-                count: counts?[box.id])
-            longest[level] = max(longest[level], min(name, Self.longestName) + atEnd)
-            // Our own set first, because asking AppKit takes longer.
-            if !box.children.isEmpty, openNodes.contains(box.id), list.isItemExpanded(box) {
-                measure(box.children, level: level + 1, into: &longest)
-            }
-        }
+    private func roomAtEnd(of box: OutlineNodeBox<ID>) -> CGFloat {
+        OutlinePresentationMetrics.roomAtEnd(
+            hasMark: (replacedMarks[box.id] ?? box.mark)?.symbolName != nil, hasDot: box.detail != nil,
+            count: counts?[box.id])
     }
 
     /// Has the next layout look for the longest names again.
     private func namesChanged() {
-        needsMeasuring = true
+        longestNames.rowsChanged()
         outlineScrollView.needsLayout = true
     }
 
@@ -447,11 +413,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         boxesByID.removeAll(keepingCapacity: true)
         rootBoxes.forEach(register)
         openNodes.reset(keeping: boxesByID.keys)
-        mayNeedLess = true
+        longestNames.rowsAreGone()
 
         outlineView.reloadData()
         openNodes.openWaiting(rootBoxes, in: outlineView)
-        needsMeasuring = true
+        longestNames.rowsChanged()
         fitWidth()
 
         // Reloading keeps the highlight without forcing a scroll: a user who
@@ -518,7 +484,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             }
         }
         if !change.removed.isEmpty {
-            mayNeedLess = true
+            longestNames.rowsAreGone()
             for index in change.removed {
                 forget(children[index])
             }
@@ -1065,7 +1031,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// really collapses them all but looks the same here, so a later reload
     /// expands them again.
     func outlineViewItemDidCollapse(_ notification: Notification) {
-        mayNeedLess = true
+        longestNames.rowsAreGone()
         rowsChanged()
         guard let box = notification.userInfo?["NSObject"] as? OutlineNodeBox<ID>,
               box.parent.map(outlineView.isItemExpanded) ?? true else {
