@@ -84,16 +84,25 @@ app_tests() {
 }
 
 # True when `just check-affected` is enough for the commit $2, compared with $1. All tests
-# run if it changes how tests are built or run, or the areas with half of the app's tests:
-# in one process, those take as long as all of them in five. Also when git can't tell.
+# run if it changes how tests are built or run, or an area without tests of its own, or the
+# areas with half of the app's tests: in one process, those take as long as all of them in
+# five. Also when git can't tell.
 few_tests_affected() {
-  local area areas chosen=0
-  git diff --quiet "$1...$2" -- :/Package.swift :/Package.resolved :/Justfile :/.swiftpm \
+  local area areas count chosen=0
+  git diff --quiet "$1...$2" -- :/Package.swift :/Package.resolved :/Justfile :/.swiftpm :/Tests/TestHome \
     :/scripts/run-tests.sh :/scripts/quick-check.sh :/scripts/with-temporary-home.sh || return 1
-  areas=$(git diff --name-only --no-renames "$1...$2" -- :/Sources/ChidoriApp :/Tests/ChidoriAppTests) || return 1
-  for area in $(cut -s -d / -f 3 <<< "$areas" | LC_ALL=C sort -u); do
-    chosen=$((chosen + $(app_tests "$2" "$area/")))
-  done
+  # What the tests of all areas share, unless it is new.
+  git diff --quiet --no-renames --diff-filter=a "$1...$2" -- :/Tests/ChidoriAppTests/Support || return 1
+  # run-tests.sh knows some test files by name, and looks for them only when it runs all.
+  git diff --quiet --no-renames --diff-filter=D "$1...$2" -- :/Tests/ChidoriAppTests || return 1
+  areas=$(git -c core.quotePath=false diff --name-only --no-renames "$1...$2" -- \
+    :/Sources/ChidoriApp :/Tests/ChidoriAppTests) || return 1
+  while IFS= read -r area; do
+    if [[ -z $area ]]; then continue; fi
+    count=$(app_tests "$2" "$area/")
+    if ((count == 0)); then return 1; fi
+    chosen=$((chosen + count))
+  done < <(cut -s -d / -f 3 <<< "$areas" | LC_ALL=C sort -u)
   ((chosen * 2 < $(app_tests "$2" "")))
 }
 

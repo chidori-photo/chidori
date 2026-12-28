@@ -8,8 +8,8 @@
 
 ## Checks
 
-- [ ] The checks I ran passed on the latest commit, such as `just check` (quote the result below; `just merge` runs the full check itself)
-- [ ] The first commit is a `test:` commit that fails at run time, or this change is mechanical and needs no test
-- [ ] Independent adversarial review done for non-trivial code, invariants, schema or decisions (note fixed and rejected findings)
+- [ ] The checks I ran passed on the latest commit, such as `just check` (quote the result below)
+- [ ] Data lane (label `behavior`): the first commit is a `test:` commit that fails at run time, and an independent adversarial review is done (note fixed and rejected findings)
+- [ ] Fast lane (label `fast-lane`): the main session read the diff and looked at the result
 - [ ] Docs, invariants and decisions updated where behavior changed
 - [ ] No NAS server/share names, mount paths, file names, manifests, thumbnails or library content statistics are included

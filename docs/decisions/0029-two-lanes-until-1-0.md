@@ -12,14 +12,14 @@ chidori has one user and changes every day. Proving each change with a scenario,
 
 **Data lane**, with full rigor: a scenario, a failing test first (label `behavior`), mutants, and an independent review.
 
-- the catalog, its migrations, and backups
+- the catalog, its migrations, and backups, also their settings
 - what finds changes on the NAS, and which file is which
 - whatever sets labels, ratings or keywords, also which photos that reaches: the selection, menus, keys, undo
 - renaming and moving files, once it exists
 - scripts that merge, release, back up or change real data
 - concurrency that these depend on
 
-**Fast lane**, label `fast-lane`: everything that is only looked at, such as layout, the toolbar, the sidebar, messages, zoom, motion and settings.
+**Fast lane**, label `fast-lane`: everything that is only looked at, such as layout, the toolbar, the sidebar, messages, zoom, motion and the look of Settings.
 
 - No scenario, no failing test first, no mutants and no separate review. The main session reads the diff and looks at the result, in light and dark.
 - Logic in the core still gets tests, because its rules are hard to find again later.

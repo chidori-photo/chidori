@@ -7,8 +7,8 @@
 # it runs only the test files that differ from where the branch left BASE_REF,
 # committed or not.
 #
-# With --areas, as `just merge` calls it, also all app tests of each area whose code
-# changed: those in Tests/ChidoriAppTests/Loupe for Sources/ChidoriApp/Loupe. The nightly
+# With --areas, as `just merge` calls it, also all app tests of each area whose code or
+# tests changed: those in Tests/ChidoriAppTests/Loupe for Sources/ChidoriApp/Loupe. The nightly
 # run and a release run everything.
 set -euo pipefail
 
@@ -21,9 +21,10 @@ git diff -z --name-only --no-renames --diff-filter=d "$base" -- Tests/ChidoriApp
 git ls-files -z --others --exclude-standard -- Tests/ChidoriAppTests >> "$files"
 if [[ $areas == yes ]]; then
   # Also a file that was removed, whose area has changed too.
-  for area in $(git diff --name-only --no-renames "$base" -- Sources/ChidoriApp | cut -s -d / -f 3 | LC_ALL=C sort -u); do
+  while IFS= read -r area; do
     git ls-files -z -- "Tests/ChidoriAppTests/$area/" >> "$files"
-  done
+  done < <(git -c core.quotePath=false diff --name-only --no-renames "$base" -- Sources/ChidoriApp Tests/ChidoriAppTests |
+    cut -s -d / -f 3 | LC_ALL=C sort -u)
   LC_ALL=C sort -z -u -o "$files" "$files"
 fi
 

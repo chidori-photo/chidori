@@ -30,10 +30,17 @@ The status is only as honest as whoever posts it, because anyone with write acce
 
 Until 1.0, a merge doesn't run every test ([decision 0029](decisions/0029-two-lanes-until-1-0.md)). `just check-affected` builds and runs all tests but the app's, and those of the app that
 
-- are in files that the change adds or edits, or
-- are in the folder of the same name for each folder of `Sources/ChidoriApp` that the change touches: `Tests/ChidoriAppTests/Loupe` for `Sources/ChidoriApp/Loupe`.
+- are in a folder of `Tests/ChidoriAppTests` that the change touches, or
+- are in the folder of the same name for each folder of `Sources/ChidoriApp` that it touches: `Tests/ChidoriAppTests/Loupe` for `Sources/ChidoriApp/Loupe`.
 
-It is `just check`, with all tests, if these folders have half of the app's tests or more, because one process takes as long for those as five do for all. The same goes for a change to how tests are built or run (`Package.swift`, `Package.resolved`, `.swiftpm`, the `Justfile`, `run-tests.sh`, `quick-check.sh`, `with-temporary-home.sh`). The result says which of the two ran.
+It is `just check`, with all tests, if
+
+- these folders have half of the app's tests or more, because one process takes as long for those as five do for all,
+- one of them has no tests, such as `Onboarding`, whose tests are in another folder,
+- the change edits what all app tests share (`Tests/ChidoriAppTests/Support`), or removes or renames a test file, which `run-tests.sh` can know by name, or
+- it changes how tests are built or run (`Package.swift`, `Package.resolved`, `.swiftpm`, `Tests/TestHome`, the `Justfile`, `run-tests.sh`, `quick-check.sh`, `with-temporary-home.sh`).
+
+The result says which of the two ran.
 
 So a change can break an app test in another folder, and a change to the core any app test. `main` then has it until the nightly `CI` run or the next release finds it. Neither leaves anything out: `just release` runs `just check` unless all tests passed for the same files. For a change that reaches far, run `just check` in its worktree before `just merge`.
 
