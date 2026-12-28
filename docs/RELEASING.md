@@ -123,9 +123,9 @@ Follow the steps above, with these differences:
 
 ### An older backup than chidori keeps
 
-chidori keeps only a few days. The NAS itself is backed up with rustic, whose snapshots have the older files of the backup folder.
+chidori keeps only a few days. Older files exist only if a backup plan of the NAS itself covers chidori's backup folder. Until 2026-12-27 none did, so there is nothing from before that day. The plan has to name the folder on the NAS: a plan for the photos doesn't include it, and one for the Mac may leave out `Library`, with the catalog and iCloud Drive in it. After you choose another backup folder in Settings, change the plan too.
 
-1. Restore the backup folder, or one file from it, from a snapshot of the right day into a **new folder on the Mac**. Never restore into chidori's backup folder: chidori would count the old files as its own and delete some of them.
+1. Restore one file of the backup folder, from a snapshot of the right day, into a **new folder**, in Ladderback on its Snapshots page. If that is a folder on the NAS, copy the file to the Mac. Never restore into chidori's backup folder: chidori would count the old files as its own and delete some of them.
 2. Choose a file by the time and the number in its name, as above. Leave out files that end in `.unfinished`.
 3. Follow the steps above, with the restored file in step 3.
 
