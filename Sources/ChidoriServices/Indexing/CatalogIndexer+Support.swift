@@ -52,9 +52,9 @@ extension CatalogIndexer {
             do {
                 switch EntryClassifier.mediaKind(forFileName: listed.path.lastComponent) {
                 case .photo:
-                    reading.media = ResolvedMedia(kind: .photo, metadata: .photo(try await reader.read {
+                    reading.media = .photo(try await reader.read {
                         try decoder.photoMetadata(atPath: absolutePath)
-                    }))
+                    })
                 case .video where ffprobe == .isMissing:
                     reading.media = .unsupported
                     reading.lacksFFprobe = true
@@ -64,9 +64,9 @@ extension CatalogIndexer {
                     let cancellation = ReadCancellation()
                     defer { cancellation.cancel() }
                     do {
-                        reading.media = ResolvedMedia(kind: .video, metadata: .video(try await reader.read {
+                        reading.media = .video(try await reader.read {
                             try decoder.videoMetadata(atPath: absolutePath, cancellation: cancellation)
-                        }))
+                        })
                     } catch ImageDecodingError.toolUnavailable where ffprobe == .optional {
                         reading.media = .unsupported
                         reading.lacksFFprobe = true
@@ -158,40 +158,6 @@ extension CatalogIndexer {
         }
     }
 
-    /// Describes a listed file for the catalog. `owner` is the item it belongs to
-    /// (`Comparison.item(for:fingerprint:)`).
-    ///
-    /// Every new item is provisional until matching has compared it, and so is one
-    /// that takes over another file. One that keeps its photo keeps its mark.
-    func draft(
-        for listed: ListedFile,
-        as reading: FileReading,
-        owner: MediaItem?,
-        in folder: Folder
-    ) throws -> MediaItemDraft {
-        let isUnchanged = owner.map(listed.isFile) ?? false
-        // An item with a label or keywords then takes over a time that differs by less than a
-        // second. Otherwise it would be in doubt again at each check.
-        let isProven = owner?.isAnnotated == true && reading.fingerprint != nil
-        let isSamePhoto = isUnchanged || owner?.isAnnotated == true
-        // What is known about the same file is still true. For a changed one it isn't, and
-        // the video would count as read.
-        let media = reading.lacksFFprobe && isUnchanged ? nil : reading.media
-        return try MediaItemDraft(
-            volumeID: folder.volumeID,
-            folderID: folder.id,
-            kind: media?.kind ?? owner?.kind ?? .unsupported,
-            path: listed.path,
-            metadata: media?.metadata ?? owner?.metadata ?? .unsupported,
-            fileSize: listed.fileSize,
-            modifiedAt: isUnchanged && !isProven ? owner?.modifiedAt ?? listed.modifiedAt : listed.modifiedAt,
-            dateAdded: clock.nowMilliseconds(),
-            contentFingerprint: reading.fingerprint,
-            isProvisional: isSamePhoto ? owner?.isProvisional ?? true : true,
-            otherName: listed.otherName
-        )
-    }
-
     /// A folder's listing next to what the catalog has. Index jobs and rescans
     /// both start from this, so that they come to the same result.
     struct Comparison {
@@ -218,46 +184,10 @@ extension CatalogIndexer {
             Set((listedFiles.map(\.path) + unreadableFiles).map(\.canonicalKey))
         }
 
-        /// The item that a listed file belongs to, or nil if it needs a new one. A
-        /// labeled item takes over a changed file only if `fingerprint` says that it
-        /// is the same photo.
-        func item(for listed: ListedFile, fingerprint: ContentFingerprint? = nil) -> MediaItem? {
-            let sameName = itemsByPath[listed.path.canonicalKey] ?? []
-            let owner = KnownFile.owner(
-                ofFileWithSize: listed.fileSize,
-                modifiedAt: listed.modifiedAt,
-                fingerprint: fingerprint,
-                among: sameName.map { KnownFile($0) }
-            )
-            return owner.flatMap { owner in sameName.first { $0.id == owner.itemID } }
-        }
-
-        /// The present item with the name of a listed file, whether or not it is its.
-        func presentItem(named listed: ListedFile) -> MediaItem? {
-            itemsByPath[listed.path.canonicalKey]?.first { !$0.isMissing }
-        }
-
-        /// Whether only a fingerprint can tell if a labeled photo is still there, or back.
-        /// Without one of its own, nothing is known about it (decision 0017).
-        func needsFingerprint(_ listed: ListedFile) -> Bool {
-            guard let item = item(for: listed) else {
-                return presentItem(named: listed)?.contentFingerprint != nil
-            }
-            return isInDoubt(listed, as: item)
-        }
-
-        /// Whether a file with the size and time of `item`, to which it seems to belong, may
-        /// be another photo. If its fingerprint can't be read, nothing is decided: the file
-        /// is left out, and the next check tries again.
-        ///
-        /// Whether a present item has a twin is up to scheduled rescans, because they would
-        /// read all of these again each time (`findTwins`).
-        func isInDoubt(_ listed: ListedFile, as item: MediaItem?) -> Bool {
-            guard let item, listed.isFile(of: item) else {
-                return false
-            }
-            return KnownFile(item).needsProof(
-                ofFileModifiedAt: listed.modifiedAt, hasTwin: missingIDsWithTwins.contains(item.id)
+        /// What happens to one of `listedFiles`.
+        func decision(about file: ListedFile) -> FileDecision {
+            FileDecision(
+                about: file, among: itemsByPath[file.path.canonicalKey] ?? [], missingIDsWithTwins: missingIDsWithTwins
             )
         }
 
@@ -351,13 +281,37 @@ extension CatalogIndexer {
         }
     }
 
+    /// Saves the listed subfolders, except those for which `finder` returns nil. New ones are added,
+    /// known ones take over a new spelling, and missing ones come back. Second names that aren't
+    /// listed anymore are forgotten.
+    ///
+    /// `use` gets each folder right after it was saved, and what was known of it before.
+    /// Returns how many other folders lost their second name.
+    func saveSubfolders(
+        in comparison: Comparison, of folder: Folder, run: RunToken,
+        foundBy finder: (ListedEntry, _ known: Folder?) -> FolderFinder?,
+        use: (_ saved: Folder, _ known: Folder?) -> Void
+    ) throws -> Int {
+        for listed in comparison.listedFolders {
+            try Task.checkCancellation()
+            let known = comparison.subfolders[listed.path.canonicalKey]
+            if let finder = finder(listed, known) {
+                use(try currentWriter(for: run).upsertFolder(
+                    volumeID: folder.volumeID, parentID: folder.id, path: listed.path, otherName: listed.otherName,
+                    foundBy: finder
+                ), known)
+            }
+        }
+        return try forgetSecondNames(notIn: comparison, run: run)
+    }
+
     /// Forgets the second names of folders and files that the listing no longer
     /// shows at all. Those it still shows are saved with their current names.
     ///
     /// Missing folders are left out, because saving a folder's names also brings
     /// it back.
     /// Returns how many folders changed.
-    func forgetSecondNames(notIn comparison: Comparison, run: RunToken) throws -> Int {
+    private func forgetSecondNames(notIn comparison: Comparison, run: RunToken) throws -> Int {
         let pairedFolders = comparison.subfolders.filter { $0.value.otherName != nil && !$0.value.isMissing }
         let pairedItems = comparison.items.filter { $0.otherName != nil && !$0.isMissing }
         guard !pairedFolders.isEmpty || !pairedItems.isEmpty else {
@@ -401,5 +355,17 @@ extension CatalogIndexer {
             return nil
         }
         return try? RelativePath(parent.displayPath + "/" + component)
+    }
+}
+
+extension ListedFile {
+    /// Nil if the NAS didn't say how large the file is or when it was changed.
+    /// Then nobody can tell whether it is still the same one, so it counts as a
+    /// file that couldn't be read, and never as another one (decision 0017).
+    init?(_ entry: FileEntry, path: RelativePath, otherName: String?) {
+        guard let fileSize = entry.fileSize, fileSize >= 0, let modifiedAt = entry.modifiedAt else {
+            return nil
+        }
+        self.init(path: path, otherName: otherName, fileSize: fileSize, modifiedAt: modifiedAt)
     }
 }

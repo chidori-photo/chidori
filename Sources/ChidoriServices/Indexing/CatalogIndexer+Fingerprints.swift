@@ -156,7 +156,9 @@ extension CatalogIndexer {
         guard try store.itemIDsWithDueRead(among: [item.id]).contains(item.id) else {
             return
         }
-        try writerWithoutRun.upsertMediaItems([draft(for: listed, as: reading, owner: nil, in: folder)])
+        try writerWithoutRun.upsertMediaItems([
+            MediaItemDraft(listed, as: reading, owner: nil, in: folder, dateAdded: clock.nowMilliseconds())
+        ])
         var changes = FoundChanges()
         changes.itemFolderIDs = [folder.id]
         sendFoundPhotos.yield(changes)

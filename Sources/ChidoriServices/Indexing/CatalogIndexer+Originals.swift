@@ -166,10 +166,12 @@ extension CatalogIndexer {
         }
         let comparison = try compare([entry], with: folder)
         guard let listed = comparison.listedFiles.first,
-              let owner = comparison.item(for: listed, fingerprint: fingerprint), owner.id == item.id else {
+              let owner = comparison.decision(about: listed).outcome(of: reading)?.owner, owner.id == item.id else {
             return .inPlace
         }
-        try currentWriter(for: run).upsertMediaItems([try draft(for: listed, as: reading, owner: owner, in: folder)])
+        try currentWriter(for: run).upsertMediaItems([
+            MediaItemDraft(listed, as: reading, owner: owner, in: folder, dateAdded: clock.nowMilliseconds())
+        ])
         rescan.changes.itemFolderIDs.insert(folder.id)
         rescan.record(.returned(itemID: item.id), in: folder.id)
         return .inPlace

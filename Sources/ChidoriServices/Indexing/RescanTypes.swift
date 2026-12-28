@@ -64,6 +64,12 @@ public struct ScheduledRescan: Sendable {
         let pathKey: String
         let size: Int64
         let modifiedSecond: Int64
+
+        init(_ file: ListedFile) {
+            pathKey = file.path.canonicalKey
+            size = file.fileSize
+            modifiedSecond = KnownFile.second(of: file.modifiedAt)
+        }
     }
     private var failedFiles: Set<FailedFile> = []
     /// What the check knows about twins, or nil if it hasn't looked for any.
@@ -205,26 +211,35 @@ public struct ScheduledRescan: Sendable {
         hashAttempts += 1
     }
 
+    /// Whether to read a fingerprint. Counts the read if so.
+    mutating func allows(_ read: FileDecision.FingerprintRead) -> Bool {
+        switch read {
+        case .no:
+            return false
+        case .ifLimitAllows:
+            return takeHashAttempt()
+        case .required:
+            countRead()
+            return true
+        }
+    }
+
     /// Remembers that this file couldn't be hashed.
-    mutating func recordHashFailure(of path: RelativePath, size: Int64, modifiedAt: Int64) {
-        failedFiles.insert(Self.failedFile(path, size, modifiedAt))
+    mutating func recordHashFailure(of file: ListedFile) {
+        failedFiles.insert(FailedFile(file))
     }
 
     mutating func recordHashFailure(of item: MediaItem) {
-        recordHashFailure(of: item.path, size: item.fileSize, modifiedAt: item.modifiedAt)
+        recordHashFailure(of: ListedFile(of: item))
     }
 
     /// Whether hashing this file has failed. If it changed since, it is another one.
-    func hasFailed(_ path: RelativePath, size: Int64, modifiedAt: Int64) -> Bool {
-        failedFiles.contains(Self.failedFile(path, size, modifiedAt))
+    func hasFailed(_ file: ListedFile) -> Bool {
+        failedFiles.contains(FailedFile(file))
     }
 
     func hasFailed(_ item: MediaItem) -> Bool {
-        hasFailed(item.path, size: item.fileSize, modifiedAt: item.modifiedAt)
-    }
-
-    private static func failedFile(_ path: RelativePath, _ size: Int64, _ modifiedAt: Int64) -> FailedFile {
-        FailedFile(pathKey: path.canonicalKey, size: size, modifiedSecond: KnownFile.second(of: modifiedAt))
+        hasFailed(ListedFile(of: item))
     }
 
     /// Remembers that a twin was read again, or can't be read.
@@ -349,40 +364,6 @@ public struct RescanReport: Equatable, Sendable {
             || missingSubfolderCount > 0
             || isFolderMissing
     }
-
-    public init(
-        folderID: Int64,
-        addedItemCount: Int,
-        updatedItemCount: Int,
-        newlyMissingItemCount: Int,
-        adoptedRenameMoveCount: Int,
-        addedSubfolderCount: Int,
-        updatedSubfolderCount: Int,
-        missingSubfolderCount: Int
-    ) {
-        self.folderID = folderID
-        self.addedItemCount = addedItemCount
-        self.updatedItemCount = updatedItemCount
-        self.newlyMissingItemCount = newlyMissingItemCount
-        self.adoptedRenameMoveCount = adoptedRenameMoveCount
-        self.addedSubfolderCount = addedSubfolderCount
-        self.updatedSubfolderCount = updatedSubfolderCount
-        self.missingSubfolderCount = missingSubfolderCount
-        isFolderMissing = false
-    }
-
-    /// The report of a folder that is gone.
-    public init(missingFolderID: Int64) {
-        folderID = missingFolderID
-        addedItemCount = 0
-        updatedItemCount = 0
-        newlyMissingItemCount = 0
-        adoptedRenameMoveCount = 0
-        addedSubfolderCount = 0
-        updatedSubfolderCount = 0
-        missingSubfolderCount = 0
-        isFolderMissing = true
-    }
 }
 
 /// The folder that a check of the whole library begins with.
@@ -463,15 +444,13 @@ struct FolderCheckFindings: Sendable {
     var missingChosenFolders: [Folder] = []
     var areFoldersMissingWithPhotos = false
 
-    /// What it means to the user that a file is saved for `owner`, or for a new item if that is nil,
-    /// where the catalog had `present`.
-    static func found(at place: String, replacing present: MediaItem?, by owner: MediaItem?) -> [Found] {
+    /// What a file that is saved means to the user.
+    static func found(_ outcome: FileDecision.Outcome, at place: String) -> [Found] {
         var found: [Found] = []
-        // It goes missing with its label. Without one, it takes over the file.
-        if let present, present.id != owner?.id, present.isAnnotated {
-            found.append(.missing(itemID: present.id, place: place))
+        if let displaced = outcome.displaced {
+            found.append(.missing(itemID: displaced.id, place: place))
         }
-        if let owner {
+        if let owner = outcome.owner {
             found.append(owner.isMissing ? .returned(itemID: owner.id) : .changed(place: place))
         } else {
             found.append(.new(place: place))

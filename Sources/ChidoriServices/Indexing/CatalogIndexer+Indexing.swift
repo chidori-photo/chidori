@@ -9,30 +9,20 @@ extension CatalogIndexer {
         connection: RunConnection,
         run: RunToken
     ) async throws -> FolderIndexResult {
-        let volume = connection.volume
         let comparison = try compare(entries, with: folder)
         if !comparison.unreadableFiles.isEmpty {
             try await requireConnection(connection, after: folder)
         }
 
         var discoveredFolders: [Folder] = []
-        for listed in comparison.listedFolders {
-            try Task.checkCancellation()
+        _ = try saveSubfolders(in: comparison, of: folder, run: run) { _, known in
             // Newly discovered descendants are immediately part of this job's
             // scope and must start as indexing so completion can succeed. Only
             // an automatic job leaves out known folders that aren't chosen.
-            let known = comparison.subfolders[listed.path.canonicalKey]
-            let isInScope = !job.isAutomatic || known?.isChosen ?? true
-            let child = try currentWriter(for: run).upsertFolder(
-                volumeID: volume.id,
-                parentID: folder.id,
-                path: listed.path,
-                otherName: listed.otherName,
-                foundBy: isInScope ? .indexJob : .other
-            )
-            discoveredFolders.append(child)
+            !job.isAutomatic || known?.isChosen ?? true ? .indexJob : .other
+        } use: { subfolder, _ in
+            discoveredFolders.append(subfolder)
         }
-        _ = try forgetSecondNames(notIn: comparison, run: run)
 
         var files = comparison.listedFiles.makeIterator()
         var drafts: [MediaItemDraft] = []
@@ -42,24 +32,21 @@ extension CatalogIndexer {
         // which read was fastest.
         try await readFiles(atMost: { reader.maxReads }, connection: connection, run: run) { _ in
             files.next().map { listed in
-                FileToRead(
+                let decision = comparison.decision(about: listed)
+                return FileToRead(
                     listed: listed,
                     folder: folder,
                     readsMedia: true,
-                    readsFingerprint: comparison.needsFingerprint(listed),
-                    context: ()
+                    readsFingerprint: decision.needsFingerprint,
+                    context: decision
                 )
             }
         } use: { file, reading in
-            if reading.fingerprint == nil,
-               comparison.isInDoubt(file.listed, as: comparison.item(for: file.listed)) {
+            guard let outcome = file.context.outcome(of: reading) else {
                 return
             }
-            drafts.append(try draft(
-                for: file.listed,
-                as: reading,
-                owner: comparison.item(for: file.listed, fingerprint: reading.fingerprint),
-                in: folder
+            drafts.append(try MediaItemDraft(
+                file.listed, as: reading, owner: outcome.owner, in: folder, dateAdded: clock.nowMilliseconds()
             ))
             if drafts.count >= batchSize {
                 try currentWriter(for: run).upsertMediaItems(drafts)

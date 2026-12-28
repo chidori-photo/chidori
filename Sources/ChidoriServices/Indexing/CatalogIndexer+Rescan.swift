@@ -46,7 +46,7 @@ extension CatalogIndexer {
         // fingerprints that are missing in the folder.
         var rescan = ScheduledRescan(hashingLimit: .max)
         let connection: RunConnection
-        let result: FolderRescan
+        var result: FolderRescan
         do {
             connection = try await connectToRoot()
             if policy == .scheduled {
@@ -60,13 +60,13 @@ extension CatalogIndexer {
                 rescan: &rescan
             )
             try checkCanContinue(run)
-            if policy == .scheduled, !result.report.isFolderMissing {
+            if policy == .scheduled, !result.isMissing {
                 _ = try await fingerprint(
                     store.itemIDsWithoutFingerprint(inFolders: [folder.id]),
                     in: [folder.id], connection: connection, run: run, rescan: &rescan
                 )
             }
-            if policy == .scheduled || folder.indexState == .stale, !result.report.isFolderMissing {
+            if policy == .scheduled || folder.indexState == .stale, !result.isMissing {
                 _ = try currentWriter(for: run).recordFolderCheck(
                     folderID: folder.id,
                     // Opening a folder doesn't count as a complete check.
@@ -94,40 +94,13 @@ extension CatalogIndexer {
             run: run,
             rescan: &rescan
         )
-        var report = result.report
         if policy == .scheduled {
-            let summary = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
-            report = adjustedReport(result, for: folder.id, to: summary)
+            result.leaveOut(try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan))
         }
-        report.becameIndexed = folder.indexState == .stale && !report.isFolderMissing
+        var report = result.report
+        report.becameIndexed = folder.indexState == .stale && !result.isMissing
         try requireFFprobe(for: rescan)
         return report
-    }
-
-    /// Adjusts a folder rescan report for identities that whole-library
-    /// matching adopted during the same scheduled rescan.
-    private func adjustedReport(
-        _ result: FolderRescan,
-        for folderID: Int64,
-        to summary: MoveMatchSummary
-    ) -> RescanReport {
-        let report = result.report
-        guard !report.isFolderMissing else {
-            return report
-        }
-        let adoptedKeys = summary.destinationFolderByProvisionalKey.filter { $0.value == folderID }.keys
-        let movedIDs = summary.originalFolderByItemID.filter { $0.value == folderID }.keys
-        return RescanReport(
-            folderID: report.folderID,
-            addedItemCount: report.addedItemCount - result.addedKeys.intersection(adoptedKeys).count,
-            updatedItemCount: report.updatedItemCount - result.updatedKeys.intersection(adoptedKeys).count,
-            newlyMissingItemCount: report.newlyMissingItemCount
-                - result.newlyMissingIDs.intersection(movedIDs).count,
-            adoptedRenameMoveCount: adoptedKeys.count,
-            addedSubfolderCount: report.addedSubfolderCount,
-            updatedSubfolderCount: report.updatedSubfolderCount,
-            missingSubfolderCount: report.missingSubfolderCount
-        )
     }
 
     /// Rescans the library: looks for the missing folders on the NAS again, and
@@ -428,70 +401,70 @@ extension CatalogIndexer {
             guard let folder = try store.folder(id: next.id), !folder.isMissing else {
                 continue
             }
-            guard let lastCheckedAt = folder.lastCheckedAt, !waiting.contains(folder.id) else {
+            let returned: [Folder]
+            if let lastCheckedAt = folder.lastCheckedAt, !waiting.contains(folder.id) {
+                returned = try await bringUpToDate(
+                    folder, lastCheckedAt: lastCheckedAt, connection: connection, policy: policy, run: run,
+                    rescan: &rescan
+                )
+            } else {
                 // Only an index job may index it, but folders inside it may have
                 // been indexed.
                 let missing = try store.childFolders(parentID: folder.id).filter(\.isMissing)
-                let returned = try await findAgain(
-                    missing, connection: connection, run: run, rescan: &rescan
-                )
-                let new = returned.filter { queuedIDs.insert($0.id).inserted }
-                if !new.isEmpty {
-                    worklist += new
-                    if oldestFirst {
-                        Self.sortOldestCheckLast(&worklist, ranks: rescan.ranks)
-                    }
-                    waiting = try store.foldersWaitingForActiveJob()
-                }
-                continue
+                returned = try await findAgain(missing, connection: connection, run: run, rescan: &rescan)
             }
-            do {
-                let result = try await rescanFolderContents(
-                    folder: folder,
-                    connection: connection,
-                    policy: policy,
-                    run: run,
-                    rescan: &rescan
+            let new = returned.filter { queuedIDs.insert($0.id).inserted }
+            if !new.isEmpty {
+                worklist += new
+                if oldestFirst {
+                    Self.sortOldestCheckLast(&worklist, ranks: rescan.ranks)
+                }
+                waiting = try store.foldersWaitingForActiveJob()
+            }
+        }
+    }
+
+    /// Rescans one of these folders, and returns those inside it that came back.
+    private func bringUpToDate(
+        _ folder: Folder, lastCheckedAt: Int64, connection: RunConnection, policy: RescanPolicy, run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws -> [Folder] {
+        do {
+            let result = try await rescanFolderContents(
+                folder: folder, connection: connection, policy: policy, run: run, rescan: &rescan
+            )
+            try checkCanContinue(run)
+            if !result.isMissing {
+                _ = try currentWriter(for: run).recordFolderCheck(
+                    folderID: folder.id,
+                    // Opening a folder doesn't count as a complete check. Nor does it if twins
+                    // are left, so the next check begins with them, also after quitting.
+                    checkedAt: policy == .scheduled && !result.hasUnreadTwins
+                        ? clock.nowMilliseconds() : lastCheckedAt
                 )
-                try checkCanContinue(run)
-                if !result.report.isFolderMissing {
-                    _ = try currentWriter(for: run).recordFolderCheck(
-                        folderID: folder.id,
-                        // Opening a folder doesn't count as a complete check. Nor does it if twins
-                        // are left, so the next check begins with them, also after quitting.
-                        checkedAt: policy == .scheduled && !result.hasUnreadTwins
-                            ? clock.nowMilliseconds() : lastCheckedAt
-                    )
-                }
-                rescan.checkedFolderIDs.insert(folder.id)
-                if result.report.itemsChanged {
-                    rescan.changes.itemFolderIDs.insert(folder.id)
-                }
-                if folder.indexState != .indexed {
-                    rescan.changes.hasFolderChanges = true
-                }
-                let new = result.returnedFolders.filter { queuedIDs.insert($0.id).inserted }
-                if !new.isEmpty {
-                    worklist += new
-                    if oldestFirst {
-                        Self.sortOldestCheckLast(&worklist, ranks: rescan.ranks)
-                    }
-                    waiting = try store.foldersWaitingForActiveJob()
-                }
-            } catch {
-                // Without a report, some of its changes may still be saved.
+            }
+            rescan.checkedFolderIDs.insert(folder.id)
+            if result.report.itemsChanged {
                 rescan.changes.itemFolderIDs.insert(folder.id)
-                guard FolderFailure(indexingError: error) != nil else {
-                    // An outage, for example, which says nothing about the folder.
-                    throw error
-                }
-                if folder.indexState == .indexed {
-                    _ = try? currentWriter(for: run).markFolderStale(folderID: folder.id)
-                    rescan.changes.hasFolderChanges = true
-                }
-                rescan.checkedFolderIDs.insert(folder.id)
-                rescan.record(.unreadableFolder(folder.id), in: folder.id)
             }
+            if folder.indexState != .indexed {
+                rescan.changes.hasFolderChanges = true
+            }
+            return result.returnedFolders
+        } catch {
+            // Without a report, some of its changes may still be saved.
+            rescan.changes.itemFolderIDs.insert(folder.id)
+            guard FolderFailure(indexingError: error) != nil else {
+                // An outage, for example, which says nothing about the folder.
+                throw error
+            }
+            if folder.indexState == .indexed {
+                _ = try? currentWriter(for: run).markFolderStale(folderID: folder.id)
+                rescan.changes.hasFolderChanges = true
+            }
+            rescan.checkedFolderIDs.insert(folder.id)
+            rescan.record(.unreadableFolder(folder.id), in: folder.id)
+            return []
         }
     }
 
@@ -512,41 +485,78 @@ extension CatalogIndexer {
         }
     }
 
+    /// What a rescan of one folder found.
     private struct FolderRescan {
-        let report: RescanReport
+        let folderID: Int64
+        /// Whether the folder itself is gone. Then nothing else was found.
+        var isMissing = false
         /// Subfolders that were missing and are listed again.
         var returnedFolders: [Folder] = []
-        /// Paths of the items that this scan created or changed, for adjusting the
-        /// report when whole-library matching replaces them right away.
+        var addedSubfolderCount = 0
+        var updatedSubfolderCount = 0
+        var missingSubfolderCount = 0
+        /// Paths of the items that this scan created or changed.
         var addedKeys: Set<String> = []
         var updatedKeys: Set<String> = []
         /// Items that became missing in this scan.
         var newlyMissingIDs: Set<Int64> = []
+        /// How many missing photos matching recognized in this folder.
+        var adoptedCount = 0
         /// Whether a twin is left that has to be read again, for example because of the hashing limit.
         var hasUnreadTwins = false
-    }
 
-    /// What is known about a listed file before it is read.
-    private struct BeforeReading: Sendable {
-        /// The item it seems to belong to.
-        let known: MediaItem?
-        let isUnchanged: Bool
-        let isInDoubt: Bool
-        /// The item's ID if it is a twin that has to be read again.
-        let twinID: Int64?
+        var report: RescanReport {
+            RescanReport(
+                folderID: folderID,
+                addedItemCount: addedKeys.count,
+                updatedItemCount: updatedKeys.count,
+                newlyMissingItemCount: newlyMissingIDs.count,
+                adoptedRenameMoveCount: adoptedCount,
+                addedSubfolderCount: addedSubfolderCount,
+                updatedSubfolderCount: updatedSubfolderCount,
+                missingSubfolderCount: missingSubfolderCount,
+                isFolderMissing: isMissing
+            )
+        }
+
+        mutating func add(_ outcome: FileDecision.Outcome, at key: String) {
+            if let displaced = outcome.displaced {
+                newlyMissingIDs.insert(displaced.id)
+            }
+            if outcome.owner == nil {
+                addedKeys.insert(key)
+            } else if outcome.isUpdated {
+                updatedKeys.insert(key)
+            }
+        }
+
+        /// Leaves out the items whose photos whole-library matching recognized right after the scan.
+        mutating func leaveOut(_ matches: MoveMatchSummary) {
+            // Matching can find the folder again. The report still says that it was gone.
+            guard !isMissing else { return }
+            let adoptedKeys = matches.destinationFolderByProvisionalKey.filter { $0.value == folderID }.keys
+            addedKeys.subtract(adoptedKeys)
+            updatedKeys.subtract(adoptedKeys)
+            newlyMissingIDs.subtract(matches.originalFolderByItemID.filter { $0.value == folderID }.keys)
+            adoptedCount = adoptedKeys.count
+        }
     }
 
     /// What a rescan has read in a folder and hasn't saved yet.
     private struct UnsavedFiles {
-        var drafts: [MediaItemDraft] = []
-        /// The sizes of those among `drafts` whose files are new or changed, if the user opened
-        /// the folder or chose it to be checked.
+        /// The sizes of new and changed files.
         var newSizes: Set<Int64> = []
+        var drafts: [MediaItemDraft] = []
         /// What `drafts` mean to the user, for a check of chosen folders.
         var found: [FolderCheckFindings.Found] = []
         /// Twins that are done once `drafts` are saved. If the check ends before that, the next
         /// part has to read them again.
         var readTwinIDs: [Int64] = []
+
+        mutating func note(_ outcome: FileDecision.Outcome, of file: ListedFile) {
+            if outcome.isNewFile { newSizes.insert(file.fileSize) }
+            if outcome.isUpdated { found += FolderCheckFindings.found(outcome, at: file.path.canonicalKey) }
+        }
     }
 
     /// How whole-library matching changed identities, for rescan reports.
@@ -564,11 +574,10 @@ extension CatalogIndexer {
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws -> FolderRescan {
-        let volume = connection.volume
-        let mountPath = connection.mount.path
+        var result = FolderRescan(folderID: folder.id)
         let listed: [FileEntry]
         do {
-            listed = try await listEntries(of: folder, mountPath: mountPath)
+            listed = try await listEntries(of: folder, mountPath: connection.mount.path)
         } catch where FolderFailure(indexingError: error) != nil {
             guard try await isGone(
                 folder,
@@ -581,7 +590,8 @@ extension CatalogIndexer {
             _ = try currentWriter(for: run).markFolderMissing(folderID: folder.id)
             rescan.changes.hasFolderChanges = true
             rescan.record(.missingFolder(folder.id), in: folder.id)
-            return FolderRescan(report: RescanReport(missingFolderID: folder.id))
+            result.isMissing = true
+            return result
         }
         try Task.checkCancellation()
         let comparison = try compare(listed, with: folder)
@@ -589,44 +599,28 @@ extension CatalogIndexer {
             try await requireConnection(connection, after: folder)
         }
 
-        // Register newly discovered direct child folders as notIndexed so they
+        // New direct child folders are registered as notIndexed so they
         // stay honestly unindexed until a job covers them: the user's, or an
-        // automatic one if this folder is chosen.
-        // Known ones keep their state and take over a new spelling. Missing ones
-        // come back.
-        var returnedFolders: [Folder] = []
-        var addedSubfolders = 0
-        var updatedSubfolders = 0
-        for entry in comparison.listedFolders {
-            try Task.checkCancellation()
-            let existing = comparison.subfolders[entry.path.canonicalKey]
-            if let existing, !existing.isMissing,
-               existing.isListed(as: entry.path, otherName: entry.otherName) {
-                continue
-            }
-            let subfolder = try currentWriter(for: run).upsertFolder(
-                volumeID: volume.id,
-                parentID: folder.id,
-                path: entry.path,
-                otherName: entry.otherName,
-                foundBy: .other
-            )
+        // automatic one if this folder is chosen. Known ones keep their state.
+        let forgottenNames = try saveSubfolders(in: comparison, of: folder, run: run) { listed, known in
+            known?.isMissing == false && known?.isListed(as: listed.path, otherName: listed.otherName) == true
+                ? nil : .other
+        } use: { subfolder, known in
             rescan.changes.hasFolderChanges = true
-            if existing == nil {
-                addedSubfolders += 1
+            if known == nil {
+                result.addedSubfolderCount += 1
                 rescan.record(.newFolder(subfolder.id), in: folder.id)
             } else {
-                updatedSubfolders += 1
+                result.updatedSubfolderCount += 1
             }
-            if existing?.isMissing == true {
-                returnedFolders.append(subfolder)
+            if known?.isMissing == true {
+                result.returnedFolders.append(subfolder)
                 rescan.record(.returnedFolder(subfolder.id), in: folder.id)
             }
         }
-        let forgottenNames = try forgetSecondNames(notIn: comparison, run: run)
         if forgottenNames > 0 {
             rescan.changes.hasFolderChanges = true
-            updatedSubfolders += forgottenNames
+            result.updatedSubfolderCount += forgottenNames
         }
 
         let gone = try await confirm(
@@ -640,180 +634,124 @@ extension CatalogIndexer {
             rescan.changes.hasFolderChanges = true
             rescan.record(.missingFolder(subfolder.id), in: folder.id)
         }
+        result.missingSubfolderCount = gone.folders.count
+        result.newlyMissingIDs = Set(gone.items.map(\.id))
 
-        // If a lookup couldn't be trusted, a new file may be a renamed one whose
-        // item still counts as present. Hashing waits for the next rescan then,
-        // so that the new item stays provisional and can still be matched.
-        let isHashing = policy == .scheduled && !gone.isUndecided
         // Move matching is not done inside one folder. The caller runs it for
         // the whole library at the start and end of a scheduled pass, or
         // around a single-folder scheduled rescan.
-        var addedKeys: Set<String> = []
-        var newlyMissingIDs = Set(gone.items.map(\.id))
-        var updatedKeys: Set<String> = []
-        var unsaved = UnsavedFiles()
-        unsaved.drafts.reserveCapacity(min(batchSize, 1024))
-        // `unsaved` is a parameter, because the compiler can't follow a variable that two closures share.
-        func saveDrafts(_ unsaved: inout UnsavedFiles) throws {
-            let batch = unsaved.drafts
-            let found = unsaved.found
-            let twinIDs = unsaved.readTwinIDs
-            unsaved.drafts.removeAll(keepingCapacity: true)
-            unsaved.found = []
-            unsaved.readTwinIDs = []
-            if !batch.isEmpty {
-                try currentWriter(for: run).upsertMediaItems(batch)
-            }
-            if policy == .folderOpen {
-                openedFileSizes.formUnion(unsaved.newSizes)
-            } else {
-                rescan.newFileSizes.formUnion(unsaved.newSizes)
-            }
-            for one in found { rescan.record(one, in: folder.id) }
-            twinIDs.forEach { rescan.recordRead(ofTwin: $0) }
-        }
-        do {
-            var files = comparison.listedFiles.makeIterator()
-            try await readFiles(
-                atMost: { reader.maxReadsOfACheck }, connection: connection, run: run
-            ) { unusedCount -> FileToRead<BeforeReading>? in
-                guard rescan.isLimitDecided(before: unusedCount), let disk = files.next() else { return nil }
-                let known = comparison.item(for: disk)
-                let isUnchanged = known.map { !$0.isMissing && disk.isFile(of: $0) } ?? false
-                // A photo or video stored as unsupported may only have failed to
-                // read once, for example during a NAS stall. Temporary failures
-                // look the same as damaged files, so each scheduled rescan
-                // tries all of them once more. Files of other types aren't read. One whose
-                // ending counts as a photo only since a newer version is found here too.
-                let failedBefore = policy == .scheduled && known?.kind == .unsupported
-                let isInDoubt = comparison.isInDoubt(disk, as: known)
-                let hasFailed = rescan.hasFailed(disk.path, size: disk.fileSize, modifiedAt: disk.modifiedAt)
-                // A twin is read once, although nothing seems to have changed.
-                let twinID = isHashing && isUnchanged
-                    ? known.map(\.id).flatMap { rescan.twins?.toRead.contains($0) == true ? $0 : nil }
-                    : nil
-                let readsFingerprint: Bool
-                if comparison.needsFingerprint(disk) {
-                    // It may not be the labeled photo anymore. That can't wait, and it is rare.
-                    readsFingerprint = !hasFailed
-                    if readsFingerprint { rescan.countRead() }
-                } else if twinID != nil {
-                    readsFingerprint = rescan.takeHashAttempt()
-                } else {
-                    // Of the files that didn't change, only labeled photos. The others are read
-                    // afterwards (`fingerprintWhatIsLeft`), so that they don't hold up the check.
-                    let isUrgent = !isUnchanged || known?.isAnnotated == true
-                    let lacksFingerprint = known?.contentFingerprint == nil || !(known.map(disk.isFile) ?? false)
-                    readsFingerprint = isHashing && isUrgent && lacksFingerprint && !hasFailed
-                        && rescan.takeHashAttempt()
-                }
-                return FileToRead(
-                    listed: disk,
-                    folder: folder,
-                    readsMedia: !isUnchanged || failedBefore,
-                    readsFingerprint: readsFingerprint,
-                    ffprobe: rescan.ffprobe,
-                    context: BeforeReading(
-                        known: known, isUnchanged: isUnchanged, isInDoubt: isInDoubt, twinID: twinID
-                    )
-                )
-            } use: { file, firstReading in
-                let (disk, readsFingerprint) = (file.listed, file.readsFingerprint)
-                let (known, isUnchanged) = (file.context.known, file.context.isUnchanged)
-                let key = disk.path.canonicalKey
-                var reading = firstReading
-                if reading.lacksFFprobe { rescan.lacksFFprobe = true }
-                if readsFingerprint, reading.fingerprint == nil {
-                    rescan.recordHashFailure(of: disk.path, size: disk.fileSize, modifiedAt: disk.modifiedAt)
-                }
-                if isUnchanged, reading.media == nil, let known,
-                   KnownFile(known).isOtherPhoto(than: reading.fingerprint) {
-                    // Its item needs its details. They have to be of the same file, so the
-                    // fingerprint is read once more after them.
-                    rescan.countRead()
-                    await forgetPictures(known)
-                    reading = try await read(
-                        disk, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
-                        rescan: &rescan
-                    )
-                }
-                let doneTwinID: Int64? = if let twinID = file.context.twinID {
-                    readsFingerprint ? twinID : nil
-                } else if isHashing, let present = comparison.presentItem(named: disk), !disk.isFile(of: present) {
-                    // Another file is there, which is read because it is new.
-                    present.id
-                } else {
-                    nil
-                }
-                if reading.fingerprint == nil, file.context.isInDoubt {
-                    if let doneTwinID { unsaved.readTwinIDs.append(doneTwinID) }
-                    return
-                }
-                let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
-                if owner?.isMissing == true {
-                    // It may be a twin in the place of a missing photo, whose twins were looked for
-                    // before this one was back. So matching reads them once more.
-                    rescan.twins?.followedIDs = []
-                }
-                let present = comparison.presentItem(named: disk)
-                if let present, present.id != owner?.id, present.isAnnotated {
-                    newlyMissingIDs.insert(present.id)
-                }
-                let isUpdated = !isUnchanged || reading.media.map { $0.kind != .unsupported } ?? false
-                    || !(owner?.isListed(as: disk.path, otherName: disk.otherName) ?? false)
-                // Reading a twin or a photo in doubt often only confirms what is known.
-                let hasNewDetails = reading.fingerprint != nil
-                    && (owner?.contentFingerprint != reading.fingerprint || owner?.modifiedAt != disk.modifiedAt)
-                if isUpdated || hasNewDetails {
-                    unsaved.drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
-                    if policy == .folderOpen || rescan.folderIDs != nil, !(owner.map(disk.isFile) ?? false) {
-                        unsaved.newSizes.insert(disk.fileSize)
-                    }
-                    if isUpdated {
-                        unsaved.found += FolderCheckFindings.found(at: key, replacing: present, by: owner)
-                    }
-                }
-                if let doneTwinID { unsaved.readTwinIDs.append(doneTwinID) }
-                if owner == nil {
-                    addedKeys.insert(key)
-                } else if isUpdated {
-                    updatedKeys.insert(key)
-                }
-                if unsaved.drafts.count >= batchSize {
-                    try saveDrafts(&unsaved)
-                }
-            }
-            try saveDrafts(&unsaved)
-        } catch {
-            // What was already read is kept, while the run still owns the catalog.
-            try? saveDrafts(&unsaved)
-            throw error
-        }
+        try await rescanFiles(
+            of: comparison,
+            in: folder,
+            connection: connection,
+            policy: policy,
+            // If a lookup couldn't be trusted, a new file may be a renamed one whose
+            // item still counts as present. Hashing waits for the next rescan then,
+            // so that the new item stays provisional and can still be matched.
+            isHashing: policy == .scheduled && !gone.isUndecided,
+            run: run,
+            rescan: &rescan,
+            result: &result
+        )
         // Absent items are marked missing in one transaction.
         try currentWriter(for: run).markMediaItemsMissing(ids: gone.items.map(\.id).sorted())
         for item in gone.items {
             rescan.record(.missing(itemID: item.id, place: item.path.canonicalKey), in: folder.id)
         }
-        let report = RescanReport(
-            folderID: folder.id,
-            addedItemCount: addedKeys.count,
-            updatedItemCount: updatedKeys.count,
-            newlyMissingItemCount: newlyMissingIDs.count,
-            adoptedRenameMoveCount: 0,
-            addedSubfolderCount: addedSubfolders,
-            updatedSubfolderCount: updatedSubfolders,
-            missingSubfolderCount: gone.folders.count
-        )
-        return FolderRescan(
-            report: report,
-            returnedFolders: returnedFolders,
-            addedKeys: addedKeys,
-            updatedKeys: updatedKeys,
-            newlyMissingIDs: newlyMissingIDs,
-            hasUnreadTwins: comparison.items.contains {
-                !$0.isMissing && !newlyMissingIDs.contains($0.id) && rescan.twins?.toRead.contains($0.id) == true
+        result.hasUnreadTwins = comparison.items.contains {
+            !$0.isMissing && !result.newlyMissingIDs.contains($0.id) && rescan.twins?.toRead.contains($0.id) == true
+        }
+        return result
+    }
+
+    /// Reads the listed files as far as `FileDecision` says, and saves what comes of them.
+    private func rescanFiles(
+        of comparison: Comparison, in folder: Folder, connection: RunConnection, policy: RescanPolicy,
+        isHashing: Bool, run: RunToken, rescan: inout ScheduledRescan, result: inout FolderRescan
+    ) async throws {
+        var unsaved = UnsavedFiles()
+        do {
+            var files = comparison.listedFiles.makeIterator()
+            try await readFiles(
+                atMost: { reader.maxReadsOfACheck }, connection: connection, run: run
+            ) { unusedCount -> FileToRead<FileDecision>? in
+                guard rescan.isLimitDecided(before: unusedCount), let file = files.next() else { return nil }
+                let decision = comparison.decision(about: file)
+                let fingerprintRead = decision.fingerprintRead(
+                    isHashing: isHashing, twinIDsToRead: rescan.twins?.toRead ?? [], hasFailed: rescan.hasFailed(file)
+                )
+                return FileToRead(
+                    listed: file,
+                    folder: folder,
+                    readsMedia: decision.readsMedia(isScheduled: policy == .scheduled),
+                    readsFingerprint: rescan.allows(fingerprintRead),
+                    ffprobe: rescan.ffprobe,
+                    context: decision
+                )
+            } use: { read, firstReading in
+                let (file, decision) = (read.listed, read.context)
+                var reading = firstReading
+                if reading.lacksFFprobe { rescan.lacksFFprobe = true }
+                if read.readsFingerprint, reading.fingerprint == nil {
+                    rescan.recordHashFailure(of: file)
+                }
+                if let replaced = decision.itemReplacedUnnoticed(by: reading) {
+                    // The details have to be of the same file, so the fingerprint is read once more
+                    // after them.
+                    rescan.countRead()
+                    await forgetPictures(replaced)
+                    reading = try await self.read(
+                        file, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
+                        rescan: &rescan
+                    )
+                }
+                if let outcome = decision.outcome(of: reading) {
+                    if outcome.owner?.isMissing == true {
+                        // It may be a twin in the place of a missing photo, whose twins were looked for
+                        // before this one was back. So matching reads them once more.
+                        rescan.twins?.followedIDs = []
+                    }
+                    if outcome.isSaved {
+                        unsaved.drafts.append(try MediaItemDraft(
+                            file, as: reading, owner: outcome.owner, in: folder, dateAdded: clock.nowMilliseconds()
+                        ))
+                    }
+                    unsaved.note(outcome, of: file)
+                    result.add(outcome, at: file.path.canonicalKey)
+                }
+                if isHashing, let id = decision.doneTwinID(readsFingerprint: read.readsFingerprint) {
+                    unsaved.readTwinIDs.append(id)
+                }
+                if unsaved.drafts.count >= batchSize {
+                    try save(&unsaved, in: folder, policy: policy, run: run, rescan: &rescan)
+                }
             }
-        )
+            try save(&unsaved, in: folder, policy: policy, run: run, rescan: &rescan)
+        } catch {
+            // What was already read is kept, while the run still owns the catalog.
+            try? save(&unsaved, in: folder, policy: policy, run: run, rescan: &rescan)
+            throw error
+        }
+    }
+
+    /// Saves what was read, and then notes what that means for the check. If it can't be saved, it
+    /// isn't tried again, except that the sizes are kept.
+    private func save(
+        _ unsaved: inout UnsavedFiles, in folder: Folder, policy: RescanPolicy, run: RunToken,
+        rescan: inout ScheduledRescan
+    ) throws {
+        let files = unsaved
+        unsaved = UnsavedFiles(newSizes: files.newSizes)
+        if !files.drafts.isEmpty {
+            try currentWriter(for: run).upsertMediaItems(files.drafts)
+        }
+        if policy == .folderOpen {
+            openedFileSizes.formUnion(files.newSizes)
+        } else if rescan.folderIDs != nil {
+            rescan.newFileSizes.formUnion(files.newSizes)
+        }
+        for one in files.found { rescan.record(one, in: folder.id) }
+        for id in files.readTwinIDs { rescan.recordRead(ofTwin: id) }
     }
 }
 

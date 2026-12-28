@@ -83,6 +83,36 @@ public struct MediaItemDraft: Hashable, Sendable {
         )
     }
 
+    /// Describes a listed file. `owner` is the item it belongs to, or nil if it needs a new one.
+    ///
+    /// Every new item is provisional until matching has compared it, and so is one
+    /// that takes over another file. One that keeps its photo keeps its mark.
+    public init(
+        _ file: ListedFile, as reading: FileReading, owner: MediaItem?, in folder: Folder, dateAdded: Int64
+    ) throws {
+        let isUnchanged = owner.map(file.isFile) ?? false
+        let isAnnotated = owner?.isAnnotated == true
+        // An item with a label or keywords takes over a time that differs by less than a second once
+        // its fingerprint was read. Otherwise it would be in doubt again at each check.
+        let keepsTime = isUnchanged && !(isAnnotated && reading.fingerprint != nil)
+        // What is known about the same file is still true. For a changed one it isn't, and
+        // the video would count as read.
+        let media = (reading.lacksFFprobe && isUnchanged ? nil : reading.media) ?? owner?.metadata ?? .unsupported
+        try self.init(
+            volumeID: folder.volumeID,
+            folderID: folder.id,
+            kind: media.kind,
+            path: file.path,
+            metadata: media,
+            fileSize: file.fileSize,
+            modifiedAt: keepsTime ? owner?.modifiedAt ?? file.modifiedAt : file.modifiedAt,
+            dateAdded: dateAdded,
+            contentFingerprint: reading.fingerprint,
+            isProvisional: isUnchanged || isAnnotated ? owner?.isProvisional ?? true : true,
+            otherName: file.otherName
+        )
+    }
+
     /// Like `MediaItem.captureDate`.
     public var captureDate: Int64? {
         metadata.captureDate
