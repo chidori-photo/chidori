@@ -279,9 +279,6 @@ extension AppModel {
         }
         var left: Set<Int64> = []
         for then in noted where seenPhotos.itemWithOtherFile(then.id) == then {
-            if let now = contents.loadedItems[then.id], seenPhotos.sawNewerFile(than: now) {
-                continue
-            }
             let isSelected = read.inPlace[then.id].map { selectWhatISee($0, insteadOf: then) }
             if isSelected != true {
                 left.insert(then.id)
