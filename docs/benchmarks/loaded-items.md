@@ -16,6 +16,17 @@ Measured on 2026-12-22 with `just bench-loaded-items` for [#137](https://github.
 - **What is left:** after a refresh, AppKit reloads the grid and lays it out again. These times include decoding thumbnails on the main thread, which it no longer does ([below](#new-thumbnails)).
 - **Not measured:** a real display, trackpad scrolling, and thumbnails from the NAS.
 
+## Scrolling a screen at a time
+
+Measured on 2026-12-28 for the first step of [#790](https://github.com/chidori-photo/chidori/issues/790), which moved the code about scrolling into `PlaceKeeper`: release build, 3,500,000 synthetic photos, 500 screens per run, 5 runs of each build in turns, with nothing else building, and with a temporary switch in the benchmark that leaves out all other steps. The times are main-thread CPU per screen, in ms. The median is that of the runs, each of which is the mean of the medians of its five parts.
+
+| Build | Median | Lowest and highest run |
+|---|---:|---:|
+| Before, `cbfb7799` | 33.0 | 32.8 to 33.6 |
+| After, `e973721d` | 32.9 | 32.7 to 33.2 |
+
+- **As fast as before.** Single runs of the whole benchmark differed by up to a quarter, also in steps that the change doesn't touch. So compare builds only in turns.
+
 ## Random order
 
 Measured on 2026-12-22 with `CHIDORI_RANDOM_ORDER_ONLY=1 CHIDORI_LOADED_ITEMS_COUNTS=1000000 just bench-loaded-items`: release build, 1,000,000 synthetic photos in 1,000 folders, the last photo selected, 5 runs each. The Mac was busy with other work. The times are the longest that the main thread was busy at once, as median / longest in ms of CPU.

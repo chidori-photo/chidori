@@ -49,7 +49,7 @@ extension WindowTests {
         await app.settle()
         let area = try #require(try app.grid().enclosingScrollView)
         let cell = try #require(app.grid().layoutAttributesForItem(at: IndexPath(item: index, section: 0))).frame
-        #expect(abs(cell.midY - ThumbnailGridView.Coordinator.uncoveredRect(of: area).midY) < 1)
+        #expect(abs(cell.midY - PlaceKeeper.uncoveredRect(of: area).midY) < 1)
     }
 
     /// The photo that was at the top when I last scrolled stays, not my active one.

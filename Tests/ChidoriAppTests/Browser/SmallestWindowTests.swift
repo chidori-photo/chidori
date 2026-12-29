@@ -80,7 +80,7 @@ extension WindowTests {
             // Also not under the edge of the toolbar, which is a little higher than
             // its glass.
             let grid = try app.grid()
-            let uncovered = ThumbnailGridView.Coordinator.uncoveredRect(of: try #require(grid.enclosingScrollView))
+            let uncovered = PlaceKeeper.uncoveredRect(of: try #require(grid.enclosingScrollView))
             #expect(uncovered.maxY >= grid.convert(cell, from: nil).maxY, "\(width) wide, \(sidebar) sidebar")
             // The messages still have room for more than one of them.
             #expect(try #require(app.messageArea).frame.height > 100)

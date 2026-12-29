@@ -29,7 +29,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
         offsetX: 10,
         offsetY: 25
     )
-    let origin = ThumbnailGridView.Coordinator.clampedScrollOrigin(
+    let origin = PlaceKeeper.clampedScrollOrigin(
         anchor: anchor,
         itemFrame: CGRect(x: 40, y: 200, width: 100, height: 100),
         clipSize: CGSize(width: 300, height: 200),
@@ -37,7 +37,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     )
     #expect(origin == CGPoint(x: 30, y: 175))
 
-    let low = ThumbnailGridView.Coordinator.clampedScrollOrigin(
+    let low = PlaceKeeper.clampedScrollOrigin(
         anchor: anchor,
         itemFrame: CGRect(x: 0, y: 0, width: 100, height: 100),
         clipSize: CGSize(width: 300, height: 200),
@@ -45,7 +45,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     )
     #expect(low == CGPoint(x: 0, y: 0))
 
-    let high = ThumbnailGridView.Coordinator.clampedScrollOrigin(
+    let high = PlaceKeeper.clampedScrollOrigin(
         anchor: anchor,
         itemFrame: CGRect(x: 950, y: 1_150, width: 100, height: 100),
         clipSize: CGSize(width: 300, height: 200),
@@ -75,7 +75,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     collectionView.delegate = coordinator
     scrollView.documentView = collectionView
     coordinator.collectionView = collectionView
-    coordinator.observeScroll(in: scrollView)
+    coordinator.place.observeScroll(in: scrollView)
 
     let anchor = BrowserScrollAnchor(
         itemID: items[10].id,
@@ -146,7 +146,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     let scrollView = try #require(find(host))
     let collectionView = try #require(scrollView.documentView as? NSCollectionView)
     let cell = try #require(collectionView.layoutAttributesForItem(at: IndexPath(item: 30, section: 0)))
-    #expect(cell.frame.minY - ThumbnailGridView.Coordinator.uncoveredRect(of: scrollView).minY == 10)
+    #expect(cell.frame.minY - PlaceKeeper.uncoveredRect(of: scrollView).minY == 10)
 }
 
 /// The same if AppKit has given the grid its size already, but hasn't laid it out yet.
@@ -175,7 +175,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     defer { window.close() }
     window.contentView?.addSubview(scrollView)
     coordinator.collectionView = collectionView
-    coordinator.observeScroll(in: scrollView)
+    coordinator.place.observeScroll(in: scrollView)
     let anchor = BrowserScrollAnchor(itemID: 31, itemCanonicalKey: nil, offsetX: 0, offsetY: 10)
     model.browserScrollAnchors[.grid] = anchor
     func update() {
@@ -186,11 +186,11 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     }
     update()
     scrollView.frame = NSRect(x: 0, y: 0, width: 400, height: 400)
-    coordinator.cover(38)
+    coordinator.place.cover(38)
     scrollView.layoutSubtreeIfNeeded()
     update()
     let cell = try #require(collectionView.layoutAttributesForItem(at: IndexPath(item: 30, section: 0)))
-    #expect(cell.frame.minY - ThumbnailGridView.Coordinator.uncoveredRect(of: scrollView).minY == 10)
+    #expect(cell.frame.minY - PlaceKeeper.uncoveredRect(of: scrollView).minY == 10)
 }
 
 /// While the sidebar comes, AppKit makes the grid narrower for a moment than it is in the end.

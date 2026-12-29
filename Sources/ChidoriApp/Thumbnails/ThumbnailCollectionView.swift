@@ -147,8 +147,8 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     override func moveDownAndModifySelection(_ sender: Any?) { coordinator?.move(.down, extending: true) }
 
     // Page Up and Page Down. The scroll view doesn't react to them by itself.
-    override func scrollPageUp(_ sender: Any?) { coordinator?.scrollByPage(down: false) }
-    override func scrollPageDown(_ sender: Any?) { coordinator?.scrollByPage(down: true) }
+    override func scrollPageUp(_ sender: Any?) { coordinator?.place.scrollByPage(down: false) }
+    override func scrollPageDown(_ sender: Any?) { coordinator?.place.scrollByPage(down: true) }
 
     override func selectAll(_ sender: Any?) {
         coordinator?.selectAll()
