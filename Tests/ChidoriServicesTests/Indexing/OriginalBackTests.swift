@@ -137,8 +137,9 @@ private func whatIsBackIsReported(_ gone: Gone) async throws {
 
     #expect(try check.changes.itemFolderIDs.contains(library.folder(trip).id))
     #expect(check.changes.hasFolderChanges == (gone != .photo))
-    // The copy, and then the original, once.
-    #expect(check.hashAttempts == 2)
+    // The copy, and then the original, once. In a folder that is back, the original is also read when it is
+    // found there, because by then it has a copy, whose fingerprint may be from before twins changed places.
+    #expect(check.hashAttempts == (gone == .photo ? 2 : 3))
 }
 
 /// A photo that was really moved gets its label as before.
