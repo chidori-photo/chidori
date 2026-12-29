@@ -162,6 +162,8 @@ struct AppEnvironment: Sendable {
     var countPhotosOfKeywords: CountPhotosOfKeywords?
     /// The same for the list of collections.
     var countPhotosOfCollections: CountPhotosOfCollections?
+    /// Nil in previews.
+    var checkMoveReadiness: CheckMoveReadiness?
     /// Nil only in tests that make an environment of their own.
     var smartCollections: SmartCollections?
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
@@ -351,6 +353,7 @@ struct AppEnvironment: Sendable {
             countPhotosInFolders: CountPhotosInFolders(catalog: database),
             countPhotosOfKeywords: CountPhotosOfKeywords(catalog: database),
             countPhotosOfCollections: CountPhotosOfCollections(catalog: database),
+            checkMoveReadiness: CheckMoveReadiness(catalog: database, indexer: indexer, clock: clock),
             smartCollections: SmartCollections(catalog: database, writer: database),
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,

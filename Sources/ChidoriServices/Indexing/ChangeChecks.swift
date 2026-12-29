@@ -214,6 +214,12 @@ public actor ChangeChecks {
         )
     }
 
+    /// Read Them Now: a check of a folder that the user wants to move outside chidori.
+    public func readyMove(ofFolder folderID: Int64, with others: Set<Int64>) {}
+
+    /// The folders that are being made ready for a move or wait for that, in their order.
+    public nonisolated var foldersReadiedForMove: [Int64] { [] }
+
     private func run(_ rescan: ScheduledRescan, inFolders folderIDs: [Int64], isAutomatic: Bool) async -> End? {
         guard chosenFolderIDs == nil else {
             return nil

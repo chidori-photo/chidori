@@ -166,6 +166,11 @@ public struct ScheduledRescan: Sendable {
         readsUntil = nil
     }
 
+    /// One of a folder that the user wants to move or rename outside chidori (`MoveReadiness`).
+    public init(readyingMoveOf folderID: Int64, with others: Set<Int64>) {
+        self.init(ofFolders: [folderID])
+    }
+
     /// One that only reads what `previous` and those before it left. It matches once, at its end.
     ///
     /// What the last one couldn't hash isn't tried again. Otherwise such files would use up the

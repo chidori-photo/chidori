@@ -240,19 +240,22 @@ struct LibraryDetails: View {
     let snapshot: LibrarySnapshot
     private let work: WorkMoment?
     private let backup: CatalogBackupProgress?
+    private let move: MoveMoment?
     private let onShowFolder: (Int64) -> Void
 
     /// - Parameters:
     ///   - work: For previews, whose work isn't real.
     ///   - backup: The same for a backup.
+    ///   - move: The same for whether the open folder can be moved.
     init(
         model: AppModel, snapshot: LibrarySnapshot, work: WorkMoment? = nil, backup: CatalogBackupProgress? = nil,
-        onShowFolder: @escaping (Int64) -> Void
+        move: MoveMoment? = nil, onShowFolder: @escaping (Int64) -> Void
     ) {
         self.model = model
         self.snapshot = snapshot
         self.work = work
         self.backup = backup
+        self.move = move
         self.onShowFolder = onShowFolder
     }
 
@@ -306,6 +309,9 @@ struct LibraryDetails: View {
                             photos: LibrarySummaryText.photosText(contents),
                             includesSubfolders: contents.snapshot.population.includesSubfolders
                         ))
+                        // A new view for each folder, so that none shows the answer for another one.
+                        MoveReadinessView(model: model, folder: folder, moment: move)
+                            .id(folder.id)
                     }
                 case .collection(let collection):
                     section("Open Smart Collection") {

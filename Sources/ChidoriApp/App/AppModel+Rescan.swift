@@ -45,6 +45,15 @@ extension AppModel {
         _ = await changeChecks.runForUser(inFolders: folderIDs)
     }
 
+    /// Has everything read that chidori needs to recognize the photos of this folder after a move. It goes
+    /// on without the window, and a second folder comes next.
+    func readyMove(of folderID: Int64, with others: Set<Int64>) async {
+        guard hasVolumeToCheck, let changeChecks else {
+            return
+        }
+        await changeChecks.readyMove(ofFolder: folderID, with: others)
+    }
+
     /// Runs the checks that start by themselves, until its task is canceled.
     func runDueChecks() async {
         guard scheduledRescansEnabled else { return }
@@ -61,7 +70,7 @@ extension AppModel {
     }
 
     /// Whether the window shows a library whose volume isn't away.
-    private var hasVolumeToCheck: Bool {
+    var hasVolumeToCheck: Bool {
         currentSnapshot?.rootFolder != nil && currentSnapshot?.volumeStatus?.availability != .unavailable
     }
 

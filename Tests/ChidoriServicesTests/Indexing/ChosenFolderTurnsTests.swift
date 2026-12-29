@@ -444,3 +444,65 @@ private func lookOnce(_ checks: ChangeChecks) async {
         looks.set()
     })
 }
+
+// MARK: - Before a move
+
+/// "A second folder comes next" in features/labeling/move-a-folder.feature.
+@Test(.timeLimit(.minutes(1)))
+func foldersAreMadeReadyForAMoveOneAfterTheOther() async throws {
+    let turns = try await Turns()
+    let (a, b, c) = (
+        try turns.library.folder("A").id, try turns.library.folder("B").id, try turns.library.folder("C").id)
+    let first = try await turns.check("A", holding: "a.jpg")
+    for id in [c, b, c] { await turns.checks.readyMove(ofFolder: id, with: []) }
+    #expect(turns.checks.folderIDs == [a])
+    #expect(turns.checks.foldersReadiedForMove == [c, b])
+    let gate = TestGate()
+    defer { gate.open() }
+    turns.library.nas.setAfterListing { if $0 == "Library/C" { gate.wait() } }
+    turns.files.release()
+    #expect(isGotThrough(await first.value))
+    try await waitUntil { turns.listedFolders.contains("C") }
+    // It is still the first one while it is read.
+    #expect(turns.checks.folderIDs == [c])
+    #expect(turns.checks.foldersReadiedForMove == [c, b])
+    gate.open()
+    try await waitUntil { turns.checks.foldersReadiedForMove.isEmpty && turns.checks.status == .idle }
+    #expect(turns.listedFolders == ["A", "C", "B"])
+}
+
+@Test(.timeLimit(.minutes(1)))
+func foldersWaitForTheVolumeBeforeTheyAreMadeReady() async throws {
+    let turns = try await Turns()
+    let (b, c) = (try turns.library.folder("B").id, try turns.library.folder("C").id)
+    turns.files.hold("b.jpg")
+    await turns.checks.readyMove(ofFolder: b, with: [])
+    await turns.checks.readyMove(ofFolder: c, with: [])
+    try await turns.files.waitUntilHeld()
+    turns.library.nas.setConnected(false)
+    turns.files.release()
+    try await waitUntil { turns.checks.status == .idle }
+    #expect(turns.checks.foldersReadiedForMove == [c])
+    #expect(!turns.listedFolders.contains("C"))
+
+    turns.library.nas.setConnected(true)
+    // The check of all folders takes the place of the one that was interrupted.
+    #expect(isGotThrough(await turns.checks.runForUser()))
+    let known = turns.listedFolders.count
+    await lookOnce(turns.checks)
+    try await waitUntil { turns.checks.foldersReadiedForMove.isEmpty && turns.checks.status == .idle }
+    #expect(turns.listedFolders.dropFirst(known) == ["C"])
+}
+
+/// Those that nobody has checked for too long are looked at too.
+@Test(.timeLimit(.minutes(1)))
+func aFolderIsMadeReadyWithOthers() async throws {
+    let turns = try await Turns()
+    let a = try turns.library.folder("A").id
+    await turns.checks.readyMove(ofFolder: try turns.library.folder("C").id, with: [a])
+    try await waitUntil { turns.checks.foldersReadiedForMove.isEmpty && turns.checks.status == .idle }
+    #expect(Set(turns.listedFolders) == ["A", "C"])
+    // Both have changes, but the user hears only about the folder that they chose.
+    let reports = turns.received.compactMap { if case .checkedFolders(let report) = $0 { report } else { nil } }
+    #expect(reports.map(\.changedCount) == [1] && reports.map(\.checkedFolderCount) == [1])
+}

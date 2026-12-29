@@ -42,6 +42,9 @@ public struct PathText: Hashable, Sendable {
             .joined(separator: "/")
     }
 
+    /// Whether another name or place of the folder at this path can change what the rule finds.
+    func isAbout(folderAt path: String) -> Bool { false }
+
     /// A tab is a control character too. U+2028 and U+2029 separate lines and paragraphs.
     private static func isLineBreakOrControl(_ scalar: Unicode.Scalar) -> Bool {
         [.control, .lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
