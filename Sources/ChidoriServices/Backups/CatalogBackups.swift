@@ -138,6 +138,11 @@ public actor CatalogBackups {
     /// copies the whole catalog.
     static let retryDelay: TimeInterval = 60 * 60
 
+    /// Of so many calls to the NAS in a row, only one makes way. A backup of 170 parts that are sent
+    /// and read back then takes at most a minute and a half longer. If each made way, that would
+    /// be more than 11 minutes (decision 0016).
+    static let readsPerTurn = 8
+
     /// Nil without an open catalog, like `copier`.
     private let store: (any CatalogStore)?
     private let copier: (any CatalogCopier)?
@@ -196,7 +201,7 @@ public actor CatalogBackups {
     ///   - copier: Nil if `store` is.
     ///   - isCatalogDamaged: Whether that is why it couldn't be opened.
     ///   - reader: One of its own, so that a blocked backup can't take the
-    ///     turns of indexing. Its low priority lets browsing and indexing go first.
+    ///     turns of indexing. See `makeReader`.
     ///   - calendar: Tells when a day begins for the user. If he travels, the default goes along.
     ///   - randomSeed: Chooses the files that the connection check reads.
     public init(
@@ -209,7 +214,7 @@ public actor CatalogBackups {
         clock: any CatalogClock,
         calendar: Calendar = .autoupdatingCurrent,
         isCatalogDamaged: Bool = false,
-        reader: NASReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility),
+        reader: NASReader = CatalogBackups.makeReader(),
         partSize: Int = 8 * 1_048_576,
         randomSeed: UInt64
     ) {
@@ -234,12 +239,12 @@ public actor CatalogBackups {
         }
     }
 
-    /// How many calls to the NAS follow each other after one of them made way.
-    static let readsPerTurn = 8
-
-    /// The reader for the backup folder.
+    /// The reader for the backup folder. It makes way for what the user waits for by `userWaits`,
+    /// and not by a low priority: macOS slows down reads with that while others use the same
+    /// volume (docs/benchmarks/fingerprint-reads.md).
+    /// - Parameter userWaits: Nil if the user can't wait for photos, because no catalog is open.
     public static func makeReader(makingWayFor userWaits: UserWaits? = nil) -> NASReader {
-        NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility)
+        NASReader(maxReads: 1, maxThreads: 4, makesWayFor: userWaits, readsPerTurn: readsPerTurn)
     }
 
     private var now: Date { clock.now }

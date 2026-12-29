@@ -75,7 +75,24 @@ Measured on 2026-12-28 between 8:30 and 9:00 PM on the real NAS, while nothing w
 
 So the reads of index jobs and checks have the usual priority now. They make way for what the user waits for as before (`UserWaits`), one read at a time. The numbers for chidori with it follow after the next release.
 
+## A backup beside other reads
+
+Measured on 2026-12-28 on the real NAS, while the Mac was also running tests: 24 parts of 8 MiB, read as a backup reads them back ([#1110](https://github.com/chidori-photo/chidori/issues/1110)).
+
+| Priority of the threads | Beside 8 reads of the usual priority | Alone |
+|---|---:|---:|
+| `.utility` | 5 and 62 MB/s | 50 to 97 MB/s |
+| The usual one | 46 and 87 MB/s | 50 to 97 MB/s |
+
+The numbers vary a lot. Since December 29, 2026, backups have the usual priority and make way for what the user waits for, one of 8 parts for two seconds at most ([decision 0016](../decisions/0016-nas-connection-checks.md)). For 170 parts sent and read back, that is at most 88 seconds. This is counted, and a test holds it, but nobody has measured it on the NAS.
+
+**Open, to be measured on the real NAS before and after that change:**
+
+- A whole backup beside a check for changes: how long sending and reading back take.
+- Whether a low priority slowed down writing and `fsync` too. Only reading was measured.
+- A whole backup while the user scrolls all the time, and how much later the thumbnails come while up to 8 parts follow each other.
+
 ## Not measured
 
-- **chidori on the real NAS** with the usual priority, thumbnails and a backup beside it, and index jobs, which read 16 at once.
+- **chidori on the real NAS** with the usual priority and thumbnails beside it, and index jobs, which read 16 at once.
 - **How 8 at once compare with 4 or 16 in chidori's own code.** The number comes from the script.

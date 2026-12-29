@@ -76,7 +76,7 @@ Added on 2026-12-28 with [#915](https://github.com/chidori-photo/chidori/issues/
 - **All backups of the current day stay** until there is one from a later day. A mistake that changes many photos, a takeover or a restored catalog soon leads to another backup. If only the newest of the day stayed, that would remove the one from right before, and the number of labels, ratings and keywords doesn't protect it, because it can be as high or higher afterwards. They are at least an hour apart, unless the user chooses Back Up Now, so there are only a few more files, for a day. The review of [#915](https://github.com/chidori-photo/chidori/issues/915) found this.
 - **Rejected:** comparing the number in the name of the last backup with the catalog. It says how many labels, ratings and keywords there are. That is the same after 500 photos got another label, or after as many were added as removed. It would also read the whole table of photos every five minutes.
 - **Rejected:** counting changed rows with a trigger in the catalog. That takes a migration, and would also count what chidori changes itself.
-- **Not solved by this:** the backup makes way for nothing but the user's own changes ([#905](https://github.com/chidori-photo/chidori/issues/905)). It has a low priority, but doesn't wait for thumbnails or Loupe view.
+- **It makes way for thumbnails in view and Loupe view** since December 29, 2026 ([#1110](https://github.com/chidori-photo/chidori/issues/1110)), like every backup to the NAS: one of 8 parts, for two seconds at most ([decision 0016](0016-nas-connection-checks.md)). However long the user scrolls, that makes a backup of 170 parts a minute and a half longer at most. How long it took and the time left include it.
 
 ### A second place: iCloud Drive
 

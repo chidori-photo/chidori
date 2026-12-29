@@ -41,6 +41,11 @@ public enum NASWait: Equatable, Sendable {
 /// (`UserWaits`). Then it goes ahead, as long as it is the only one of its reader. So the work
 /// always gets on, however long the user scrolls and whatever is stuck.
 ///
+/// Work with many reads one after another would still take two seconds longer for each of them.
+/// With `readsPerTurn`, only the first read of a turn makes way. Once that has started, however
+/// long it had to wait, those after it go ahead at once. So only the number of reads decides how
+/// much longer the work can take, not what the user does.
+///
 /// `@unchecked Sendable` tells the compiler that `lock` protects all mutable
 /// state here and in `PendingRead`.
 public final class NASReader: @unchecked Sendable {
@@ -50,11 +55,14 @@ public final class NASReader: @unchecked Sendable {
     private let qualityOfService: QualityOfService
     private let afterTimeLimit: @Sendable (@escaping @Sendable () -> Void) -> Void
     private let userWaits: UserWaits?
+    private let readsPerTurn: Int
 
     private let lock = NSLock()
     private var waiting: [PendingRead] = []
     private var running = 0
     private var stuck = 0
+    /// How many reads may still start without making way, because one before them did.
+    private var readsLeftInTurn = 0
     /// How many reads have started so far.
     private var startCount = 0
     /// When a read last started or the NAS last answered one.
@@ -65,8 +73,10 @@ public final class NASReader: @unchecked Sendable {
 
     /// - Parameters:
     ///   - qualityOfService: How important the work is to macOS. `.utility` is for what may take
-    ///     several times as long, such as a backup.
+    ///     several times as long, such as copying the catalog on the Mac. Calls to the NAS are
+    ///     slowed down most (docs/benchmarks/fingerprint-reads.md).
     ///   - userWaits: What to make way for, if this is work in the background.
+    ///   - readsPerTurn: How many reads start for each one that made way, itself included.
     public convenience init(
         maxReads: Int = 16,
         maxThreads: Int = 64,
@@ -99,6 +109,7 @@ public final class NASReader: @unchecked Sendable {
         self.qualityOfService = qualityOfService
         self.afterTimeLimit = afterTimeLimit
         self.userWaits = userWaits
+        self.readsPerTurn = max(1, readsPerTurn)
         userWaits?.whenOver { [weak self] in self?.startWaitingReads() }
     }
 
@@ -181,6 +192,11 @@ public final class NASReader: @unchecked Sendable {
                 read.state = .running
                 running += 1
                 startCount += 1
+                if readsLeftInTurn > 0 {
+                    readsLeftInTurn -= 1
+                } else if read.hasToMakeWay {
+                    readsLeftInTurn = readsPerTurn - 1
+                }
                 lastProgressAt = .now
                 limitTime(of: read)
                 started.append(read)
@@ -223,7 +239,12 @@ public final class NASReader: @unchecked Sendable {
             return nil
         }
         if isMakingWay {
-            return running == 0 ? waiting.firstIndex { $0.hasMadeWay } : nil
+            guard running == 0 else {
+                return nil
+            }
+            if readsLeftInTurn == 0 {
+                return waiting.firstIndex { $0.hasMadeWay }
+            }
         }
         var next = 0
         var longest: ContinuousClock.Instant?
