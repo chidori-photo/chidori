@@ -7,31 +7,66 @@ import TestSupport
 @testable import ChidoriApp
 @testable import ChidoriPersistence
 
-/// Changes of the user's own work, as the window makes them, with the two photos of
-/// `makeModelToChange`.
+/// A model for `OwnChangeInTheApp`. The IDs are known before a test damages the catalog.
+@MainActor
+struct ModelToChange {
+    let model: AppModel
+    let catalog: CatalogDatabase
+    let family: Int64
+    let italy: Int64
+
+    /// Two photos are selected. Each has the keyword "Family", and their red label is undone if
+    /// `change` is redo.
+    init(for change: OwnChangeInTheApp, _ model: AppModel) async throws {
+        self.model = model
+        catalog = try #require(model.environment?.catalogStore as? CatalogDatabase)
+        (family, italy) = (try model.keywordID("Family"), try model.keywordID("Italy"))
+        model.seePhotos()
+        model.expandsKeywordList = true
+        await model.readKeywordTree()
+        try model.select(["beach.jpg", "sunset.jpg"])
+        await model.setSelectedItemLabel(nil)
+        await model.setSelectedItemLabel(.red)
+        if change == .redo { await model.takeBack(.undo).value }
+    }
+}
+
+/// Changes of the user's own work, as the window makes them.
 enum OwnChangeInTheApp: String, CaseIterable, Sendable {
     case label, rating, addKeyword, removeKeyword, renameKeyword, moveKeyword, deleteKeyword, undo, redo, folderLabel
 
+    /// The table that the change begins with.
+    var table: String {
+        switch self {
+        case .label, .rating, .addKeyword, .removeKeyword, .undo, .redo: "media_items"
+        case .renameKeyword, .moveKeyword, .deleteKeyword: "keywords"
+        case .folderLabel: "folders"
+        }
+    }
+
     @MainActor
-    func make(in model: AppModel) async throws {
+    func make(in scene: ModelToChange) async throws {
+        let model = scene.model
         switch self {
         case .label: await model.setSelectedItemLabel(.blue)
         case .rating: await model.rate(.stars(.four))
         case .addKeyword: await model.addKeywords("Boats")
-        case .removeKeyword: model.changeSelectedKeyword(.remove(try model.keywordID("Family")))
+        case .removeKeyword: model.changeSelectedKeyword(.remove(scene.family))
         case .renameKeyword:
             if model.keywordList.renamedID == nil {
-                model.startRenamingKeyword(try model.keywordID("Family"))
+                model.startRenamingKeyword(scene.family)
             }
             model.keywordList.newName = "Friends"
             model.renameKeyword()
-        case .moveKeyword: model.moveKeyword(try model.keywordID("Family"), into: try model.keywordID("Italy"))
+        case .moveKeyword: model.moveKeyword(scene.family, into: scene.italy)
         case .deleteKeyword:
-            model.askToDeleteKeyword(try model.keywordID("Family"))
+            model.askToDeleteKeyword(scene.family)
             await model.newestChange?.value
-            let deletion = try #require(model.keywordList.deletion)
-            model.keywordList.deletion = nil
-            model.deleteKeyword(deletion)
+            // Nil if the catalog couldn't be read for the question.
+            if let deletion = model.keywordList.deletion {
+                model.keywordList.deletion = nil
+                model.deleteKeyword(deletion)
+            }
         case .undo: model.takeBack(.undo)
         case .redo: model.takeBack(.redo)
         case .folderLabel: await model.setFolderLabel(.green, for: [try #require(model.folderContents?.folder).id])
@@ -51,21 +86,6 @@ enum OwnChangeInTheApp: String, CaseIterable, Sendable {
         case .folderLabel: model.folderLabelError?.userMessage
         }
     }
-}
-
-/// Two photos are selected. Each has the keyword "Family", and their red label is undone if
-/// `change` is redo.
-@MainActor
-func makeModelToChange(for change: OwnChangeInTheApp) async throws -> (AppModel, CatalogDatabase) {
-    let (model, _) = try makeKeywordModel()
-    model.seePhotos()
-    model.expandsKeywordList = true
-    await model.readKeywordTree()
-    try model.select(["beach.jpg", "sunset.jpg"])
-    await model.setSelectedItemLabel(nil)
-    await model.setSelectedItemLabel(.red)
-    if change == .redo { await model.takeBack(.undo).value }
-    return (model, try #require(model.environment?.catalogStore as? CatalogDatabase))
 }
 
 /// Everything that the user has added to photos and folders.

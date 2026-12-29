@@ -726,6 +726,9 @@ public actor CatalogBackups {
         }
     }
 
+    /// Stub.
+    public func noteDamage() {}
+
     private func noteCheck(isDamaged: Bool) {
         isCatalogDamaged = isDamaged
         let damaged = isDamaged ? catalogFileID : nil
