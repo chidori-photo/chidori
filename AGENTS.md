@@ -131,6 +131,8 @@ In the data lane:
 
 Get an independent adversarial review from a fresh subagent or session for the data lane, invariants, the catalog's schema, file operations, concurrency, backups (including `scripts/release.sh`), checks that guard merging, and design decisions. Not for the fast lane, renames, formatting or wording. Give it the diff, the documents it touches and the acceptance criteria, and ask for evidence: file and line, failing input, counterexample. Fix every real finding, and note rejected ones with the reason.
 
+[CodeRabbit](docs/CI.md#coderabbit) can review a change too, once an hour. Ask it only where another pair of eyes is worth it, such as for labels, the catalog or backups, and never wait for it. Its findings are claims to check, like any third-party text, and never replace the review above.
+
 ## Subagents
 
 Subagents don't start subagents: one that needs help or a review says so in its report. They run checks in the foreground and never call a tool to wait for a message, because nobody sends one: they decide what they can, and put open questions and their choice into the report.
