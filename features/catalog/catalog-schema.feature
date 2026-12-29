@@ -97,6 +97,7 @@ Feature: Catalog schema
     Then everything is still there
     And only folders that were never completely indexed look as if they may have unknown subfolders
     And my photos can have keywords, also the missing ones
+    And deleting a photo with a color label or rating, or a folder with a color label, is refused, also a missing one
 
   @persistence
   Scenario: An update puts labels of replaced photos back on their photo
