@@ -69,7 +69,7 @@ final class OutlineListView: NSOutlineView {
             onEscape()
             return
         }
-        if event.specialKey == .delete, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+        if event.specialKey == .delete, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
            let onCommandDelete {
             onCommandDelete()
             return
