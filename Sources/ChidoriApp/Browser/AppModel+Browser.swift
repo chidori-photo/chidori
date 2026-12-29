@@ -305,8 +305,8 @@ extension AppModel {
                 // selected folder's contents were reloaded, or a poll left the
                 // list for later.
                 if selectionStillCurrent {
-                    if let loadedError = workspace.browserError {
-                        setBrowserError(loadedError, folderID: workspace.failedSelection)
+                    if case .failed(let error, let folderID) = workspace.contents {
+                        setBrowserError(error, folderID: folderID)
                     } else if case .loaded(let contents) = workspace.contents {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
@@ -334,12 +334,12 @@ extension AppModel {
                 clearThumbnailState()
                 return workspace.savedFolder
             }
-            if let loadedError = workspace.browserError {
+            if case .failed(let error, let folderID) = workspace.contents {
                 // Attach an error only to the selection it was loaded for; a
                 // stale read for an earlier folder must not mark a newer one.
                 if selectionStillCurrent {
-                    setBrowserError(loadedError, folderID: workspace.failedSelection)
-                    selectedSource = workspace.selection
+                    setBrowserError(error, folderID: folderID)
+                    selectedSource = nil
                     setFolderContents(nil)
                     clearThumbnailState()
                 }
@@ -355,7 +355,7 @@ extension AppModel {
                     browserError = nil
                 }
                 switch workspace.contents {
-                case .unchanged:
+                case .unchanged, .failed:
                     if folderChanged {
                         clearThumbnailState()
                     }
