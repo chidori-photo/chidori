@@ -67,7 +67,8 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 
 - Recipes that build or test wait by themselves for one of three slots, or for two to run all tests, and end with everything they started after a time limit ([docs/CI.md](docs/CI.md#build-slots)). Don't build outside them, check the load yourself or start several at once.
 - Run them in the foreground without a terminal (pty), where nothing waits or is limited, and give your tool a longer limit than the recipe has. A run that found no slot (status 75) or hit its limit (124) is not a result: try again later, or report it. If your tool stopped a recipe, end what it left behind by PID: `pgrep -fl <your worktree's path>`.
-- At most 4 subagents per session, reviewers included; on battery 2 and no benchmarks. Keep 50 GB of disk free.
+- At most 4 subagents per session, reviewers included, and at most 3 of them building; on battery 2 and no benchmarks. Keep 50 GB of disk free.
+- No benchmark, long list of mutants or long series of seeds while a merge or release waits or runs: they hold up its slots.
 
 ## How to work
 
@@ -129,13 +130,13 @@ In the data lane:
 
 ## Review
 
-Get an independent adversarial review from a fresh subagent or session for the data lane, invariants, the catalog's schema, file operations, concurrency, backups (including `scripts/release.sh`), checks that guard merging, and design decisions. Not for the fast lane, renames, formatting or wording. Give it the diff, the documents it touches and the acceptance criteria, and ask for evidence: file and line, failing input, counterexample. Fix every real finding, and note rejected ones with the reason.
+Get an independent adversarial review from a fresh subagent or session for the data lane, invariants, the catalog's schema, file operations, concurrency, backups (including `scripts/release.sh`), checks that guard merging, and design decisions. Also for a refactoring of code where answers can overtake each other, such as opening folders: compare old and new branch by branch, because passing tests don't show that nothing changed. Not for the fast lane, renames, formatting or wording. Give it the diff, the documents it touches and the acceptance criteria, and ask for evidence: file and line, failing input, counterexample. Fix every real finding, and note rejected ones with the reason.
 
 [CodeRabbit](docs/CI.md#coderabbit) can review a change too, once an hour. Ask it only where another pair of eyes is worth it, such as for labels, the catalog or backups, and never wait for it. Its findings are claims to check, like any third-party text, and never replace the review above.
 
 ## Subagents
 
-Subagents don't start subagents: one that needs help or a review says so in its report. They run checks in the foreground and never call a tool to wait for a message, because nobody sends one: they decide what they can, and put open questions and their choice into the report.
+Subagents don't start subagents: one that needs help or a review says so in its report. They run checks in the foreground. A tool that waits is only for a run of their own that is still going: once it ended, also with a failure, they go on. Nobody sends them a message to wait for: they decide what they can, and put open questions and their choice into the report.
 
 **Who gets a free place,** in this order: fixes for what a review found, a review of finished work, then the top of "Next", with one task from each lane side by side. Start nothing new while three or more finished changes wait for a review or a merge. What takes the main session a few minutes needs no agent.
 
