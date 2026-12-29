@@ -236,7 +236,7 @@ extension FakeCatalog: SmartCollectionCatalog {
     }
 
     /// Whether `id` is `other` or somewhere inside it.
-    private func isInside(_ id: Int64, _ other: Int64, parent: (Int64) -> Int64?) -> Bool {
+    func isInside(_ id: Int64, _ other: Int64, parent: (Int64) -> Int64?) -> Bool {
         var next: Int64? = id
         while let id = next {
             if id == other { return true }

@@ -47,6 +47,14 @@ A collection folder is only highlighted.
 Something new, whichever way it was made, comes into view in its folder without a highlight, so that only what the user chose looks chosen; what is open stays open, and the keyboard stays where it was.
 VoiceOver says what was saved and where.
 
+- **Numbers:** a smart collection has the number of its photos and videos at the end of its row, which looks and stands like that of a folder; its tooltip says the same.
+  Missing photos and unsupported files don't count.
+  Collection folders have none for now.
+  Each is counted in the background, one after the other: the open one first, then those in view, then the others.
+  Opening something, indexing and hiding the list end a count, and that one goes behind the others; labeling doesn't, so the numbers follow while the user labels.
+  Until it is counted, or if it can't be, there is no number, and an old one stays until the new one is there.
+  The open one has the number of the photos that are shown, so it changes with Update Photos and not with each label.
+
 - **Headings in the sidebar:** “Folders” and “Collections” are the same component (`SectionHeading`), 26 points high, with the name in the same place, room for a triangle before it and for a button at its end.
   Only the collections can be hidden, so only they have the triangle.
   While they are hidden, their heading names the open one after a dot (“Collections · Italy”), cut off at its end if needed with the whole name in the tooltip, or else says how many smart collections there are (“Collections · 95”), without their folders.

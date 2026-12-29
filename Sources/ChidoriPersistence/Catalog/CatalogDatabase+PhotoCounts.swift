@@ -2,7 +2,8 @@ import GRDB
 import ChidoriDomain
 import ChidoriServices
 
-/// Counting the photos and videos of all folders at once, and of all keywords.
+/// Counting the photos and videos of all folders at once, of all keywords, and of those shown of a smart
+/// collection. `CatalogDatabase+SmartCollectionItems.swift` counts what the rules of one find.
 extension CatalogDatabase: PhotoCountCatalog {
     public func photoCounts() async throws -> [PhotoCount] {
         do {
@@ -75,6 +76,16 @@ extension CatalogDatabase: PhotoCountCatalog {
                 addItem()
                 return count.totals
             }
+        } catch is DatabaseError {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    public func photoCount(ofItems itemIDs: [Int64]) async throws -> Int {
+        do {
+            let uncounted = try await dbQueue.read { try Int64.fetchSet($0, sql: Self.uncountedItemsSQL) }
+            // After the read, so that others get its connection.
+            return itemIDs.count { !uncounted.contains($0) }
         } catch is DatabaseError {
             throw CatalogError.storageFailure
         }

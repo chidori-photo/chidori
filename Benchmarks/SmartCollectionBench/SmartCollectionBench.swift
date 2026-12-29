@@ -11,6 +11,9 @@ import ChidoriServices
 // How long does it take to open one, in several orders? Set CHIDORI_OPENING_ONLY to measure
 // only that.
 //
+// How long does it take to count the photos of 98 collections for the sidebar, one after the
+// other? Set CHIDORI_COUNTS_ONLY to measure only that.
+//
 // It makes a catalog of its own in a temporary folder and removes it again, and
 // also what an interrupted run left there. It never opens the real one and never reads the
 // NAS.
@@ -27,7 +30,7 @@ private let millisecondsPerYear: Int64 = 31_557_600_000
 /// production code makes the schema.
 ///
 /// The photos of about 20 years are spread over all folders. Every third one has 5
-/// keywords, every 21st a label, every 20th is a video, and every 50th has no date. The
+/// keywords, every 21st a label, every 10th stars, every 20th is a video, and every 50th has no date. The
 /// first keyword has half of all others nested in it, as in the benchmark of keywords.
 private func fill(_ path: String) throws {
     _ = try CatalogDatabase(path: path)
@@ -47,12 +50,13 @@ private func fill(_ path: String) throws {
 
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(photoCount))
             INSERT INTO media_items (folder_id, kind, display_name, canonical_name, capture_date, width, height,
-                file_size, modified_at, date_added, quick_hash, color_label)
+                file_size, modified_at, date_added, quick_hash, color_label, rating)
             SELECT 2 + n % (\(folderCount) - 1), CASE WHEN n % 20 = 0 THEN 'video' ELSE 'photo' END,
                 'img_20190304_' || n || '.jpg', 'img_20190304_' || n || '.jpg',
                 CASE WHEN n % 50 > 0 THEN \(firstDate) + n * 180000 END, 4032, 3024,
                 1000000 + n, \(firstDate) + n * 1000, 1, randomblob(32),
-                CASE WHEN n % 42 = 0 THEN 'red' WHEN n % 21 = 0 THEN 'blue' END
+                CASE WHEN n % 42 = 0 THEN 'red' WHEN n % 21 = 0 THEN 'blue' END,
+                CASE WHEN n % 10 = 0 THEN 1 + n / 10 % 5 ELSE 0 END
             FROM numbers;
 
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(keywordCount))
@@ -157,6 +161,118 @@ private struct Bench {
         try await measureOpening("No label", .label(nil))
     }
 
+    /// As many collections as a real library has, each about several things, and a third of them made
+    /// of others.
+    private func saveManyCollections() throws -> [Int64] {
+        var saved: [CollectionRule] = []
+        for number in 0..<98 {
+            let keyword = CollectionRule.keyword(Int64(1 + number * 3), includesNested: true)
+            let start = firstDate + Int64(number % 15) * millisecondsPerYear
+            guard let year = CaptureDateRange(from: start, before: start + millisecondsPerYear),
+                  let text = PathText("album \(number)"), let stars = Rating.Stars(rawValue: 1 + number % 5) else {
+                throw CatalogError.invalidRuleTree
+            }
+            let earlier = saved.isEmpty ? CollectionRule.noKeyword : saved[number / 2]
+            let rule: CollectionRule = switch number % 9 {
+            case 0: .all([keyword, .kind(.photo)])
+            case 1: .all([.captured(year), keyword])
+            case 2: .all([.stars(atLeast: stars), .not(keyword)])
+            case 3: .all([.label(number.isMultiple(of: 2) ? .red : .blue), .not(.rejected)])
+            case 4: .all([.pathContains(text), .captured(year)])
+            case 5: .all([earlier, .captured(year)])
+            case 6: .all([.any((0..<5).map { .keyword(Int64(20 + number + $0), includesNested: true) }), .not(earlier)])
+            case 7: .all([.noKeyword, .label(nil), .folder(groupFolderID, includesSubfolders: true)])
+            default: .any([earlier, .all([.not(earlier), .numberOfKeywords(.atLeast(try self.number(3)))])])
+            }
+            saved.append(try save(rule))
+        }
+        return saved.compactMap { if case .collection(let id) = $0 { id } else { nil } }
+    }
+
+    private func number(_ value: Int) throws -> NumberOfKeywords {
+        guard let number = NumberOfKeywords(value) else { throw CatalogError.invalidRuleTree }
+        return number
+    }
+
+    /// The numbers in the sidebar: each collection by its rules, the photos that are shown of an open
+    /// one, how soon a count gives way, and how many are counted again after a change.
+    func runCounts() async throws {
+        let ids = try saveManyCollections()
+        let count = CountPhotosOfCollections(catalog: catalog)
+        let clock = ContinuousClock()
+        func seconds(_ duration: Duration) -> String { String(format: "%.2f s", duration / .seconds(1)) }
+        func milliseconds(_ duration: Duration) -> String { String(format: "%.1f ms", duration / .milliseconds(1)) }
+        print("| \(photoCount) photos, \(ids.count) collections | Time |\n|---|---:|")
+        var bases: [CollectionCountBasis] = []
+        for name in ["Counting all, the first time", "Counting all again"] {
+            var times: [Duration] = []
+            bases = []
+            for id in ids {
+                let start = clock.now
+                bases.append(try await count.execute(id).basis)
+                times.append(clock.now - start)
+            }
+            times.sort()
+            print("| \(name) | \(seconds(times.reduce(.zero, +))) |")
+            print("| Median of one | \(seconds(times[times.count / 2])) |\n| The slowest | \(seconds(times[times.count - 1])) |")
+        }
+
+        for most in [100_000, photoCount] {
+            let shown = (1...most).map(Int64.init)
+            var times: [Duration] = []
+            for _ in 0..<5 {
+                let start = clock.now
+                _ = try await count.execute(shown: shown)
+                times.append(clock.now - start)
+            }
+            print("| Counting \(most) photos that are shown | \(seconds(times.sorted()[2])) |")
+        }
+
+        var ends: [Duration] = []
+        for id in ids.suffix(20) {
+            let running = Task { try await count.execute(id) }
+            try await Task.sleep(for: .milliseconds(50))
+            let start = clock.now
+            running.cancel()
+            _ = await running.result
+            ends.append(clock.now - start)
+        }
+        print("| Until a canceled count has ended, the longest of 20 | \(milliseconds(ends.max() ?? .zero)) |")
+
+        // In the order of the IDs, so that the counts go on meanwhile.
+        let items = try catalog.mediaItems(ids: (1...50).map { Int64($0 * 21) })
+        func labelAll(_ label: Label) throws -> Duration {
+            var times: [Duration] = []
+            for item in items {
+                let start = clock.now
+                _ = try catalog.setMediaItemColorLabels([item], label: label)
+                times.append(clock.now - start)
+            }
+            return times.max() ?? .zero
+        }
+        print("| Labeling a photo, the longest of 50 | \(milliseconds(try labelAll(.green))) |")
+        let running = Task { for id in ids { _ = try await count.execute(id) } }
+        print("| The same while it counts | \(milliseconds(try labelAll(.yellow))) |")
+        running.cancel()
+        _ = await running.result
+
+        print("\n| Change | Counted again |\n|---|---:|")
+        func photo<Value>(_ before: Value, _ after: Value) -> ValueChange<Value>.Photo {
+            .init(itemID: 1, fileSize: 1, modifiedAt: 1, before: before, after: after)
+        }
+        let changes: [(String, AnnotationChange)] = [
+            ("Red for a photo without a label", .colorLabels(ColorLabelChange(photos: [photo(nil, .red)]))),
+            ("Blue instead of red", .colorLabels(ColorLabelChange(photos: [photo(.red, .blue)]))),
+            ("4 stars for an unrated photo", .ratings(RatingChange(photos: [photo(.unrated, .stars(.four))]))),
+            ("4 stars instead of 3", .ratings(RatingChange(photos: [photo(.stars(.three), .stars(.four))]))),
+            ("A keyword", .keywords(KeywordChange(
+                .added, photos: [.init(itemID: 1, fileSize: 1, modifiedAt: 1, keywordIDs: [1_999])]))),
+        ]
+        for (name, change) in changes {
+            print("| \(name) | \(bases.count { $0.mayChange(after: ChangedAnnotations(change)) }) |")
+        }
+    }
+
     func run() async throws {
         print("| \(photoCount) photos | Found | Median | Longest |\n|---|---:|---:|---:|")
         guard let year = CaptureDateRange(from: firstDate + millisecondsPerYear, before: firstDate + 2 * millisecondsPerYear)
@@ -247,10 +363,17 @@ struct SmartCollectionBench {
         let path = directory.appendingPathComponent("catalog.sqlite").path
         try fill(path)
         let bench = Bench(catalog: try CatalogDatabase(path: path))
-        if ProcessInfo.processInfo.environment["CHIDORI_OPENING_ONLY"] == nil {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["CHIDORI_COUNTS_ONLY"] != nil {
+            try await bench.runCounts()
+            return
+        }
+        if environment["CHIDORI_OPENING_ONLY"] == nil {
             try await bench.run()
             print("")
         }
         try await bench.runOpening()
+        print("")
+        try await bench.runCounts()
     }
 }

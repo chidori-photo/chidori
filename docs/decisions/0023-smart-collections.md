@@ -1,6 +1,6 @@
 # 0023: Smart collections
 
-- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection), delete and [edit](#9-the-editor) one while it says how many photos fit, rename, duplicate and move them, and make and delete [folders](#10-folders-in-the-window) for them. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
+- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection), delete and [edit](#9-the-editor) one while it says how many photos fit, say [how many each has](#11-the-numbers-in-the-list), rename, duplicate and move them, and make and delete [folders](#10-folders-in-the-window) for them. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
 - **Date:** 2026-12-24
 - **Decides:** which rules a smart collection can have, how they are stored, what keeps collections that use each other sound, and how folders hold them ([#300](https://github.com/chidori-photo/chidori/issues/300), [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path, and [#469](https://github.com/chidori-photo/chidori/issues/469) for folders; domain invariants D15 and D20).
 
@@ -125,7 +125,7 @@ Not part of this. It fits the history in memory ([decision 0021](0021-keywords-i
 
 **Tested** with random rules in 250 random catalogs: the real one must find what a simple evaluation finds that asks every rule about every item. Loops, deleted keywords and collections in use are among them.
 
-**Counts beside each collection** aren't part of this. Counting all of them again after every change would add up. LightCraft asks only the photos that changed ([#1662](https://github.com/storytold/lightcraft/pull/1662)), which is worth trying first.
+**The numbers beside each collection** are in [section 11](#11-the-numbers-in-the-list).
 
 ### 7. Folders
 
@@ -210,6 +210,21 @@ Rejected: a collection as a filter on the root folder. It is less code, but woul
 - **No change of the list has the open collection compared again,** because rules never name a place or a name, and what others use can't be deleted. Only new rules can change which photos fit.
 - **What the user closed stays closed** when the list comes back after it was hidden. SwiftUI makes a new view then, so the state of the list remembers what was open (`OutlineMemory`).
 - **If the open collection is deleted with a folder,** the folder on the NAS from before opens, as when it is deleted alone.
+
+### 11. The numbers in the list
+
+Each smart collection says how many photos and videos it has ([#658](https://github.com/chidori-photo/chidori/issues/658)), as folders and keywords do. All 98 of a made-up library take 28 seconds ([measurements](../benchmarks/smart-collections.md#the-numbers-in-the-sidebar)), so `CollectionCounts` counts as few as it can.
+
+- **Missing photos and unsupported files don't count,** as in all numbers of the sidebar. The editor and an open collection do count them, because they show what is in it.
+- **One after the other, never two at once,** so this takes one of the five connections that can read the catalog. The open one comes first, then the rows in view, then the others in the order of the list.
+- **What the user waits for goes first:** opening something interrupts SQLite, and counting goes on afterwards, 5 seconds later at the most. The same goes for indexing, except for the photos in view, which takes 0.13 seconds. The interrupted one goes behind the others, so a slow one that never gets to its end holds up none. Nothing is counted while nobody can see the list.
+- **A change of labels, ratings or keywords interrupts nothing.** Labeling is as fast during a count, and with a label every few seconds, no count would get to its end. One that was being counted during a change is counted again, because it may have read the catalog before. But each is counted only once before the next pause of 5 seconds. Otherwise, steady labeling could have the first ones counted again and again, and the others never.
+- **A number says what it follows from:** all rules that were asked, those of used collections included, and the keywords that they name with all inside them (`CollectionCountBasis`). A change says which labels, ratings and keywords it was about (`ChangedAnnotations`). So a red label counts only collections that ask for red or for what the photo had before. A photo that gets four stars instead of two matters to "3 stars or more", but not to "2 stars or more". A keyword that was created, moved or deleted matters to all rules that name one. Undo and redo are changes like any other.
+- **Indexing and checks can change everything,** so all are counted again. A check can find something many times in a few hours. So ten times as long has to pass since the last time as counting all takes, the same as for comparing an open collection. What the user changes doesn't wait for that.
+- **The open one has the number of the photos in view,** because those stay when they no longer fit. Its rules count again once something else is open, if anything has changed by then.
+- **The numbers are only in memory.** After a launch, all are counted again, those in view first. Saving them would need a table, and each change outside the window would have to mark them as old.
+
+Rejected: asking only the photos that changed, as LightCraft does ([#1662](https://github.com/storytold/lightcraft/pull/1662)). It would need to know which photos each collection had before, and a second form of the query, because the one for keywords goes through all photos that have one.
 
 ## For the editor
 

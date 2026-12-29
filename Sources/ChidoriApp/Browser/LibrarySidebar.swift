@@ -39,6 +39,7 @@ struct LibrarySidebar: View {
         .background {
             PointerArea(isDragging: division.isDragging) { if !$0 { division.pointerLeftSidebar() } }
         }
+        .onChange(of: division.showsCollections) { model.updateCollectionCounting() }
         .task { await model.readCollections() }
     }
 }
@@ -184,6 +185,16 @@ final class PointerAreaView: NSView {
 #if DEBUG
 #Preview("Folders and collections") {
     LibrarySidebar(model: PreviewFixtures.makeCollectionsModel())
+        .frame(width: 260, height: 500)
+}
+
+/// Not all of them are counted yet.
+#Preview("Numbers of collections") {
+    let model = PreviewFixtures.makeManyCollectionsModel(12)
+    for (number, collection) in (model.collections.tree?.collections ?? []).enumerated() where number % 4 != 3 {
+        model.collections.counts.numbers[.collection(collection.id)] = [1_234_567, 0, 348_141][number % 3]
+    }
+    return LibrarySidebar(model: model)
         .frame(width: 260, height: 500)
 }
 

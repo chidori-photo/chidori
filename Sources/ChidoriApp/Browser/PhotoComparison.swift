@@ -271,6 +271,10 @@ extension AppModel {
     /// is searched after a refresh anyway, and `filterAfterChange` knows which changes matter to it.
     func collectionMayHaveChanged(byUser: Bool) {
         collections.editor?.matches.catalogChanged()
+        if !byUser {
+            // What the user changed is known in detail (`changePhotos`, `saveEditedCollection`).
+            collections.counts.photosChanged()
+        }
         if openSource?.collectionID != nil {
             fitMayHaveChanged(byUser: byUser)
         }

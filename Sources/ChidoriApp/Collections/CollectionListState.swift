@@ -111,6 +111,14 @@ final class CollectionListState {
     var error: CollectionActionError?
     /// Whether the photos of the open one still fit.
     let comparison = PhotoComparison()
+    /// How many photos each one has.
+    let counts: CollectionCounts
+
+    /// - Parameter pauseBetweenCounts: See `CollectionCounts`.
+    init(pauseBetweenCounts: @escaping @Sendable () async throws -> Void) {
+        counts = CollectionCounts(pause: pauseBetweenCounts)
+        counts.rowsInView = { [memory] in memory.idsInView() }
+    }
 
     /// Whether the sidebar has them. Not before they were read, or it would say for a moment
     /// that there are none.
@@ -197,6 +205,13 @@ final class CollectionListState {
         }
     }
 
+    /// In the order of the list, also those in closed folders.
+    private func collectionIDs(in nodes: [OutlineNodeSnapshot<CollectionRowID>]) -> [Int64] {
+        nodes.flatMap { node in
+            if case .collection(let id) = node.id { [id] } else { collectionIDs(in: node.children) }
+        }
+    }
+
     /// Folders first, and both in the order that Finder would sort them. There are at most
     /// hundreds.
     private func updateNodes() {
@@ -221,6 +236,7 @@ final class CollectionListState {
                 detail: nil)
         }
         nodes = OutlineNodeSnapshot.makeTree(from: sorted(folders) + sorted(collections), reusing: nodes)
+        counts.show(collectionIDs(in: nodes))
     }
 }
 

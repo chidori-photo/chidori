@@ -59,6 +59,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Keyword tree and cycle checks | Nested keywords; prevent cycles when moving or merging | Keywords |
 | `PhotoCount` | Whether anything is known about what a folder holds, and the photo counts of all folders, added up over their subfolders | 0.2 |
 | `KeywordPhotoCount` | How many photos have each keyword or one inside it, each photo once | 0.2 |
+| `CollectionCountBasis`, `ChangedAnnotations` | Whether a change of labels, ratings or keywords can change how many photos a smart collection has (decision [0023](decisions/0023-smart-collections.md#11-the-numbers-in-the-list)) | 0.4 |
 | `UndoHistory` | Which changes to labels, ratings and keywords can be undone and redone, in memory only | Keywords |
 | `MatchHistory` | Which labels, ratings and keywords came to a photo through a match, so that undo leaves them | Keywords |
 | `UndoRule` | What an undo or redo gives back, and which photos it leaves out and why, for labels, ratings and keywords. The catalog reads, asks it and writes, all in one transaction | Keywords |
@@ -81,7 +82,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
 | `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each and how many files can't get any, and how many keywords and photos deleting or moving one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
-| `PhotoCountCatalog` | Counts the photos and videos directly in each folder, for all folders at once, and those of all keywords | GRDB + SQLite (WAL) |
+| `PhotoCountCatalog` | Counts the photos and videos directly in each folder, for all folders at once, those of all keywords, those that the rules of a smart collection find, and those of the photos that are shown of one | GRDB + SQLite (WAL) |
 | `LabelNameCatalog` | Reads the user's names for the color labels. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `SmartCollectionCatalog` | Reads smart collections and their folders, and finds the items of a collection. `CatalogWriter` changes collections and folders | GRDB + SQLite (WAL) |
 | `ShuffleCatalog` | Reads a whole population for an ordering session, as numbers for a shuffle or as sorted IDs | GRDB + SQLite (WAL) |

@@ -85,12 +85,16 @@ extension WindowTests {
         #expect(app.window.subtitle == "3 photos")
         #expect(tree.selectedRowIndexes.isEmpty && tree.numberOfRows == rows)
         let list = try #require(app.views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
-        let names = (0..<list.numberOfRows).compactMap {
-            list.view(atColumn: 0, row: $0, makeIfNecessary: true)?.accessibilityLabel()
+        func names() -> [String] {
+            (0..<list.numberOfRows).compactMap {
+                list.view(atColumn: 0, row: $0, makeIfNecessary: true)?.accessibilityLabel()
+            }
         }
-        #expect(names == [
-            "Trips, Collection folder", "Europe, Collection folder", "Italy, Smart collection, open",
-            "Best, Smart collection",
+        // They are counted in the background.
+        await waitUntil { names().filter { $0.contains("photos") }.count == 2 }
+        #expect(names() == [
+            "Trips, Collection folder", "Europe, Collection folder",
+            "Italy, 3 photos and videos, Smart collection, open", "Best, 0 photos and videos, Smart collection",
         ])
         #expect(list.selectedRowIndexes == [2])
         #expect(app.photosInGrid == 3)
