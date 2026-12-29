@@ -152,8 +152,18 @@ public struct MoveReadinessCount {
         }
     }
 
+    /// The folder is the one that the user works on, and checking it takes little time.
+    private static let daysInside: Int64 = 1
+    /// A check of all folders begins a day after the last one and takes hours. With one day, the answer
+    /// would be no for hours each day.
+    private static let daysElsewhere: Int64 = 2
+
+    /// The folders whose photos no check reads (`CatalogIndexer.foldersToRead`).
+    private let unreadFolderIDs: Set<Int64>
+    private let rootID: Int64?
     /// The folder and all that are inside it, without missing ones.
-    public let folderIDs: Set<Int64> = []
+    public let folderIDs: Set<Int64>
+    private let failures: ReadFailures
     private var readiness = MoveReadiness()
 
     /// - Parameters:
@@ -163,33 +173,178 @@ public struct MoveReadinessCount {
         of folderID: Int64, among folders: [FolderFacts], waiting waitingIDs: Set<Int64>, at now: Int64,
         failures: ReadFailures
     ) {
-    }
-
-    /// Adds a smart collection if it has a rule about a place that a move changes. Call it for each.
-    public mutating func add(_ collection: SmartCollection, movingFolderAt path: String) {
+        self.failures = failures
+        rootID = folders.first { $0.parentID == nil }?.id
+        var inside: Set<Int64> = []
+        var missing: Set<Int64> = []
+        var unread: Set<Int64> = []
+        var times: [Int64?] = []
+        for folder in folders {
+            if folder.isMissing || folder.parentID.map(missing.contains) == true {
+                missing.insert(folder.id)
+                continue
+            }
+            let wasIndexed = folder.lastCheckedAt != nil
+            // Only an index job writes a failure down. A check just leaves the folder `stale`.
+            let hasFailed = folder.hasFailed
+                || folder.indexState == .stale && failures.folderIDs.contains(folder.id)
+            let isLeftToJob = !hasFailed && (folder.indexState == .indexing || waitingIDs.contains(folder.id)
+                || folder.isChosen && !wasIndexed)
+            if isLeftToJob || hasFailed && !wasIndexed { unread.insert(folder.id) }
+            if !wasIndexed { readiness.isLibraryIndexed = false }
+            func wasSeen(inDays days: Int64) -> Bool {
+                folder.subfoldersKnown
+                    && folder.lastCheckedAt.map { RescanSchedule.isWithin(days: days, since: $0, at: now) } ?? false
+            }
+            guard folder.id == folderID || folder.parentID.map(inside.contains) == true else {
+                if isLeftToJob {
+                    readiness.folders[.otherIndexing, default: 0] += 1
+                } else if !wasIndexed {
+                    // One that the user never chose, or that never could be read: nothing in it turns up
+                    // by itself.
+                } else if hasFailed {
+                    // One failure doesn't make old what a check saw yesterday.
+                    if !wasSeen(inDays: Self.daysElsewhere) { readiness.folders[.otherUnreadable, default: 0] += 1 }
+                } else if folder.indexState != .indexed || !wasSeen(inDays: Self.daysElsewhere) {
+                    readiness.folders[.otherUnchecked, default: 0] += 1
+                    readiness.otherFolderIDsToCheck.insert(folder.id)
+                    readiness.canCheckHelp = true
+                }
+                continue
+            }
+            inside.insert(folder.id)
+            times.append(folder.lastCheckedAt)
+            if folder.hasLabel, folder.parentID != nil { readiness.labeledFolderCount += 1 }
+            if folder.hasOtherName { readiness.folders[.twoSpellings, default: 0] += 1 }
+            let obstacle: MoveReadiness.FolderObstacle? =
+                if hasFailed { .unreadable }
+                else if isLeftToJob { .indexing }
+                else if !wasIndexed { .neverIndexed }
+                else if folder.indexState != .indexed || !wasSeen(inDays: Self.daysInside) { .unchecked }
+                else { nil }
+            if let obstacle { readiness.folders[obstacle, default: 0] += 1 }
+            // A check looks into no folder that was never completely indexed.
+            if obstacle == .unchecked || obstacle == .unreadable && wasIndexed { readiness.canCheckHelp = true }
+        }
+        folderIDs = inside
+        unreadFolderIDs = unread
+        readiness.lastCheckedAt = times.contains(nil) ? nil : times.compactMap(\.self).min()
     }
 
     /// Notes how many files in the folder have a name in two spellings.
     public mutating func addFilesInTwoSpellings(_ count: Int) {
+        if count > 0 { readiness.folders[.twoSpellings, default: 0] += count }
+    }
+
+    /// Adds a smart collection if it has a rule about a place that a move changes. Call it for each.
+    ///
+    /// - Parameter path: The canonical path of the folder that is moved, without that of the root
+    ///   folder and with a slash before each name. Empty for the root folder, whose name nobody changes.
+    public mutating func add(_ collection: SmartCollection, movingFolderAt path: String) {
+        let isAbout = collection.rules.targets.contains { target in
+            if case .folder(let id) = target { id != rootID && folderIDs.contains(id) } else { false }
+        } || collection.rules.pathTexts.contains { $0.isAbout(folderAt: path) }
+        if isAbout { readiness.collectionNames.append(collection.name) }
     }
 
     /// Adds a labeled photo in the folder whose size no other photo has, also no missing one.
     public mutating func add<Fingerprint>(alone photo: Photo<Fingerprint>) {
+        var group = SameSize<Fingerprint>()
+        add(photo, to: &group)
+        end(&group)
     }
 
     /// Photos of one size, while they are added.
     public struct SameSize<Fingerprint: Equatable & Sendable> {
+        fileprivate var fileSize: Int64?
+        fileprivate var hasUnread = false
+        fileprivate var hasUnreadable = false
+        /// When missing photos were changed that were never read, in seconds.
+        fileprivate var missingUnreadSeconds: Set<Int64> = []
+        /// Those with the same fingerprint.
+        fileprivate var fingerprint: Fingerprint?
+        fileprivate var labeledCount = 0
+        fileprivate var labeledSecond: Int64 = 0
+        fileprivate var insideCount = 0
+        fileprivate var hasNewOutside = false
+        fileprivate var hasMissing = false
+
         public init() {}
     }
 
     /// Adds a photo, whether it is in the folder or not. They have to come by size, and those of a size
     /// by fingerprint, those without one first. Call `end` after the last one.
     public mutating func add<Fingerprint>(_ photo: Photo<Fingerprint>, to group: inout SameSize<Fingerprint>) {
+        if group.fileSize != photo.fileSize {
+            end(&group)
+            group = SameSize()
+            group.fileSize = photo.fileSize
+        } else if group.fingerprint != photo.fingerprint {
+            end(&group)
+        }
+        group.fingerprint = photo.fingerprint
+        let isInside = !photo.isMissing && folderIDs.contains(photo.folderID)
+        let isLabeled = isInside && photo.isAnnotated
+        if isLabeled { readiness.photoCount += 1 }
+        guard photo.fileSize > 0 else {
+            if isLabeled { note(.empty) }
+            return
+        }
+        guard photo.fingerprint != nil else {
+            if photo.isMissing {
+                group.missingUnreadSeconds.insert(KnownFile.second(of: photo.modifiedAt))
+                return
+            }
+            let failure = failures.photos[photo.id]
+            let isRead = !unreadFolderIDs.contains(photo.folderID)
+            if isLabeled {
+                note(failure.map { .unreadable($0) } ?? .unread)
+                if isRead { readiness.canCheckHelp = true }
+            }
+            if failure == nil, isRead {
+                group.hasUnread = true
+            } else {
+                group.hasUnreadable = true
+            }
+            return
+        }
+        if isLabeled {
+            group.labeledCount += 1
+            group.labeledSecond = KnownFile.second(of: photo.modifiedAt)
+        }
+        if isInside {
+            group.insideCount += 1
+        } else if photo.isMissing {
+            // As in `MediaItem.canBeMatched`.
+            if !photo.isProvisional || photo.isAnnotated { group.hasMissing = true }
+        } else if photo.isProvisional {
+            group.hasNewOutside = true
+        }
     }
 
     /// Decides about the photos with the same fingerprint that were added last.
     public mutating func end<Fingerprint>(_ group: inout SameSize<Fingerprint>) {
+        if group.labeledCount > 0 {
+            let obstacle: MoveReadiness.PhotoObstacle? =
+                if group.insideCount > 1 { .copyInside }
+                // One without a fingerprint takes a file with its name, size and time for its own.
+                else if group.hasMissing || group.missingUnreadSeconds.contains(group.labeledSecond) { .missingCopy }
+                else if group.hasUnread { .possibleCopy }
+                else if group.hasUnreadable { .unreadablePossibleCopy }
+                else if group.hasNewOutside { .newCopy }
+                else { nil }
+            if let obstacle { note(obstacle, group.labeledCount) }
+            if obstacle == .possibleCopy || obstacle == .newCopy { readiness.canCheckHelp = true }
+        }
+        group.labeledCount = 0
+        group.insideCount = 0
+        group.hasNewOutside = false
+        group.hasMissing = false
     }
 
     public var result: MoveReadiness { readiness }
+
+    private mutating func note(_ obstacle: MoveReadiness.PhotoObstacle, _ count: Int = 1) {
+        readiness.photos[obstacle, default: 0] += count
+    }
 }

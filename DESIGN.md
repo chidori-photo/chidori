@@ -124,6 +124,8 @@ Exact spacing rhythm is **[to be resolved during implementation]**.
 
 **The What Goes On Rule.** After the problems, the details say what chidori is doing, each kind of work in a part of its own. ([in full](docs/design/messages.md#the-what-goes-on-rule))
 
+**The Safe to Move Rule.** The details say that the open folder is safe to move only if every label, rating and keyword in it is sure to follow, or else what is missing. ([in full](docs/design/messages.md#the-safe-to-move-rule))
+
 **The Closed Window Rule.** chidori works on when its window is closed, and what is new by then waits until the window is back. ([in full](docs/design/window.md#the-closed-window-rule))
 
 **The Dock Bar Rule.** While an index job runs, the app's icon has one thin bar at the bottom, and nothing else ever changes the icon. ([in full](docs/design/window.md#the-dock-bar-rule))

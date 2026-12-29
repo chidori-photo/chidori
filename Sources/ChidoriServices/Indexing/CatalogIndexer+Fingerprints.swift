@@ -94,9 +94,11 @@ extension CatalogIndexer {
         guard let folder = try store.folder(id: item.folderID) else {
             return nil
         }
-        return try await read(
+        let reading = try await read(
             ListedFile(of: item), in: folder, connection: connection, readsMedia: false, readsFingerprint: true
-        ).fingerprint
+        )
+        readFailures.note(reading, of: item.id)
+        return reading.fingerprint
     }
 
     /// How many waiting items to look through at once. `findTwins` takes twice as many, but it doesn't
@@ -359,6 +361,7 @@ extension CatalogIndexer {
                 // hold up calls that wait for this actor. No test misses this line: with today's
                 // compiler, those get in before each use anyway. But nothing promises that.
                 try await giveWay(run)
+                readFailures.note(reading, of: file.context.id)
                 if let fingerprint = reading.fingerprint {
                     _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: file.context)
                 } else {

@@ -53,6 +53,13 @@ public struct ScheduledRescan: Sendable {
     public let looksForChanges: Bool
     /// The folders that it is about, with everything inside them, or nil for the whole library.
     public let folderIDs: [Int64]?
+    /// Whether everything is read that has to be known before the user moves the folder outside
+    /// chidori: also photos elsewhere that could be copies of a labeled one, however many there are.
+    let readiesMove: Bool
+    /// Folders elsewhere that it only lists, without what is inside them, so that no copy is there that
+    /// nobody knows. It reads no photo for them that isn't needed for the chosen folder. What it finds
+    /// there isn't part of its report, because the user chose the other one.
+    private var otherFolderIDs: Set<Int64>
     /// The folder that a check of the whole library begins with, or nil if it doesn't matter.
     let firstFolder: FirstFolder?
     /// How many files it may hash, counting failed attempts (decision 0017).
@@ -147,6 +154,8 @@ public struct ScheduledRescan: Sendable {
     ) {
         looksForChanges = true
         folderIDs = nil
+        readiesMove = false
+        otherFolderIDs = []
         self.firstFolder = firstFolder
         self.hashingLimit = hashingLimit
         goingOnSince = start
@@ -160,15 +169,27 @@ public struct ScheduledRescan: Sendable {
     public init(ofFolders folderIDs: [Int64], hashingLimit: Int = Self.defaultHashingLimit) {
         looksForChanges = true
         self.folderIDs = folderIDs
+        readiesMove = false
+        otherFolderIDs = []
         firstFolder = nil
         self.hashingLimit = hashingLimit
         goingOnSince = nil
         readsUntil = nil
     }
 
-    /// One of a folder that the user wants to move or rename outside chidori (`MoveReadiness`).
+    /// One of a folder that the user wants to move or rename outside chidori (`MoveReadiness`). It has no
+    /// limit, because they are waiting for it and know how many photos it has to read.
+    ///
+    /// - Parameter others: Folders elsewhere that weren't checked for too long (`MoveReadiness`).
     public init(readyingMoveOf folderID: Int64, with others: Set<Int64>) {
-        self.init(ofFolders: [folderID])
+        looksForChanges = true
+        folderIDs = [folderID]
+        readiesMove = true
+        otherFolderIDs = others
+        firstFolder = nil
+        hashingLimit = .max
+        goingOnSince = nil
+        readsUntil = nil
     }
 
     /// One that only reads what `previous` and those before it left. It matches once, at its end.
@@ -182,6 +203,8 @@ public struct ScheduledRescan: Sendable {
     ) {
         looksForChanges = false
         folderIDs = nil
+        readiesMove = false
+        otherFolderIDs = []
         firstFolder = nil
         self.hashingLimit = hashingLimit
         goingOnSince = nil
@@ -292,7 +315,17 @@ public struct ScheduledRescan: Sendable {
 
     /// Whether it is about this folder.
     func covers(_ folderID: Int64) -> Bool {
-        folderIDs == nil || scope.contains(folderID)
+        folderIDs == nil || scope.contains(folderID) || otherFolderIDs.contains(folderID)
+    }
+
+    /// Whether it only lists this folder (`otherFolderIDs`).
+    func onlyLists(_ folderID: Int64) -> Bool {
+        otherFolderIDs.contains(folderID) && !scope.contains(folderID)
+    }
+
+    /// The same for these folders, which came back inside such a one.
+    mutating func onlyList(_ folderIDs: [Int64]) {
+        otherFolderIDs.formUnion(folderIDs)
     }
 
     /// Remembers what it found in one of the chosen folders, once that is in the catalog.

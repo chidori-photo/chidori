@@ -137,13 +137,21 @@ public actor ChangeChecks {
     /// A check of chosen folders that lost the volume. It goes on once that is back, unless the user
     /// starts another check before.
     private var interruptedFolderCheck: ScheduledRescan?
+    /// The folder that the check of chosen folders makes ready for a move, if it does that.
+    private var readiedFolderID: Int64? {
+        didSet { updateStatus() }
+    }
+    /// Those that come after it, in the order in which the user asked.
+    private var waitingMoves: [(folderID: Int64, others: Set<Int64>)] = [] {
+        didSet { updateStatus() }
+    }
     /// The work that is going on, or that a check is making way for.
     private var ongoingWork: [Work] = []
     /// How often a check had to make way, or would have had to.
     private var makeWayRequests = 0
 
     /// Behind a lock, so that `status` can be read at once.
-    private nonisolated let storedStatus = Mutex((status: Status.idle, folderIDs: [Int64]?.none))
+    private nonisolated let storedStatus = Mutex((status: Status.idle, folderIDs: [Int64]?.none, moves: [Int64]()))
 
     /// What the check is doing now.
     ///
@@ -157,6 +165,11 @@ public actor ChangeChecks {
     /// whole library. A value to ask for, not one in an event, for the same reason.
     public nonisolated var folderIDs: [Int64]? {
         storedStatus.withLock { $0.folderIDs }
+    }
+
+    /// The folders that are being made ready for a move or wait for that, in their order.
+    public nonisolated var foldersReadiedForMove: [Int64] {
+        storedStatus.withLock { $0.moves }
     }
 
     /// `hashingLimit` is how many files one check may hash. `pauseBeforeContinuing`
@@ -180,7 +193,8 @@ public actor ChangeChecks {
     private func updateStatus() {
         let hasCheck = check != nil || chosenFolderIDs != nil
         let status: Status = part != nil ? .running : hasCheck ? .waiting : .idle
-        storedStatus.withLock { $0 = (status, chosenFolderIDs) }
+        let moves = [readiedFolderID].compactMap(\.self) + waitingMoves.map(\.folderID)
+        storedStatus.withLock { $0 = (status, chosenFolderIDs, moves) }
     }
 
     // MARK: - Running a check
@@ -214,11 +228,29 @@ public actor ChangeChecks {
         )
     }
 
-    /// Read Them Now: a check of a folder that the user wants to move outside chidori.
-    public func readyMove(ofFolder folderID: Int64, with others: Set<Int64>) {}
+    /// Read Them Now: a check of a folder that the user wants to move outside chidori, which also reads
+    /// all that has to be known for that (`MoveReadiness`). Returns at once.
+    ///
+    /// If there is a check of chosen folders already, this one comes after it.
+    ///
+    /// - Parameter others: Folders elsewhere that it looks at too.
+    public func readyMove(ofFolder folderID: Int64, with others: Set<Int64>) {
+        guard !foldersReadiedForMove.contains(folderID) else { return }
+        waitingMoves.append((folderID, others))
+        startNextMove()
+    }
 
-    /// The folders that are being made ready for a move or wait for that, in their order.
-    public nonisolated var foldersReadiedForMove: [Int64] { [] }
+    /// Does nothing during a check of chosen folders, which calls this at its end.
+    private func startNextMove() {
+        guard chosenFolderIDs == nil, !waitingMoves.isEmpty else { return }
+        let next = waitingMoves.removeFirst()
+        // It sets `chosenFolderIDs` before its first `await`, so no other check comes in between.
+        Task.immediate {
+            _ = await run(
+                ScheduledRescan(readyingMoveOf: next.folderID, with: next.others),
+                inFolders: [next.folderID], isAutomatic: false)
+        }
+    }
 
     private func run(_ rescan: ScheduledRescan, inFolders folderIDs: [Int64], isAutomatic: Bool) async -> End? {
         guard chosenFolderIDs == nil else {
@@ -227,6 +259,7 @@ public actor ChangeChecks {
         interruptedFolderCheck = nil
         isFolderCheckStopped = false
         chosenFolderIDs = folderIDs
+        readiedFolderID = rescan.readiesMove ? folderIDs.first : nil
         let task = Task.immediate { await runToEnd(rescan, isAutomatic: isAutomatic) }
         folderCheck = task
         return await withTaskCancellationHandler {
@@ -372,6 +405,7 @@ public actor ChangeChecks {
         let end = isFolderCheckStopped ? .stopped : found
         folderCheck = nil
         chosenFolderIDs = nil
+        readiedFolderID = nil
         let hasSeenAll: Bool
         switch end {
         case .gotThrough, .failed(IndexingError.imageDecoderUnavailable):
@@ -386,6 +420,9 @@ public actor ChangeChecks {
             await report(.checkedFolders(folderReport))
         }
         await report(.over(end))
+        // After an outage, they wait until the volume is back.
+        if case .lostVolume = end { return end }
+        startNextMove()
         return end
     }
 
@@ -552,6 +589,8 @@ public actor ChangeChecks {
            let rescan = interruptedFolderCheck, let folderIDs = rescan.folderIDs {
             _ = await run(rescan, inFolders: folderIDs, isAutomatic: true)
         }
+        // Left by a check that lost the volume and was dropped for one of all folders.
+        if !waitingMoves.isEmpty, await canStart(), !Task.isCancelled { startNextMove() }
         var next = await dueCheck()
         // While the window was asked, the loop may have been canceled, or other work started.
         while let rescan = next, await canStart(), !Task.isCancelled, ongoingWork.isEmpty,

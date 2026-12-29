@@ -42,8 +42,22 @@ public struct PathText: Hashable, Sendable {
             .joined(separator: "/")
     }
 
-    /// Whether another name or place of the folder at this path can change what the rule finds.
-    func isAbout(folderAt path: String) -> Bool { false }
+    /// Whether the text can be found in the path of something in a folder only because of that folder's
+    /// own name, so that another name or place can change what the rule finds.
+    ///
+    /// - Parameter path: The folder's canonical path in the form that rules look at: `/winter/day`.
+    func isAbout(folderAt path: String) -> Bool {
+        let slash = UInt8(ascii: "/")
+        let path = Array(path.utf8)
+        let text = Array(canonicalText.utf8)
+        guard let nameStart = path.lastIndex(of: slash).map({ $0 + 1 }) else { return false }
+        return path.indices.contains { start in
+            let rest = path[start...]
+            return start + text.count > nameStart
+                // It ends in the name, or goes on with what is in the folder.
+                && (rest.starts(with: text) || text.starts(with: rest) && text[rest.count] == slash)
+        }
+    }
 
     /// A tab is a control character too. U+2028 and U+2029 separate lines and paragraphs.
     private static func isLineBreakOrControl(_ scalar: Unicode.Scalar) -> Bool {

@@ -17,6 +17,6 @@ public struct CheckMoveReadiness: Sendable {
     @concurrent
     public func execute(folderID: Int64) async throws -> MoveReadiness {
         try await catalog.moveReadiness(
-            ofFolder: folderID, at: clock.nowMilliseconds(), failures: ReadFailures())
+            ofFolder: folderID, at: clock.nowMilliseconds(), failures: indexer.readFailures.all)
     }
 }

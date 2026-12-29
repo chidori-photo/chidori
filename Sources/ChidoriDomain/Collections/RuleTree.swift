@@ -133,6 +133,14 @@ public struct RuleTree: Hashable, Sendable {
     /// same items.
     public func hasSameRules(as other: RuleTree) -> Bool { root.sorted == other.root.sorted }
 
+    /// The texts that the rules look for in paths.
+    var pathTexts: [PathText] {
+        func texts(_ rule: CollectionRule) -> [PathText] {
+            if case .pathContains(let text) = rule { [text] } else { rule.parts.flatMap(texts) }
+        }
+        return texts(root)
+    }
+
     /// The smart collections that the rules name.
     public var usedCollectionIDs: Set<Int64> {
         Set(targets.compactMap { target in

@@ -137,6 +137,8 @@ public actor CatalogIndexer {
     /// Not emptied with each run, because a check goes on after making way for others.
     private let checkProgressStore = ProgressStore<CheckProgress>()
     private let failureTimeStore = FolderFailureTimes()
+    /// Like `progress`, asking it never waits.
+    nonisolated let readFailures = KnownReadFailures()
 
     /// When index jobs last failed to read each folder, by its ID, in milliseconds since the Unix
     /// epoch. Only since this indexer was made. Like `progress`, it never waits.

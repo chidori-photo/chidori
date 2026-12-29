@@ -95,6 +95,12 @@ extension CatalogIndexer {
             } catch ContentHashingError.fileChanged {
             } catch {
                 reading.needsConnectionCheck = true
+                reading.fingerprintFailure = switch error {
+                case ContentHashingError.notFound: nil
+                case ContentHashingError.permissionDenied: .permissionDenied
+                case NASReadError.timedOut: .timedOut
+                default: .unreadable
+                }
             }
         }
         return reading
