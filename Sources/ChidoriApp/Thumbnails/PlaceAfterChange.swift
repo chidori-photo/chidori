@@ -22,8 +22,10 @@ enum ActivePhotoCause: Sendable {
 
 /// Why a view goes to a noted place instead of working it out from what was in view.
 enum ReturnCause: CaseIterable, Sendable {
-    /// The view begins there: chidori opened, the filmstrip is shown again, or the user goes
-    /// to the start of the grid.
+    /// chidori opened, and the view was there in the last session.
+    case launch
+    /// The view begins there: the filmstrip is shown again, or the user goes to the start of
+    /// the grid.
     case newView
     /// The grid takes the place of Loupe view.
     case loupe
@@ -40,10 +42,14 @@ enum ReturnCause: CaseIterable, Sendable {
     /// another one by now.
     var showsActivePhoto: Bool {
         switch self {
-        case .loupe, .filter, .activePhotoHidden: true
+        case .launch, .loupe, .filter, .activePhotoHidden: true
         case .newView, .notedPhotoHidden, .window: false
         }
     }
+
+    /// Whether the place counts from the bars that cover the grid now. Otherwise, it counts from
+    /// those that did when the user scrolled there.
+    var countsFromBarsOfNow: Bool { self == .launch || self == .newView }
 }
 
 /// What happened to a view since its last update. More than one thing can.

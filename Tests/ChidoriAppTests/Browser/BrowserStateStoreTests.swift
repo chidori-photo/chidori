@@ -29,7 +29,8 @@ private func sampleBrowserState() -> PersistedBrowserState {
             itemCanonicalKey: "library/photos/a.jpg",
             offsetX: 4,
             offsetY: 0
-        )
+        ),
+        sortOrder: .captureDate
     )
 }
 
@@ -63,6 +64,21 @@ private func sampleBrowserState() -> PersistedBrowserState {
     #expect(!invalid.isValid)
     store.save(invalid)
     #expect(store.load() == nil)
+}
+
+/// chidori didn't save the sort order before #1064, nor several selected photos before that.
+@Test func whatAnOlderVersionSavedCanStillBeRead() throws {
+    let (defaults, suite) = try makeBrowserStateDefaults()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(Data("""
+        {"volumeIdentityKey": "nas.local/photos", "rootCanonicalKey": "library", "folderID": 2,
+         "folderCanonicalKey": "library/photos", "selectedItemID": 7,
+         "gridScroll": {"itemID": 7, "offsetX": 0, "offsetY": 18}}
+        """.utf8), forKey: BrowserStateStore.defaultsKey)
+    let state = try #require(BrowserStateStore(defaults: defaults).load())
+    #expect(state.selectedItemID == 7)
+    #expect(state.gridScroll == BrowserScrollAnchor(itemID: 7, offsetX: 0, offsetY: 18))
+    #expect(state.sortOrder == nil)
 }
 
 @Test func ephemeralBrowserStateStoreNeverTouchesUserDefaults() {

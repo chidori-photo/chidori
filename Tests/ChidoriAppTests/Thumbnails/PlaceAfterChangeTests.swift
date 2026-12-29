@@ -257,7 +257,7 @@ func aViewReturnsToItsNotedPhoto(cause: ReturnCause, activeIndex: Int?) {
     let now = PlaceAfterChange.Now(
         order: hundred, activeID: activeIndex.map { Int64($0) + 1 }, activeIndex: activeIndex, isReturning: true)
     #expect(PlaceAfterChange.place(returningTo: 30, because: cause, in: now) == .noted(29))
-    let goesOn = [.loupe, .filter, .activePhotoHidden].contains(cause)
+    let goesOn = [.launch, .loupe, .filter, .activePhotoHidden].contains(cause)
     #expect(cause.showsActivePhoto == goesOn)
     #expect(PlaceAfterChange.place(returningTo: 500, because: cause, in: now)
         == (goesOn ? activeIndex.map(Place.show) ?? .stay : .stay), "the noted photo is gone")

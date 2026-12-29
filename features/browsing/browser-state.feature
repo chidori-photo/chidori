@@ -1,7 +1,8 @@
 Feature: Remember the last folder, selection and scroll position
   The library reopens on the last browsed folder and selected item, with the
-  grid and filmstrip scrolled back where the user left them. Random order is a new
-  one then, and random-order.feature says where it begins.
+  grid and filmstrip scrolled back where the user left them, and from there on to the
+  selected photo if it isn't in view. Random order is a new one then, and
+  random-order.feature says where it begins.
 
   @ui
   Scenario: Reopening the library returns me to where I left off
@@ -45,10 +46,40 @@ Feature: Remember the last folder, selection and scroll position
     And the message that it couldn't be loaded is gone
 
   @ui
-  Scenario: The selected photo shows its details even when it is out of view
+  Scenario Outline: The selected photo is in view when chidori opens
     Given I left the library with a photo selected far down in a large folder
+    And <where I was>
     When I open chidori again
-    Then I see the details of that photo
+    Then I see that photo in the grid and in the filmstrip
+    And I see its details
+
+    Examples:
+      | where I was                                                |
+      | I had scrolled the grid and the filmstrip away from it     |
+      | I had gone there in Loupe view, far from where I opened it |
+
+  @ui
+  Scenario: The window gets its former size after the photos are there
+    Given I left the library with a photo selected and in view
+    When I open chidori again, and macOS then makes the window or the sidebar as large as before
+    Then the grid and filmstrip are scrolled where I left them
+    But once I have scrolled, another size leaves those photos in view that I scrolled to
+
+  @ui
+  Scenario: The selected photo is gone when chidori opens
+    Given I left the library with a photo selected
+    And that photo is in another folder now
+    When I open chidori again
+    Then nothing is selected
+    And the grid and filmstrip are scrolled where I left them
+
+  @ui
+  Scenario: A place in another order doesn't count
+    Given I had scrolled the grid in a folder
+    And I then chose another sort order in a smart collection
+    When I open chidori again
+    Then I see that folder in the new order
+    And it isn't scrolled to the photo that I had scrolled to in the earlier order
 
   @ui
   Scenario: The remembered folder is found again after the catalog was rebuilt

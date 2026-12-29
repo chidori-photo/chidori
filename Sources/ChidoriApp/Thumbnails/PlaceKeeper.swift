@@ -64,8 +64,13 @@ final class PlaceKeeper: NSObject {
     /// Set if bars came or went while the grid couldn't show the noted place, such as with
     /// smaller thumbnails that all fit. The photos stay there too, and the place stays noted.
     private var barsAtOtherPlace: BarsOverGrid?
-    /// The grid has just taken the place of Loupe view.
+    /// The view has just returned to a noted place, and goes on to the active photo if that isn't
+    /// in view there (`ReturnCause.showsActivePhoto`).
     private var showsActiveItemOnceCovered = false
+    /// Where the last session ended, until something moves the photos or others come, and the size
+    /// of the view when it went there. macOS gives the window and the sidebar their former sizes in
+    /// steps, also after the photos are there (`returnToPlaceAtLaunch`).
+    private var placeAtLaunch: (anchor: BrowserScrollAnchor, size: CGSize)?
 
     init(model: AppModel, layout: ThumbnailGridViewLayout) {
         self.model = model
@@ -181,7 +186,7 @@ final class PlaceKeeper: NSObject {
     /// yet, or gets the one from the last session, begins below those of now.
     private var barsAtPlace: BarsOverGrid {
         let isNew = model.browserScrollAnchors[.grid] == nil
-            || hasPendingScrollRestore && scrollRestore?.cause == .newView
+            || hasPendingScrollRestore && scrollRestore?.cause.countsFromBarsOfNow == true
         return isNew ? bars : model.barsAtGridAnchor
     }
 
@@ -222,6 +227,10 @@ final class PlaceKeeper: NSObject {
         if hasPendingScrollRestore {
             attemptPendingScrollRestore()
         } else if !isApplyingScrollRestore, !isSideways {
+            // In another size, AppKit scrolls by itself, before `returnToPlaceAtLaunch`.
+            if placeAtLaunch?.size == scrollView?.contentView.bounds.size {
+                placeAtLaunch = nil
+            }
             noteScrollAnchor(isScrolled: true)
             seeNewPhotos(isScrolled: true)
         }
@@ -229,6 +238,33 @@ final class PlaceKeeper: NSObject {
 
     @objc private func clipViewFrameDidChange(_ notification: Notification) {
         keepPhotosInView()
+        returnToPlaceAtLaunch()
+    }
+
+    /// In another size, more or fewer photos have room. So the view goes back to the place of the
+    /// last session, and on to the active photo only if that isn't in view there now either.
+    private func returnToPlaceAtLaunch() {
+        guard let place = placeAtLaunch, !hasPendingScrollRestore, let scrollView, let collectionView else {
+            return
+        }
+        let size = scrollView.contentView.bounds.size
+        guard size != place.size, size.width > 0, size.height > 0,
+              let index = notedIndex(of: place.anchor.itemID) else {
+            return
+        }
+        placeAtLaunch?.size = size
+        func goThere() {
+            _ = scroll(to: inPlace(place.anchor), ofItem: index, in: collectionView, scrollView)
+            noteScrollAnchor(isScrolled: true)
+            showsActiveItemOnceCovered = true
+            scrollViewDidTile()
+        }
+        if let grid = collectionView.collectionViewLayout as? ThumbnailGridLayout {
+            // As in `keepPhotosInView`.
+            grid.hold(width: size.width, while: goThere)
+        } else {
+            goThere()
+        }
     }
 
     private var hasPendingScrollRestore: Bool {
@@ -347,6 +383,9 @@ final class PlaceKeeper: NSObject {
     ///
     /// - Parameter before: What `before(_:)` returned, called while the view still had the former ones.
     func goOn(after change: PlaceChange, from before: PlaceAfterChange.Before) {
+        if change.photos != nil || change.activePhoto != nil {
+            placeAtLaunch = nil
+        }
         let place = PlaceAfterChange.place(after: change, from: before, to: placeNow)
         if place == .stay, photos().itemIDs.count < before.order.count {
             stayAsFarAsPossible()
@@ -544,7 +583,7 @@ final class PlaceKeeper: NSObject {
         attemptPendingScrollRestore()
     }
 
-    /// Shows the active photo after Loupe view, if it isn't in view. That can only
+    /// Shows the active photo after a launch or Loupe view, if it isn't in view. That can only
     /// be told once macOS has said how much the toolbars cover.
     func scrollViewDidTile() {
         guard showsActiveItemOnceCovered, let scrollView, let collectionView, scrollView.window != nil,
@@ -654,6 +693,7 @@ final class PlaceKeeper: NSObject {
             anchoredWidth = rowWidth
         }
         lastScrollRestoreToken = restore.token
+        placeAtLaunch = restore.cause == .launch ? (restore.anchor, scrollView.contentView.bounds.size) : nil
         consumeRestoreInModel(token: restore.token)
         if case .noted = place {
             if restore.cause.showsActivePhoto {
