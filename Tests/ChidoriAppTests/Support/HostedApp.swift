@@ -429,6 +429,12 @@ final class HostedApp {
         await settle()
     }
 
+    /// The view under the mouse at this place in the window.
+    func viewUnderMouse(at point: NSPoint) throws -> NSView? {
+        let content = try #require(window.contentView)
+        return content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+    }
+
     /// Presses a key in the view that has the keyboard focus.
     func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) async throws {
         try #require(window.firstResponder).keyDown(with: try keyEvent(key, modifiers))
@@ -495,15 +501,11 @@ final class HostedApp {
     /// The part of the grid that neither a message, the filter row nor a toolbar covers, in
     /// the window. It comes from where those are and not from what the grid believes.
     func uncoveredGridFrame() throws -> NSRect {
-        var frame = try gridFrame()
+        let frame = try gridFrame()
         let top = try min(frame.maxY, barsEnd())
-        // The toolbar of the grid is as high as its controls and their glass.
-        if let sort = try menus()["Filename"] {
-            let bottom = window.convertFromScreen(sort).insetBy(dx: 0, dy: -9).maxY
-            frame.origin.y = max(frame.minY, bottom)
-        }
-        frame.size.height = top - frame.minY
-        return frame
+        // The grid goes on beneath its toolbar, to the lower edge of that.
+        let bottom = try #require(strongBars(over: grid()).map(\.maxY).max())
+        return NSRect(x: frame.minX, y: bottom, width: frame.width, height: top - bottom)
     }
 
     /// The lower edge of the messages and the filter row, or of the window's toolbar without

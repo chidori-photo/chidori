@@ -109,39 +109,31 @@ extension WindowTests {
     /// A filled symbol and a frame say that it is on, also over white and black photos.
     @Test(
         .enabled("macOS draws no windows while the display sleeps") { PretendWindow.canBePictured },
-        arguments: [NSAppearance.Name.aqua, .darkAqua], [Color.white, .black]
+        arguments: [NSAppearance.Name.aqua, .darkAqua], [PhotosBeneath.white, .black]
     )
-    func theSwitchShowsItsStateWithoutColor(appearance: NSAppearance.Name, photos: Color) async throws {
+    func theSwitchShowsItsStateWithoutColor(appearance: NSAppearance.Name, photos: PhotosBeneath) async throws {
         var edges: [Bool: Double] = [:]
         var isFilled: [Bool: Bool] = [:]
         for isOn in [false, true] {
             let model = PreviewFixtures.makeModel()
             model.showsSubfolders = isOn
-            let size = NSSize(width: 60, height: 60)
-            let window = PretendWindow(
-                contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered,
-                defer: false)
-            window.isReleasedWhenClosed = false
-            defer { window.close() }
-            window.appearance = NSAppearance(named: appearance)
-            // As in the toolbar, whose other controls have colors.
-            window.contentView = NSHostingView(rootView: photos.overlay {
-                SubfolderSwitch(model: model)
-                    .padding(8)
-                    .gridToolbarGlass()
-            }.frame(width: size.width, height: size.height))
-            // macOS draws paler glass in a window behind others.
-            window.isInFront = true
-            let frame = NSRect(x: 17, y: 19, width: 26, height: 22)
-            let picture = try await window.picture(showing: [frame])
+            let app = await HostedApp(model, size: NSSize(width: 960, height: 648))
+            defer { app.close() }
+            app.window.appearance = NSAppearance(named: appearance)
+            // macOS draws controls paler in a window behind others.
+            app.window.isInFront = true
+            try await app.showBeneathToolbar(photos)
+            let frame = try app.switchFrame()
+            let picture = try await app.window.picture(showing: [frame])
             #expect(picture.contrast(in: frame) >= 4.5, "the symbol")
             // The left edge, where the symbol isn't.
             edges[isOn] = picture.contrast(in: NSRect(x: frame.minX - 1, y: frame.midY - 4, width: 5, height: 8))
+            let height = app.window.frame.height
             // The middle of the folder below its line, compared with the space beside the symbol.
-            let folder = try #require(picture.brightness(at: NSPoint(x: 30, y: 28), height: size.height))
-            let space = try #require(picture.brightness(at: NSPoint(x: 21, y: 30), height: size.height))
+            let folder = try #require(picture.brightness(at: NSPoint(x: frame.minX + 13, y: frame.minY + 9), height: height))
+            let space = try #require(picture.brightness(at: NSPoint(x: frame.minX + 4, y: frame.minY + 11), height: height))
             isFilled[isOn] = abs(folder - space) > 0.3
-            #expect(picture.mostColorful(in: frame, height: size.height) < 0.1, "no accent color")
+            #expect(picture.mostColorful(in: frame, height: height) < 0.1, "no accent color")
         }
         #expect(try #require(edges[true]) >= 3)
         #expect(try #require(edges[false]) < 1.5)

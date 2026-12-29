@@ -103,12 +103,6 @@ private extension HostedApp {
         await settle()
     }
 
-    /// The view under the mouse at this place in the window.
-    func viewUnderMouse(at point: NSPoint) throws -> NSView? {
-        let content = try #require(window.contentView)
-        return content.hitTest(content.superview?.convert(point, from: nil) ?? point)
-    }
-
     var showsAnyBar: Bool {
         get throws { try barsEnd() < window.contentLayoutRect.maxY }
     }

@@ -19,8 +19,8 @@ struct NewPhotosButton: View {
                         .padding(.horizontal, 12)
                         .frame(height: 28)
                         // Glass alone takes on the color of a photo: white text over a white
-                        // one could hardly be read.
-                        .background(Color(nsColor: .windowBackgroundColor).opacity(0.85), in: .capsule)
+                        // one has a contrast of 2.0:1. With this much, it has 5.2:1.
+                        .background(Color(nsColor: .windowBackgroundColor).opacity(0.5), in: .capsule)
                         .glassEffect()
                         .contentShape(.capsule)
                 }
