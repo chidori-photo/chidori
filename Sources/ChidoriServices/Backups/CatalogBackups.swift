@@ -234,6 +234,14 @@ public actor CatalogBackups {
         }
     }
 
+    /// How many calls to the NAS follow each other after one of them made way.
+    static let readsPerTurn = 8
+
+    /// The reader for the backup folder.
+    public static func makeReader(makingWayFor userWaits: UserWaits? = nil) -> NASReader {
+        NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility)
+    }
+
     private var now: Date { clock.now }
 
     /// What is known now. It never waits for the NAS or iCloud; ask

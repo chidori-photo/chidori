@@ -72,12 +72,13 @@ public final class NASReader: @unchecked Sendable {
         maxThreads: Int = 64,
         qualityOfService: QualityOfService = .userInitiated,
         timeLimit: DispatchTimeInterval = .seconds(60),
-        makesWayFor userWaits: UserWaits? = nil
+        makesWayFor userWaits: UserWaits? = nil,
+        readsPerTurn: Int = 1
     ) {
         let timer = DispatchQueue(label: "chidori.nas-reader.time-limit", qos: .userInitiated)
         self.init(
             maxReads: maxReads, maxThreads: maxThreads, qualityOfService: qualityOfService,
-            makesWayFor: userWaits
+            makesWayFor: userWaits, readsPerTurn: readsPerTurn
         ) { action in
             timer.asyncAfter(deadline: .now() + timeLimit, execute: action)
         }
@@ -90,6 +91,7 @@ public final class NASReader: @unchecked Sendable {
         maxThreads: Int,
         qualityOfService: QualityOfService = .userInitiated,
         makesWayFor userWaits: UserWaits? = nil,
+        readsPerTurn: Int = 1,
         afterTimeLimit: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void
     ) {
         self.maxReads = max(1, maxReads)
