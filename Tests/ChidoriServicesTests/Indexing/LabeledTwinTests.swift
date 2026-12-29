@@ -207,6 +207,94 @@ func aCheckThatComesFirstSaysWhichPicturesAreNew(looksForAMissingPhoto: Bool) as
     #expect(rescan.changes.itemIDsWithNewPictures.contains(before.id))
 }
 
+/// The changes that a check told the window, and nil where it said that it ended.
+private final class ToldChanges: Sendable {
+    let events = Mutex<[FoundChanges?]>([])
+
+    /// Those that only name items with new pictures.
+    static func onlyPictures(of itemIDs: Set<Int64>) -> FoundChanges {
+        var changes = FoundChanges()
+        changes.itemIDsWithNewPictures = itemIDs
+        return changes
+    }
+
+    func checks(of library: MoveLibrary) -> ChangeChecks {
+        ChangeChecks(
+            store: library.catalog.database, indexer: library.indexer, clock: library.clock,
+            pauseBeforeContinuing: {},
+            report: { [self] event in
+                switch event {
+                case .found(let changes): events.withLock { $0.append(changes) }
+                case .ended: events.withLock { $0.append(nil) }
+                default: break
+                }
+            }
+        )
+    }
+}
+
+/// The check found the twin, and then the NAS was gone or the catalog couldn't be written. The window reads
+/// everything again after that, but only the check knows whose pictures are other ones.
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func aCheckThatEndsEarlySaysWhichPicturesAreNew(isOutage: Bool) async throws {
+    let (twins, user) = try await swappedTwins()
+    let library = twins.library
+    let id = try library.item(twins.path("a")).id
+    try await user.label(twins.path("a"), .red)
+    library.nas.addFile("Library/n/new.jpg")
+    library.nas.setBeforeHash { [nas = library.nas, writer = library.catalog.writer] path in
+        guard path == "Library/n/new.jpg" else { return }
+        if isOutage { nas.setConnected(false) } else { writer.setMediaFailure(.storageFailure) }
+    }
+    let told = ToldChanges()
+    let checks = told.checks(of: library)
+    let folderIDs = try ["Library/a", "Library/n"].map { try library.folder($0).id }
+    let end = await checks.runForUser(inFolders: folderIDs)
+    switch end {
+    case .lostVolume: #expect(isOutage)
+    case .failed: #expect(!isOutage)
+    default: Issue.record("The check got through")
+    }
+    try #require(try library.item(twins.path("a")).contentFingerprint == fingerprint("b", size: 200))
+    // Before the end, which has the window read everything.
+    #expect(told.events.withLock { $0 } == [ToldChanges.onlyPictures(of: [id]), nil])
+
+    guard isOutage else { return }
+    // Going on with it doesn't make the picture anew once more.
+    library.nas.setBeforeHash(nil)
+    library.nas.setConnected(true)
+    told.events.withLock { $0 = [] }
+    await lookOnce(checks)
+    let later = told.events.withLock { $0 }.compactMap(\.self)
+    #expect(try later.contains { try $0.itemFolderIDs.contains(library.folder("Library/n").id) })
+    #expect(later.allSatisfy { $0.itemIDsWithNewPictures.isEmpty })
+}
+
+/// I moved a labeled photo to a folder that I opened, and another photo is in its old place. The check begins
+/// with that. If it can't read the other photo once more, nothing changes in the catalog, but the old picture
+/// isn't what is there.
+@Test(.timeLimit(.minutes(1)))
+func aCheckSaysAtItsStartWhichPicturesAreNewAlsoIfNothingElseIs() async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .blue])
+    let library = twins.library
+    let path = twins.path("a")
+    let before = try library.item(path)
+    library.nas.move(path, to: "Library/n/moved.jpg")
+    library.nas.addTwin(path, "d")
+    _ = try await library.rescan("Library/n", policy: .folderOpen)
+    let readCount = Mutex(0)
+    library.nas.setBeforeHash { read in
+        guard read == path, readCount.withLock({ $0 += 1; return $0 }) > 1 else { return }
+        throw ContentHashingError.permissionDenied
+    }
+    let told = ToldChanges()
+    _ = await told.checks(of: library).runForUser()
+    try #require(readCount.withLock { $0 } > 1)
+    #expect(try library.item(path) == before)
+    // Nobody waits until the window has shown it.
+    try await waitUntil { told.events.withLock { $0.contains(ToldChanges.onlyPictures(of: [before.id])) } }
+}
+
 // MARK: - What is read
 
 /// Only the first label or keyword of a photo with a twin or a copy has it read once more, and

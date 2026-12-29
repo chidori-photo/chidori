@@ -437,7 +437,7 @@ func aCheckOfAllFoldersTakesOverAfterAnOutage() async throws {
 }
 
 /// Looks once whether a check is due, and runs it.
-private func lookOnce(_ checks: ChangeChecks) async {
+func lookOnce(_ checks: ChangeChecks) async {
     let looks = TestFlag()
     await ChangeChecks.runWhenDue({ checks }, if: { true }, pause: { _ in
         if looks.hasBeenSet { throw CancellationError() }
