@@ -14,6 +14,8 @@ public struct Folder: Hashable, Sendable {
     /// When indexing last finished the folder, in milliseconds since the Unix
     /// epoch. Nil means that it was never completely indexed.
     public private(set) var lastCheckedAt: Int64?
+    /// The folder's own modification time when a check last listed it. Only a stub so far.
+    public var listedModifiedAt: Int64? { nil }
     /// Why the last attempt to read the folder failed, or nil if it didn't.
     public private(set) var failure: FolderFailure?
     /// Whether the folder is gone from the NAS. Then everything inside it is
@@ -44,6 +46,7 @@ public struct Folder: Hashable, Sendable {
         indexState: IndexState,
         colorLabel: Label? = nil,
         lastCheckedAt: Int64? = nil,
+        listedModifiedAt: Int64? = nil,
         failure: FolderFailure? = nil,
         isMissing: Bool = false,
         otherName: String? = nil,
@@ -153,7 +156,7 @@ public struct Folder: Hashable, Sendable {
     /// An indexed folder stays indexed and only its check time moves forward.
     /// A stale folder becomes indexed again. Other states haven't been
     /// completely indexed before and can only be changed by an index job.
-    public mutating func recordRescan(at time: Int64) throws {
+    public mutating func recordRescan(at time: Int64, listedModifiedAt: Int64?) throws {
         switch indexState {
         case .indexed:
             lastCheckedAt = time

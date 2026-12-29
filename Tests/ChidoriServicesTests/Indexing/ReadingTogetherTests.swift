@@ -118,8 +118,8 @@ private enum ManyPhotos: CaseIterable {
     /// The check that reads them.
     func check(after previous: ScheduledRescan?) -> ScheduledRescan {
         switch self {
-        case .left, .twinsLeftByACheck: ScheduledRescan(readingWhatIsLeftAfter: previous)
-        case .labeled, .new, .twinsInAFolder, .twinsOfAMissingPhoto: ScheduledRescan()
+        case .labeled, .left, .twinsLeftByACheck: ScheduledRescan(readingWhatIsLeftAfter: previous)
+        case .new, .twinsInAFolder, .twinsOfAMissingPhoto: ScheduledRescan()
         case .newAfterTheLimit: ScheduledRescan(hashingLimit: 0)
         }
     }
@@ -175,6 +175,9 @@ private func makeLabeled(
     for item in try catalog.mediaItems(inFolder: folderID) {
         _ = try catalog.setMediaItemColorLabel(itemID: item.id, label: .red)
     }
+    // Only the labeled ones are left to read.
+    let known = try library.item("Library/Other/known.jpg")
+    _ = try catalog.saveFingerprint(fingerprint("a", size: known.fileSize), of: known)
     let items = try catalog.mediaItems(ids: catalog.annotatedItemIDsWithoutFingerprint(inFolders: [folderID]))
     #expect(items.count == count)
     return (library, items.map(\.path.displayPath), items.map(\.id))
@@ -187,7 +190,7 @@ func fingerprintsAreSavedInTheirOrderWhicheverIsReadFirst() async throws {
     let (library, paths, ids) = try await makeLabeled(reader: NASReader())
     library.nas.setBeforeHash { held.hold($0) }
     let check = Task {
-        var rescan = ScheduledRescan()
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
         try await library.indexer.rescanScheduledFolders(&rescan)
     }
     try await held.waitForReading(8)
@@ -207,7 +210,7 @@ func aCheckThatReadsSeveralPhotosAtOnceKeepsItsLimit(limit: Int) async throws {
     held.open()
     let (library, paths, ids) = try await makeLabeled(reader: NASReader())
     library.nas.setBeforeHash { held.hold($0) }
-    var rescan = ScheduledRescan(hashingLimit: limit)
+    var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil, hashingLimit: limit)
     try await library.indexer.rescanScheduledFolders(&rescan)
     let count = min(limit, paths.count)
     #expect(Set(held.started) == Set(paths.prefix(count)))
@@ -261,7 +264,7 @@ func stoppingACheckEndsAllOfItsReadsAtOnce() async throws {
         if path == paths[1] { throw ContentHashingError.permissionDenied }
     }
     let check = Task {
-        var rescan = ScheduledRescan(hashingLimit: ManyPhotos.count)
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil, hashingLimit: ManyPhotos.count)
         await #expect(throws: CancellationError.self) {
             try await library.indexer.rescanScheduledFolders(&rescan)
         }
@@ -317,7 +320,7 @@ private func anOutageDuringEightReadsBlamesNoPhoto(_ outage: Outage) async throw
         }
     }
     let check = Task {
-        var rescan = ScheduledRescan()
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
         let error = await #expect(throws: IndexingError.self) {
             try await library.indexer.rescanScheduledFolders(&rescan)
         }
@@ -344,10 +347,9 @@ private func anOutageDuringEightReadsBlamesNoPhoto(_ outage: Outage) async throw
     isOver.withLock { $0 = true }
     held.open()
     nas.setConnected(true)
-    var next = ScheduledRescan(goingOnSince: library.clock.nowMilliseconds(), with: rescan)
+    var next = ScheduledRescan(readingWhatIsLeftAfter: rescan)
     try await library.indexer.rescanScheduledFolders(&next)
-    let read = try library.allItems().filter { $0.contentFingerprint != nil }.map(\.id)
-    #expect(Set(read) == Set(ids))
+    #expect(try library.allItems().allSatisfy { $0.contentFingerprint != nil })
 }
 
 /// The photos before the one that failed are still saved, but no others are read for nothing.
@@ -361,7 +363,7 @@ func noReadStartsAfterAnOutageWasNoticed() async throws {
         if path == paths[7] { throw ContentHashingError.unavailable }
     }
     let check = Task {
-        var rescan = ScheduledRescan()
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
         await #expect(throws: IndexingError.self) {
             try await library.indexer.rescanScheduledFolders(&rescan)
         }
@@ -457,7 +459,7 @@ func readsRunOnlyAFewAheadOfOneThatTakesLong() async throws {
         if path == paths[0] { held.hold(path) }
     }
     let check = Task {
-        var rescan = ScheduledRescan()
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
         await #expect(throws: CancellationError.self) {
             try await library.indexer.rescanScheduledFolders(&rescan)
         }
@@ -573,7 +575,7 @@ func aCheckThatWasReplacedStartsNoOtherRead(isDuringAnOutage: Bool) async throws
     }
     let hasEnded = Mutex(false)
     let check = Task {
-        var rescan = ScheduledRescan()
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
         await #expect(throws: CancellationError.self) {
             try await library.indexer.rescanScheduledFolders(&rescan)
         }
@@ -661,7 +663,7 @@ func manyPhotosThatWaitedForAnotherAreNotSavedInOneGo() async throws {
         }
     }
     let check = Task {
-        var rescan = ScheduledRescan()
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
         try await library.indexer.rescanScheduledFolders(&rescan)
     }
     try await waitUntil { read.withLock { $0 } == count - 1 }
@@ -685,7 +687,7 @@ func aCheckReadsOnePhotoAtATimeWhileIWait() async throws {
     let (library, paths, _) = try await makeLabeled(reader: reader)
     library.nas.setBeforeHash { held.hold($0) }
     let check = Task {
-        var rescan = ScheduledRescan()
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
         try await library.indexer.rescanScheduledFolders(&rescan)
     }
     try await held.waitForReading(8)

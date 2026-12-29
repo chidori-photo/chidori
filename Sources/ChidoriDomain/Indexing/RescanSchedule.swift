@@ -7,6 +7,7 @@
 public struct RescanSchedule: Equatable, Sendable {
     /// How the last check ended since chidori was opened. It isn't saved.
     public enum LastEnd: Equatable, Sendable {
+        case notYet
         /// It finished, or there was none yet.
         case finished
         /// It lost the volume, so there are folders left that it didn't look at.
@@ -20,7 +21,7 @@ public struct RescanSchedule: Equatable, Sendable {
         case none
         /// Looking for changes in all folders. If an earlier check began with that and didn't
         /// finish, `goingOnSince` is when: folders that were checked later are done.
-        case allFolders(goingOnSince: Int64?)
+        case allFolders(goingOnSince: Int64?, isDaily: Bool)
         /// Only reading photos that have no fingerprint yet, if there are any, until all folders
         /// are due again.
         case fingerprints(until: Int64)
@@ -32,7 +33,7 @@ public struct RescanSchedule: Equatable, Sendable {
 
     private static let day: Int64 = 24 * 60 * 60 * 1_000
 
-    public init(lastRescanAt: Int64?, lastEnd: LastEnd = .finished) {
+    public init(lastRescanAt: Int64?, lastDailyAt: Int64?, lastEnd: LastEnd) {
         self.lastRescanAt = lastRescanAt
         self.lastEnd = lastEnd
     }
@@ -43,7 +44,7 @@ public struct RescanSchedule: Equatable, Sendable {
             return Self.allFolders(since: start, at: now)
         case .givenUp(let time):
             return Self.isWithinADay(since: time, at: now) ? .none : dailyCheck(at: now)
-        case .finished:
+        case .notYet, .finished:
             if let lastRescanAt, Self.isWithinADay(since: lastRescanAt, at: now) {
                 return .fingerprints(until: lastRescanAt + Self.day)
             }
@@ -56,14 +57,14 @@ public struct RescanSchedule: Equatable, Sendable {
     /// were looked at, however long that takes. Otherwise it might never be, if chidori is open
     /// only shortly each day.
     private func dailyCheck(at now: Int64) -> Check {
-        guard let lastRescanAt else { return .allFolders(goingOnSince: nil) }
+        guard let lastRescanAt else { return .allFolders(goingOnSince: nil, isDaily: true) }
         let (start, overflows) = lastRescanAt.addingReportingOverflow(Self.day)
-        return overflows ? .allFolders(goingOnSince: nil) : Self.allFolders(since: start, at: now)
+        return overflows ? .allFolders(goingOnSince: nil, isDaily: true) : Self.allFolders(since: start, at: now)
     }
 
     /// A start later than now can only come from a clock that was set back, so nothing is done.
     private static func allFolders(since start: Int64, at now: Int64) -> Check {
-        .allFolders(goingOnSince: start > now ? nil : start)
+        .allFolders(goingOnSince: start > now ? nil : start, isDaily: true)
     }
 
     private static func isWithinADay(since start: Int64, at now: Int64) -> Bool {

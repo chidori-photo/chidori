@@ -126,6 +126,14 @@ private final class DueSession {
         return count
     }
 
+    /// The same for the check of all folders that comes first after opening chidori. So the next one only
+    /// reads photos.
+    func lookAtFolders(of library: DueLibrary) async {
+        await look()
+        library.fileSystem.resetCalls()
+        _ = library.hasher.takeNames()
+    }
+
     /// Starts a check that `hasher` holds. Fails if none starts.
     func lookAndHold(_ hasher: DueHasher) async throws {
         hasher.hold()
@@ -326,6 +334,7 @@ func theWindowSaysWhenACheckOnlyReadsPhotos() async throws {
     library.fileSystem.resetCalls()
 
     let session = try await library.launch()
+    await session.lookAtFolders(of: library)
     try await session.lookAndHold(library.hasher)
     let model = session.model
     #expect(model.libraryStatus?.activity
@@ -350,6 +359,7 @@ func iCanCheckForChangesWhilePhotosAreOnlyRead() async throws {
     try await library.index("New", ["new.jpg"], in: try library.open())
     library.fileSystem.resetCalls()
     let session = try await library.launch()
+    await session.lookAtFolders(of: library)
     try await session.lookAndHold(library.hasher)
     let model = session.model
     // The check has to read this one, so it is held as well.
@@ -367,7 +377,7 @@ func iCanCheckForChangesWhilePhotosAreOnlyRead() async throws {
 
 @MainActor
 @Test(.timeLimit(.minutes(5)))
-func stoppingTheReadingDoesNotPutOffTheDailyCheck() async throws {
+func stoppingTheReadingDoesNotPutOffTheNextCheckOfAllFolders() async throws {
     let library = try await DueLibrary()
     defer { library.remove() }
     try await library.finishCheck()
@@ -375,6 +385,7 @@ func stoppingTheReadingDoesNotPutOffTheDailyCheck() async throws {
     try await library.index("New", ["new.jpg"], in: try library.open())
     library.fileSystem.resetCalls()
     let session = try await library.launch()
+    await session.lookAtFolders(of: library)
     try await session.lookAndHold(library.hasher)
     try #require(session.model.canPerform(.stopReading))
     session.model.perform(.stopReading)
@@ -400,7 +411,7 @@ func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {
     environment.catalogStore = probe
     let session = await DueSession(environment: environment)
     await session.look()
-    #expect(probe.dueReadsOnMainThread == [false])
+    #expect(!probe.dueReadsOnMainThread.isEmpty && !probe.dueReadsOnMainThread.contains(true))
     await session.quit()
 }
 

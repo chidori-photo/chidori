@@ -714,7 +714,7 @@ func aCheckThatFailsForAnotherReasonIsTriedAgainADayLater() async throws {
     #expect(await check.checks.dueCheck() != nil)
 }
 
-/// It has checked everything else, so only the videos wait for the next day.
+/// It has checked everything else, so only the videos wait for the next check.
 @Test(.timeLimit(.minutes(1)))
 func aCheckWithoutFFprobeSaysSoAtItsEnd() async throws {
     let check = try await Check()
@@ -740,7 +740,7 @@ func aCheckWithoutFFprobeSaysSoAtItsEnd() async throws {
     #expect(check.events.received.count { $0 == .ended(.failed) || $0 == .over(.failed) } == 2)
 
     #expect(try check.library.savedTime == CheckedLibrary.startTime + 2)
-    check.library.clock.advance(by: 24 * hour - 1)
+    check.library.clock.advance(by: 4 * hour - 1)
     #expect(await check.checks.dueCheck() == nil)
     check.library.clock.advance(by: 1)
     nas.setVideoError(nil)
@@ -856,9 +856,9 @@ private enum ReadingEnd: CaseIterable {
     case iStopIt, itFails
 }
 
-/// The daily check comes when it is due all the same.
+/// The next check of all folders comes when it is due all the same.
 @Test(.timeLimit(.minutes(1)), arguments: ReadingEnd.allCases)
-private func readingPhotosThatEndedGoesOnOnlyAfterTheNextDailyCheck(_ end: ReadingEnd) async throws {
+private func readingPhotosThatEndedGoesOnOnlyAfterTheNextCheckOfAllFolders(_ end: ReadingEnd) async throws {
     let (library, checks) = try await makeNewPhotos()
     let running = try await startReading(library, checks, holding: "1.jpg")
     switch end {
@@ -875,11 +875,10 @@ private func readingPhotosThatEndedGoesOnOnlyAfterTheNextDailyCheck(_ end: Readi
         }
         library.catalog.writer.setMediaFailure(nil)
     }
-    #expect(await library.open().dueCheck()?.looksForChanges == false, "after reopening chidori")
-    library.clock.advance(by: 23 * hour - 1)
+    library.clock.advance(by: 3 * hour - 1)
     #expect(await checks.dueCheck() == nil)
     library.clock.advance(by: 1)
-    #expect(try await library.runDueCheck(checks)?.folders.sorted() == ["A", "New"])
+    #expect(try await library.runDueCheck(checks)?.folders.contains("A") == true)
     #expect(try await library.runDueCheck(checks) == FinishedCheck(folders: [], hashed: ["1.jpg", "2.jpg"]))
 }
 

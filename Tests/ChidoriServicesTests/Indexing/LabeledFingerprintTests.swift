@@ -370,7 +370,7 @@ func anInterruptedCheckGoesOnWithTheOtherLabeledPhotos() async throws {
     )
     for name in ["2.jpg", "3.jpg", "4.jpg"] { try library.label("Library/Inbox/" + name) }
     let check = Task {
-        var rescan = ScheduledRescan(hashingLimit: 4)
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil, hashingLimit: 4)
         await #expect(throws: CancellationError.self) {
             try await library.indexer.rescanScheduledFolders(&rescan)
         }
@@ -413,6 +413,9 @@ func aCheckFindsOutThatALabeledPhotoWasReplacedWhileItWasRead() async throws {
             library.nas.addFile(inbox, size: first.fileSize, modified: 200_000, content: "b")
         }
     }
+    try await library.indexer.fingerprintWhatIsLeft()
+    #expect(try library.item(inbox).contentFingerprint == nil)
+    library.nas.setAfterReading(nil)
     try await library.rescanAll()
     let items = try library.items(inbox)
     #expect(items.map(\.colorLabel) == [.red, nil])
@@ -429,7 +432,7 @@ func anInterruptedCheckDoesNotTryAnUnreadableLabeledPhotoAgain() async throws {
     let library = try await makeInbox(names, hasher: hasher, reader: NASReader(maxReads: 1))
     for name in names { try library.label("Library/Inbox/" + name) }
     let check = Task {
-        var rescan = ScheduledRescan()
+        var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
         await #expect(throws: CancellationError.self) {
             try await library.indexer.rescanScheduledFolders(&rescan)
         }
@@ -444,5 +447,5 @@ func anInterruptedCheckDoesNotTryAnUnreadableLabeledPhotoAgain() async throws {
     hasher.open()
     try await library.indexer.rescanScheduledFolders(&rescan)
     #expect(hasher.readPaths.filter { $0.hasSuffix("/1.jpg") }.count == 1)
-    #expect(try library.hashedNames() == ["2.jpg"])
+    #expect(try library.hashedNames().filter(names.contains) == ["2.jpg"])
 }

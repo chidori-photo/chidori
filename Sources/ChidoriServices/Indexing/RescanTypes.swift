@@ -66,6 +66,8 @@ public struct ScheduledRescan: Sendable {
     /// nobody knows. It reads no photo for them that isn't needed for the chosen folder. What it finds
     /// there isn't part of its report, because the user chose the other one.
     private var otherFolderIDs: Set<Int64>
+    /// Whether it reads all labeled photos with a twin again. Only a stub so far.
+    var isDaily: Bool { true }
     /// The folder that a check of the whole library begins with, or nil if it doesn't matter.
     let firstFolder: FirstFolder?
     /// How many files it may hash, counting failed attempts (decision 0017).
@@ -155,6 +157,7 @@ public struct ScheduledRescan: Sendable {
     public init(
         goingOnSince start: Int64? = nil,
         with previous: ScheduledRescan? = nil,
+        isDaily: Bool = true,
         beginningWith firstFolder: FirstFolder? = nil,
         hashingLimit: Int = Self.defaultHashingLimit
     ) {

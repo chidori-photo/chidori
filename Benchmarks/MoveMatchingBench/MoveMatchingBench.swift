@@ -45,6 +45,7 @@ private struct WrongResult: Error {
 private struct EmptyNAS: FileSystem, ImageDecoder, VolumeConnection, ContentHasher {
     func listDirectory(atPath path: String) throws -> [FileEntry] { [] }
     func entryKind(atPath path: String) throws -> FileEntryKind? { .directory }
+    func folderModificationTime(atPath path: String) throws -> Int64? { nil }
     func photoMetadata(atPath path: String) throws -> PhotoMetadata { throw ImageDecodingError.unreadable }
     func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata { throw ImageDecodingError.unreadable }
     func currentMount(of volume: Volume) -> VolumeMount? { VolumeMount(path: "/Volumes/Bench", sessionID: 1) }

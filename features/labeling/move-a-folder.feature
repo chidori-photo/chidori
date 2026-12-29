@@ -8,6 +8,7 @@ Feature: Moving or renaming a folder outside chidori
     Given an open folder with labeled photos, also in its subfolders
     And all of them were read
     And its folders were checked during the last day, and all other indexed ones during the last two
+    # For the others it is enough that a check asked them and they hadn't changed (changed-folders.feature).
     When I open the details
     Then they say that the folder is safe to move or rename, and how many labeled photos it has
     When I <move> it in Finder, and chidori checks for changes

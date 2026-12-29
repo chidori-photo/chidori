@@ -148,6 +148,9 @@ public struct LocalFileSystem: FileSystem, Sendable {
         )
     }
 
+    /// Only a stub so far.
+    public func folderModificationTime(atPath path: String) throws -> Int64? { nil }
+
     /// The modification time in epoch milliseconds, exactly as listings give it.
     ///
     /// Listings get their times from Foundation. The same steps give the same

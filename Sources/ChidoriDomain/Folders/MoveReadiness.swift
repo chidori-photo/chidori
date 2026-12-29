@@ -101,7 +101,7 @@ public struct MoveReadinessCount {
         let isChosen: Bool
 
         public init(
-            id: Int64, parentID: Int64?, indexState: IndexState, lastCheckedAt: Int64?, hasFailed: Bool,
+            id: Int64, parentID: Int64?, indexState: IndexState, lastCheckedAt: Int64?, unchangedAt: Int64?, hasFailed: Bool,
             isMissing: Bool, isChosen: Bool, subfoldersKnown: Bool, hasOtherName: Bool, hasLabel: Bool
         ) {
             self.id = id
@@ -116,10 +116,10 @@ public struct MoveReadinessCount {
             self.isChosen = isChosen
         }
 
-        public init(_ folder: Folder) {
+        public init(_ folder: Folder, lastLookAt: Int64?) {
             self.init(
                 id: folder.id, parentID: folder.parentID, indexState: folder.indexState,
-                lastCheckedAt: folder.lastCheckedAt, hasFailed: folder.failure != nil, isMissing: folder.isMissing,
+                lastCheckedAt: folder.lastCheckedAt, unchangedAt: nil, hasFailed: folder.failure != nil, isMissing: folder.isMissing,
                 isChosen: folder.isChosen, subfoldersKnown: folder.subfoldersKnown, hasOtherName: folder.otherName != nil,
                 hasLabel: folder.colorLabel != nil)
         }

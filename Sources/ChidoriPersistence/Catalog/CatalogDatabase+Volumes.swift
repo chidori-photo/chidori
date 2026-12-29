@@ -78,6 +78,9 @@ extension CatalogDatabase {
         }
     }
 
+    /// Only a stub so far.
+    public func lastCompleteRescanAt(volumeID: Int64) throws -> Int64? { nil }
+
     /// Saves when the last scheduled rescan finished or reached its hashing limit.
     ///
     /// The end of a complete one is saved by this catalog's own clock, like the times at which

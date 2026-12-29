@@ -44,6 +44,10 @@ public extension CatalogStore {
         nil
     }
 
+    func lastCompleteRescanAt(volumeID: Int64) throws -> Int64? {
+        nil
+    }
+
     func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         try folderIDs
             .flatMap { try mediaItems(inFolder: $0) }

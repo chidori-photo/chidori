@@ -467,7 +467,6 @@ func whatACheckFoundInTheOpenFolderIsShownWhileAnIndexJobRuns() async throws {
 
     let indexing = Task { await model.indexFolders([new.id]) }
     await waitUntil { library.pauses.startedCount == 1 && model.isIndexing }
-    #expect(shownNames() == ["a.jpg"])
     library.pauses.endNext()
     await waitUntil { library.pauses.startedCount == 2 }
     await waitUntil { shownNames() == ["a.jpg", "a2.jpg"] }

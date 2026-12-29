@@ -10,11 +10,11 @@ private typealias Folder = MoveReadinessCount.FolderFacts
 /// 1 is the library, 2 the folder that would be moved, 3 is inside that, and 4 is beside it.
 private func folder(
     _ id: Int64, in parentID: Int64?, _ state: IndexState = .indexed, checked: Int64? = now - 1,
-    hasFailed: Bool = false, isMissing: Bool = false, isChosen: Bool = false, subfoldersKnown: Bool = true,
+    unchanged: Int64? = nil, hasFailed: Bool = false, isMissing: Bool = false, isChosen: Bool = false, subfoldersKnown: Bool = true,
     hasOtherName: Bool = false, hasLabel: Bool = false
 ) -> Folder {
     Folder(
-        id: id, parentID: parentID, indexState: state, lastCheckedAt: checked, hasFailed: hasFailed,
+        id: id, parentID: parentID, indexState: state, lastCheckedAt: checked, unchangedAt: unchanged, hasFailed: hasFailed,
         isMissing: isMissing, isChosen: isChosen, subfoldersKnown: subfoldersKnown, hasOtherName: hasOtherName, hasLabel: hasLabel)
 }
 
@@ -144,6 +144,12 @@ private struct Obstacle: Sendable, CustomTestStringConvertible {
     check(folder(4, in: 1, checked: now - 2 * day + 1))
     check(folder(4, in: 1, checked: now - 2 * day), .otherUnchecked)
     check(folder(4, in: 1, checked: now + 1), .otherUnchecked)
+    // Listed long ago, but asked since, and it hadn't changed.
+    check(folder(4, in: 1, checked: now - 6 * day, unchanged: now - 2 * day + 1))
+    check(folder(4, in: 1, checked: now - 6 * day, unchanged: now - 2 * day), .otherUnchecked)
+    check(folder(4, in: 1, checked: now - 6 * day, unchanged: now + 1), .otherUnchecked)
+    check(folder(4, in: 1, checked: now - 1, unchanged: now - 5 * day))
+    check(folder(4, in: 1, checked: now - 6 * day, unchanged: now - 1, subfoldersKnown: false), .otherUnchecked)
     check(folder(4, in: 1, .stale), .otherUnchecked)
     // What a check saw yesterday doesn't count less because today's couldn't read the folder.
     check(folder(4, in: 1, .stale), failed: [4])
@@ -174,6 +180,8 @@ private struct Obstacle: Sendable, CustomTestStringConvertible {
         return result.folders
     }
     #expect(obstacles(folder(3, in: 2, checked: now - day)) == [.unchecked: 1])
+    // Asking a folder doesn't show a photo that was overwritten in place.
+    #expect(obstacles(folder(3, in: 2, checked: now - day, unchanged: now - 1)) == [.unchecked: 1])
     #expect(obstacles(folder(3, in: 2, checked: now + 1)) == [.unchecked: 1])
     #expect(obstacles(folder(3, in: 2, .stale)) == [.unchecked: 1])
     #expect(obstacles(folder(3, in: 2, .indexing), canCheckHelp: false) == [.indexing: 1])

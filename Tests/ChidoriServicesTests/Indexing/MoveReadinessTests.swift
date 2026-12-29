@@ -333,6 +333,9 @@ private func moveSafeFolders(seed: UInt64) async throws -> Moves {
     let folders = ["Library/A", "Library/A/x", "Library/B", "Library/C"]
     var number = 0
     for folder in folders { nas.addFolders(folder) }
+    // Then checks list only some of the folders.
+    let tellsFolderTimes = seed % 3 != 0
+    if tellsFolderTimes { nas.tellFolderTimes(by: library.clock) }
     func files() -> [String] {
         folders.flatMap { folder in (0...number).map { "\(folder)/\($0).jpg" } }.filter { nas.content($0) != nil }
     }
@@ -363,6 +366,12 @@ private func moveSafeFolders(seed: UInt64) async throws -> Moves {
                 ? content : Character("\(Int.random(in: 0..<9, using: &random))")
             nas.addFile(
                 path, size: 200 + (Int64(String(new)) ?? 0) % 3, modified: 1_000 * Int64(10 + number), content: new)
+            // As if a program had saved it through a temporary file. If it was overwritten in place, chidori may
+            // not know of a copy for a week (decision 0017).
+            if tellsFolderTimes {
+                nas.setFolderTime(
+                    library.clock.nowMilliseconds(), of: path.split(separator: "/").dropLast().joined(separator: "/"))
+            }
             return [content, new]
         default: return []
         }

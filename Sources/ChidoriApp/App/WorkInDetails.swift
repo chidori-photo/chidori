@@ -38,7 +38,7 @@ struct WorkLines: Equatable {
         checking progress: CheckProgress?, isRunning: Bool, isFolderOpening: Bool, wait: NASWait?, root: RelativePath?
     ) {
         switch progress?.amount {
-        case .folders(_, found: 0), .photos(labeled: 0, others: 0), nil:
+        case .folderTimes, .folders(_, found: 0), .photos(labeled: 0, others: 0), nil:
             break
         case .folders(let finished, let found):
             amount = Self.folders(finished, of: found)

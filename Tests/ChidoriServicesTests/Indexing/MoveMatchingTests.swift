@@ -311,8 +311,8 @@ func labelsStayWhenAFolderTwoLevelsAboveThePhotosMoves(target: String) async thr
     _ = try catalog.database.setMediaItemColorLabel(itemID: original.id, label: .red)
     let dst = try #require(try catalog.database.folders().first { $0.path.displayPath == "Library/Dst" })
     let src = try #require(try catalog.database.folders().first { $0.path.displayPath == "Library/Src" })
-    _ = try catalog.database.recordFolderCheck(folderID: dst.id, checkedAt: 100)
-    _ = try catalog.database.recordFolderCheck(folderID: src.id, checkedAt: 200)
+    _ = try catalog.database.recordFolderCheck(folderID: dst.id, checkedAt: 100, listedModifiedAt: nil)
+    _ = try catalog.database.recordFolderCheck(folderID: src.id, checkedAt: 200, listedModifiedAt: nil)
 
     nas.move("Library/Src/a.jpg", to: "Library/Dst/a.jpg")
     nas.addFile("Library/Src/slow.jpg", size: 150, content: "c")

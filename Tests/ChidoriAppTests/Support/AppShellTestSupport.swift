@@ -93,6 +93,9 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
         }
     }
 
+    /// Without the time of a folder, a check lists it.
+    func folderModificationTime(atPath path: String) throws -> Int64? { nil }
+
     var listedPaths: [String] {
         lock.lock()
         defer { lock.unlock() }

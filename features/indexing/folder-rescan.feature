@@ -145,7 +145,7 @@ Feature: Folder rescan for external changes
     And a message says that the tool is missing
     When I open the folder again
     Then no message appears
-    When the tool is back and the next daily check runs
+    When the tool is back and the next check of all folders runs
     Then the videos are shown with their details
 
   @services

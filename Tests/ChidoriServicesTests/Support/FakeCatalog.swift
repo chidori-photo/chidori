@@ -38,6 +38,7 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     var matches = MatchHistory()
     var dueReads = DueReads()
     var lastRescanAt: [Int64: Int64] = [:]
+    var lastCompleteRescanAt: [Int64: Int64] = [:]
 
     func rootFolder() throws -> RootFolder? {
         guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {

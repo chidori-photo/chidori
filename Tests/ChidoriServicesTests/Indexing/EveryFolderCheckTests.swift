@@ -185,13 +185,13 @@ func aCheckRecognizesAMovedPhotoThatIHaveSeenBefore() async throws {
     #expect(try database.mediaItems(ids: [item.id]).first?.displayName == "moved.jpg")
 }
 
-/// What is known about the folder `A` when the daily check has been due for 6 hours.
+/// What is known about the folder `A` when the last check ended 30 hours ago.
 private enum LastLook: CaseIterable {
     case sinceThen, before, withAClockThatWasWrong, butItIsStale
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: LastLook.allCases)
-private func theDailyCheckLeavesOutOnlyFoldersThatItHasLookedAt(look: LastLook) async throws {
+private func aCheckLeavesOutOnlyFoldersThatWereListedSinceTheLastOne(look: LastLook) async throws {
     let library = try await CheckedLibrary()
     try await library.index("B", ["b.jpg"])
     try await library.runAllDueChecks(library.open())
@@ -199,7 +199,7 @@ private func theDailyCheckLeavesOutOnlyFoldersThatItHasLookedAt(look: LastLook) 
     let now = library.clock.nowMilliseconds()
     let time = switch look {
     case .sinceThen, .butItIsStale: now - hour
-    case .before: now - 7 * hour
+    case .before: now - 31 * hour
     case .withAClockThatWasWrong: now + hour
     }
     let state = look == .butItIsStale ? "stale" : "indexed"
@@ -314,7 +314,8 @@ private enum TwinHindrance: CaseIterable {
     case folderCannotBeListed, anotherFileCannotBeLookedUp
 }
 
-/// The twin of a missing photo is still to be read then, so the next check has to look for it.
+/// The twin of a missing photo is still to be read then, so the next check has to look for it. If only its
+/// folder isn't sure, it is read without that.
 @Test(arguments: TwinHindrance.allCases)
 private func aCheckThatCouldNotReadATwinIsNotComplete(_ hindrance: TwinHindrance) async throws {
     let twins = try await TwinLibrary("ab", labels: ["a": .red])
@@ -334,7 +335,7 @@ private func aCheckThatCouldNotReadATwinIsNotComplete(_ hindrance: TwinHindrance
     library.clock.advance(by: 1)
     var check = ScheduledRescan()
     try await library.indexer.rescanScheduledFolders(&check)
-    #expect(try twins.presentLabels("b") == [nil])
+    #expect(try twins.presentLabels("b") == [hindrance == .folderCannotBeListed ? nil : .red])
     let checkedAt = try library.folder("Library/b").lastCheckedAt ?? .max
     #expect(checkedAt < library.clock.nowMilliseconds(), "the next one begins with it, also after quitting")
     hinder(false)
@@ -432,15 +433,22 @@ func aPhotoThatCouldNotBeReadIsTriedAgainOnceItChanged() async throws {
 func aCheckThatGoesOnAfterAnOutageDoesNotTryUnreadablePhotosAgain() async throws {
     let library = try await CheckedLibrary()
     try await library.index("B", ["bad.jpg"])
-    let database = library.catalog.database
-    _ = try database.setMediaItemColorLabels(database.mediaItems(inFolder: library.folder("B").id), label: .red)
+    try await library.index("C", ["c.jpg"])
+    library.changePhoto("Library/B/bad.jpg")
+    library.changePhoto("Library/C/c.jpg")
     library.files.setUnreadable(["bad.jpg"])
     let checks = library.open()
-    library.nas.setAfterListing { [nas = library.nas] _ in nas.setConnected(false) }
+    library.nas.setAfterListing { [nas = library.nas, clock = library.clock] in
+        clock.advance(by: 1)
+        if $0 == "Library/C" { nas.setConnected(false) }
+    }
     #expect(try await library.runDueCheck(checks)?.hashed.contains("bad.jpg") == true)
     library.nas.setAfterListing(nil)
     library.nas.setConnected(true)
-    #expect(try await library.runDueCheck(checks)?.hashed == ["a.jpg"])
+    let goingOn = try #require(try await library.runDueCheck(checks))
+    #expect(goingOn == FinishedCheck(folders: ["C"], hashed: ["c.jpg"]), "\(goingOn)")
+    // Nor does the reading after it.
+    #expect(try await !library.runAllDueChecks(checks).contains("bad.jpg"))
 }
 
 /// Without that, nothing could be decided about the labeled photo until the next day.

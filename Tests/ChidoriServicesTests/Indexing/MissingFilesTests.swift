@@ -760,7 +760,8 @@ struct MissingFilesTests {
     }
 
     /// The connection drops right after `lastListed` was listed: before any
-    /// folder is read again, or in the middle of either one.
+    /// folder is read again, or in the middle of either one. A check of all folders reads those that are
+    /// back before the one they are in.
     @Test(arguments: Finder.allCases, ["Library", "Library/A", "Library/B"])
     func foldersComeBackAfterADisconnectCutTheirRescanOff(finder: Finder, lastListed: String) async throws {
         let library = try Library()
@@ -777,7 +778,7 @@ struct MissingFilesTests {
                 _ = try await library.indexer.rescanFolder(library.catalog.root.id)
             }
         }
-        #expect(try !library.missingPaths().isEmpty)
+        #expect(try library.missingPaths().isEmpty == (finder == .scheduledRescan && lastListed == "Library"))
 
         nas.setAfterListing(nil)
         nas.setConnected(true)

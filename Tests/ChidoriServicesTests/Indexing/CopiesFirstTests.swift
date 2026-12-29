@@ -107,8 +107,9 @@ private func makeLibraryWithManyPhotosOfOneSize() async throws -> CheckedLibrary
 @Test(.timeLimit(.minutes(1)))
 func photosThatCanBeCopiesAreFoundHoweverManyHaveTheirSize() async throws {
     let library = try await makeLibraryWithManyPhotosOfOneSize()
-    let hashed = try await library.runDueCheck(library.open())?.hashed
-    #expect(hashed == ["2-copy.jpg", "3-copy.jpg", "1-alone.jpg"])
+    var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil)
+    try await library.indexer.rescanScheduledFolders(&rescan)
+    #expect(library.files.takeNames() == ["2-copy.jpg", "3-copy.jpg", "1-alone.jpg"])
 }
 
 /// Otherwise nobody could open a folder or stop the check meanwhile.
@@ -138,8 +139,9 @@ func theSearchForPhotosThatCanBeCopiesEndsAtTheHashingLimit() async throws {
     try await library.index("Newest", [])
     let steps = ReadLog()
     library.store.setBeforeSharedSizesStep { steps.add("step") }
-    let checks = library.open(hashingLimit: 1)
-    #expect(try await library.runDueCheck(checks)?.hashed == ["1-alone.jpg"])
+    var rescan = ScheduledRescan(readingWhatIsLeftAfter: nil, hashingLimit: 1)
+    try await library.indexer.rescanScheduledFolders(&rescan)
+    #expect(library.files.takeNames() == ["1-alone.jpg"])
     #expect(steps.paths.count == 1)
 }
 

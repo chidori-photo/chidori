@@ -49,10 +49,10 @@ Feature: Labels and keywords follow photos that I move soon
     Then no photo is read because of that
 
   @services
-  Scenario: Scheduled rescans read photos with keywords first
+  Scenario: Photos with keywords are read first
     Given more photos without fingerprints than one check may hash
     And I gave a keyword to the last of them
-    When a check runs
+    When chidori reads the fingerprints that are left
     Then that photo has a fingerprint
 
   @services
@@ -617,12 +617,12 @@ Feature: Labels and keywords follow photos that I move soon
       | some of them are missing             | the others are still read                |
 
   @services
-  Scenario: Scheduled rescans read labeled photos first
+  Scenario: Labeled photos are read first
     Given more photos without fingerprints than one check may hash
     And I labeled the last of them
-    When a check runs
+    When chidori reads the fingerprints that are left
     Then the labeled photo has a fingerprint
-    And so it is when chidori reads the fingerprints that are left
+    # A check of all folders comes before that, and doesn't wait for these photos.
 
   @services
   Scenario: An interrupted check goes on with the other labeled photos
@@ -644,7 +644,7 @@ Feature: Labels and keywords follow photos that I move soon
     Given as many labeled photos that can't be read as one pass may hash
     When a check reaches its hashing limit and goes on minutes later
     Then it doesn't try them again, and reads the other photos
-    But the check on the next day tries them once more
+    But they are tried once more after the next check
 
   @services
   Scenario Outline: A photo that no check reads doesn't keep a label from coming back

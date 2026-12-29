@@ -633,12 +633,13 @@ public actor ChangeChecks {
         guard let volumeID = try store.rootFolder()?.volumeID else {
             return .none
         }
-        return RescanSchedule(lastRescanAt: try store.lastScheduledRescanAt(volumeID: volumeID), lastEnd: lastEnd)
-            .dueCheck(at: clock.nowMilliseconds())
+        return RescanSchedule(
+            lastRescanAt: try store.lastScheduledRescanAt(volumeID: volumeID), lastDailyAt: nil, lastEnd: lastEnd
+        ).dueCheck(at: clock.nowMilliseconds())
     }
 
     private func dueCheckOfAllFolders() throws -> ScheduledRescan? {
-        guard case .allFolders(let start) = try scheduledCheck() else {
+        guard case .allFolders(let start, _) = try scheduledCheck() else {
             return nil
         }
         // After a day, everything is tried again.

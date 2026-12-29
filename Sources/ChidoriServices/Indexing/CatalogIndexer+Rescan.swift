@@ -74,7 +74,8 @@ extension CatalogIndexer {
                 _ = try currentWriter(for: run).recordFolderCheck(
                     folderID: folder.id,
                     // Opening a folder doesn't count as a complete check.
-                    checkedAt: policy == .scheduled ? clock.nowMilliseconds() : lastCheckedAt
+                    checkedAt: policy == .scheduled ? clock.nowMilliseconds() : lastCheckedAt,
+                    listedModifiedAt: nil
                 )
             }
         } catch {
@@ -330,6 +331,9 @@ extension CatalogIndexer {
         }
     }
 
+    /// The first part of a check of all folders: those that seem changed. Only a stub so far.
+    public func checkChangedFolders(_ rescan: inout ScheduledRescan) async throws {}
+
     /// How many unread photos may have the size of a new one to be read first. Only those that this
     /// check may read count (`foldersToRead`), because others take no time. Reading them takes a
     /// minute or two. In some formats all files have the same size, and reading those would use up the
@@ -498,7 +502,8 @@ extension CatalogIndexer {
                     // Opening a folder doesn't count as a complete check. Nor does it if twins
                     // are left, so the next check begins with them, also after quitting.
                     checkedAt: policy == .scheduled && !result.hasUnreadTwins
-                        ? clock.nowMilliseconds() : lastCheckedAt
+                        ? clock.nowMilliseconds() : lastCheckedAt,
+                    listedModifiedAt: nil
                 )
             }
             readFailures.note(folderID: folder.id, hasFailed: false)

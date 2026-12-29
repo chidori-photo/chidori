@@ -19,7 +19,7 @@ func aCatalogFindsWhatStandsInTheWayOfAMove(kind: CatalogKind) async throws {
     let trip = try seed("Trip", in: root.id)
     let rome = try seed("Trip/Rome", in: trip.id)
     let other = try seed("Other", in: root.id)
-    for folder in [trip, rome, other] { _ = try catalog.recordFolderCheck(folderID: folder.id, checkedAt: 5_000) }
+    for folder in [trip, rome, other] { _ = try catalog.recordFolderCheck(folderID: folder.id, checkedAt: 5_000, listedModifiedAt: nil) }
     func add(
         _ name: String, in folder: Folder, size: Int64, _ hash: Character?, modified: Int64 = 1_000,
         isNew: Bool = false
@@ -49,6 +49,18 @@ func aCatalogFindsWhatStandsInTheWayOfAMove(kind: CatalogKind) async throws {
     #expect(try await readiness(rome.id).photoCount == 1)
     #expect(try await readiness(other.id).photoCount == 0)
     #expect(try await readiness(999).photoCount == 0)
+
+    // Other was listed long ago, but the last check of all folders saw that it hasn't changed.
+    let threeDays: Int64 = 3 * 86_400_000
+    func isOtherKnown(listedModifiedAt: Int64?) async throws -> Bool {
+        _ = try catalog.recordFolderCheck(folderID: other.id, checkedAt: 5_000, listedModifiedAt: listedModifiedAt)
+        return try await catalog.moveReadiness(ofFolder: trip.id, at: threeDays, failures: ReadFailures())
+            .folders[.otherUnchecked] == nil
+    }
+    #expect(try await !isOtherKnown(listedModifiedAt: 4_000), "no check has ended yet")
+    try catalog.recordScheduledRescan(volumeID: root.volumeID, at: threeDays - 1, isComplete: false)
+    #expect(try await isOtherKnown(listedModifiedAt: 4_000))
+    #expect(try await !isOtherKnown(listedModifiedAt: nil))
 
     let unread = try add("unread.jpg", in: other, size: 10, nil)
     #expect(try await readiness(trip.id).photos == [.possibleCopy: 1])

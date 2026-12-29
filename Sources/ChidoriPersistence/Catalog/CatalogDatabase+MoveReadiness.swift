@@ -45,7 +45,7 @@ extension CatalogDatabase: MoveReadinessCatalog {
         while let row = try rows.next() {
             guard let state = IndexState(rawValue: row[2]) else { throw CatalogError.invalidStoredData }
             folders.append(MoveReadinessCount.FolderFacts(
-                id: row[0], parentID: row[1], indexState: state, lastCheckedAt: row[3], hasFailed: row[4],
+                id: row[0], parentID: row[1], indexState: state, lastCheckedAt: row[3], unchangedAt: nil, hasFailed: row[4],
                 isMissing: row[5], isChosen: row[9], subfoldersKnown: row[6], hasOtherName: row[7], hasLabel: row[8]))
         }
         return folders

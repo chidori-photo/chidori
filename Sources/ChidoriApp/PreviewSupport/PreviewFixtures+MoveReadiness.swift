@@ -18,7 +18,7 @@ extension PreviewFixtures {
         ) -> MoveReadinessCount.FolderFacts {
             .init(
                 id: id, parentID: parentID, indexState: state ?? (date == nil ? .notIndexed : .indexed),
-                lastCheckedAt: date.map(milliseconds), hasFailed: false, isMissing: false, isChosen: false,
+                lastCheckedAt: date.map(milliseconds), unchangedAt: nil, hasFailed: false, isMissing: false, isChosen: false,
                 subfoldersKnown: true, hasOtherName: false, hasLabel: hasLabel)
         }
         let now = Date.now

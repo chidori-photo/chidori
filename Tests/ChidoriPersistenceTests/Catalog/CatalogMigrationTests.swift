@@ -24,6 +24,10 @@ private let addedForTwins: Set = ["missing_since", "last_full_rescan_at"]
 /// every photo is unrated.
 private let addedForRatings: Set = ["rating"]
 
+/// What migration 15 adds. `aCatalogOfRelease0_2_0KeepsEverythingAndListsAllFoldersOnceMore` checks that
+/// it is empty.
+private let addedForFolderTimes: Set = ["listed_modified_at"]
+
 /// Every row of the tables that hold the library, as text, and the highest ID
 /// that each table ever gave out. Columns that a migration changes are left out.
 private func contents(_ db: Database, without columns: Set<String> = []) throws -> [String] {
@@ -33,7 +37,7 @@ private func contents(_ db: Database, without columns: Set<String> = []) throws 
     return try tables.flatMap { table in
         // `rowid` is SQLite's own number for a row, and gives a fixed order.
         try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY rowid").map { row in
-            "\(table): \(row.filter { !columns.union(addedForTwins).union(addedForRatings).contains($0.0) })"
+            "\(table): \(row.filter { !columns.union(addedForTwins).union(addedForRatings).union(addedForFolderTimes).contains($0.0) })"
         }
     }
 }
@@ -619,14 +623,15 @@ private let contentOfRelease0_1_15 = """
     VALUES (1, 'Red', 'red', 1, '{"label": "red"}'), (2, 'Both', 'both', NULL, '{"collection": 1}');
     """
 
-/// Every column of every table, also those that `contents` leaves out. Only the rating isn't there.
+/// Every column of every table, also those that `contents` leaves out. Only the ratings and the times of
+/// folders aren't there.
 private func everything(_ db: Database) throws -> [String] {
     let tables = try String.fetchAll(db, sql: """
         SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'grdb_migrations' ORDER BY name
         """)
     return try tables.flatMap { table in
         try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { row in
-            "\(table): \(row.filter { !addedForRatings.contains($0.0) })"
+            "\(table): \(row.filter { !addedForRatings.union(addedForFolderTimes).contains($0.0) })"
         }
     }
 }
@@ -697,6 +702,34 @@ private func everything(_ db: Database) throws -> [String] {
     try catalog.read(expectNewestAndSound)
 }
 
+/// Release 0.2.0 has catalog number 14. What migration 15 adds is empty, so the next check lists every
+/// folder.
+@Test func aCatalogOfRelease0_2_0KeepsEverythingAndListsAllFoldersOnceMore() throws {
+    let old = try OldCatalog(catalogNumber: 14, content: contentOfRelease0_1_15 + keywordsOfRelease0_1 + """
+        UPDATE media_items SET rating = 4 WHERE id = 1;
+        INSERT INTO label_names (label, name, canonical_name) VALUES ('blue', 'To print', 'to print');
+        """)
+    defer { old.remove() }
+    func allTables(_ db: Database) throws -> [String] {
+        try everything(db)
+            + Row.fetchAll(db, sql: "SELECT id, rating FROM media_items ORDER BY id").map { "\($0)" }
+    }
+    let before = try old.read(allTables)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(CatalogDatabase.catalogNumber > 14)
+    #expect(try catalog.read(allTables) == before)
+    try catalog.read(expectNewestAndSound)
+    #expect(try catalog.folders().allSatisfy { $0.listedModifiedAt == nil })
+    #expect(try catalog.lastScheduledRescanAt(volumeID: 1) == 7)
+    #expect(try catalog.lastCompleteRescanAt(volumeID: 1) == 6)
+
+    // The app can write to it.
+    _ = try catalog.recordFolderCheck(folderID: 2, checkedAt: 8, listedModifiedAt: 3)
+    #expect(try catalog.folders().map(\.listedModifiedAt) == [nil, 3, nil, nil])
+    try catalog.read(expectNewestAndSound)
+}
+
 /// Copies the catalog's files right before every commit, as a crash at that
 /// moment would leave them.
 private final class CrashCopies: TransactionObserver {
@@ -737,8 +770,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 12)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+    #expect(crash.copies.count == 13)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))
