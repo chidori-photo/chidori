@@ -132,6 +132,7 @@ public actor UndoableChanges {
         let result = try history.undo(writer.undo)
         if let result {
             note(result.undone.change)
+            eventLog?.record(.undone(result))
         }
         return result
     }
@@ -141,6 +142,7 @@ public actor UndoableChanges {
         let result = try history.redo(writer.undo)
         if let result {
             note(result.undone.change)
+            eventLog?.record(.redone(result))
         }
         return result
     }
@@ -149,8 +151,14 @@ public actor UndoableChanges {
     ///
     /// - Parameter shown: The photos that it was for. The event log says where they are.
     private func record(_ action: UndoHistory.Action, _ change: AnnotationChange, of shown: [MediaItem] = []) {
-        history.record(action, change, after: folderLabels)
+        let folder = eventLog == nil || change.isEmpty ? nil : CommonFolder(of: shown)
+        let id = history.record(action, change, after: folderLabels, in: folder)
         note(change)
+        if let id {
+            eventLog?.record(
+                .changed(action, change, id: id, in: folder),
+                growing: GrowingChange(action, change, view: view, folder: folder))
+        }
     }
 
     /// For undo and redo too.

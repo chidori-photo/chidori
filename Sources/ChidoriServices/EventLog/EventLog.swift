@@ -47,8 +47,11 @@ public actor EventLog {
     private var damagedFiles = 0
     /// Whether the next batch has to say that the earlier entries are gone.
     private var lostEarlierEntries = false
+    /// Counted up with each start, or nil before the file was read.
+    private var run: Int64?
     /// Nil until the first clean-up.
     private var entryCount: Int?
+    private var growing = GrowingEntries()
     private var dailyCleanUp: Task<Void, Never>?
 
     /// - Parameter failed: Called when the log itself doesn't work, for the log of macOS.
@@ -115,6 +118,7 @@ public actor EventLog {
             } catch {
                 // Nothing is tried again: if the disk is full, that would go on without end.
                 queue.addMissing(events.count + missing)
+                growing = GrowingEntries()
                 failed(error)
                 continue
             }
@@ -125,7 +129,68 @@ public actor EventLog {
     }
 
     private func save(_ events: [WaitingEvent], missing: Int, in store: any EventLogStore) async throws {
-        _ = try await store.save([])
+        let run = try await currentRun(in: store)
+        let file = damagedFiles
+        var batch = EventBatch(run: run, growing: growing, pause: limits.pause)
+        if lostEarlierEntries, let first = events.first {
+            try batch.add(.entriesMissing(MissingEntries(count: nil)), at: first.time)
+        }
+        for waiting in events {
+            if case .opened(var start) = waiting.event {
+                if let last = try await lastStart(before: run, in: store) {
+                    if let lastHeardOf = last.lastHeardOf {
+                        try batch.add(.notQuit(UnfinishedRun(lastHeardOf: lastHeardOf)), at: waiting.time)
+                    }
+                    if last.version != start.version { start.updatedFrom = last.version }
+                }
+                try batch.add(.opened(start), at: waiting.time)
+            } else {
+                try batch.add(waiting.event, at: waiting.time, growing: waiting.growing)
+            }
+        }
+        if missing > 0, let last = events.last {
+            try batch.add(.entriesMissing(MissingEntries(count: missing)), at: last.time)
+        }
+        let ids = try await store.save(batch.events)
+        // Meanwhile, someone who read can have found damage. The IDs are those of the old file then.
+        guard file == damagedFiles else { return }
+        lostEarlierEntries = false
+        growing = batch.growing(savedAs: ids)
+        entryCount? += batch.newCount
+    }
+
+    private func currentRun(in store: any EventLogStore) async throws -> Int64 {
+        if let run { return run }
+        let newest = try await store.rows(matching: EventQuery(), before: nil, limit: 1).first
+        // Nothing else asks for it meanwhile: only one batch is saved at a time.
+        let next = (newest?.event.run ?? 0) + 1
+        run = next
+        return next
+    }
+
+    /// The newest start before this run, if the log still has it. `lastHeardOf` is nil if chidori was
+    /// quit after it.
+    private func lastStart(
+        before run: Int64, in store: any EventLogStore
+    ) async throws -> (version: String?, lastHeardOf: Int64?)? {
+        let newest = try await store.rows(matching: EventQuery(), before: nil, limit: 20)
+        guard let lastRun = newest.first?.event.run, lastRun < run else { return nil }
+        // Not only of the newest one: an entry before it can have grown later.
+        let lastHeardOf = newest.lazy.filter { $0.event.run == lastRun }.map(\.event.lastAt).max()
+        var wasQuit = false
+        var last: Int64?
+        while true {
+            let rows = try await store.rows(matching: EventQuery(categories: [.chidori]), before: last, limit: 50)
+            for row in rows {
+                switch EventLogEntry(row).event {
+                case .quit: wasQuit = true
+                case .opened(let start): return (start.version, wasQuit ? nil : lastHeardOf)
+                default: break
+                }
+            }
+            guard let oldest = rows.last else { return nil }
+            last = oldest.id
+        }
     }
 
     // MARK: - Cleaning up
@@ -170,6 +235,7 @@ public actor EventLog {
                     return try await openStore(true)
                 }
                 lostEarlierEntries = true
+                growing = GrowingEntries()
             }
             return try await body(try await openedStore())
         }
