@@ -708,12 +708,16 @@ public actor CatalogBackups {
 
     /// Checks the catalog itself. For right after a launch: a backup would find damage only
     /// when one is due, and that takes longer. `status()` tells what it found.
+    ///
+    /// This is a short check that doesn't find everything. If the catalog is known to be damaged,
+    /// only the thorough one can say that it no longer is.
     public func checkCatalog() async {
         guard let copier else {
             return
         }
         do {
-            try await mac.read { try copier.checkCatalog() }
+            let isKnownAsDamaged = isCatalogDamaged
+            try await mac.read { try copier.checkCatalog(thoroughly: isKnownAsDamaged) }
             noteCheck(isDamaged: false)
         } catch CatalogBackupError.catalogDamaged {
             noteCheck(isDamaged: true)

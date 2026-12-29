@@ -4,6 +4,7 @@ import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 /// A folder with a real catalog that holds `itemCount` photos.
@@ -187,7 +188,22 @@ func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
     try file.close()
     let damaged = try CatalogDatabase(path: folder.catalogURL.path)
 
-    #expect(throws: CatalogBackupError.catalogDamaged) { try damaged.checkCatalog() }
+    #expect(throws: CatalogBackupError.catalogDamaged) { try damaged.checkCatalog(thoroughly: false) }
+    #expect(throws: CatalogBackupError.catalogDamaged) {
+        _ = try damaged.copyCatalog(toFileAtPath: folder.copyURL.path)
+    }
+}
+
+/// The short check after a launch doesn't compare an index with its table, or foreign keys.
+@Test(arguments: HiddenDamage.allCases)
+func theCheckOfACopyFindsWhatTheShortCheckMisses(damage: HiddenDamage) throws {
+    let folder = try CatalogFolder()
+    try folder.catalog.dbQueue.close()
+    try damage.happen(toCatalogAt: folder.catalogURL.path)
+    let damaged = try CatalogDatabase(path: folder.catalogURL.path)
+
+    #expect(throws: Never.self) { try damaged.checkCatalog(thoroughly: false) }
+    #expect(throws: CatalogBackupError.catalogDamaged) { try damaged.checkCatalog(thoroughly: true) }
     #expect(throws: CatalogBackupError.catalogDamaged) {
         _ = try damaged.copyCatalog(toFileAtPath: folder.copyURL.path)
     }
@@ -195,9 +211,9 @@ func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
 
 @Test func checkingTheCatalogItselfSaysOnlyThatItIsDamagedIfItIs() throws {
     let folder = try CatalogFolder()
-    try folder.catalog.checkCatalog()
+    try folder.catalog.checkCatalog(thoroughly: false)
     try folder.catalog.dbQueue.close()
-    #expect(throws: CatalogBackupError.catalogNotCopied) { try folder.catalog.checkCatalog() }
+    #expect(throws: CatalogBackupError.catalogNotCopied) { try folder.catalog.checkCatalog(thoroughly: false) }
 }
 
 /// So chidori knows that a restored backup isn't the catalog that was damaged.

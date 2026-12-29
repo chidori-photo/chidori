@@ -53,10 +53,12 @@ public protocol CatalogCopier: Sendable {
     /// Blocks until the copy is done, which takes seconds for a large catalog.
     /// - Throws: `CatalogBackupError`.
     func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog
-    /// Makes the same check of the open catalog itself, without a copy. Also blocks for seconds,
-    /// while others go on reading and writing.
+    /// Checks the open catalog itself, without a copy. Also blocks for seconds, while others go on
+    /// reading and writing.
+    /// - Parameter thoroughly: Makes the same check as for a copy. The other one is faster, but
+    ///   misses damage to an index, and rows that name others that aren't there.
     /// - Throws: `CatalogBackupError.catalogDamaged`, or another one if it couldn't be checked.
-    func checkCatalog() throws
+    func checkCatalog(thoroughly: Bool) throws
     /// Tells the catalog's file from every other one, such as a restored backup in the same
     /// place. Nil for a catalog in memory.
     var catalogFileID: UInt64? { get }

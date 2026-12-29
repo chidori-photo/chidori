@@ -152,6 +152,27 @@ private extension ShuffledBrowser {
         #expect(Quitting(browser.model).ask() == .terminateNow)
     }
 
+    /// Checking the copy for a backup can take a while, and so can a check after a launch.
+    @Test(arguments: [false, true])
+    func quittingDoesNotWaitForACheckOfTheCatalog(isInBackup: Bool) async throws {
+        let gate = AppTestGate()
+        defer { gate.open() }
+        let app = try BackupApp(copier: DamagedCatalogCopier(
+            gate: isInBackup ? nil : gate, copyGate: isInBackup ? gate : nil))
+        defer { app.remove() }
+        await app.model.start()
+        let check = try #require(app.model.catalogCheck)
+        let backup = isInBackup ? Task { _ = await app.model.backUpCatalog() } : check
+        await waitUntil { gate.isBlocking }
+        #expect(app.model.isBackingUpCatalog == isInBackup)
+
+        #expect(Quitting(app.model).ask() == .terminateNow)
+        #expect(gate.isBlocking)
+        gate.open()
+        await backup.value
+        await check.value
+    }
+
     /// `hasOpened` is false while the catalog is still being opened.
     @Test(arguments: [false, true])
     func withoutALibraryTheAppQuitsAtOnce(hasOpened: Bool) async throws {

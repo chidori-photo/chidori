@@ -79,6 +79,9 @@ final class AppTestGate: @unchecked Sendable {
         }
     }
 
+    /// Whether a thread waits in `blockUntilOpen` now.
+    var isBlocking: Bool { lock.withLock { blockedThreads > 0 } }
+
     /// Opens it, and returns once no thread waits in `blockUntilOpen` anymore. Then the
     /// caller may hold up one itself, without a moment in which both are held up.
     func openAndLetGo() {

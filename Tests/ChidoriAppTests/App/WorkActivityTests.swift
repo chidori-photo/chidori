@@ -55,7 +55,7 @@ private struct HeldCopier: CatalogCopier {
         return try catalog.copyCatalog(toFileAtPath: path)
     }
 
-    func checkCatalog() throws {}
+    func checkCatalog(thoroughly: Bool) throws {}
 }
 
 /// A library with the photo `a.jpg` and the empty folder `Photos`.

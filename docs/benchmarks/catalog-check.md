@@ -1,6 +1,6 @@
 # Checking the catalog for damage
 
-How long SQLite takes to check the catalog itself for damage (`PRAGMA quick_check(1)`, as for the copy in a backup), and whether that holds up the first folders after a launch ([#666](https://github.com/chidori-photo/chidori/issues/666)). Measured on 2026-12-25 with `just bench-catalog-check`: release build, the production catalog and check, 3,500,000 made-up photos in 40,000 folders (1,427 MB) in a temporary folder, which is removed afterwards. Apple M5 Pro, macOS 27.4. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle.
+How long SQLite takes to check the catalog itself for damage (`PRAGMA quick_check(1)`; the copy in a backup has [a longer check](#the-thorough-check-of-a-copy) since #1139), and whether that holds up the first folders after a launch ([#666](https://github.com/chidori-photo/chidori/issues/666)). Measured on 2026-12-25 with `just bench-catalog-check`: release build, the production catalog and check, 3,500,000 made-up photos in 40,000 folders (1,427 MB) in a temporary folder, which is removed afterwards. Apple M5 Pro, macOS 27.4. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle.
 
 The check slows nothing down that the user waits for, so chidori makes it right after each launch. These tables are for a library that was too tidy, with five levels, short names and 3% of the photos without a date. The other shape is [below](#with-the-shape-of-a-real-library).
 
@@ -40,3 +40,16 @@ Measured on 2026-12-29 for [#1101](https://github.com/chidori-photo/chidori/issu
 
 - **The check still slows nothing down** that the user waits for: 0.1 seconds for all folders.
 - **Reading all folders takes three times as long,** with or without the check, and each launch does that. Their paths are longer and have more parts, which are all checked and compared again when they are read (`RelativePath`). Which part of it takes the time wasn't measured.
+
+## The thorough check of a copy
+
+Measured on 2026-12-29 for [#1139](https://github.com/chidori-photo/chidori/issues/1139) with `just bench-catalog-check`, one run, with the shape of a real library (3,500,000 photos, 1,625 MB). Same Mac as above, release build. The copy for a backup is now checked with `PRAGMA integrity_check(1)` and `PRAGMA foreign_key_check`, which also find an index that doesn't fit its table and a row that names a photo that isn't there. The check after a launch is still `quick_check(1)`, unless the catalog is known to be damaged.
+
+| Median, nothing cached | Short check | Thorough check |
+|---|---:|---:|
+| Copying the catalog for a backup and checking the copy | 5.2 s (the table above) | **19.8 s** |
+| Checking the catalog itself | 13.5 s | 26.6 s |
+
+- **A backup takes about 15 seconds longer,** on a thread with a low priority and in a file of its own, so nothing waits for that. With the NAS it takes minutes anyway.
+- **It has no time limit.** Quitting doesn't wait for it: a process that left while SQLite checked a file for 48 seconds on another thread was gone at once. Canceling a backup ends the wait at once too, but the check itself goes on to its end, and a next backup waits for that.
+- **During the short check, folders open as fast as before:** all folders in 1,028 instead of 907 ms, one in 2 ms with and without it.
