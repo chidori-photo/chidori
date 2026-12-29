@@ -13,6 +13,8 @@ final class PacedCount {
     private var isPausing = false
     /// Whether nobody wants the numbers of the count that runs.
     private var isDropped = false
+    /// Cancels the task of the count that runs.
+    private var cancelCount: (() -> Void)?
     private let pause: @Sendable () async throws -> Void
 
     init(pause: @escaping @Sendable () async throws -> Void) {
@@ -40,9 +42,13 @@ final class PacedCount {
         }
     }
 
-    /// Call it when nobody can see the numbers anymore. A count that runs is finished, because
-    /// it can't be interrupted, but its numbers aren't shown. After this, `update` counts at
-    /// once, or as soon as that one is finished.
+    /// Cancels the task of a count that runs, because something else goes first. What that count
+    /// returns is shown, and the pause follows, as always.
+    func interrupt() { cancelCount?() }
+
+    /// Call it when nobody can see the numbers anymore, or when the next ones can't wait. A count that
+    /// runs is finished, but its numbers aren't shown. After this, `update` counts at once, or as soon as
+    /// that one is finished.
     func stop() {
         isNeeded = false
         isDropped = true
@@ -57,7 +63,7 @@ final class PacedCount {
     /// Returns false if nothing has changed since the last count. The task ends then, and the
     /// next change starts another one.
     private func countIfNeeded<Numbers: Sendable>(
-        _ count: @Sendable () async -> Numbers, _ show: @MainActor (Numbers) -> Void
+        _ count: @escaping @Sendable () async -> Numbers, _ show: @MainActor (Numbers) -> Void
     ) async -> Bool {
         // `stop` has put this task aside, and what is noted here is about another one.
         guard !Task.isCancelled else {
@@ -67,7 +73,11 @@ final class PacedCount {
         while isNeeded {
             isNeeded = false
             isDropped = false
-            let numbers = await count()
+            // A task of its own, so that canceling it doesn't end the counts after it.
+            let running = Task(priority: .utility) { await count() }
+            cancelCount = { running.cancel() }
+            let numbers = await running.value
+            cancelCount = nil
             if !isDropped {
                 show(numbers)
                 isPausing = true

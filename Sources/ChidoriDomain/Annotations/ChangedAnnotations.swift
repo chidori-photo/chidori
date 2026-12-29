@@ -16,5 +16,25 @@ public struct ChangedAnnotations: Equatable, Sendable {
 
     public var isEmpty: Bool { self == ChangedAnnotations() }
 
-    public mutating func add(_ change: AnnotationChange) {}
+    public mutating func add(_ change: AnnotationChange) {
+        switch change {
+        case .colorLabels(let change):
+            for photo in change.photos {
+                labels.insert(photo.before)
+                labels.insert(photo.after)
+            }
+        case .ratings(let change):
+            for photo in change.photos {
+                ratings.insert(photo.before)
+                ratings.insert(photo.after)
+            }
+        case .keywords(let change):
+            for photo in change.photos { keywordIDs.formUnion(photo.keywordIDs) }
+            if !change.newKeywords.isEmpty || !change.deletedKeywords.isEmpty || !change.moves.isEmpty {
+                changesKeywordTree = true
+            }
+        // Rules name keywords by their ID.
+        case .rename: break
+        }
+    }
 }

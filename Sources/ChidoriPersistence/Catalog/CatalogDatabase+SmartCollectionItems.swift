@@ -27,11 +27,37 @@ extension CatalogDatabase {
     /// The query for a smart collection as it is now. Throws what `itemIDs(inSmartCollection:)`
     /// does, before it looks at any item.
     static func query(_ db: Database, forSmartCollection id: Int64) throws -> SmartCollectionQuery {
+        try queryAndCollections(db, forSmartCollection: id).query
+    }
+
+    /// The same, and the collections that it is made of: this one and all that it uses.
+    private static func queryAndCollections(
+        _ db: Database, forSmartCollection id: Int64
+    ) throws -> (query: SmartCollectionQuery, collections: [SmartCollection]) {
         let reference = try fetchReference(db, id: id)
         let uses = try fetchUses(db)
-        let query = SmartCollectionQuery(try fetchCollections(db, uses.needed(for: id), uses, for: reference))
+        let collections = try fetchCollections(db, uses.needed(for: id), uses, for: reference)
+        let query = SmartCollectionQuery(collections)
         guard query.layerCount <= maxLayers else { throw CatalogError.smartCollectionTooLarge(reference) }
-        return query
+        return (query, collections)
+    }
+
+    public func photoCount(inSmartCollection id: Int64) async throws -> CollectionPhotoCount {
+        do {
+            // As in `itemIDs(inSmartCollection:)`.
+            return try await dbQueue.read { db in
+                let (query, collections) = try Self.queryAndCollections(db, forSmartCollection: id)
+                let (sql, arguments) = query.statement(
+                    selecting: "COUNT(*) FILTER (WHERE items.is_missing = 0 AND items.kind <> 'unsupported')",
+                    columns: ["is_missing", "kind"])
+                let rules = Dictionary(uniqueKeysWithValues: collections.map { ($0.id, $0.rules) })
+                return CollectionPhotoCount(
+                    photoCount: try Int.fetchOne(db, sql: sql, arguments: arguments) ?? 0,
+                    basis: CollectionCountBasis(rules: rules, keywordIDs: try Self.keywordIDs(db, namedIn: rules.values)))
+            }
+        } catch is DatabaseError {
+            throw CatalogError.storageFailure
+        }
     }
 
     public func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
@@ -96,6 +122,22 @@ extension CatalogDatabase {
             guard deleted.isEmpty else { throw CatalogError.deletedTargets(deleted, of: collection.reference) }
         }
         return collections
+    }
+
+    /// The keywords that these rules name, and all inside them, also where a rule leaves those out.
+    private static func keywordIDs(_ db: Database, namedIn rules: some Sequence<RuleTree>) throws -> Set<Int64> {
+        let named = rules.flatMap(\.targets).compactMap { target -> Int64? in
+            if case .keyword(let id) = target { id } else { nil }
+        }
+        guard !named.isEmpty else { return [] }
+        return try Int64.fetchSet(db, sql: """
+            WITH RECURSIVE inside(id) AS (
+                SELECT value FROM json_each(?)
+                UNION
+                SELECT keywords.id FROM inside CROSS JOIN keywords ON keywords.parent_id = inside.id
+            )
+            SELECT id FROM inside
+            """, arguments: [try json(named)])
     }
 
     private static func exists(_ db: Database, _ id: Int64, in table: StaticString) throws -> Bool {

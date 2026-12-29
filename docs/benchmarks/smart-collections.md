@@ -101,3 +101,32 @@ Measured on 2026-12-26 with `just bench-smart-collections`: the time from the ca
 
 - **Sorting adds little,** because finding and sorting are one query. The design expected up to 3.5 seconds for a collection with nearly everything, and it is 1.3. With nothing cached, right after starting the Mac, it wasn't measured and takes longer.
 - **Folders open as fast as before** (`just bench-shuffle-sessions` before and after, with 3,500,000 photos): sorted by filename 1.53 and 1.57 seconds, by capture date 1.77 and 1.78, random 0.44 both times.
+
+## The numbers in the sidebar
+
+Measured on 2026-12-28 with `just bench-smart-collections`: how long it takes to count the photos of 98 smart collections for the sidebar ([#658](https://github.com/chidori-photo/chidori/issues/658)), in the same catalog as above, where every tenth photo now has stars. `CHIDORI_COUNTS_ONLY=1` measures only this. The collections are made up like those of a real library: each asks for several things, and a third of them use others. Two runs gave the same within 0.3 seconds.
+
+| 3,500,000 photos, 98 collections | Time |
+|---|---:|
+| Counting all, one after the other, the first time | 27.84 s |
+| Counting all again | 27.92 s |
+| The median of one | 0.20 s |
+| The slowest | 2.18 s |
+| Counting 100,000 photos that are shown of an open one | 0.12 s |
+| Counting 3,500,000 photos that are shown | 0.13 s |
+| Until a canceled count has ended, the longest of 20 | 0.3 ms |
+| Labeling a photo, the longest of 50 | 0.5 ms |
+| The same while it counts | 0.1 ms |
+
+So not all are counted again after each change, but only those that ask for it ([decision 0023](../decisions/0023-smart-collections.md#11-the-numbers-in-the-list)):
+
+| Change | Counted again, of 98 |
+|---|---:|
+| Red for a photo without a label | 29 |
+| Blue instead of red | 17 |
+| 4 stars for an unrated photo | 14 |
+| 4 stars instead of 3 | 3 |
+| A keyword that no rule names | 32 |
+
+- **Many of these 98 use others,** and a third ask for no keyword or how many a photo has, so any keyword matters to them.
+- **The photos that are shown** aren't looked up one by one: the few that don't count, missing ones and unsupported files, come from an index, and this catalog has none.

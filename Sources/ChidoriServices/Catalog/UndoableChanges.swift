@@ -17,6 +17,7 @@ public actor UndoableChanges {
     private let newlyAnnotated: @Sendable (_ itemIDs: [Int64]) -> Void
     private var history = UndoHistory()
     private var folderLabels = 0
+    private var changed = ChangedAnnotations()
 
     /// - Parameter newlyAnnotated: Called after each change, undo and redo that gave photos a
     ///   label, rating or keyword, with those photos. They need a fingerprint now, so that it follows
@@ -39,7 +40,10 @@ public actor UndoableChanges {
     public var newestStep: Int? { history.newestStep }
 
     /// What has changed since this was asked last, undo and redo included.
-    public func takeChanged() -> ChangedAnnotations { ChangedAnnotations() }
+    public func takeChanged() -> ChangedAnnotations {
+        defer { changed = ChangedAnnotations() }
+        return changed
+    }
 
     /// Makes one change.
     ///
@@ -118,25 +122,28 @@ public actor UndoableChanges {
     /// Afterwards, read `itemIDs` of the change that it returns again to show them.
     public func undo() throws -> UndoHistory.Result? {
         let result = try history.undo(writer.undo)
-        tellNewlyAnnotated(result?.undone.change)
+        result.map { note($0.undone.change) }
         return result
     }
 
     /// Does the change again that was undone last, in the same way.
     public func redo() throws -> UndoHistory.Result? {
         let result = try history.redo(writer.undo)
-        tellNewlyAnnotated(result?.undone.change)
+        result.map { note($0.undone.change) }
         return result
     }
 
     /// Every new change ends here, once the catalog has it.
     private func record(_ action: UndoHistory.Action, _ change: AnnotationChange) {
         history.record(action, change, after: folderLabels)
-        tellNewlyAnnotated(change)
+        note(change)
     }
 
-    private func tellNewlyAnnotated(_ change: AnnotationChange?) {
-        if let itemIDs = change?.itemIDsWithNewAnnotation, !itemIDs.isEmpty {
+    /// For undo and redo too.
+    private func note(_ change: AnnotationChange) {
+        changed.add(change)
+        let itemIDs = change.itemIDsWithNewAnnotation
+        if !itemIDs.isEmpty {
             newlyAnnotated(itemIDs)
         }
     }

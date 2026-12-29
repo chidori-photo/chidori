@@ -80,6 +80,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         self.memory = memory
         openNodes = OutlineOpenNodes(memory: memory)
         super.init()
+        memory.idsInView = { [weak self] in self?.idsInView ?? [] }
         configureList()
     }
 
@@ -189,6 +190,17 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         scrollView.invalidateIntrinsicContentSize()
         // AppKit has made the list a few points wider than the view, and with it the highlight.
         namesChanged()
+    }
+
+    /// The nodes whose rows the user sees now, from top to bottom.
+    private var idsInView: [ID] {
+        guard outlineView.window != nil else {
+            return []
+        }
+        let rows = outlineView.rows(in: outlineView.visibleRect)
+        return (rows.lowerBound..<rows.upperBound).compactMap {
+            (outlineView.item(atRow: $0) as? OutlineNodeBox<ID>)?.id
+        }
     }
 
     var visibleRowCount: Int {

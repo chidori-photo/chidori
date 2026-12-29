@@ -52,6 +52,8 @@ struct CollectionsSection: View {
                 }
                 OutlineTreeView(
                     nodes: model.collections.nodes,
+                    counts: model.collections.counts.numbers,
+                    spokenCount: LibrarySummaryText.mediaText,
                     selection: highlighted,
                     accessibilityLabel: "Collections",
                     menuItems: { model.collectionMenu(for: $0) },

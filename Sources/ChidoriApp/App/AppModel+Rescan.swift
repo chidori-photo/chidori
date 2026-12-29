@@ -321,6 +321,10 @@ extension AppModel {
         } else {
             // The NAS was just reached, so thumbnails that failed may load now.
             clearUnavailableThumbnailStates()
+            if !changes.isEmpty {
+                // The load below only notices what is about the open view.
+                collections.counts.photosChanged()
+            }
         }
         await loadLibrary(using: environment, refreshing: refresh)
     }
@@ -364,8 +368,12 @@ extension AppModel {
             // earlier may load now. Reloading the contents does this as well.
             clearUnavailableThumbnailStates()
         }
+        if report.itemsChanged, !refresh.contains(.contents) {
+            // The user has left the folder since, but smart collections have its photos too.
+            collections.counts.photosChanged()
+        }
         guard !refresh.isEmpty else {
-            // The user has left the folder since, but its number is still in the tree.
+            // The same goes for its number in the tree.
             if report.itemsChanged {
                 updatePhotoCounts()
             }

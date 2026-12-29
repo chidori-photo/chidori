@@ -39,6 +39,7 @@ public final class AppModel {
         didSet {
             updateWorkActivity()
             updateDockProgress()
+            updateCollectionCounting()
         }
     }
     /// How far the running job is, or nil before its first update.
@@ -142,7 +143,13 @@ public final class AppModel {
     var folderListingError: FolderListingError?
     /// The folder or smart collection whose photos are there. While another one opens, still the
     /// one from before.
-    var folderContents: OpenFolderContents?
+    var folderContents: OpenFolderContents? {
+        didSet {
+            collections.counts.open = folderContents.flatMap { contents in
+                contents.source.collectionID.map { .init(id: $0, itemIDs: contents.allItems.itemIDs) }
+            }
+        }
+    }
     var browserError: BrowserError?
     /// The folder that `browserError` is about when it is `.loadFailed`. Another one
     /// may be shown, or none. Nil if chidori didn't know yet which one to open.
@@ -340,7 +347,7 @@ public final class AppModel {
     /// The user's names for the color labels.
     let labelNaming = LabelNaming()
     /// The smart collections in the sidebar.
-    let collections = CollectionListState()
+    let collections: CollectionListState
     /// How they share the sidebar with the folders.
     let sidebar: SidebarDivision
     /// Whether the user wants the filmstrip. In a low window it still has no room.
@@ -458,13 +465,17 @@ public final class AppModel {
     /// What the filmstrip showed when it was hidden.
     @ObservationIgnored var hiddenFilmstrip: HiddenFilmstrip?
     /// Whether the sidebar is hidden, or nil while the window has none.
-    var isSidebarHidden: Bool?
+    var isSidebarHidden: Bool? {
+        didSet { updateCollectionCounting() }
+    }
     /// Reaches the panels of the window. The window owns it.
     @ObservationIgnored weak var panels: LibraryPanelsView?
     var filmstripScrollRestore: BrowserScrollRestore?
 
     /// Whether the user has closed the window. False also while chidori opens it.
-    var isWindowClosed = false
+    var isWindowClosed = false {
+        didSet { updateCollectionCounting() }
+    }
     /// What the window showed when it was closed, by who wants to know (`onNews`), and what was
     /// said since then (`sayAboutBackups`).
     @ObservationIgnored var valuesInClosedWindow: [String: Any] = [:]
@@ -536,6 +547,7 @@ public final class AppModel {
             thumbnails.releaseHiddenWhenMemoryIsShort(environment?.observeMemoryPressure)
             showFoundPhotos()
             watchVolume()
+            collections.counts.service = environment?.countPhotosOfCollections
             changeChecks = environment.map {
                 ChangeChecks(
                     store: $0.catalogStore, indexer: $0.indexer, clock: $0.clock,
@@ -605,7 +617,9 @@ public final class AppModel {
         didSet { placeChanges.expectPhotos(because: .subfolders) }
     }
     /// The order the user asked for last, until it is shown.
-    @ObservationIgnored var pendingOrder: PendingOrder?
+    @ObservationIgnored var pendingOrder: PendingOrder? {
+        didSet { updateCollectionCounting() }
+    }
     @ObservationIgnored var lastOrderRequest = 0
     /// The order of the session that `folderContents` shows, or nil for a sorted folder
     /// on its own.
@@ -738,6 +752,7 @@ public final class AppModel {
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.folderCounting = PacedCount(pause: pauseBetweenPhotoCounts)
         self.keywordCounting = PacedCount(pause: pauseBetweenPhotoCounts)
+        self.collections = CollectionListState(pauseBetweenCounts: pauseBetweenPhotoCounts)
         self.pauseBetweenConnectionChecks = pauseBetweenConnectionChecks
         self.makeBackupsWithoutCatalog = makeBackupsWithoutCatalog ?? { isDamaged in
             AppBuild.current.backsUpCatalog
@@ -787,5 +802,7 @@ public final class AppModel {
             byteLimit: thumbnailMemoryByteLimit, countLimit: thumbnailMemoryCountLimit)
         self.loadedItemLimit = loadedItemLimit
         connectThumbnails()
+        // The list of collections can be hidden from the start.
+        updateCollectionCounting()
     }
 }

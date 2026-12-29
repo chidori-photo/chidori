@@ -15,7 +15,7 @@
 | `Sources/ChidoriApp/Browser/AppModel+Ordering.swift` | Showing results that arrive late, or after the user chose something else |
 | `Sources/ChidoriServices/Shuffle/OrderingSessions.swift` | An actor in which the newest of several overlapping requests wins |
 | `Benchmarks/KeywordBench/` | Adding, removing and counting keywords for 10,000 photos of a made-up catalog, and filtering up to 1,000,000 (`just bench-keywords`) |
-| `Benchmarks/SmartCollectionBench/` | Finding the photos of smart collections among 3,500,000 made-up ones (`just bench-smart-collections`) |
+| `Benchmarks/SmartCollectionBench/` | Finding and counting the photos of smart collections among 3,500,000 made-up ones (`just bench-smart-collections`) |
 | `Benchmarks/MoveMatchingBench/` | Matching moved files among 3,500,000 new photos, and opening a folder meanwhile (`just bench-move-matching`) |
 | `Benchmarks/ShuffleSessionBench/` | A shuffled or sorted order from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`), the numbers in the folder tree and the Keyword List (`just bench-photo-counts`), and the check for damage (`just bench-catalog-check`) |
 | `Sources/ChidoriImaging/Files/` | Reading a file with `pread` into memory that macOS hands out page by page, asking which pages were used, and closing and freeing both in `deinit` |

@@ -29,7 +29,7 @@ public indirect enum CollectionRule: Hashable, Sendable {
     case collection(Int64)
 
     /// The rules directly inside this one.
-    fileprivate var parts: [CollectionRule] {
+    var parts: [CollectionRule] {
         switch self {
         case .all(let rules), .any(let rules): rules
         case .not(let rule): [rule]

@@ -190,6 +190,7 @@ extension AppModel {
                         try service.save(rules, as: name, inFolder: folderID)
                     }
                 }.value
+                model.collections.counts.rulesChanged(of: saved.id)
                 await model.readCollections()
                 model.closeEditor(editor)
                 model.collections.unopenable.remove(saved.id)

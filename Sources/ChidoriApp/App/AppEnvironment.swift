@@ -350,6 +350,7 @@ struct AppEnvironment: Sendable {
             thumbnailCleanup: thumbnailCache.cleanup,
             countPhotosInFolders: CountPhotosInFolders(catalog: database),
             countPhotosOfKeywords: CountPhotosOfKeywords(catalog: database),
+            countPhotosOfCollections: CountPhotosOfCollections(catalog: database),
             smartCollections: SmartCollections(catalog: database, writer: database),
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,

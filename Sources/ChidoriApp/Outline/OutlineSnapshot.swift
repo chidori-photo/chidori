@@ -210,7 +210,8 @@ final class OutlineMemory<ID: Hashable & Sendable> {
     var shownSelection: [ID]?
     /// The number of the last request that `OutlineTreeController.reveal` followed.
     var lastReveal: Int?
-    /// Which nodes the user sees now.
+    /// Which nodes the user sees now. The view answers, and without one there are none. Asking when it
+    /// matters is safer than keeping a list that every scroll has to update.
     var idsInView: () -> [ID] = { [] }
 }
 

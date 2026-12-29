@@ -56,6 +56,7 @@ extension AppModel {
         do {
             let result = try await environment.undoableChanges.make(after: folderLabelsBeforeChange, change)
             undoState = await environment.undoableChanges.state
+            collections.counts.annotationsChanged(await environment.undoableChanges.takeChanged())
             if isNew, undoState.isAfterEmptyChange {
                 emptyChangeCount += 1
             }
