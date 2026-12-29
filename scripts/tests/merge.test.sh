@@ -968,8 +968,8 @@ note() {
   not_noted "the check failed" 1 ""
   # A release still runs all tests then.
   fresh
-  mkdir -p Tests/ChidoriAppTests/{Undo,Loupe,Browser}
-  for area in Undo Loupe Browser; do echo "@Test" > "Tests/ChidoriAppTests/$area/Tests.swift"; done
+  mkdir -p Tests/ChidoriAppTests/{Undo,Loupe,Browser,Filter,Ratings}
+  for area in Undo Loupe Browser Filter Ratings; do echo "@Test" > "Tests/ChidoriAppTests/$area/Tests.swift"; done
   git add Tests
   git commit --quiet -m "with tests"
   git push --quiet origin main
