@@ -24,8 +24,14 @@ public struct FoundChanges: Equatable, Sendable {
     /// recognized, with that other item as it was then. Only its file details count. The file
     /// there was still the same one, so a selection can stay on it.
     public internal(set) var replacedItems: [Int64: MediaItem] = [:]
+    /// The items whose pictures were forgotten, because another photo is in their place. The window has to
+    /// forget them too. What it knows of an item doesn't always tell, because that can be from before
+    /// the photo was read.
+    public internal(set) var itemIDsWithNewPictures: Set<Int64> = []
 
-    public var isEmpty: Bool { !hasFolderChanges && itemFolderIDs.isEmpty }
+    /// Whether the window has to read anything again. It doesn't for new pictures alone.
+    public var hasCatalogChanges: Bool { hasFolderChanges || !itemFolderIDs.isEmpty }
+    public var isEmpty: Bool { !hasCatalogChanges && itemIDsWithNewPictures.isEmpty }
 }
 
 /// One scheduled rescan of the library: how much it may hash, which folders it
@@ -372,6 +378,12 @@ public struct ScheduledRescan: Sendable {
     public mutating func takeChanges() -> FoundChanges {
         defer { changes = FoundChanges() }
         return changes
+    }
+
+    /// The same for only the items with new pictures. All other changes stay.
+    mutating func takeNewPictures() -> FoundChanges {
+        defer { changes.itemIDsWithNewPictures = [] }
+        return FoundChanges(itemIDsWithNewPictures: changes.itemIDsWithNewPictures)
     }
 }
 

@@ -522,6 +522,7 @@ Feature: Labels and keywords follow photos that I move soon
     When I give the photo in its old place <something>
     And the window shows the twin before it hears that this is saved
     Then it goes on showing the twin, with what I gave it
+    And the thumbnails in both places show the photos that are really there
 
     Examples:
       | something |
@@ -534,6 +535,18 @@ Feature: Labels and keywords follow photos that I move soon
     Given labeled twins whose thumbnails I have seen
     When they change places and a scheduled rescan runs
     Then the thumbnail in each place shows the photo that is there now, also in the open window
+
+  @services
+  Scenario Outline: A thumbnail is new although something goes wrong right after that
+    Given a labeled photo, and another photo with the same size and time in its place
+    When a check finds the other photo, and then <problem>
+    Then the window doesn't keep the old thumbnail
+
+    Examples:
+      | problem                            |
+      | the NAS disconnects                |
+      | the catalog can't be written       |
+      | that photo can't be read once more |
 
   @services
   Scenario Outline: A photo in a taken place never gets a label that may be of another one

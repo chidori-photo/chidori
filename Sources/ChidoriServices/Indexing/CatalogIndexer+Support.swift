@@ -156,6 +156,13 @@ extension CatalogIndexer {
         return reading
     }
 
+    /// Forgets the pictures of an item before it stands for another photo (`forgetPictures`), and has the
+    /// window do the same once it hears of `changes`.
+    func forgetPictures(of item: MediaItem, in changes: inout FoundChanges) async {
+        changes.itemIDsWithNewPictures.insert(item.id)
+        await forgetPictures(item)
+    }
+
     /// Call it once everything else of a check is done and saved. Throws
     /// `IndexingError.imageDecoderUnavailable` if videos wait for ffprobe.
     func requireFFprobe(for rescan: ScheduledRescan) throws {

@@ -765,7 +765,7 @@ extension CatalogIndexer {
                     // The details have to be of the same file, so the fingerprint is read once more
                     // after them.
                     rescan.countRead()
-                    await forgetPictures(replaced)
+                    await forgetPictures(of: replaced, in: &rescan.changes)
                     reading = try await self.read(
                         file, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
                         rescan: &rescan
