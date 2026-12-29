@@ -431,10 +431,11 @@ struct AppEnvironment: Sendable {
 
     /// The reader for index jobs, checks for changes and fingerprints.
     ///
-    /// They make way for what the user waits for, on the NAS and, as `.utility`, also when macOS
-    /// chooses which thread runs next.
+    /// They make way for what the user waits for by `userWaits`, and not by a low priority: as
+    /// `.utility`, each trip to the NAS takes several times as long, also while nothing else happens
+    /// (docs/benchmarks/fingerprint-reads.md).
     static func makeIndexingReader(makingWayFor userWaits: UserWaits) -> NASReader {
-        NASReader(qualityOfService: .utility, makesWayFor: userWaits)
+        NASReader(makesWayFor: userWaits)
     }
 
     /// The reader for folders that the user expands in the tree.

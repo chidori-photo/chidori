@@ -82,4 +82,4 @@ Each read makes way for two seconds at most, then goes ahead, one at a time. Tha
 - **The photo in Loupe view.** The harness loads only thumbnails.
 - **The real NAS and the running app.** The maintainer tries that in the folder where it was found ([#145](https://github.com/chidori-photo/chidori/issues/145)).
 - **What a thumbnail costs the connection.** The made-up NAS takes as long for one as for an index read. A thumbnail without a small picture in its file needs more of the file.
-- **What `.utility` for the threads of indexing changes.** macOS then prefers other threads when the processors are busy, which only sleeping can't show.
+- **The priority of the threads of indexing.** It was `.utility` here and is the usual one since December 28, 2026, which [makes them several times faster on the real NAS](fingerprint-reads.md#the-priority-of-the-reads). Only sleeping can't show that.

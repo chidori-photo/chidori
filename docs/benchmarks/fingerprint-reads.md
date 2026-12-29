@@ -15,13 +15,13 @@ Measured that evening over Wi-Fi, before the change:
 | | 16 | 33 to 52 |
 | | 32 | 27 to 40 |
 
-So a check reads 8 at once. At that rate, 830,000 labeled photos take about 5 to 6 hours instead of more than two days. chidori itself **hasn't been measured on the NAS since the change**.
+So a check reads 8 at once. At that rate, 830,000 labeled photos take about 5 to 6 hours instead of more than two days. Since then, chidori itself got only 8 to 28 a second, as measured [a day later](#the-priority-of-the-reads).
 
 ## Harness
 
 Command: `just bench-fingerprints`. The production `CatalogIndexer`, catalog, `NASReader`, `UserWaits` and `ThumbnailService` read from a made-up NAS. A fingerprint takes 90 ms alone: 22 ms on the connection, which serves one read after the other, and 68 ms for round trips. So no more than 45 a second are possible. Everything else, such as the details of a photo or a thumbnail, takes 13.3 and 26.7 ms, as in [waiting-thumbnails.md](waiting-thumbnails.md). A thumbnail then takes 50 ms to decode.
 
-"Before" is `f213b6d7`, "now" the change. Both programs ran one after the other. The first three rows are medians of three rounds, the fourth of 21.
+The reads had the priority `.utility` then; the harness has the usual one since, like the app. "Before" is `f213b6d7`, "now" the change. Both programs ran one after the other. The first three rows are medians of three rounds, the fourth of 21.
 
 | | Before | Now |
 |---|---:|---:|
@@ -48,11 +48,34 @@ The last row only shows that looking at unchanged files hasn't become slower. An
 
 ## Sleeping in the background
 
-The first version of the harness slept with `Thread.sleep` and measured 5.6 a second for one after the other. macOS puts off the timers of threads with the quality of service `.utility`, which the reads of checks and index jobs have: 90 ms took 190 to 210 ms there, and 94 ms with `.userInitiated`. A strict timer now wakes them. The [older numbers for index reads](waiting-thumbnails.md) come from the version that slept.
+The first version of the harness slept with `Thread.sleep` and measured 5.6 a second for one after the other. macOS puts off the timers of threads with the quality of service `.utility`, which the reads of checks and index jobs had then: 90 ms took 190 to 210 ms there, and 94 ms with `.userInitiated`. A strict timer now wakes them. The [older numbers for index reads](waiting-thumbnails.md) come from the version that slept.
 
-chidori read half as fast as the script on the real NAS, too. Whether `.utility` also slows down reads from the network wasn't measured.
+It slows down reads from the network too, as the next section shows.
+
+## The priority of the reads
+
+Measured on 2026-12-28 between 8:30 and 9:00 PM on the real NAS, while nothing was built or tested until 8:47 PM. Read-only, 8 at once, each number from 9 to 20 seconds. The files were labeled photos in the order of their folders.
+
+| Who read | Beside chidori | Fingerprints a second |
+|---|---|---:|
+| chidori 0.1.42, `.utility`, right after it was opened | | 28 |
+| The same from 10 minutes later on | | 10 to 11 |
+| A Python script, normal priority | yes | 34 and 38 |
+| The same with `taskpolicy -c utility` | yes | 9 and 9 |
+| A Swift program with threads of `.default` or `.userInitiated` | yes | 35 to 40 |
+| The same with threads of `.utility` | yes | 21 to 25 |
+
+- **The NAS wasn't the limit:** another 8 reads beside chidori's got 34 to 40 a second, and chidori stayed as fast as before.
+- **A low priority was:** with it, opening and closing a file took about 190 and 170 ms instead of 20 and 7. In chidori, 8 threads were always busy, and 92 percent of their time went into opening, closing and asking for the size, 5 percent into reading.
+- **16 at once were no faster than 8:** 15 and 15 a second instead of 20 and 15 in files spread over the library, 39 and 38 instead of 47 and 59 in single folders.
+- **Listing a folder,** as when the user expands one in the tree, didn't take longer: a median of 252 ms beside 8 or 16 such reads, and 186 and 247 ms without. The slowest of 40 took 0.5 s beside 8, 1.8 s beside 16 and 0.5 to 0.9 s without.
+- **Files of one folder are faster than spread ones:** opening takes 15 ms instead of 75 to 140.
+- **Why macOS does that, as far as known:** it puts reads of low priority to sleep while others use the same volume, network volumes included (`man setiopolicy_np`). That is an inference: nobody has looked at a thread that sleeps there.
+- **Open:** why chidori slowed down only some minutes after it was opened. It may have come to other folders.
+
+So the reads of index jobs and checks have the usual priority now. They make way for what the user waits for as before (`UserWaits`), one read at a time. The numbers for chidori with it follow after the next release.
 
 ## Not measured
 
-- **chidori on the real NAS** since the change, and thumbnails beside it.
+- **chidori on the real NAS** with the usual priority, thumbnails and a backup beside it, and index jobs, which read 16 at once.
 - **How 8 at once compare with 4 or 16 in chidori's own code.** The number comes from the script.

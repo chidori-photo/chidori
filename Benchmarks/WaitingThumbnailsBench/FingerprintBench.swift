@@ -189,7 +189,7 @@ final class CheckedLibrary: Sendable {
         let userWaits = UserWaits()
         indexer = CatalogIndexer(
             store: catalog, writer: catalog, fileSystem: nas, decoder: nas, connection: nas, contentHasher: nas,
-            clock: NoClock(), randomSeed: 1, reader: NASReader(qualityOfService: .utility, makesWayFor: userWaits))
+            clock: NoClock(), randomSeed: 1, reader: NASReader(makesWayFor: userWaits))
         thumbnails = ThumbnailService(
             generator: SleepingGenerator(nas: nas.line, decoding: 0.05),
             fileStore: NoFiles(), cacheIndex: NoIndex(), clock: NoClock(),

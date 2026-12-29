@@ -240,7 +240,7 @@ final class World: Sendable {
         let userWaits = UserWaits()
         self.decoding = decoding
         decodingThreads = setting.splits ? NASReader(maxReads: setting.places, maxThreads: setting.threads) : nil
-        indexReader = NASReader(qualityOfService: .utility, makesWayFor: setting.makesWay ? userWaits : nil)
+        indexReader = NASReader(makesWayFor: setting.makesWay ? userWaits : nil)
         service = ThumbnailService(
             generator: SleepingGenerator(nas: nas, decoding: setting.splits ? 0 : decoding),
             fileStore: NoFiles(), cacheIndex: NoIndex(), clock: NoClock(),
