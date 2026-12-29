@@ -14,7 +14,7 @@ extension AppModel {
             return
         }
         // Of more photos, the keywords aren't read.
-        guard photoCount <= Self.labelLimit else {
+        guard photoCount <= labelLimit else {
             keywordList.hideMarks(because: KeywordText.tooMany, isReading: false)
             return
         }

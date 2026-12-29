@@ -263,6 +263,21 @@ func aRangeGoesOnWhileItsItemsStayTogether(new: [Int64], shorter: Set<Int64>) {
 
 /// Few selected items are searched for in another way than many. Each is compared here
 /// with the plain rules, for sizes on both sides of the limit between the two (32).
+@Test func anItemIsSelectedInsteadOfAnotherOneThatStays() {
+    var replaced = selection([3, 7], active: 7)
+    replaced.replace(7, with: 1)
+    #expect(replaced == selection([3, 1], active: 1))
+    replaced.replace(3, with: 9)
+    #expect(replaced == selection([9, 1], active: 1))
+    replaced.replace(3, with: 7)
+    #expect(replaced == selection([9, 1], active: 1), "3 isn't selected")
+    // The next range starts anew.
+    replaced = MediaSelection(10)
+    replaced.extend(to: 3, in: order)
+    replaced.replace(3, with: 9)
+    #expect(replaced.rangeEndID == nil)
+}
+
 @Test func followingAnOrderGivesTheSameForFewAndManySelectedItems() throws {
     var random = SplitMix64(seed: 515)
     for round in 0..<3_000 {

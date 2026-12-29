@@ -17,6 +17,8 @@ final class ShownCheck {
     /// What the check that goes on calls the folders that the user chose, such as “Italy”. Nil if it
     /// is another check, also while that waits behind the one of chosen folders.
     var folders: String?
+    /// The folder that `AppModel.isRescanning` is about.
+    var rescannedFolderID: Int64?
     /// The result of the last check of chosen folders, until the user dismisses it or
     /// starts another one.
     private(set) var result: FolderCheckResult?

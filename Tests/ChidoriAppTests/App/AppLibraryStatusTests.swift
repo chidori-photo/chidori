@@ -1,5 +1,5 @@
-// Covers the index status and the messages in features/indexing/indexing-flow.feature
-// and features/browsing/library-window.feature.
+// Covers the index status and the messages in features/indexing/indexing-flow.feature,
+// features/browsing/library-window.feature and features/labeling/photo-i-see.feature.
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -232,6 +232,19 @@ private func report(
     #expect(rescanning.text == "Checking the open folder for changes. " + idle.text)
     #expect(rescanning.controls == idle.controls)
     #expect(rescanning.more == idle.more)
+}
+
+/// A picture can show that something changed in a subfolder, or in the folder of a photo in a smart collection.
+@MainActor
+@Test func theCheckOfAnotherFolderThanTheOpenOneNamesIt() async throws {
+    let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    model.isRescanning = true
+    for (folder, name) in [(browser.trip, "the open folder"), (browser.other, "“Other”")] {
+        model.shownCheck.rescannedFolderID = folder.id
+        #expect(model.libraryStatus?.text.hasPrefix("Checking \(name) for changes") == true)
+    }
 }
 
 private func statusDuringACheck(

@@ -41,6 +41,9 @@ public struct LargePhoto: Sendable {
     /// multiplied by alpha. P3 covers everything an iPhone photo shows in standard
     /// range, and the Mac's display draws this format without converting it.
     public let pixels: Data
+    /// Whether it shows the photo that the catalog knows. The pixels don't say it, so `LargePhotos` and
+    /// `ThumbnailDecoding` do.
+    public internal(set) var source = PictureSource.knownFile
 
     /// Whether this already has every pixel of the photo.
     public var isFullSize: Bool { size == fullSize }

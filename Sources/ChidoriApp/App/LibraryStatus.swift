@@ -88,7 +88,8 @@ struct LibraryStatus: Equatable {
         isRescanning: Bool,
         progress: IndexProgress? = nil,
         selection: LibraryIndexAction? = nil,
-        check: FolderCheck? = nil
+        check: FolderCheck? = nil,
+        rescannedFolder: String = "the open folder"
     ) {
         let job = coverage.activeJob
         let stop = check.map { [$0.stop] } ?? []
@@ -148,7 +149,7 @@ struct LibraryStatus: Equatable {
             case .folders(let name): "Checking \(name) for changes"
             case .onlyReadingPhotos: "Reading photos, so that labels and keywords follow them when they move"
             case .user, .automatic: "Checking for changes"
-            case nil: isRescanning ? "Checking the open folder for changes" : nil
+            case nil: isRescanning ? "Checking \(rescannedFolder) for changes" : nil
             }
             // No job runs right now, so a running one is left from a crash.
             obstacle = switch job?.status {

@@ -148,12 +148,19 @@ private func index(_ cache: Cache, _ photo: ThumbnailRequest) throws -> Int64? {
 }
 
 /// The size and the modification time of the file that is there, unlike those in the catalog.
-@Test(arguments: [(200, 1_000), (100, 9_000), (100, nil)] as [(Int64, Int64?)])
-func theThumbnailOfAnotherPhotoIsShownButNotKept(fileSize: Int64, modifiedAt: Int64?) async throws {
+@Test(arguments: [
+    (200, 1_000, .anotherFile(.init(size: 200, modifiedAt: 1_000))),
+    (100, 9_000, .anotherFile(.init(size: 100, modifiedAt: 9_000))), (100, nil, .unclear),
+] as [(Int64, Int64?, PictureSource)])
+func theThumbnailOfAnotherPhotoIsShownButNotKept(
+    fileSize: Int64, modifiedAt: Int64?, source: PictureSource
+) async throws {
     let cache = try Cache()
     cache.put(fileSize: fileSize, modifiedAt: modifiedAt)
     let photo = try request(itemID: 1, path: "a.jpg")
-    #expect(try await cache.service.requestThumbnail(for: photo).data == jpeg(tag: 1))
+    let shown = try await cache.service.requestThumbnail(for: photo)
+    // Another file is read twice, and the second picture counts (`PictureSource.reading`).
+    #expect(shown.data == jpeg(tag: source == .unclear ? 1 : 2) && shown.source == source)
 
     // The next check finds out that the photo itself is gone.
     #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo)) == nil)
@@ -163,7 +170,8 @@ func theThumbnailOfAnotherPhotoIsShownButNotKept(fileSize: Int64, modifiedAt: In
 @Test func aFileThatIsGoneOnceItWasReadLeavesNoThumbnail() async throws {
     let cache = try Cache()
     let photo = try request(itemID: 1, path: "a.jpg")
-    #expect(try await cache.service.requestThumbnail(for: photo).data == jpeg(tag: 1))
+    let shown = try await cache.service.requestThumbnail(for: photo)
+    #expect(shown.data == jpeg(tag: 1) && shown.source == .anotherFile(nil))
     #expect(!cache.store.contains(try key(for: photo)))
 }
 
@@ -172,7 +180,7 @@ func theThumbnailOfAnotherPhotoIsShownButNotKept(fileSize: Int64, modifiedAt: In
     let cache = try Cache()
     cache.put(modifiedAt: 1_900)
     let photo = try request(itemID: 1, path: "a.jpg")
-    _ = try await cache.service.requestThumbnail(for: photo)
+    #expect(try await cache.service.requestThumbnail(for: photo).source == .knownFile)
     #expect(try await cache.service.cachedThumbnail(for: missingItem(of: photo))?.data == jpeg(tag: 1))
 }
 
@@ -183,7 +191,8 @@ func theThumbnailOfAnotherPhotoIsShownButNotKept(fileSize: Int64, modifiedAt: In
     cache.files.set("/Volumes", [FileEntry(name: "library", kind: .regularFile)])
     let photo = try request(itemID: 1, path: "secret-name.jpg")
     let start = Date.now
-    #expect(try await cache.service.requestThumbnail(for: photo).data == jpeg(tag: 1))
+    let shown = try await cache.service.requestThumbnail(for: photo)
+    #expect(shown.data == jpeg(tag: 1) && shown.source == .unclear)
     #expect(!cache.store.contains(try key(for: photo)))
 
     let hex = try key(for: photo).hex

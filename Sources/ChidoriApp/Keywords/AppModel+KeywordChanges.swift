@@ -405,7 +405,7 @@ extension AppModel {
             announceKeywords(KeywordText.selectFirst)
             return nil
         }
-        guard count <= Self.labelLimit else {
+        guard count <= labelLimit else {
             setKeywordError(.tooManyItems(count))
             return nil
         }
@@ -514,7 +514,7 @@ extension AppModel {
             setKeywordError(.nothingSelected)
             return
         }
-        guard photos.count <= Self.labelLimit else {
+        guard photos.count <= labelLimit else {
             setKeywordError(.tooManyItems(photos.count))
             return
         }

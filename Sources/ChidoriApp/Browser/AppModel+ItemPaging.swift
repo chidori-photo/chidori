@@ -106,18 +106,40 @@ extension AppModel {
     ///
     /// Selected items that stand for another photo now are deselected. An item without a label takes
     /// over another file in its place, and matching can then move it along with that file (decision
-    /// 0017). If it stayed selected, the next label would go to a photo the user didn't choose.
+    /// 0017). If it stayed selected, the next label would go to a photo the user didn't choose. It stays only
+    /// if the user already sees this very file in its place (`decide`).
     func showReadItems(_ read: [MediaItem], removing goneIDs: Set<Int64> = []) {
         guard let loadedItems = folderContents?.loadedItems else {
             return
         }
         var replacedIDs: Set<Int64> = []
         for item in read {
-            if let old = loadedItems.insert(item), !item.isSameFile(as: old) {
-                thumbnails.remove(item.id)
-                if selection.contains(item.id), item.isAnotherPhoto(than: old) {
-                    replacedIDs.insert(item.id)
+            // Not only if its file changed: a labeled item goes missing and keeps its own.
+            let then = seenPhotos.itemWithOtherFile(item.id).flatMap { item.isSameFile(as: $0) ? nil : $0 }
+            let decision = then.map { decide(about: item, seenAs: $0) }
+            // Its details may have been released since the user saw it.
+            let old = loadedItems.insert(item) ?? seenPhotos.whatWasActive(item.id)
+            if let old, !item.isSameFile(as: old), decision != .isWhatISee, selection.contains(item.id),
+               item.isAnotherPhoto(than: old) {
+                replacedIDs.insert(item.id)
+            } else {
+                seenPhotos.noteNewerDetails(item)
+            }
+            switch decision {
+            case .isWhatISee: seenPhotos.countAsItIs(item.id)
+            case .isElsewhere: then.map(decideSoon)
+            case .isAnother:
+                if seenPhotos.sawNewerFile(than: item) {
+                    seenPhotos.keepNewerFile(for: item)
+                } else {
+                    seenPhotos.forgetOther(item.id)
                 }
+                replacedIDs.insert(item.id)
+            case nil: break
+            }
+            // Until that is decided, the user still sees the other file.
+            if decision != .isElsewhere, decision != nil || old.map(item.isSameFile) == false {
+                thumbnails.remove(item.id)
             }
             // Not only if there was an old one: its details may have been released.
             if item.id == mediaActionItem?.id {
@@ -134,6 +156,25 @@ extension AppModel {
             thumbnails.remove(id)
         }
         releaseUnusedItems()
+    }
+
+    /// The same for items that a refresh may have overtaken while they were read. Returns false if one did.
+    ///
+    /// What the refresh brought can be newer than these. So only the others are shown, and are read once
+    /// more when a cell shows them. Those whose picture showed another file aren't shown either: whether the
+    /// user sees what they stand for is decided only once (`decide`), and that takes the newest details.
+    ///
+    /// - Parameter generation: `itemLoadGeneration` from before they were read.
+    @discardableResult
+    func showItems(_ read: [MediaItem], readSince generation: Int) -> Bool {
+        guard generation != itemLoadGeneration, let loadedItems = folderContents?.loadedItems else {
+            showReadItems(read)
+            return true
+        }
+        let older = read.filter { loadedItems.needsReading($0.id) && !seenPhotos.sawOtherFile($0.id) }
+        showReadItems(older)
+        loadedItems.markOutdated(older.map(\.id))
+        return false
     }
 
     /// Releases the details that weren't used for longest once there are more
@@ -159,7 +200,7 @@ extension AppModel {
         // Larger selections can't get one. This is a function and not a part of `kept`,
         // because copying 100,000 IDs for each page would take too long.
         let selected = selection
-        let keepsSelected = selected.count <= Self.labelLimit
+        let keepsSelected = selected.count <= labelLimit
         let released = loadedItems.release(
             downTo: loadedItemLimit, keeping: kept, selectionRevision: selectionRevision
         ) { keepsSelected && selected.contains($0) }

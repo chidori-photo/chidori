@@ -116,6 +116,22 @@ private struct ItemsToMatch {
     }
 }
 
+/// More items have the same size than are read at once, and one in the same place is missing.
+@Test(arguments: CatalogKind.allCases)
+func theItemInThePlaceOfAnotherOneIsFoundByItsSize(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let gone = try test.save("A/1.jpg", "a", fileSize: 500)
+    try test.catalog.markMediaItemsMissing(ids: [gone.id])
+    for number in 0..<501 { try test.save("B/\(number).jpg", "z", isHashed: false, fileSize: 500) }
+    #expect(try test.catalog.presentItem(inPlaceOf: gone, fileSize: 500) == nil)
+    let new = try test.save("A/1.jpg", "b", fileSize: 600)
+    #expect(new.id != gone.id)
+    #expect(try test.catalog.presentItem(inPlaceOf: gone, fileSize: 600)?.id == new.id)
+    #expect(try test.catalog.presentItem(inPlaceOf: gone, fileSize: 500) == nil)
+    let last = try #require(try test.catalog.mediaItems(fileSize: 500, afterID: 0, limit: 1_000).last)
+    #expect(try test.catalog.presentItem(inPlaceOf: last, fileSize: 500)?.id == last.id)
+}
+
 @Test(arguments: CatalogKind.allCases)
 func itemsOfASizeAreReadInSteps(kind: CatalogKind) throws {
     let items = try ItemsToMatch(kind)

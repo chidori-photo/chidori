@@ -1,4 +1,4 @@
-// Scenarios: features/labeling/color-labels.feature
+// Scenarios: features/labeling/color-labels.feature, features/labeling/photo-i-see.feature
 #if DEBUG
 import Foundation
 import Testing
@@ -130,36 +130,105 @@ func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: S
     #expect(!model.selection.contains(item))
 }
 
-/// I saw the first photo and went on, so long that the window forgot it. Then another file was saved in its
-/// place. When I go back and press a key at once, I still mean the photo that I saw.
+@MainActor
+private extension LargeFolder {
+    /// I see the first photo in Loupe view, with too many selected, and go on for so long that the window
+    /// forgets it. Then another file is saved in its place, and a check finds it. Returns all photos.
+    ///
+    /// - Parameter beginsWithTwo: I selected so many only after I saw the photo, which was one of two.
+    func goOnFromAPhotoThatIsReplaced(beginsWithTwo: Bool = false) async throws -> [Int64] {
+        let ids = try #require(model.folderContents?.snapshot.itemIDs)
+        model.selection = MediaSelection(Set(beginsWithTwo ? Array(ids[...1]) : ids + tooMany), activeID: ids[0])
+        model.openLoupe()
+        try #require(model.loupe != nil && model.selectedItem != nil, "I see it")
+        for id in ids[1...8] {
+            if id == ids[2] { model.selection = MediaSelection(Set(ids + tooMany), activeID: ids[1]) }
+            model.stepToPhoto(forward: true)
+            await waitUntil { model.selectedItem?.id == id }
+        }
+        try #require(model.folderContents?.loadedItems[ids[0]] == nil)
+        fileSystem.setListing(
+            names.map { LargeFolder.file($0, modifiedAt: $0 == names[0] ? 2_000 : 1_000) }, at: LargeFolder.photosPath)
+        _ = try await environment.indexer.rescanFolder(photos.id, policy: .folderOpen)
+        return ids
+    }
+}
+
+/// When I go back and press a key at once, I still mean the photo that I saw.
 @MainActor
 @Test func aPhotoThatISawEarlierInLoupeViewGetsNoLabelOnceItIsAnotherOne() async throws {
     let folder = try await LargeFolder(names: names, loadedItemLimit: 3)
     defer { folder.remove() }
     let model = folder.model
-    let ids = try #require(model.folderContents?.snapshot.itemIDs)
-    model.selection = MediaSelection(Set(ids + tooMany), activeID: ids[0])
-    model.openLoupe()
-    try #require(model.loupe != nil && model.selectedItem != nil, "I see it")
-    for id in ids[1...8] {
-        model.stepToPhoto(forward: true)
-        await waitUntil { model.selectedItem?.id == id }
-    }
-    try #require(model.folderContents?.loadedItems[ids[0]] == nil)
-    folder.fileSystem.setListing(
-        names.map { LargeFolder.file($0, modifiedAt: $0 == names[0] ? 2_000 : 1_000) }, at: LargeFolder.photosPath)
-    _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
+    let ids = try await folder.goOnFromAPhotoThatIsReplaced()
     let gate = try await folder.selectWhileLoading(ids[0], keepsSelection: true)
     defer { gate.release() }
 
     await model.chooseSelectedItemLabel(.red)
-    let labeled = try folder.labeled(.red)
-    withKnownIssue("With so many photos selected, nothing remembers what I saw (AppModel.photosToChange, #1045).") {
-        #expect(labeled == [])
-        #expect(model.labelError == .itemMoved)
-    }
+    #expect(try folder.labeled(.red) == [])
+    #expect(model.labelError == .itemMoved)
     gate.release()
     await waitUntil { model.pendingItemLoads.isEmpty }
+}
+
+/// How the window reads the details of a photo again before I go back to it.
+private enum ReadAgain: CaseIterable {
+    /// Its cell comes into view in the filmstrip, or Loupe view shows the photo next to it.
+    case nextToTheOneShown
+    /// A check found something, or I chose Refresh.
+    case refresh
+    /// The photos in view stay, but are read again.
+    case filter
+    /// As the first one, but I saw it before I selected so many.
+    case beforeISelectedMore
+}
+
+/// The same, but its details are there before I go back to it, and its picture isn't.
+@MainActor
+@Test(arguments: ReadAgain.allCases)
+private func norOnceItsDetailsAreReadAgain(way: ReadAgain) async throws {
+    let folder = try await LargeFolder(names: names, loadedItemLimit: 3)
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try await folder.goOnFromAPhotoThatIsReplaced(beginsWithTwo: way == .beforeISelectedMore)
+    switch way {
+    case .nextToTheOneShown, .beforeISelectedMore: break
+    case .refresh: await model.refreshLibrary()
+    case .filter:
+        model.setFilter(MediaFilter(labels: [nil]))
+        await model.waitForAnswer(to: model.filtering.request)
+    }
+    model.loadItemsIfNeeded(ids: [ids[0]])
+    // They can be released again right away.
+    await waitUntil { model.queuedItemLoadIDs.isEmpty && model.pendingItemLoads.isEmpty }
+
+    // In Loupe view, I stay among the selected ones.
+    for _ in 1...8 { model.stepToPhoto(forward: false) }
+    await model.chooseSelectedItemLabel(.red)
+    #expect(try !folder.labeled(.red).contains(0), "label reached the other photo")
+    #expect(!model.selection.contains(ids[0]))
+}
+
+/// The same, but it is still the photo that I saw, only somewhere else.
+@MainActor
+@Test func aPhotoThatISawEarlierInLoupeViewGetsTheLabelAlthoughItWasMoved() async throws {
+    let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+    defer { browser.remove() }
+    let model = browser.model
+    let item = browser.shown[0]
+    model.selection = MediaSelection(Set(browser.shown + tooMany), activeID: item)
+    model.openLoupe()
+    try #require(model.loupe != nil && model.selectedItem != nil, "I see it")
+    model.stepToPhoto(forward: true)
+    // As if I had looked at thousands of others.
+    model.folderContents?.loadedItems.remove(item)
+    try browser.move(item, to: browser.day)
+
+    model.stepToPhoto(forward: false)
+    try #require(model.selectedItemID == item && model.selectedItem == nil)
+    await model.chooseSelectedItemLabel(.red)
+    #expect(model.labelError == nil)
+    #expect(try browser.item(item).colorLabel == .red)
 }
 
 @MainActor

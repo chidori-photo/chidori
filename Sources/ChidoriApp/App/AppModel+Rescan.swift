@@ -2,11 +2,14 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 
-/// A check of the open folder.
+/// A check of one folder, nearly always of the open one.
 struct OpenedFolderCheck {
     let folderID: Int64
-    /// Whether it starts by itself after an outage, and not because the user opened the folder.
+    /// Whether it starts by itself, and not because the user opened the folder.
     let isAutomatic: Bool
+    /// Whether it is because a picture showed another file than the catalog knows. The folder can be any
+    /// whose photos are in view.
+    var isForPicture = false
 }
 
 /// Folder rescans for external changes.
@@ -234,8 +237,8 @@ extension AppModel {
             let check = OpenedFolderCheck(folderID: folderID, isAutomatic: isAutomatic)
             if isRescanning {
                 // One that the user waits for has to answer.
-                if !isAutomatic || pendingOpenedFolderCheck == nil {
-                    pendingOpenedFolderCheck = check
+                if !isAutomatic || waitingFolderChecks.opened == nil {
+                    waitingFolderChecks.opened = check
                 }
                 return false
             }
@@ -247,7 +250,37 @@ extension AppModel {
         }
     }
 
-    /// Rescans the folder, and then the newest one that was opened meanwhile.
+    /// Checks the folder of a photo soon, because its picture showed that something happened to the file.
+    /// At most once a minute for each folder, and one after the other.
+    ///
+    /// Returns at once. If the folder can't be checked now, for example because an index job runs, the next
+    /// such picture or refused change tries again.
+    func checkFolderOfPhoto(_ folderID: Int64) {
+        guard let environment, let folder = folderList.known([folderID]).first, canCheckWhenOpened(folder),
+              waitingFolderChecks.addFolderOfPicture(folderID, at: environment.clock.nowMilliseconds()),
+              // Otherwise the check that runs goes on with it.
+              !isRescanning else {
+            return
+        }
+        Task { [weak self] in
+            await self?.checkFoldersOfPictures(using: environment)
+        }
+    }
+
+    private func checkFoldersOfPictures(using environment: AppEnvironment) async {
+        let hasRescanned = await changeChecks?.during(.openedFolder) {
+            guard canRescanOpenedFolder, !isRescanning, let check = waitingFolderChecks.takeNext() else {
+                return false
+            }
+            await runOpenedFolderChecks(from: check, using: environment)
+            return true
+        }
+        if hasRescanned == true {
+            await indexNewChosenFolders(using: environment)
+        }
+    }
+
+    /// Rescans the folder, then the newest one that was opened meanwhile, and those of pictures.
     private func runOpenedFolderChecks(
         from firstCheck: OpenedFolderCheck,
         using environment: AppEnvironment
@@ -256,6 +289,10 @@ extension AppModel {
         var nextCheck: OpenedFolderCheck? = firstCheck
         while let check = nextCheck {
             nextCheck = nil
+            waitingFolderChecks.begin(check, at: environment.clock.nowMilliseconds())
+            shownCheck.rescannedFolderID = check.folderID
+            // Not those that are seen from now on: the check may have passed their files.
+            let otherFiles = seenPhotos.beginCheck(ofFolder: check.folderID)
             forgetRescanError(beforeAutomaticCheck: check.isAutomatic)
             var cancelled = false
             var mappedError: RescanActionError?
@@ -268,7 +305,7 @@ extension AppModel {
                 )
             } catch is CancellationError {
                 cancelled = true
-                pendingOpenedFolderCheck = nil
+                waitingFolderChecks.opened = nil
             } catch let error as CatalogError {
                 if case .indexStateConflict = error {
                     // The folder changed state while it was opening; refreshing
@@ -279,17 +316,19 @@ extension AppModel {
             } catch {
                 mappedError = mapRescanError(error)
             }
-            if mappedError?.isVolumeAvailabilityError == true {
+            if !check.isForPicture, mappedError?.isVolumeAvailabilityError == true {
                 noteUncheckedFolder(check.folderID)
             }
             if let report {
                 outage.folderTriedAgain = nil
                 await showChanges(in: report, using: environment)
+                await decideAboutOtherFiles(otherFiles, using: environment)
             } else {
                 // The rescan didn't finish, or ffprobe is missing. The folder may be stale now, and
                 // some of its changes may already be in the catalog.
                 await loadLibrary(using: environment, refreshing: .everything)
             }
+            seenPhotos.endCheck()
             // Apply the error after the refresh so a volume-disconnect
             // error is not mistaken for already-recovered availability.
             if check.isAutomatic, let mappedError, mappedError.isVolumeAvailabilityError {
@@ -301,10 +340,16 @@ extension AppModel {
             if cancelled {
                 break
             }
-            nextCheck = pendingOpenedFolderCheck
-            pendingOpenedFolderCheck = nil
+            nextCheck = waitingFolderChecks.takeNext()
         }
         isRescanning = false
+        shownCheck.rescannedFolderID = nil
+    }
+
+    /// What the window calls the folder that `isRescanning` is about. It needn't be the open one: the user
+    /// may have left it since, or a picture in a smart collection or a subfolder showed another file.
+    var rescannedFolderName: String {
+        shownCheck.rescannedFolderID.flatMap { $0 == selectedFolderID ? nil : nameFolders([$0]) } ?? "the open folder"
     }
 
     private var canRescanOpenedFolder: Bool {

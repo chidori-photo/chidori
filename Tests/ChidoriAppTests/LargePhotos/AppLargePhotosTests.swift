@@ -54,8 +54,13 @@ struct AppLargePhotosTests {
         folderTreeReader: NASReader = NASReader()
     ) throws -> AppEnvironment {
         let mountResolver = FakeMountResolver(path: "/Volumes/Test")
+        // Only a photo whose file is the one of `makePhoto` is kept in memory.
+        let files = (["a"] + (0..<10).map(String.init)).map {
+            FileEntry(name: "\($0).jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000)
+        }
         return try AppEnvironment.open(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            fileSystem: FakeFileSystem(["/Volumes/Test/Library": files]),
             mountResolver: mountResolver,
             connection: FakeVolumeConnection(mountResolver: mountResolver),
             userWaits: userWaits,

@@ -254,6 +254,24 @@ struct ThumbnailDecodingTests {
     }
 
     /// Otherwise each look at the photo would read its file on the NAS again and again.
+    /// The one from the cache is damaged, and the file is another one by now.
+    @Test func aThumbnailMadeAgainSaysThatItShowsAnotherFile() async throws {
+        let item = try request(itemID: 1, path: "a.jpg")
+        let files = TestFileSystem()
+        files.set("/Volumes/library", [
+            FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 200, modifiedAt: 1_000),
+        ])
+        let service = ThumbnailService(
+            generator: TestGenerator { _, _ in jpeg(tag: 2) }, fileSystem: files, fileStore: TestFileStore(),
+            cacheIndex: TestCacheIndex(), clock: FakeClock(), budget: try budget(high: 1_000_000, low: 500_000))
+        let decoding = ThumbnailDecoding(decoder: RecordingDecoder())
+        let found = ThumbnailResult(
+            data: jpeg(tag: RecordingDecoder.damaged), key: try key(for: item), cacheHit: true)
+        let photo = try await decoding.photo(
+            of: found, priority: CurrentThumbnailPriority(.visible), from: service) { item }
+        #expect(photo.pixels.first == 2 && photo.source == .anotherFile(.init(size: 200, modifiedAt: 1_000)))
+    }
+
     @Test func aThumbnailThatIsDamagedAgainIsMadeOnlyOnceAndNotKept() async throws {
         let thumbnails = try Thumbnails(made: RecordingDecoder.damaged)
         let item = try request(itemID: 1, path: "a.jpg")

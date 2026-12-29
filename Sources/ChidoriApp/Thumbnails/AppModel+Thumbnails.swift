@@ -8,6 +8,7 @@ extension AppModel {
     /// because the model holds them.
     func connectThumbnails() {
         thumbnails.visibleItemIDs = { [weak self] in self?.visibleItemIDs ?? [] }
+        thumbnails.onPicture = { [weak self] in self?.notePicture($1, of: $0) }
         thumbnails.onEnd = { [weak self] itemID, error in
             if let error {
                 self?.noteFailedThumbnail(itemID, error)

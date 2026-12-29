@@ -830,7 +830,7 @@ extension WindowTests {
         let model = browser.model
         browser.comparison.wait = { _ in }
         for number in 0..<60 {
-            try browser.save(1_000 + Int64(number), as: String(format: "a%02d.jpg", number), in: browser.trip)
+            try browser.save(1_000 + Int64(number), as: String(format: "a%02d.jpg", number), in: browser.trip, hasFile: true)
         }
         let all = try browser.ids(in: browser.trip)
         try browser.label(.red, Array(all.dropFirst(6)))
@@ -868,7 +868,7 @@ extension WindowTests {
         let model = browser.model
         browser.comparison.wait = { _ in }
         for number in 0..<90 {
-            try browser.save(1_000 + Int64(number), as: String(format: "a%02d.jpg", number), in: browser.trip)
+            try browser.save(1_000 + Int64(number), as: String(format: "a%02d.jpg", number), in: browser.trip, hasFile: true)
         }
         try browser.label(.red, try browser.ids(in: browser.trip))
         await model.openCollection(try await browser.create("Red", .label(.red)))

@@ -98,7 +98,7 @@ public actor ThumbnailDecoding {
         makingAgainWith makeRequest: @Sendable () async throws -> ThumbnailRequest
     ) async throws -> LargePhoto {
         do {
-            return try await decode(result.data, priority)
+            return try await decode(result, priority)
         } catch let error as LargePhotoError where error != .noMemory {
             await service.discardDamagedThumbnail(result)
             guard result.cacheHit else {
@@ -108,14 +108,14 @@ public actor ThumbnailDecoding {
         let request = try await makeRequest()
         let new = try await service.requestThumbnail(for: request, priority: priority)
         do {
-            return try await decode(new.data, priority)
+            return try await decode(new, priority)
         } catch let error as LargePhotoError where error != .noMemory {
             await service.discardDamagedThumbnail(new)
             throw error
         }
     }
 
-    private func decode(_ jpeg: Data, _ priority: CurrentThumbnailPriority) async throws -> LargePhoto {
+    private func decode(_ thumbnail: ThumbnailResult, _ priority: CurrentThumbnailPriority) async throws -> LargePhoto {
         if running < maxDecodes {
             running += 1
         } else {
@@ -125,7 +125,9 @@ public actor ThumbnailDecoding {
         defer { endTurn() }
         // It can also be canceled right after its turn came.
         try Task.checkCancellation()
-        return try await Self.run(decoder, jpeg)
+        var photo = try await Self.run(decoder, thumbnail.data)
+        photo.source = thumbnail.source
+        return photo
     }
 
     /// Returns when this one may decode. If it is canceled first, it leaves the queue and throws,

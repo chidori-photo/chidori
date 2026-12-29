@@ -15,6 +15,15 @@ extension OpenFolderContents {
     var items: [MediaItem] { snapshot.itemIDs.compactMap { loadedItems[$0] } }
 }
 
+@MainActor
+extension AppModel {
+    /// Whether a folder waits to be checked, or is being checked.
+    var isAboutToCheck: Bool {
+        var waiting = waitingFolderChecks
+        return isRescanning || waiting.takeNext() != nil
+    }
+}
+
 /// The ways an open folder is refreshed.
 enum Refresh: CaseIterable {
     case folderOpen
@@ -82,16 +91,21 @@ struct LargeFolder {
         names: [String],
         travelNames: [String] = [],
         decoderGate: AppTestGate? = nil,
+        // The same, and it says when the rescan has listed the folder.
+        newPhotoGate: ReadGate? = nil,
         hasher: (any ContentHasher)? = nil,
         thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
         thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
         maxDecodes: Int = 4,
+        largePhotoLoader: any LargePhotoLoader = NumberedPhotoLoader(),
+        clock: any CatalogClock = FakeClock(1_234),
         thumbnailMountResolver: (any VolumeMountResolver)? = nil,
         memoryPressure: FakeMemoryPressure = FakeMemoryPressure(),
         userWaits: UserWaits? = nil,
         // Runs inside each change that gave photos something, in place of what the app does then.
         newlyAnnotated: (@Sendable (CatalogIndexer, [Int64]) -> Void)? = nil,
         loadedItemLimit: Int = 5_000,
+        labelLimit: Int = AppModel.labelLimit,
         thumbnailLimit: Int = 4_096,
         thumbnailByteLimit: Int64 = 1 << 30
     ) async throws {
@@ -105,10 +119,17 @@ struct LargeFolder {
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
             // A closed gate keeps a rescan running.
-            decoder: FakeDecoder(before: { if $0.hasSuffix("new.jpg") { gate.blockUntilOpen() } }),
+            decoder: FakeDecoder(before: {
+                if $0.hasSuffix("new.jpg") {
+                    gate.blockUntilOpen()
+                    newPhotoGate?.pass()
+                }
+            }),
             hasher: hasher ?? NameHasher(),
             userWaits: userWaits,
-            thumbnailGenerator: thumbnailGenerator
+            clock: clock,
+            thumbnailGenerator: thumbnailGenerator,
+            largePhotoLoader: largePhotoLoader
         )
         try addLibraryRoot(to: base)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -152,6 +173,7 @@ struct LargeFolder {
             resolveMediaItemAction: base.resolveMediaItemAction,
             mediaItemActionPerformer: base.mediaItemActionPerformer,
             indexer: base.indexer,
+            clock: base.clock,
             thumbnailService: base.thumbnailService,
             // One of its own, so that it doesn't know the mount path yet, as after a launch.
             thumbnailRequestBuilder: thumbnailMountResolver.map {
@@ -169,7 +191,8 @@ struct LargeFolder {
             pollInterval: .milliseconds(5),
             thumbnailMemoryByteLimit: thumbnailByteLimit,
             thumbnailMemoryCountLimit: thumbnailLimit,
-            loadedItemLimit: loadedItemLimit
+            loadedItemLimit: loadedItemLimit,
+            labelLimit: labelLimit
         )
         await model.start()
         await model.selectFolder(photos.id)
@@ -202,7 +225,9 @@ struct LargeFolder {
             await model.selectFolder(photos.id)
         case .manual:
             // A manual refresh reads the catalog again but not the disk, so
-            // the change has to reach the catalog first.
+            // the change has to reach the catalog first. A check that began because
+            // a thumbnail showed another file would be ended by this one.
+            await waitUntil { !model.isAboutToCheck }
             _ = try await environment.indexer.rescanFolder(photos.id, policy: .folderOpen)
             await model.refreshLibrary()
         case .scheduled:

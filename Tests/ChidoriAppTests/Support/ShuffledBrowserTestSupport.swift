@@ -411,7 +411,19 @@ extension ShuffledBrowser {
     }
 
     /// Saves a photo whose size, time and fingerprint follow from `number`.
-    func save(_ number: Int64, as name: String, in folder: Folder, isProvisional: Bool = false) throws {
+    ///
+    /// - Parameter hasFile: Whether it is on the NAS too. Without a file, a cell in a window finds that out
+    ///   when it makes the thumbnail, and the check that follows marks the photo missing.
+    func save(
+        _ number: Int64, as name: String, in folder: Folder, isProvisional: Bool = false, hasFile: Bool = false
+    ) throws {
+        if hasFile {
+            let path = "/Volumes/Test/\(folder.path.displayPath)"
+            fileSystem.setListing(
+                try fileSystem.listDirectory(atPath: path) + [FileEntry(
+                    name: name, kind: .regularFile, fileSize: number, modifiedAt: number * 1_000)],
+                at: path)
+        }
         try writer.upsertMediaItems([MediaItemDraft(
             volumeID: folder.volumeID, folderID: folder.id, kind: .photo,
             path: try RelativePath("\(folder.path.displayPath)/\(name)"),
