@@ -57,6 +57,9 @@ enum CollectionText {
     static func deleted(_ name: String) -> String { "Deleted the smart collection “\(name)”" }
 
     static let new = "New Smart Collection…"
+    static let newForFolder = "New Smart Collection for This Folder…"
+    static let onlyOneFolder = "Select only one folder."
+    static let newLikeThis = "New One Like This…"
     static let newFolder = "New Collection Folder…"
     /// Of the button beside the heading.
     static let add = "New Smart Collection or Collection Folder"
@@ -207,6 +210,10 @@ extension CollectionActionError {
             "Couldn't read the rules of “\(name)”. Try again."
         case .notEditable(nil, _):
             "Couldn't read your keywords for a new smart collection. Try again."
+        case .nothingLike(let name, let problem?):
+            "chidori can't start a smart collection like “\(name)”, because \(problem.reason)."
+        case .nothingLike(let name, nil):
+            "Couldn't read the rules of “\(name)”. Try again."
         case .notDuplicated(let name, let problem?):
             "The smart collection “\(name)” wasn't duplicated, because \(problem.reason)."
         case .notDuplicated(let name, nil):

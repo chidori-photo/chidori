@@ -99,6 +99,14 @@ struct LibraryMenuItems: View {
         }
         .keyboardShortcut("n")
         .disabled(!model.canEditCollections)
+        let folder = model.folderForCollection(among: model.selectedFolderIDs)
+        Button(CollectionText.newForFolder) {
+            if let folder {
+                Task { await model.newSmartCollection(for: folder) }
+            }
+        }
+        .disabled(folder == nil || !model.canEditCollections)
+        .help(model.whyNoCollection(for: model.selectedFolderIDs) ?? "")
         Button(CollectionText.newFolder) {
             model.newCollectionFolder()
         }
@@ -115,6 +123,12 @@ struct LibraryMenuItems: View {
             }
         }
         .disabled(model.collections.highlightedEntry == nil || model.collections.isAsking)
+        Button(CollectionText.newLikeThis) {
+            if let collection = model.collections.highlightedCollection {
+                Task { await model.newSmartCollection(like: collection) }
+            }
+        }
+        .disabled(model.collections.highlightedCollection == nil || !model.canEditCollections)
         Button("Duplicate Smart Collection") {
             if let collection = model.collections.highlightedCollection {
                 model.duplicate(collection)

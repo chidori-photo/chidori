@@ -32,10 +32,10 @@ struct RuleDraft: Equatable {
 
     static func == (one: RuleDraft, other: RuleDraft) -> Bool { one.root == other.root }
 
-    /// For a new smart collection.
-    init() {
+    /// For a new smart collection, which begins with one rule.
+    init(_ rule: DraftRule = DraftRule(.label(.red))) {
         root = Row(id: 0, content: .group(.all, []))
-        root.content = .group(.all, [newRow(.rule(DraftRule(.label(.red))))])
+        root.content = .group(.all, [newRow(.rule(rule))])
     }
 
     init(_ rules: RuleTree) {

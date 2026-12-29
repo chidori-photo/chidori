@@ -308,6 +308,15 @@ extension AppModel {
                 Task { await self?.revealFolder(folder.id) }
             })
         }
+        let folder = folderForCollection(among: folderIDs)
+        items.append(OutlineMenuItem(
+            title: CollectionText.newForFolder, isEnabled: folder != nil && canEditCollections,
+            help: whyNoCollection(for: folderIDs)
+        ) { [weak self] in
+            if let folder {
+                Task.immediate { await self?.newSmartCollection(for: folder) }
+            }
+        })
         return items
     }
 

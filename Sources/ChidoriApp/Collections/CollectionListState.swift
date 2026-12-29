@@ -278,6 +278,8 @@ enum CollectionActionError: Error, Equatable {
     case nameTaken(by: CollectionEntry)
     /// Its rules couldn't be read. Without a name, a new one couldn't be started.
     case notEditable(name: String?, CollectionProblem?)
+    /// The rules of this one couldn't be read for a new one. Without a problem, trying again may help.
+    case nothingLike(name: String, CollectionProblem?)
     /// Without a problem, trying again may help.
     case notDuplicated(name: String, CollectionProblem?)
     /// Without a reason, trying again may help.

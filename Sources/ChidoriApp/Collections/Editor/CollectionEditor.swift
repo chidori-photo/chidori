@@ -2,6 +2,22 @@ import Foundation
 import Observation
 import ChidoriDomain
 
+/// What a new smart collection begins with instead of an empty name and any rule: those for a folder,
+/// or those of another smart collection.
+struct CollectionStart {
+    var name = ""
+    let draft: RuleDraft
+
+    /// The rule finds what is in any folder with this name, also after the folder moved. The name goes
+    /// in as it is, so if a rule can't have it, the editor says why.
+    init(for folder: Folder) {
+        name = folder.displayName
+        draft = RuleDraft(DraftRule(.path("/\(folder.displayName)/")))
+    }
+
+    init(like rules: RuleTree) { draft = RuleDraft(rules) }
+}
+
 /// What the sheet for a new or an old smart collection shows. Nothing of it is saved before the
 /// user chooses Save.
 @MainActor
@@ -92,23 +108,28 @@ final class CollectionEditor: Identifiable {
     /// Which rows have the keyboard.
     @ObservationIgnored let focus = RuleFocus()
 
+    /// Whether it began with the rules for a folder or of another one, where mostly the name and one
+    /// text are left to type.
+    @ObservationIgnored private let hasStart: Bool
     @ObservationIgnored private let nameBefore: String
     @ObservationIgnored private let draftBefore: RuleDraft
 
     /// - Parameters:
     ///   - folderID: Where it is or will be, or nil for the top level.
+    ///   - start: What a new one begins with, or nil for any rule. It is no change that Cancel asks about.
     ///   - rules: Nil for a new smart collection, or if its rules couldn't be read.
     init(
-        _ collection: CollectionReference?, inFolder folderID: Int64? = nil, rules: RuleTree?, context: RuleContext,
-        today: CaptureDay
+        _ collection: CollectionReference?, inFolder folderID: Int64? = nil, startingWith start: CollectionStart? = nil,
+        rules: RuleTree?, context: RuleContext, today: CaptureDay
     ) {
         self.collection = collection
         placeBefore = folderID
         replacesRules = collection != nil && rules == nil
         self.context = context
         self.today = today
-        let draft = rules.map { RuleDraft($0) } ?? RuleDraft()
-        nameBefore = collection?.name?.text ?? ""
+        let draft = start?.draft ?? rules.map { RuleDraft($0) } ?? RuleDraft()
+        hasStart = start != nil
+        nameBefore = start?.name ?? collection?.name?.text ?? ""
         draftBefore = draft
         name = nameBefore
         self.draft = draft
@@ -280,6 +301,18 @@ final class CollectionEditor: Identifiable {
     }
 
     // MARK: - Keys
+
+    /// Goes from the name to the text of the first rule for a path, and chooses that rule.
+    ///
+    /// - Returns: False if there is none, or if the sheet didn't begin with such rules. Tab then goes on
+    ///   as in any sheet.
+    func goToFirstPath() -> Bool {
+        guard hasStart, let line = lines.first(where: { line in
+            if case .rule(let rule) = line.row.content { rule.kind == .path } else { false }
+        }), focus.enterText(of: line.id) else { return false }
+        selectedRow = line.id
+        return true
+    }
 
     /// What the arrow keys do in the list, as in the folder tree.
     enum Step {

@@ -87,6 +87,10 @@ If one can't be opened, what was open stays, and a message names it and the reas
 
 **Smart collection editor:** a sheet with the name, the folder, the rules as one list, and Save.
 New Smart Collection…, `⌘N` and the + open it with one rule to begin with; Edit Rules… in the context menu and the Library menu, a double-click, and `Return` on the open one open it for an old one.
+New Smart Collection for This Folder…, in the context menu of a folder and the Library menu, opens it with the folder's name and the rule “Path contains /Winter/”.
+New One Like This…, in the context menu of a smart collection and the Library menu, opens it with the rules of that one, in its collection folder and without a name.
+In both, the name has the keyboard, and `Tab` goes from it to the text of the first rule for a path, which typing then replaces.
+Cancel asks only about what the user changed since.
 A group is a line “All of these fit”, and its rules are indented below it, less if there are many levels, so that no control is pushed out.
 A rule has a menu for what it is about, one for how it is meant, and its value.
 The first menu has headings, as in Lightroom Classic but without submenus, so that everything is one click away: Rating and Label (Rating, Color Label), Keywords (Keyword, Number of Keywords), File (Capture Date, Kind) and Source (Folder, Path, Collection).
@@ -135,7 +139,8 @@ Only one sheet or question about smart collections opens at a time.
 
 - **Collection folders:** New Collection Folder… is in the menu of the +, in every context menu of the list and in the Library menu.
   A sheet asks for the name and says where the folder will be: in the folder that is highlighted or was right-clicked, or beside the smart collection.
-  A new smart collection goes to the same place, and so does a saved filter.
+  A new smart collection goes to the same place, also one for a folder, and so does a saved filter.
+  Only one like another goes beside that one.
   The editor of the first has a menu with all places, each folder with those it is in (“Trips/Europe”).
   If a name is refused, the sheet stays with the text and says why.
   Delete… asks first and says how much is in the folder.

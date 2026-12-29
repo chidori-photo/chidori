@@ -251,6 +251,9 @@ extension AppModel {
             self?.askToRename(entry)
         })
         if case .collection(let collection) = entry {
+            items.append(OutlineMenuItem(title: CollectionText.newLikeThis, isEnabled: canEditCollections) { [weak self] in
+                Task.immediate { await self?.newSmartCollection(like: collection) }
+            })
             items.append(OutlineMenuItem(title: CollectionText.duplicate, isEnabled: isFree) { [weak self] in
                 self?.duplicate(collection)
             })
