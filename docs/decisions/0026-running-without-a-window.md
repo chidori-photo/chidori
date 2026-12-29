@@ -47,6 +47,24 @@ macOS slows an app down that nobody can see (App Nap). Measured on 2026-12-26 on
 - **Not covered,** because it is short or needs the window anyway: sorting, thumbnails, and what happens at launch.
 - **Not measured:** the window in front, because the screen was locked. App Nap then also slowed the app down while its window was open.
 
+### On the NAS, that activity wasn't enough
+
+Found on 2026-12-29 ([#1053](https://github.com/nledford/chidori/issues/1053)). While no part of chidori's window was visible, chidori 0.2.1 read 8 to 9 fingerprints a second, and 30 to 77 while some of it was. The system log shows why (`Set AppNap state` of `runningboardd`): the activity keeps macOS from slowing down timers and from the lowest priority, but not from slowing down files (`disk`) and the processor (`cpu`). All threads then run at priority 20 instead of 31, and each call to the NAS takes about half a second.
+
+A small app with a window that nobody could see read 192 KB of each photo from the same NAS, 8 at once, with other work on the Mac:
+
+| Activity | Files a second | After about 30 seconds | Slowed down |
+|---|---:|---:|---|
+| none | 9 to 12 | 4 | everything, priority 4 |
+| `.userInitiatedAllowingIdleSystemSleep`, as until then | 25 to 34 | **7** | files and processor, priority 20 |
+| the same with `.latencyCritical` | 27 to 35 | 30 | nothing |
+| `.userInteractive` without keeping the Mac awake | 24 to 36 | 53 | nothing |
+
+So chidori adds `.latencyCritical` while it works. The second column depends on the photos and on what else the Mac does; only the change after 30 seconds counts. Apple means this option for sound and video, because it costs energy. chidori holds it only while it works, and is done several times sooner. Idle, it may nap as before.
+
+- **Not chosen:** turning App Nap off for the whole app (`NSAppSleepDisabled`), which also works, but would hold while chidori has nothing to do.
+- **Not measured yet:** chidori itself with it, and how much battery it takes.
+
 ## Not chosen
 
 - **Hiding the window** instead of closing it. It needs less at first, but means getting between SwiftUI and its window, and the work would still depend on a view.
