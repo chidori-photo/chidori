@@ -62,9 +62,11 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         dbQueue = path == ":memory:"
             ? try DatabaseQueue(path: path, configuration: configuration)
             : try DatabasePool(path: path, configuration: configuration)
-        // GRDB makes a pool write each change to the disk later, so a power cut
-        // could lose a color label that was just set. `FULL` waits for the disk
-        // after every write, as without the log.
+        // GRDB gives a pool `synchronous = NORMAL`. A change that SQLite has saved survives a crash
+        // of chidori with either setting, because it is in the log file already. `FULL` also has
+        // macOS write the log to the drive after each change, but macOS doesn't wait until the drive
+        // has stored it: only `fullfsync` would, and chidori leaves it off (#621). So a power cut can
+        // cost the last changes, though it shouldn't damage the catalog.
         try dbQueue.writeWithoutTransaction { db in
             try db.execute(sql: "PRAGMA synchronous = FULL")
             // `INSERT OR REPLACE` deletes a row first. SQLite asks the triggers that protect
