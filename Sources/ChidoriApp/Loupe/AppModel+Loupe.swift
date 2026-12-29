@@ -139,10 +139,12 @@ extension AppModel {
         selectItem(order.first { $0 == seen } ?? order.first)
     }
 
-    /// Handles the keys that the views with photos share and that can't be shown in a
-    /// menu, because the item there already has another key: Space and Return beside E,
-    /// Escape beside G, and = and - beside the same with ⌘. The menu has the arrow keys
-    /// too, but asks these views.
+    /// Handles the keys without ⌘ that the views with photos share.
+    ///
+    /// The menu has most of them too, but that isn't enough: in the released app, E only made the
+    /// error sound in the grid, although the item Loupe has it. A key that the menu takes never gets
+    /// here, so none works twice. Only the menu has F6 to F8 and the keys for keywords. The grid
+    /// handles the arrow keys itself.
     ///
     /// - Returns: Whether the key was one of them.
     func performPhotoKey(_ event: NSEvent) -> Bool {
@@ -154,14 +156,33 @@ extension AppModel {
         guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else {
             return false
         }
-        switch (event.specialKey, event.charactersIgnoringModifiers) {
+        // With Caps Lock, the letters are capital ones.
+        switch (event.specialKey, event.charactersIgnoringModifiers?.lowercased()) {
         case (_, " "):
             // Holding the key down would go back and forth.
             if !event.isARepeat {
                 loupe == nil ? openLoupe() : toggleLoupeZoom()
             }
-        case (.carriageReturn, _), (.enter, _):
+        case (.carriageReturn, _), (.enter, _), (_, "e"):
             openLoupe()
+        case (_, "g"):
+            closeLoupe()
+        case (_, "z"):
+            if !event.isARepeat {
+                toggleLoupeZoom()
+            }
+        case (_, "/"):
+            if !event.isARepeat {
+                selectedItemID.map(toggleItem)
+            }
+        case (_, "\\"):
+            if !event.isARepeat {
+                toggleFilterBar()
+            }
+        case (.home, _):
+            selectFirstItem()
+        case (.end, _):
+            selectLastItem()
         case (_, "="):
             loupe == nil ? stepThumbnailSize(1) : stepLoupeZoom(1)
         case (_, "-"):
