@@ -189,6 +189,35 @@ Feature: Catalog backups
     And nothing that looks like a backup is incomplete
     And the next backup works
 
+  @services @ui
+  Scenario: A backup makes way for what I wait for
+    Given a backup is sent to the NAS or read back
+    When I wait for a thumbnail in view, or for the photo in Loupe view
+    Then the backup waits until I have it, but for two seconds at most
+    And it sends or reads at most 8 parts before it waits again
+    But Show Backups in Finder doesn't wait
+    And while nobody waits, the backup is as fast as the NAS and the Mac allow
+
+  @services
+  Scenario Outline: I am busy during a whole backup
+    Given a backup of a catalog as large as mine, which is sent and read back in 170 parts each
+    When I <do something> from its beginning to its end
+    Then it takes at most a minute and a half longer than without me
+    And the backup is complete and checked as always
+    And how long it took, and about how long it still takes, include that time
+
+    Examples:
+      | do something                              |
+      | scroll without a break                    |
+      | go from photo to photo with short breaks  |
+
+  @services
+  Scenario: Making way is no problem for a backup
+    Given a part of a backup makes way for longer than a part may take
+    Then the backup isn't too slow, and the NAS isn't away
+    When the backup is canceled meanwhile
+    Then it ends at once, and the earlier backups are unchanged
+
   @services
   Scenario: The catalog is damaged
     When the copy of the catalog doesn't pass its check

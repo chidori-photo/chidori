@@ -369,7 +369,7 @@ struct AppEnvironment: Sendable {
             catalogBackups: backsUpCatalog
                 ? makeCatalogBackups(
                     of: database, connection: connection, settings: catalogBackupSettings, clock: clock,
-                    randomSeed: randomSeed)
+                    userWaits: userWaits, randomSeed: randomSeed)
                 : nil
         )
     }
@@ -410,13 +410,16 @@ struct AppEnvironment: Sendable {
         CatalogDatabase.meansDamage(error) ? .catalogDamaged : nil
     }
 
-    /// - Parameter catalog: Nil if it couldn't be opened. Then this only finds the backups.
+    /// - Parameters:
+    ///   - catalog: Nil if it couldn't be opened. Then this only finds the backups.
+    ///   - userWaits: What the backups make way for, or nil without a catalog.
     static func makeCatalogBackups(
         of catalog: CatalogDatabase?,
         isDamaged: Bool = false,
         connection: any VolumeConnection = SystemVolumeConnection(mountResolver: SystemVolumeMountResolver()),
         settings: any CatalogBackupSettingsStore,
         clock: any CatalogClock = SystemCatalogClock(),
+        userWaits: UserWaits? = nil,
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max)
     ) -> CatalogBackups {
         CatalogBackups(
@@ -428,6 +431,7 @@ struct AppEnvironment: Sendable {
             settings: settings,
             clock: clock,
             isCatalogDamaged: isDamaged,
+            reader: CatalogBackups.makeReader(makingWayFor: userWaits),
             randomSeed: randomSeed
         )
     }

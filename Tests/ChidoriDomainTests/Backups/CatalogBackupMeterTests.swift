@@ -146,3 +146,35 @@ func afterAProblemOnTheNASTheBarGoesOnWithoutGoingBack(step: CatalogBackupStep?)
     #expect(meter.progress(at: .seconds(200))?.timeLeft?.minutes == 5)
     #expect(meter.progress(at: .seconds(220))?.timeLeft == nil, "the NAS doesn't answer")
 }
+
+/// While the user scrolls, a backup stands still for two seconds after every 8 parts, which is no
+/// pause of the NAS. The settings look twice a second.
+/// - Parameter partTime: How many milliseconds one of the 170 parts takes, there or back.
+@Test(arguments: [100, 200, 900])
+func aBackupThatMakesWayAgainAndAgainHasASteadyTime(partTime: Int) throws {
+    var meter = CatalogBackupMeter(steps: onNAS)
+    let total = 2 * (170 * partTime + 170 / 8 * 2_000)
+    var now = 0
+    var percents: [Int] = []
+    func look(until end: Int) {
+        while now < end {
+            let progress = meter.progress(at: .milliseconds(now))
+            percents.append(progress?.percent ?? 0)
+            if now > 15_000 {
+                let minutes = Double(total - now) / 60_000
+                #expect(progress?.timeLeft.map { abs(Double($0.minutes) - minutes) <= 1.5 } == true, "after \(now) ms")
+            }
+            now = min(end, now + 500)
+        }
+    }
+    for step in [CatalogBackupStep.sending, .readingBack] {
+        meter.begin(step, at: .milliseconds(now))
+        for part in 1...170 {
+            look(until: now + partTime)
+            meter.advance(to: Double(part) / 170, at: .milliseconds(now))
+            if part.isMultiple(of: 8) { look(until: now + 2_000) }
+        }
+    }
+    #expect(now == total)
+    #expect(percents == percents.sorted())
+}

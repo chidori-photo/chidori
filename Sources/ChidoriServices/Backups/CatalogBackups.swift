@@ -138,6 +138,11 @@ public actor CatalogBackups {
     /// copies the whole catalog.
     static let retryDelay: TimeInterval = 60 * 60
 
+    /// Of so many calls to the NAS in a row, only one makes way. A backup of 170 parts that are sent
+    /// and read back then takes at most a minute and a half longer. If each made way, that would
+    /// be more than 11 minutes (decision 0016).
+    static let readsPerTurn = 8
+
     /// Nil without an open catalog, like `copier`.
     private let store: (any CatalogStore)?
     private let copier: (any CatalogCopier)?
@@ -149,6 +154,8 @@ public actor CatalogBackups {
     private let clock: any CatalogClock
     private let calendar: Calendar
     private let reader: NASReader
+    /// For Show Backups in Finder. The user waits for that, so it makes way for nothing.
+    private let readerForUser = NASReader(maxReads: 1, maxThreads: 4)
     private let partSize: Int
     /// Gives slow work on the Mac a thread of its own. It has no time limit,
     /// because the Mac's own disk doesn't stall.
@@ -196,7 +203,7 @@ public actor CatalogBackups {
     ///   - copier: Nil if `store` is.
     ///   - isCatalogDamaged: Whether that is why it couldn't be opened.
     ///   - reader: One of its own, so that a blocked backup can't take the
-    ///     turns of indexing. Its low priority lets browsing and indexing go first.
+    ///     turns of indexing. See `makeReader`.
     ///   - calendar: Tells when a day begins for the user. If he travels, the default goes along.
     ///   - randomSeed: Chooses the files that the connection check reads.
     public init(
@@ -209,7 +216,7 @@ public actor CatalogBackups {
         clock: any CatalogClock,
         calendar: Calendar = .autoupdatingCurrent,
         isCatalogDamaged: Bool = false,
-        reader: NASReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility),
+        reader: NASReader = CatalogBackups.makeReader(),
         partSize: Int = 8 * 1_048_576,
         randomSeed: UInt64
     ) {
@@ -232,6 +239,14 @@ public actor CatalogBackups {
         if let fileID {
             settings.noteOpenCatalog(fileID, at: clock.now)
         }
+    }
+
+    /// The reader for the backup folder. It makes way for what the user waits for by `userWaits`,
+    /// and not by a low priority: macOS slows down reads with that while others use the same
+    /// volume (docs/benchmarks/fingerprint-reads.md).
+    /// - Parameter userWaits: Nil if the user can't wait for photos, because no catalog is open.
+    public static func makeReader(makingWayFor userWaits: UserWaits? = nil) -> NASReader {
+        NASReader(maxReads: 1, maxThreads: 4, makesWayFor: userWaits, readsPerTurn: readsPerTurn)
     }
 
     private var now: Date { clock.now }
@@ -456,9 +471,9 @@ public actor CatalogBackups {
         if let location = settings.loadFolder() {
             do {
                 let volume = Volume(id: 0, identity: location.volumeIdentity)
-                let folder = try await mountedFolder(at: location, on: volume)
+                let folder = try await mountedFolder(at: location, on: volume, using: readerForUser)
                 do {
-                    let names = try await nas { try $0.fileNames(in: folder) }
+                    let names = try await nas(using: readerForUser) { try $0.fileNames(in: folder) }
                     let path = VolumeMountPath.absolutePath(mountPath: folder.mount.path, relative: folder.path)
                     found = names.compactMap(CatalogBackupName.init(fileName:)).map { ($0, path + "/" + $0.fileName) }
                 } catch {
@@ -578,7 +593,10 @@ public actor CatalogBackups {
         }
     }
 
-    private func mountedFolder(at location: FolderLocation, on volume: Volume) async throws -> MountedBackupFolder {
+    private func mountedFolder(
+        at location: FolderLocation, on volume: Volume, using reader: NASReader? = nil
+    ) async throws -> MountedBackupFolder {
+        let reader = reader ?? self.reader
         let connection = self.connection
         // Without an answer to this, the volume can't be reached either.
         guard let mount = try? await reader.read({ connection.currentMount(of: volume) }),
@@ -926,10 +944,11 @@ public actor CatalogBackups {
     }
 
     private func nas<Value: Sendable>(
+        using reader: NASReader? = nil,
         _ work: @escaping @Sendable (any BackupFileStore) throws -> Value
     ) async throws -> Value {
         let files = self.files
-        return try await reader.read { try work(files) }
+        return try await (reader ?? self.reader).read { try work(files) }
     }
 
     private func onMac<Value: Sendable>(

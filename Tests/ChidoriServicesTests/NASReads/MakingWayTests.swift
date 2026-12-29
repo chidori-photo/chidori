@@ -14,16 +14,16 @@ private struct Background {
     let userWaits: UserWaits
     let reader: NASReader
 
-    init(maxReads: Int = 16, maxThreads: Int = 64, hasGracePeriod: Bool = false) {
+    init(maxReads: Int = 16, maxThreads: Int = 64, readsPerTurn: Int = 1, hasGracePeriod: Bool = false) {
         let userWaits = UserWaits { [longestDelay] in
             longestDelay.schedule($0)
         } afterGracePeriod: { [gracePeriod] in
             hasGracePeriod ? gracePeriod.schedule($0) : $0()
         }
         self.userWaits = userWaits
-        reader = NASReader(maxReads: maxReads, maxThreads: maxThreads, makesWayFor: userWaits) {
-            [timeLimit] in timeLimit.schedule($0)
-        }
+        reader = NASReader(
+            maxReads: maxReads, maxThreads: maxThreads, makesWayFor: userWaits, readsPerTurn: readsPerTurn
+        ) { [timeLimit] in timeLimit.schedule($0) }
     }
 
     func startWaiting() -> UserWaits.Wait {
@@ -175,6 +175,45 @@ struct MakingWayTests {
         for task in next { try await task.value }
     }
 
+    /// So work that reads one after another makes way for a part of its reads only, also if the
+    /// user waits again and again.
+    @Test func afterOneThatMadeWayTheRestOfItsTurnGoesOnWithout() async throws {
+        defer { stall.open() }
+        let background = Background(readsPerTurn: 3)
+        let first = background.startWaiting()
+        let job = Task { [stall] in
+            for _ in 1...7 { try await background.reader.read { try stall.block() } }
+        }
+        try await waitUntil { background.longestDelay.waitingCount == 1 }
+        #expect(stall.startedCount == 0)
+
+        // Less than two seconds count as well.
+        first.set(isWaiting: false)
+        try await stall.waitForRead(1)
+        let second = background.startWaiting()
+        for number in 1...2 {
+            stall.release(number)
+            try await stall.waitForRead(number + 1)
+        }
+        stall.release(3)
+        try await waitUntil { background.longestDelay.waitingCount == 2 }
+        #expect(stall.startedCount == 3)
+
+        background.longestDelay.pass()
+        for number in 4...5 {
+            try await stall.waitForRead(number)
+            stall.release(number)
+        }
+        try await stall.waitForRead(6)
+        stall.release(6)
+        try await waitUntil { background.longestDelay.waitingCount == 1 }
+        #expect(stall.startedCount == 6)
+        stall.open()
+        second.set(isWaiting: false)
+        try await job.value
+        #expect(stall.maxBlockedCount == 1)
+    }
+
     @Test func makingWayDoesNotCountAgainstTheTimeLimit() async throws {
         defer { stall.open() }
         let background = Background()
@@ -253,7 +292,8 @@ struct MakingWayTests {
     func indexingAlwaysEnds(seed: UInt64) async throws {
         defer { stall.open() }
         var random = SplitMix64(seed: seed)
-        let background = Background(maxReads: 4, maxThreads: 16)
+        let background = Background(
+            maxReads: 4, maxThreads: 16, readsPerTurn: seed.isMultiple(of: 2) ? 3 : 1)
         let forGood = background.startWaiting()
         let stuck = Set((0..<8).map { _ in Int.random(in: 0..<60, using: &random) })
         let started = Mutex<Set<Int>>([])
