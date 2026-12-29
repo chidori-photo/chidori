@@ -32,7 +32,7 @@ extension WindowTests {
         defer { announcements.stop() }
         app.model.toggleFilterLabel(.yellow)
         await app.model.waitForFilter()
-        #expect(await announcements.said(in: app) == ["Filter shows 1 of 7 photos. sunset.jpg selected."])
+        #expect(await announcements.said(in: app) == ["Filter shows 1 of 11 photos. sunset.jpg selected."])
     }
 }
 #endif

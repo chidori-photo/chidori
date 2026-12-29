@@ -176,7 +176,7 @@ private func choose(_ title: String, in items: some View) {
     let catalog = try #require(model.environment?.catalogStore as? any SmartCollectionCatalog)
     let saved = try #require(catalog.smartCollections().first { $0.name?.text == "Best" })
     let ids = try await catalog.itemIDs(inSmartCollection: saved.id)
-    #expect(ids == [try model.itemID("forest.jpg")])
+    #expect(try Set(ids) == [model.itemID("forest.jpg"), model.itemID("tower.jpg")])
 }
 
 /// Also nothing else than the filter that was on when the user asked is saved.

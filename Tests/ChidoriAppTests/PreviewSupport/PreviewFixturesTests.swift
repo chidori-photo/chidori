@@ -68,6 +68,22 @@ import ChidoriServices
 }
 
 
+/// The previews are how somebody looks at a change, so they need the photos that look different.
+@MainActor
+@Test func previewsShowPhotosLikeThoseOfARealLibrary() throws {
+    let items = try #require(PreviewFixtures.makeModel().folderContents).items
+    func shapes() -> [Double] {
+        items.compactMap { item in
+            guard case .photo(let photo) = item.metadata, let width = photo.width, let height = photo.height else { return nil }
+            return Double(width) / Double(height)
+        }
+    }
+    #expect(shapes().contains { $0 < 1 } && shapes().contains { $0 > 3 })
+    #expect(items.contains { $0.rating == .stars(.four) } && items.contains { $0.rating == .rejected })
+    #expect(items.contains { $0.kind == .photo && $0.captureDate == nil })
+    #expect(items.contains { $0.displayName.count > 30 && $0.displayName.hasPrefix("京都") })
+}
+
 /// The preview is how the maintainer looks at the marks, so it must show them all.
 @MainActor
 @Test func folderMarksPreviewShowsEveryMark() {

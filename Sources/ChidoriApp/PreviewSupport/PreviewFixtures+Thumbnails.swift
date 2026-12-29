@@ -14,7 +14,7 @@ extension PreviewFixtures {
     static func thumbnailStates(for items: [MediaItem]) -> [Int64: ThumbnailState] {
         var states: [Int64: ThumbnailState] = [:]
         for item in items where !item.isMissing && item.kind != .unsupported {
-            states[item.id] = loadedThumbnail(seed: item.id)
+            states[item.id] = loadedThumbnail(of: item)
         }
         return states
     }
@@ -25,12 +25,12 @@ extension PreviewFixtures {
         for item in items where item.kind != .unsupported {
             guard !item.isMissing else {
                 // As if it was seen before.
-                states[item.id] = loadedThumbnail(seed: item.id)
+                states[item.id] = loadedThumbnail(of: item)
                 continue
             }
             switch index % 3 {
             case 0:
-                states[item.id] = loadedThumbnail(seed: item.id)
+                states[item.id] = loadedThumbnail(of: item)
             case 1:
                 states[item.id] = .loading
             default:
@@ -91,14 +91,20 @@ extension PreviewFixtures {
         }
     }
 
-    static func loadedThumbnail(seed: Int64) -> ThumbnailState {
-        let photo = try? thumbnailDecoder.decodeThumbnail(thumbnailData(seed: seed))
+    /// In the shape of the photo. A video has the usual one.
+    private static func loadedThumbnail(of item: MediaItem) -> ThumbnailState {
+        guard case .photo(let metadata) = item.metadata, let width = metadata.width, let height = metadata.height,
+              width > 0, height > 0 else { return loadedThumbnail(seed: item.id) }
+        let longest = max(width, height)
+        return loadedThumbnail(seed: item.id, width: 320 * width / longest, height: 320 * height / longest)
+    }
+
+    static func loadedThumbnail(seed: Int64, width: Int = 320, height: Int = 240) -> ThumbnailState {
+        let photo = try? thumbnailDecoder.decodeThumbnail(thumbnailData(seed: seed, width: width, height: height))
         return photo.flatMap(DecodedThumbnail.init).map(ThumbnailState.loaded) ?? .unavailable
     }
 
-    static func thumbnailData(seed: Int64) -> Data {
-        let width = 320
-        let height = 240
+    static func thumbnailData(seed: Int64, width: Int = 320, height: Int = 240) -> Data {
         guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
                   data: nil,

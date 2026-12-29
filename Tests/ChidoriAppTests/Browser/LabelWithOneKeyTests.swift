@@ -224,6 +224,7 @@ extension WindowTests {
 @MainActor
 @Test func aLabelAndARatingStayWhenTheOtherIsRemoved() async throws {
     let (model, _) = try makeKeywordModel()
+    try model.removeRatings()
     try model.select(["beach.jpg"])
     for key in [TypedKey.nine, .four, .u] { try await model.press(key) }
     #expect(try model.savedLabels()["beach.jpg"] == nil)

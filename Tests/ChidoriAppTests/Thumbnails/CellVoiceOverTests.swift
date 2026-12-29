@@ -15,7 +15,8 @@ extension WindowTests {
                 "beach.jpg, Photo, Red label, has keywords", "clip.mkv, Video, Purple label",
                 "forest.jpg, Photo, Blue label, has keywords", "harbor.jpg, Photo, Green label",
                 "missing.jpg, Missing", "notes.xyz, Unsupported",
-                "sunset.jpg, Photo, Yellow label, has keywords",
+                "sunset.jpg, Photo, Yellow label, has keywords", "tower.jpg, Photo, 4 stars", "valley.jpg, Photo",
+                "wedding.jpg, Photo, Rejected", "京都で見た秋の紅葉と古いお寺の写真、二日目の午後に撮ったもの.jpg, Photo",
             ])
             #expect(!ExposedElement(photos).all.contains { $0.role == NSAccessibility.Role.image.rawValue })
         }

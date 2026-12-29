@@ -123,13 +123,13 @@ private struct Sheet {
     let family = try #require(sheet.editor.context.keywords.keywords.first { $0.name.text == "Family" }).id
     let cases: [(DraftRule, String)] = [
         // One of them is missing.
-        (DraftRule(.kind(.photo)), "5 photos and videos fit"),
+        (DraftRule(.kind(.photo)), "9 photos and videos fit"),
         // The missing one, and a file that is neither.
-        (DraftRule(.label(nil)), "2 files fit"),
+        (DraftRule(.label(nil)), "6 files fit"),
         (DraftRule(.kind(.unsupported)), "1 file fits"),
-        (DraftRule(.rating(.rejected)), "No photos or videos fit"),
+        (DraftRule(.rating(.atLeast(.five))), "No photos or videos fit"),
         (DraftRule(.keyword(family, includesNested: true)), "3 photos and videos fit"),
-        (DraftRule(.keyword(family, includesNested: true), isNegated: true), "4 files fit"),
+        (DraftRule(.keyword(family, includesNested: true), isNegated: true), "8 files fit"),
     ]
     for (rule, text) in cases {
         sheet.editor.setRule(rule, of: sheet.rule)
@@ -223,7 +223,7 @@ private struct Sheet {
     await sheet.finishCounting()
     #expect(sheet.catalog.rules.last == .all([.kind(.photo)]) && sheet.catalog.rules.count == count + 2)
     #expect(sheet.catalog.mostSearchesAtOnce == 1)
-    #expect(sheet.text == "5 photos and videos fit")
+    #expect(sheet.text == "9 photos and videos fit")
 }
 
 @MainActor
@@ -280,7 +280,7 @@ func nothingIsCountedOnceTheSheetIsClosed(how: String, when: String) async throw
     #expect(sheet.text == "Counting…")
     gate.open()
     await sheet.finishCounting()
-    #expect(sheet.text == "5 photos and videos fit" && sheet.catalog.rules.count == count + 1)
+    #expect(sheet.text == "9 photos and videos fit" && sheet.catalog.rules.count == count + 1)
 }
 
 @MainActor
@@ -305,7 +305,7 @@ func nothingIsCountedOnceTheSheetIsClosed(how: String, when: String) async throw
         #expect(sheet.text == "Counting…")
         gate.open()
         await sheet.finishCounting()
-        #expect(sheet.text == "5 photos and videos fit")
+        #expect(sheet.text == "9 photos and videos fit")
     }
 }
 
@@ -416,7 +416,7 @@ extension WindowTests {
         sheet.set(.kind(.photo))
         await sheet.finishCounting()
         await waitUntilMainThreadIsIdle()
-        #expect(saidOfTheNumber(announcements) == ["5 photos and videos fit · Not everything is indexed"])
+        #expect(saidOfTheNumber(announcements) == ["9 photos and videos fit · Not everything is indexed"])
         // The same number is an answer too.
         sheet.catalog.fail(.storageFailure)
         sheet.set(.label(.green))
