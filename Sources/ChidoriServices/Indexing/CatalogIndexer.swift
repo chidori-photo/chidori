@@ -64,9 +64,6 @@ public actor CatalogIndexer {
         let missingFolderIDs: Set<Int64>
     }
 
-    /// So many folders failing in a row interrupt the job.
-    static let maxFailuresInARow = 5
-
     /// One folder or file of a listing, with the name to use for it.
     struct ListedEntry: Sendable {
         let entry: FileEntry
@@ -238,23 +235,20 @@ public actor CatalogIndexer {
         }
     }
 
-    /// Reports the folders `run` is done with, those it has found and the one it reads
-    /// next, with those above it.
-    private func reportFolders(
-        finished: Int, found: Int, finishedShare: Double, reading: [Int64], in folder: RelativePath,
-        isResumed: Bool, run: RunToken
-    ) {
+    /// Reports how much of its work `run` is done with, and the folder it reads next, with those
+    /// above it.
+    private func reportFolders(of work: IndexJobWork, reading next: Folder, isResumed: Bool, run: RunToken) {
         guard currentRun == run else {
             return
         }
         progressStore.value = IndexProgress(
-            finishedFolderCount: finished,
-            foundFolderCount: found,
-            finishedShare: finishedShare,
+            finishedFolderCount: work.finishedFolderCount,
+            foundFolderCount: work.foundFolderCount,
+            finishedShare: work.finishedShare,
             mediaCount: progress?.mediaCount ?? 0,
             isResumed: isResumed,
-            readingFolderIDs: reading,
-            readingFolder: folder
+            readingFolderIDs: work.folderIDs(upFrom: next),
+            readingFolder: next.path
         )
     }
 
@@ -404,173 +398,23 @@ public actor CatalogIndexer {
 
         // Only a job that never ran is still queued.
         let isResumed = active.status != .queued
-        // The next folder is the last one, because removing that moves no others.
-        var worklist: [Folder] = []
-        var finishedFolders = 0
-        // How much of the run the finished folders are (`IndexProgress.finishedShare`), and
-        // how much each of those is that were found on the way.
-        var finishedShare = 0.0
-        var shares: [Int64: Double] = [:]
-        var seenFolderIDs: Set<Int64> = []
-        var skippedFolderIDs: Set<Int64> = []
-        // The slow folders, each with what is known inside it. They take their turns once the
-        // worklist is empty, and are in the same order as that one.
-        var slowFolders: [[Folder]] = []
-        // Those that took too long in this job, also before it was interrupted.
-        var slowFolderIDs = rememberedSlowFolderIDs(of: job, isResumed: isResumed)
-        var folderTriedAgainID: Int64?
-        // A slow folder can fail twice, but is only one folder.
-        var failedInARow: Set<Int64> = []
+        let slowFolderIDs = rememberedSlowFolderIDs(of: job, isResumed: isResumed)
         var processedFolders = 0
         var mediaCount = 0
         do {
-            // Load, validate and sort the folder tree once, not once per folder. Each
-            // folder is finished with everything inside it before the next one begins,
-            // so that the first ones can be used while the job goes on.
-            let folders = try store.folders()
-            let covered = try job.coveredFolderIDs(in: folders)
-            worklist = folders
-                .filter { covered.contains($0.id) && $0.indexState == .indexing }
-                .sorted { $1.path.isBeforeInTree($0.path) }
-            seenFolderIDs = Set(worklist.map(\.id))
-            let knownFolderShare = 1 / Double(max(worklist.count, 1))
-            // The folder that each one is in. The root folder is in none.
-            var parentIDs: [Int64: Int64] = [:]
-            parentIDs.reserveCapacity(folders.count)
-            for folder in folders {
-                parentIDs[folder.id] = folder.parentID
-            }
-
-            /// Leaves `folder` and everything inside it for the end of the job.
-            func setAside(_ folder: Folder) {
-                var group = [folder]
-                // What is inside it would have come next, so it is at the end.
-                while let inside = worklist.last, inside.path.isInside(folder.path) {
-                    group.append(inside)
-                    worklist.removeLast()
-                }
-                slowFolders.append(group.reversed())
-            }
-
-            while true {
-                if worklist.isEmpty, !slowFolders.isEmpty {
-                    worklist = slowFolders.removeFirst()
-                    folderTriedAgainID = worklist.last?.id
-                }
-                guard let next = worklist.last else {
-                    break
-                }
-                if slowFolderIDs.contains(next.id), next.id != folderTriedAgainID {
-                    // It was too slow before the job was interrupted.
-                    worklist.removeLast()
-                    setAside(next)
-                    continue
-                }
+            var work = try IndexJobWork(of: job, folders: store.folders(), slowFolderIDs: slowFolderIDs)
+            while let next = work.next() {
                 try Task.checkCancellation()
-                reportFolders(
-                    finished: finishedFolders,
-                    found: finishedFolders + worklist.count + slowFolders.reduce(0) { $0 + $1.count },
-                    finishedShare: finishedShare,
-                    // Goes up from the folder until there is none above.
-                    reading: Array(sequence(first: next.id) { parentIDs[$0] }),
-                    in: next.path,
-                    isResumed: isResumed,
-                    run: run
-                )
-                let folderID = next.id
-                worklist.removeLast()
-                finishedFolders += 1
-                let share = shares.removeValue(forKey: folderID) ?? knownFolderShare
-                finishedShare += share
-                guard !skippedFolderIDs.contains(folderID) else {
+                reportFolders(of: work, reading: next, isResumed: isResumed, run: run)
+                guard !work.skips(next) else {
+                    work.skipNext()
                     continue
                 }
-                // Read the folder again: listing one above it may have changed
-                // how its path is spelled since the list was made.
-                guard let folder = try store.folder(id: folderID) else {
-                    throw CatalogError.folderNotFound(folderID)
-                }
-                let contents: FolderIndexResult
-                do {
-                    contents = try await indexFolderContents(
-                        folder: folder,
-                        job: job,
-                        entries: try await listEntries(of: folder, mountPath: connection.mount.path),
-                        connection: connection,
-                        run: run
-                    )
-                } catch {
-                    guard let failure = FolderFailure(indexingError: error) else {
-                        throw error
-                    }
-                    let isGone = try await isGone(
-                        folder,
-                        afterFailedListing: error,
-                        connection: connection,
-                        run: run
-                    )
-                    // Only the current run may remember a slow folder either.
-                    try checkCanContinue(run)
-                    if isGone {
-                        skippedFolderIDs.formUnion(
-                            try currentWriter(for: run).markFolderMissing(folderID: folder.id)
-                        )
-                        continue
-                    }
-                    if failure == .timedOut, slowFolderIDs.insert(folderID).inserted {
-                        // Not a failure yet. It isn't done either, and gets its share back.
-                        slowFolderStore.save(SlowFolders(jobID: job.id, folderIDs: slowFolderIDs))
-                        setAside(next)
-                        finishedFolders -= 1
-                        finishedShare -= share
-                        shares[folderID] = share
-                    } else {
-                        let writer = try currentWriter(for: run)
-                        // First, so that whoever reads the failure from the catalog finds its time.
-                        // The other way round, the user could dismiss a failure without its time,
-                        // which would then bring it back. A time without its failure, also if
-                        // saving that fails, says nothing: the folder is still `indexing`.
-                        failureTimeStore.note(folderID: folder.id, at: clock.nowMilliseconds())
-                        skippedFolderIDs.formUnion(
-                            try writer.recordFolderFailure(
-                                folderID: folder.id,
-                                failure: failure
-                            )
-                        )
-                    }
-                    failedInARow.insert(folderID)
-                    guard failedInARow.count < Self.maxFailuresInARow else {
-                        throw IndexingError.tooManyFolderFailures
-                    }
-                    continue
-                }
-                try Task.checkCancellation()
-                _ = try currentWriter(for: run).markFolderIndexed(
-                    folderID: folder.id,
-                    checkedAt: clock.nowMilliseconds()
-                )
-                skippedFolderIDs.formUnion(contents.missingFolderIDs)
-                failedInARow = []
-                processedFolders += 1
-                mediaCount += contents.mediaCount
-                var found: [Folder] = []
-                for discovered in contents.discoveredFolders where discovered.indexState == .indexing {
-                    if seenFolderIDs.insert(discovered.id).inserted {
-                        parentIDs[discovered.id] = discovered.parentID
-                        found.append(discovered)
-                    }
-                }
-                if !found.isEmpty {
-                    finishedShare -= share
-                    for folder in found {
-                        shares[folder.id] = share / Double(found.count)
-                    }
-                    // What was known inside this folder comes next, so it is at the end.
-                    while let known = worklist.last, known.path.isInside(folder.path) {
-                        found.append(known)
-                        worklist.removeLast()
-                    }
-                    worklist += found.sorted { $1.path.isBeforeInTree($0.path) }
+                if let stored = try await indexNextFolder(
+                    next, of: job, work: &work, connection: connection, run: run
+                ) {
+                    processedFolders += 1
+                    mediaCount += stored
                 }
             }
             try Task.checkCancellation()
@@ -606,6 +450,84 @@ public actor CatalogIndexer {
                 throw IndexingError.interruptionFailed
             }
             throw error
+        }
+    }
+
+    /// Reads `next`, the next folder of `work`, saves what is in it and tells `work` how that went.
+    ///
+    /// Returns how many files it stored, or nil if the folder couldn't be read and the job goes on
+    /// without it, for good or until its end. Anything that isn't about this one folder is thrown.
+    private func indexNextFolder(
+        _ next: Folder, of job: IndexJob, work: inout IndexJobWork, connection: RunConnection, run: RunToken
+    ) async throws -> Int? {
+        // Read the folder again: listing one above it may have changed
+        // how its path is spelled since the list was made.
+        guard let folder = try store.folder(id: next.id) else {
+            throw CatalogError.folderNotFound(next.id)
+        }
+        let contents: FolderIndexResult
+        do {
+            contents = try await indexFolderContents(
+                folder: folder,
+                job: job,
+                entries: try await listEntries(of: folder, mountPath: connection.mount.path),
+                connection: connection,
+                run: run
+            )
+        } catch {
+            try await goOn(without: folder, after: error, in: job, work: &work, connection: connection, run: run)
+            return nil
+        }
+        try Task.checkCancellation()
+        _ = try currentWriter(for: run).markFolderIndexed(
+            folderID: folder.id,
+            checkedAt: clock.nowMilliseconds()
+        )
+        work.finishNext(listing: contents.discoveredFolders, missingFolderIDs: contents.missingFolderIDs)
+        return contents.mediaCount
+    }
+
+    /// Notes in the catalog and in `work` why its next folder couldn't be read. Throws `error` if
+    /// it isn't about this one folder, and `tooManyFolderFailures` if too many failed in a row.
+    private func goOn(
+        without folder: Folder, after error: any Error, in job: IndexJob, work: inout IndexJobWork,
+        connection: RunConnection, run: RunToken
+    ) async throws {
+        guard let failure = FolderFailure(indexingError: error) else {
+            throw error
+        }
+        let isGone = try await isGone(
+            folder,
+            afterFailedListing: error,
+            connection: connection,
+            run: run
+        )
+        // Only the current run may remember a slow folder either.
+        try checkCanContinue(run)
+        if isGone {
+            work.skipNext(
+                with: try currentWriter(for: run).markFolderMissing(folderID: folder.id)
+            )
+            return
+        }
+        if work.failNext(failure) {
+            slowFolderStore.save(SlowFolders(jobID: job.id, folderIDs: work.slowFolderIDs))
+        } else {
+            let writer = try currentWriter(for: run)
+            // First, so that whoever reads the failure from the catalog finds its time.
+            // The other way round, the user could dismiss a failure without its time,
+            // which would then bring it back. A time without its failure, also if
+            // saving that fails, says nothing: the folder is still `indexing`.
+            failureTimeStore.note(folderID: folder.id, at: clock.nowMilliseconds())
+            work.skipNext(
+                with: try writer.recordFolderFailure(
+                    folderID: folder.id,
+                    failure: failure
+                )
+            )
+        }
+        guard !work.hasTooManyFailures else {
+            throw IndexingError.tooManyFolderFailures
         }
     }
 }
