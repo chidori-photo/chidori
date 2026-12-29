@@ -41,34 +41,6 @@ func key(for request: ThumbnailRequest, spec: ThumbnailSpec = .current) throws -
     )
 }
 
-final class TestClock: CatalogClock, @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Int64
-
-    init(_ value: Int64 = 10) {
-        self.value = value
-    }
-
-    func awakeTime() -> Duration { .zero }
-    func nowMilliseconds() -> Int64 {
-        lock.lock()
-        defer { lock.unlock() }
-        return value
-    }
-
-    func set(_ value: Int64) {
-        lock.lock()
-        self.value = value
-        lock.unlock()
-    }
-
-    func advance(_ delta: Int64) {
-        lock.lock()
-        value += delta
-        lock.unlock()
-    }
-}
-
 final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
     /// Gets the path. May block its thread, as reads from the NAS do.
     typealias Operation = @Sendable (String, ReadCancellation) throws -> Data

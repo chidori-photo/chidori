@@ -2,6 +2,7 @@
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 private func bytes(_ text: String?) -> [UInt8]? {
@@ -27,7 +28,7 @@ private struct Entry: Equatable {
 private struct Library {
     let catalog: TestCatalog
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     let indexer: CatalogIndexer
     var database: CatalogDatabase { catalog.database }
 
@@ -258,11 +259,11 @@ struct NameConflictIndexingTests {
         let library = try await makeIndexedLibrary()
         library.set("Library/Trips", [directory("Day"), file("A.jpg"), file("B.jpg", size: 777)])
         let folder = try library.folder("Library/Trips")
-        let readBefore = library.decoder.photoCallPaths.count
+        let readBefore = library.decoder.photoPaths.count
 
         let report = try await library.indexer.rescanFolder(folder.id)
 
-        #expect(library.decoder.photoCallPaths.dropFirst(readBefore)
+        #expect(library.decoder.photoPaths.dropFirst(readBefore)
             == [absolute("Library/Trips/B.jpg")])
         #expect(report.updatedItemCount == 2)
         #expect(report.itemsChanged)
@@ -305,7 +306,7 @@ struct NameConflictIndexingTests {
         let indexer = makeRescanIndexer(
             catalog: catalog,
             fileSystem: fileSystem,
-            decoder: RescanDecoder(),
+            decoder: makeRescanDecoder(),
             hasher: RescanHasher(outcomes: [
                 rescanAbsolute("Library/2024/NEW.jpg"): .success(fingerprint),
             ])

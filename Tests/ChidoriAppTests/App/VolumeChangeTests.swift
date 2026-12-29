@@ -3,6 +3,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriApp
 
@@ -16,7 +17,7 @@ private struct ChangingVolume {
         "/Volumes/Other/Library": [FileEntry(name: "Photos", kind: .directory)],
         "/Volumes/Other/Library/Photos": [],
     ])
-    let resolver = MutableMountResolver("/Volumes/Test")
+    let resolver = FakeMountResolver(path: "/Volumes/Test")
     let monitor = FakeVolumeMonitor()
     /// Sees the reads of the folder list, which a change of the volume ends with.
     let folders: BrowserReadProbe
@@ -195,7 +196,7 @@ extension WindowTests {
         let loader = NumberedPhotoLoader()
         loader.fail("photo-1.jpg", with: .disconnected)
         let model = try makeLoupeModel(loader)
-        let resolver = MutableMountResolver("/Volumes/Preview")
+        let resolver = FakeMountResolver(path: "/Volumes/Preview")
         let store = try #require(model.environment?.catalogStore)
         model.environment?.getLibrarySnapshot = GetLibrarySnapshot(store: store, mountResolver: resolver)
         let app = await HostedApp(model)

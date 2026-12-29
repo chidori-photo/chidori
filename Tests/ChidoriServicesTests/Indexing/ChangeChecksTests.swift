@@ -157,7 +157,7 @@ func aClockThatWasSetBackStartsOneCheck() async throws {
     library.clock.advance(by: 1)
     try await library.index("Broken", ["b.jpg"])
     library.nas.failListing(of: "Library/Broken", .permissionDenied)
-    library.clock.advance(by: -1_000 * hour)
+    library.clock.set(library.clock.nowMilliseconds() - 1_000 * hour)
     #expect(try await library.runDueCheck(checks)?.folders.contains("A") == true)
     #expect(try await library.runDueCheck(checks) == FinishedCheck(folders: [], hashed: ["b.jpg"]))
     for _ in 1...2 {

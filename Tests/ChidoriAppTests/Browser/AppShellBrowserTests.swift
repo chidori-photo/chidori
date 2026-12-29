@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 @MainActor
@@ -73,12 +74,12 @@ import ChidoriServices
             FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
         ],
     ])
-    let decoder = SlowPathDecoder(marker: "Library/Photos")
-    defer { decoder.gate.open() }
+    let gate = AppTestGate()
+    defer { gate.open() }
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: decoder
+        decoder: FakeDecoder(before: { if $0.contains("Library/Photos") { gate.blockUntilOpen() } })
     )
     try addLibraryRoot(to: environment)
     let model = AppModel(
@@ -178,12 +179,12 @@ import ChidoriServices
             FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
         ],
     ])
-    let decoder = SlowPathDecoder(marker: "Library/Photos")
-    defer { decoder.gate.open() }
+    let gate = AppTestGate()
+    defer { gate.open() }
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: decoder
+        decoder: FakeDecoder(before: { if $0.contains("Library/Photos") { gate.blockUntilOpen() } })
     )
     try addLibraryRoot(to: environment)
     let model = AppModel(
@@ -205,7 +206,7 @@ import ChidoriServices
     #expect(model.selectedFolderID == childID)
     #expect(model.isIndexing)
 
-    decoder.gate.open()
+    gate.open()
     await indexingTask.value
     #expect(model.selectedFolderID == childID)
     #expect(model.folderContents?.folder?.id == childID)
@@ -224,8 +225,8 @@ import ChidoriServices
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let decoder = HoldableDecoder()
-    defer { decoder.release() }
+    let reads = HeldReads()
+    defer { reads.release() }
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/Photos": [
             FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
@@ -234,7 +235,7 @@ import ChidoriServices
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: decoder
+        decoder: reads.decoder
     )
     try addLibraryRoot(to: environment)
     _ = try environment.chooseIndexSubtrees.execute([
@@ -250,7 +251,7 @@ import ChidoriServices
     await model.selectFolder(photos.id)
     #expect(model.folderContents?.items.map(\.displayName) == ["photo.jpg"])
 
-    decoder.hold()
+    reads.hold()
     fileSystem.resetCalls()
     let task = Task { await model.indexFolders([photos.id], again: true) }
     await waitUntil { fileSystem.listedPaths.contains("/Volumes/Test/Library/Photos") }
@@ -291,12 +292,12 @@ import ChidoriServices
     }
     entries.append(FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000))
     let fileSystem = FakeFileSystem(["/Volumes/Test/Library": entries])
-    let decoder = BatchedSlowDecoder()
-    defer { decoder.releaseAll() }
+    let reads = BatchedReads()
+    defer { reads.releaseAll() }
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: decoder
+        decoder: reads.decoder
     )
     try addLibraryRoot(to: environment)
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
@@ -313,7 +314,7 @@ import ChidoriServices
     await model.selectFolder(999)
     #expect(model.browserError == .folderNotFound)
     #expect(model.selectedFolderID == selectedID)
-    decoder.releaseSecondBatch()
+    reads.releaseSecondBatch()
     await waitUntil {
         model.folderContents?.folder?.indexState == .indexing
             && model.folderContents?.items.count == 400

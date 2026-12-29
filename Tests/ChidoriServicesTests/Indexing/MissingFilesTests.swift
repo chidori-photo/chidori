@@ -3,6 +3,7 @@
 // features/app/scheduled-rescans.feature.
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -23,7 +24,7 @@ private struct Entry: Equatable, CustomStringConvertible {
 /// choice finds one, even if other photos are gone.
 private struct Library {
     let nas = FakeNAS()
-    let clock = AdjustableClock()
+    let clock = FakeClock()
     let timeLimit = ManualTimeLimit()
     let catalog: TestCatalog
     let indexer: CatalogIndexer
@@ -35,7 +36,7 @@ private struct Library {
         indexer = makeIndexer(
             catalog: catalog,
             fileSystem: nas,
-            decoder: nas,
+            decoder: nas.decoder,
             connection: nas,
             contentHasher: nas,
             clock: clock,

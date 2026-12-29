@@ -2,14 +2,15 @@
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 struct UnreadableFileRescanTests {
     private let catalog: RescanCatalog
     private let fileSystem = TestFileSystem()
-    private let decoder = RescanDecoder()
+    private let decoder = makeRescanDecoder()
     private let connection = FakeVolumeConnection(
-        mountResolver: RescanMountResolver(path: rescanMount)
+        mountResolver: FakeMountResolver(path: rescanMount)
     )
     private let photoPath = rescanAbsolute("Library/2024/photo.jpg")
 
@@ -42,7 +43,7 @@ struct UnreadableFileRescanTests {
 
         // Once it is a photo, it isn't read again.
         _ = try await rescan(.scheduled)
-        #expect(decoder.photoCallPaths == [photoPath])
+        #expect(decoder.photoPaths == [photoPath])
     }
 
     @Test(arguments: ["photo.jpg", "scan.tif"])
@@ -52,10 +53,10 @@ struct UnreadableFileRescanTests {
         let before = try items()
 
         _ = try await rescan(.folderOpen)
-        #expect(decoder.photoCallPaths.isEmpty)
+        #expect(decoder.photoPaths.isEmpty)
         for reads in 1...2 {
             let report = try await rescan(.scheduled)
-            #expect(decoder.photoCallPaths.count == reads)
+            #expect(decoder.photoPaths.count == reads)
             #expect(!report.itemsChanged)
         }
         #expect(try items() == before)
@@ -80,7 +81,7 @@ struct UnreadableFileRescanTests {
         #expect(item.otherName == "Photo.jpg")
         #expect(item.kind == (canBeRead ? .photo : .unsupported))
         #expect(item.contentFingerprint == (try fingerprint("a")))
-        #expect(decoder.photoCallPaths == [rescanAbsolute("Library/2024/PHOTO.jpg")])
+        #expect(decoder.photoPaths == [rescanAbsolute("Library/2024/PHOTO.jpg")])
     }
 
     /// Its ending didn't count as a photo when it was indexed. Nothing in the catalog says so:
@@ -112,7 +113,7 @@ struct UnreadableFileRescanTests {
             _ = try await indexer().runNextJob()
         } else {
             _ = try await rescan(.scheduled)
-            #expect(decoder.photoCallPaths == [rescanAbsolute("Library/2024/scan.TIF")])
+            #expect(decoder.photoPaths == [rescanAbsolute("Library/2024/scan.TIF")])
         }
 
         let after = try items()
@@ -126,9 +127,9 @@ struct UnreadableFileRescanTests {
         #expect(after.map(\.colorLabel) == [.green, .green, .green])
         #expect(after.map(\.contentFingerprint) == before.map(\.contentFingerprint))
 
-        let reads = decoder.photoCallPaths.count
+        let reads = decoder.photoPaths.count
         #expect(try await !rescan(.scheduled).itemsChanged)
-        #expect(decoder.photoCallPaths.count == reads)
+        #expect(decoder.photoPaths.count == reads)
         #expect(try items() == after)
     }
 
@@ -137,7 +138,7 @@ struct UnreadableFileRescanTests {
         let report = try await rescan(.scheduled)
         #expect(!report.itemsChanged)
         #expect(try items().map(\.kind) == [.unsupported])
-        #expect(decoder.photoCallPaths.isEmpty)
+        #expect(decoder.photoPaths.isEmpty)
         #expect(connection.readPaths.isEmpty)
     }
 

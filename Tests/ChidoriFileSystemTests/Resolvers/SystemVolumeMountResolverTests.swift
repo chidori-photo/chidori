@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriFileSystem
 
 @Test func networkIdentityParsesRemountURL() throws {
@@ -121,4 +122,33 @@ import ChidoriServices
     let identity = try #require(VolumeIdentity(localUUID: uuid))
     let volume = Volume(id: 1, identity: identity)
     #expect(SystemVolumeMountResolver().mountPath(for: volume) == "/")
+}
+
+/// What every `VolumeMountResolver` does with a volume that it finds at `path`.
+private func assertMountResolverContract(
+    _ resolver: any VolumeMountResolver, finds identity: VolumeIdentity, at path: String
+) throws {
+    #expect(resolver.mountPath(for: Volume(id: 1, identity: identity)) == path)
+    #expect(resolver.mountPath(for: Volume(id: 2, identity: identity)) == path, "the catalog's ID doesn't matter")
+    let other = try #require(VolumeIdentity(networkServer: "unmounted.invalid", share: "Nowhere"))
+    #expect(resolver.mountPath(for: Volume(id: 1, identity: other)) == nil)
+}
+
+/// The volume with this Mac's system is the only one that is always there.
+@Test func theSystemMountResolverSatisfiesTheContract() throws {
+    let boot = SystemVolumeMountResolver.systemMountedVolumes().first { $0.path == "/" }
+    let uuid = try #require(boot?.uuid)
+    for spelling in [uuid.lowercased(), uuid.uppercased()] {
+        try assertMountResolverContract(
+            SystemVolumeMountResolver(), finds: #require(VolumeIdentity(localUUID: spelling)), at: "/")
+    }
+}
+
+@Test func theFakeMountResolverSatisfiesTheContract() throws {
+    let share = try #require(VolumeIdentity(networkServer: "nas.local", share: "Photos"))
+    let resolver = FakeMountResolver(path: "/Volumes/Photos", of: share)
+    for (server, name) in [("nas.local", "Photos"), ("NAS.LOCAL", "photos")] {
+        try assertMountResolverContract(
+            resolver, finds: #require(VolumeIdentity(networkServer: server, share: name)), at: "/Volumes/Photos")
+    }
 }

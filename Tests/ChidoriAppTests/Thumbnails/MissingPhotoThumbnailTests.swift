@@ -4,6 +4,7 @@ import AppKit
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 // MARK: - In a cell
@@ -189,24 +190,12 @@ private final class ReplacedFiles: ThumbnailGenerator, ContentHasher, @unchecked
     }
 }
 
-/// Counts how often somebody asks where the volume is, which only a read needs.
-private final class CountingMountResolver: VolumeMountResolver, @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-
-    var lookups: Int { lock.withLock { count } }
-
-    func mountPath(for volume: Volume) -> String? {
-        lock.withLock { count += 1 }
-        return "/Volumes/Test"
-    }
-}
-
 @MainActor
 private struct FolderWithLabeledPhoto {
     let folder: LargeFolder
     let files = ReplacedFiles()
-    let mounts = CountingMountResolver()
+    /// Only a read needs to know where the volume is.
+    let mounts = FakeMountResolver(path: "/Volumes/Test")
 
     /// - Parameter isSeen: Whether the thumbnails were made while the photos were there.
     init(isSeen: Bool, decoder: any ThumbnailDecoder = FakeThumbnailDecoder()) async throws {

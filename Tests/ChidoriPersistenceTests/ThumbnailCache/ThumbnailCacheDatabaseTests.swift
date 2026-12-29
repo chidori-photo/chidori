@@ -5,6 +5,7 @@ import Synchronization
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 private func cacheKey(_ name: String) throws -> ThumbnailKey {
@@ -356,11 +357,6 @@ private struct EmptyThumbnailFileStore: ThumbnailFileStore {
     func removeThumbnail(for key: ThumbnailKey) throws {}
 }
 
-private struct StubClock: CatalogClock {
-    func nowMilliseconds() -> Int64 { 1_000 }
-    func awakeTime() -> Duration { .zero }
-}
-
 @Test func unreadableOldestEntryDoesNotStopTheCleanup() async throws {
     let fixture = try DatabaseIndexFixture()
     defer { fixture.tearDown() }
@@ -388,7 +384,7 @@ private struct StubClock: CatalogClock {
         generator: StubThumbnailGenerator(),
         fileStore: EmptyThumbnailFileStore(),
         cacheIndex: database,
-        clock: StubClock(),
+        clock: FakeClock(1_000),
         budget: try ThumbnailCacheBudget(highWaterBytes: 10_000, lowWaterBytes: 9_000)
     )
 

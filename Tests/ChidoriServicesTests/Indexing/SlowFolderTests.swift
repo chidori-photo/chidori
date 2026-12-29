@@ -2,6 +2,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -80,7 +81,7 @@ private final class SlowNAS: FileSystem, @unchecked Sendable {
 
 struct SlowFolderTests {
     private let catalog: TestCatalog
-    private let connection = FakeVolumeConnection(mountResolver: SwitchableMountResolver(path: testMountPath))
+    private let connection = FakeVolumeConnection(mountResolver: FakeMountResolver(path: testMountPath))
     private let nas: SlowNAS
     private let slowFolders = EphemeralSlowFolderStore()
     private let indexer: CatalogIndexer
@@ -89,7 +90,7 @@ struct SlowFolderTests {
         catalog = try makeCatalog()
         nas = SlowNAS(connection: connection)
         indexer = makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: TestDecoder(), connection: connection,
+            catalog: catalog, fileSystem: nas, decoder: FakeDecoder(), connection: connection,
             slowFolderStore: slowFolders)
     }
 
@@ -99,7 +100,7 @@ struct SlowFolderTests {
     private func reopened(_ catalog: TestCatalog) throws -> App {
         let catalog = try catalog.reopened()
         return (catalog, makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: TestDecoder(), connection: connection,
+            catalog: catalog, fileSystem: nas, decoder: FakeDecoder(), connection: connection,
             slowFolderStore: slowFolders))
     }
 
@@ -160,9 +161,9 @@ struct SlowFolderTests {
     func aSlowFolderHasATimeOnlyOnceItFailed(slowAnswers: Int) async throws {
         nas.addFolders(["Slow", "Z"])
         if slowAnswers == 1 { nas.answer(.tooSlow, for: "Slow") } else { nas.answer(.tooSlow, .tooSlow, for: "Slow") }
-        let clock = AdjustableClock()
+        let clock = FakeClock()
         let indexer = makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: TestDecoder(), connection: connection, clock: clock,
+            catalog: catalog, fileSystem: nas, decoder: FakeDecoder(), connection: connection, clock: clock,
             slowFolderStore: slowFolders)
         let timesMeanwhile = Failures()
         nas.setBeforeAnswer { _ in

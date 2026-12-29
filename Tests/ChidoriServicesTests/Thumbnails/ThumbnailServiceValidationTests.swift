@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 @Test func invalidThumbnailRequestIsRejected() throws {
@@ -56,7 +57,7 @@ import ChidoriServices
 }
 
 @Test func unsupportedKindAndInvalidGeneratorDataFailWithoutCaching() async throws {
-    let clock = TestClock(10)
+    let clock = FakeClock(10)
     let generator = TestGenerator { path, _ in
         if path.hasSuffix("bad.jpg") {
             return Data([0x01, 0x02, 0x03, 0x04])

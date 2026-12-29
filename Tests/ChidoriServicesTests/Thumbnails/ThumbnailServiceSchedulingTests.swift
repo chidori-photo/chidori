@@ -2,6 +2,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -18,7 +19,7 @@ private struct Setup {
             generator: generator,
             fileStore: store,
             cacheIndex: index,
-            clock: TestClock(10),
+            clock: FakeClock(10),
             budget: try budget(high: 1_000_000, low: 500_000),
             reader: NASReader(maxReads: maxConcurrentGenerations)
         )

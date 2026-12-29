@@ -93,7 +93,7 @@ struct CountedLibrary {
         Self.root + "/Photos": [Self.file("a.jpg"), Self.file("b.jpg", size: 200), Self.file("c.jpg", size: 300)],
         Self.root + "/Other": [Self.file("o.jpg", size: 400)],
     ])
-    let decoder = HoldableDecoder()
+    let reads = HeldReads()
     let environment: AppEnvironment
     /// Counts for the folder tree.
     let probe: PhotoCountProbe
@@ -106,7 +106,7 @@ struct CountedLibrary {
         directory = try makeTemporaryDirectory()
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
-            fileSystem: fileSystem, decoder: decoder)
+            fileSystem: fileSystem, decoder: reads.decoder)
         try addLibraryRoot(to: environment)
         if isIndexed {
             _ = try environment.chooseIndexScope.execute(.everything)
@@ -173,7 +173,7 @@ struct CountedLibrary {
     }
 
     func remove() {
-        decoder.release()
+        reads.release()
         try? FileManager.default.removeItem(at: directory)
     }
 }

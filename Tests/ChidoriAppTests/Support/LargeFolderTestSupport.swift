@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let travelPath = "/Volumes/Test/Library/Travel"
@@ -56,22 +57,6 @@ private final class NumberedThumbnailGenerator: ThumbnailGenerator, @unchecked S
     }
 }
 
-/// Reads `new.jpg` only after the gate opens, which keeps a rescan running.
-private struct GatedDecoder: ImageDecoder {
-    let gate: AppTestGate
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        if path.hasSuffix("new.jpg") {
-            gate.blockUntilOpen()
-        }
-        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
 /// Photos is open and shows its first two files; Travel is empty unless a test says
 /// otherwise. Both are indexed, and the page size is two.
 @MainActor
@@ -117,7 +102,8 @@ struct LargeFolder {
         let base = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
-            decoder: GatedDecoder(gate: gate),
+            // A closed gate keeps a rescan running.
+            decoder: FakeDecoder(before: { if $0.hasSuffix("new.jpg") { gate.blockUntilOpen() } }),
             hasher: hasher ?? NameHasher(),
             userWaits: userWaits,
             thumbnailGenerator: thumbnailGenerator

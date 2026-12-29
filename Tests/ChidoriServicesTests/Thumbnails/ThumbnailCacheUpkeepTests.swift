@@ -5,6 +5,7 @@ import Testing
 import ChidoriDomain
 @testable import ChidoriServices
 import ChidoriPersistence
+import TestSupport
 
 /// The most thumbnails one request may delete.
 private let batchSize = 64
@@ -13,7 +14,7 @@ private let thumbnailBytes: Int64 = 9
 
 /// A service on the real cache index, with thumbnails already in the cache.
 private struct CacheFixture {
-    let clock = TestClock(1_000_000)
+    let clock = FakeClock(1_000_000)
     let store = TestFileStore()
     // ":memory:" is SQLite's name for a database that is never written to disk.
     let index: ObservedCacheIndex
@@ -61,7 +62,7 @@ private struct CacheFixture {
     func shownThumbnails(_ items: [ThumbnailRequest]) async -> Int {
         var shown = 0
         for item in items {
-            clock.advance(1)
+            clock.advance(by: 1)
             let result = await ThumbnailRequestScope.$isActive.withValue(true) {
                 try? await service.requestThumbnail(for: item)
             }

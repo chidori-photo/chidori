@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let libraryPath = "/Volumes/Test/Library"
@@ -25,7 +26,7 @@ private struct NewLibrary {
         libraryPath + "/Trip": [folder("Day"), photo("t.jpg")],
         libraryPath + "/Work": [photo("w.jpg")],
     ])
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
     let environment: AppEnvironment
     let model: AppModel
 

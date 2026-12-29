@@ -5,6 +5,7 @@ import OSLog
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 /// A photo that is gone, whose file had the name and details of `wanted`.
@@ -32,7 +33,7 @@ private struct Cache {
         let count = TestCounter()
         generator = TestGenerator { _, _ in jpeg(tag: UInt8(count.increment())) }
         service = ThumbnailService(
-            generator: generator, fileSystem: checksFiles ? files : nil, fileStore: store, cacheIndex: index, clock: TestClock(),
+            generator: generator, fileSystem: checksFiles ? files : nil, fileStore: store, cacheIndex: index, clock: FakeClock(),
             budget: try budget(high: 1_000_000, low: 500_000))
     }
 

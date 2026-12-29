@@ -1,12 +1,13 @@
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
 /// A library on a `FakeNAS`, indexed into a real catalog, in memory unless a test brings one.
 struct MoveLibrary {
     let nas: FakeNAS
-    let clock: AdjustableClock
+    let clock: FakeClock
     let catalog: TestCatalog
     let indexer: CatalogIndexer
 
@@ -23,7 +24,7 @@ struct MoveLibrary {
     init(
         catalog existing: TestCatalog? = nil,
         nas: FakeNAS = FakeNAS(),
-        clock: AdjustableClock = AdjustableClock(),
+        clock: FakeClock = FakeClock(),
         batchSize: Int = 200,
         hasher: (any ContentHasher)? = nil,
         reader: NASReader = NASReader()
@@ -34,7 +35,7 @@ struct MoveLibrary {
         indexer = makeIndexer(
             catalog: catalog,
             fileSystem: nas,
-            decoder: nas,
+            decoder: nas.decoder,
             connection: nas,
             batchSize: batchSize,
             contentHasher: hasher ?? nas,
@@ -139,7 +140,7 @@ extension MoveLibrary {
         makeIndexer(
             catalog: catalog,
             fileSystem: nas,
-            decoder: nas,
+            decoder: nas.decoder,
             connection: nas,
             batchSize: batchSize,
             contentHasher: nas,

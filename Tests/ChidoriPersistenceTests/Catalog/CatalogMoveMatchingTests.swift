@@ -6,6 +6,7 @@ import Synchronization
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 /// Looks at the queries that the catalog really runs, so that no copy of them in a test
@@ -95,16 +96,10 @@ import ChidoriServices
     #expect(indexes == ["idx_media_items_to_match"])
 }
 
-private final class SettableClock: CatalogClock {
-    let now = Mutex<Int64>(0)
-    func nowMilliseconds() -> Int64 { now.withLock { $0 } }
-    func awakeTime() -> Duration { .zero }
-}
-
 /// The user can set the clock of the Mac back at any time.
 @Test(arguments: [[100, 100, 100], [100, 50, 40], [100, 200, 200]])
 func aClockThatWasSetBackHidesNoMissingItem(times: [Int64]) throws {
-    let clock = SettableClock()
+    let clock = FakeClock(0)
     let catalog = try CatalogDatabase(path: ":memory:", clock: clock)
     try catalog.write { db in
         try insertVolume(db)
@@ -115,12 +110,12 @@ func aClockThatWasSetBackHidesNoMissingItem(times: [Int64]) throws {
     let id = try #require(try catalog.read { try Int64.fetchOne($0, sql: "SELECT id FROM media_items") })
     func finishRescan() throws { try catalog.recordScheduledRescan(volumeID: 1, at: 1, isComplete: true) }
 
-    clock.now.withLock { $0 = times[0] }
+    clock.set(times[0])
     try finishRescan()
-    clock.now.withLock { $0 = times[1] }
+    clock.set(times[1])
     try catalog.markMediaItemsMissing(ids: [id])
     #expect(try catalog.missingItemIDsToFollow(inFolders: [1]) == [id])
-    clock.now.withLock { $0 = times[2] }
+    clock.set(times[2])
     try finishRescan()
     #expect(try catalog.missingItemIDsToFollow(inFolders: [1]).isEmpty)
 }

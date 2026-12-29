@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriFileSystem
+import TestSupport
 @testable import ChidoriPersistence
 @testable import ChidoriServices
 
@@ -247,25 +248,6 @@ final class FakeICloud: ICloudCopyStore, @unchecked Sendable {
     func remove(_ name: String) throws { try store.remove(name) }
 }
 
-final class WallClock: CatalogClock, @unchecked Sendable {
-    private let lock = NSLock()
-    private var now = Date(timeIntervalSince1970: 1_800_000_000)
-    private var awake = Duration.zero
-
-    var date: Date { lock.withLock { now } }
-    /// Time passes.
-    func advance(by seconds: TimeInterval) {
-        lock.withLock {
-            now += seconds
-            awake += .seconds(seconds)
-        }
-    }
-    /// The clock is set, or the Mac sleeps.
-    func jump(by seconds: TimeInterval) { lock.withLock { now += seconds } }
-    func nowMilliseconds() -> Int64 { Int64(date.timeIntervalSince1970 * 1_000) }
-    func awakeTime() -> Duration { lock.withLock { awake } }
-}
-
 /// What a backup must bring back.
 struct UserWork: Equatable {
     var folderLabels: [String: ChidoriDomain.Label] = [:]
@@ -313,7 +295,7 @@ final class BackupLab: Sendable {
     let iCloud: FakeICloud
     let connection = SwitchableConnection()
     let settings = MemoryBackupSettings()
-    let clock = WallClock()
+    let clock = FakeClock(1_800_000_000_000)
     var folder: URL { url.appendingPathComponent("nas/some/nested/folder", isDirectory: true) }
     var temporaryDirectory: URL { url.appendingPathComponent("mac", isDirectory: true) }
 
@@ -333,7 +315,7 @@ final class BackupLab: Sendable {
         }
         catalog = try CatalogDatabase(
             path: url.appendingPathComponent("catalog/catalog.sqlite").path,
-            noteWork: { [settings, clock] in settings.noteWork(onPhotos: $0, at: clock.date) })
+            noteWork: { [settings, clock] in settings.noteWork(onPhotos: $0, at: clock.now) })
         // The mount table has the real ID only for the top of a volume.
         var info = statfs()
         try #require(statfs(nas.path, &info) == 0)
@@ -349,7 +331,7 @@ final class BackupLab: Sendable {
         try fillCatalog()
         if choosesFolder {
             settings.saveFolder(location)
-            settings.saveHistory(CatalogBackupHistory(folderChosen: clock.date))
+            settings.saveHistory(CatalogBackupHistory(folderChosen: clock.now))
         }
     }
 
@@ -435,7 +417,7 @@ final class BackupLab: Sendable {
     /// they are still the same.
     func addEarlierBackups() throws -> Set<String> {
         let names = (1...5).map {
-            CatalogBackupName(time: clock.date - Double($0) * Self.day, catalogNumber: 1).fileName
+            CatalogBackupName(time: clock.now - Double($0) * Self.day, catalogNumber: 1).fileName
         }
         for name in names {
             try Data(name.utf8).write(to: folder.appendingPathComponent(name))

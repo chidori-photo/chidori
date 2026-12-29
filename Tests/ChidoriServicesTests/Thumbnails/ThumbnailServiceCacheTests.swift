@@ -3,10 +3,11 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 @Test func fileHitWithoutIndexRowRebuildsIndexRow() async throws {
-    let clock = TestClock(42)
+    let clock = FakeClock(42)
     let generator = TestGenerator()
     let store = TestFileStore()
     let index = TestCacheIndex()
@@ -37,7 +38,7 @@ import ChidoriServices
 }
 
 @Test func generatorFailurePropagatesAndAllowsRetry() async throws {
-    let clock = TestClock(10)
+    let clock = FakeClock(10)
     let counter = TestCounter()
     let generator = TestGenerator { _, _ in
         if counter.increment() == 1 {
@@ -74,7 +75,7 @@ import ChidoriServices
 }
 
 @Test func cacheMissRemovesStaleIndexRowEvenWhenGenerationFails() async throws {
-    let clock = TestClock(10)
+    let clock = FakeClock(10)
     let generator = TestGenerator { _, _ in
         throw ImageDecodingError.unreadable
     }
@@ -105,7 +106,7 @@ import ChidoriServices
 }
 
 @Test func cacheHitSkipsGenerationAndBatchesAccessUpdates() async throws {
-    let clock = TestClock(100)
+    let clock = FakeClock(100)
     let generator = TestGenerator()
     let store = TestFileStore()
     let index = TestCacheIndex()
@@ -152,7 +153,7 @@ import ChidoriServices
 }
 
 @Test func explicitAccessFlushWritesPendingBatch() async throws {
-    let clock = TestClock(10)
+    let clock = FakeClock(10)
     let generator = TestGenerator()
     let store = TestFileStore()
     let index = TestCacheIndex()
@@ -187,7 +188,7 @@ import ChidoriServices
 }
 
 @Test func bundleEvictsLeastRecentlyUsedEntriesDownToLowWater() async throws {
-    let clock = TestClock(1_000)
+    let clock = FakeClock(1_000)
     let generator = TestGenerator { path, _ in
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let tag = UInt8((name.unicodeScalars.first?.value ?? 0) % 250)
@@ -227,7 +228,7 @@ import ChidoriServices
 }
 
 @Test func missingFileWithIndexRowRegeneratesAndHealsCache() async throws {
-    let clock = TestClock(10)
+    let clock = FakeClock(10)
     let generator = TestGenerator { _, _ in jpeg(tag: 5) }
     let store = TestFileStore()
     let index = TestCacheIndex()
@@ -266,7 +267,7 @@ private func catalogItem(of item: ThumbnailRequest) throws -> MediaItem {
     let generator = TestGenerator()
     let index = TestCacheIndex()
     let service = ThumbnailService(
-        generator: generator, fileStore: TestFileStore(), cacheIndex: index, clock: TestClock(),
+        generator: generator, fileStore: TestFileStore(), cacheIndex: index, clock: FakeClock(),
         budget: try budget(high: 1_000_000, low: 500_000))
     let wanted = try request(itemID: 3, path: "a.jpg", volumeID: 2, fileSize: 40, modifiedAt: 50)
     let item = try catalogItem(of: wanted)
@@ -284,7 +285,7 @@ private func catalogItem(of item: ThumbnailRequest) throws -> MediaItem {
 @Test func aPhotoScrolledAwayIsNotLookedUpInTheCache() async throws {
     let service = ThumbnailService(
         generator: TestGenerator(), fileStore: TestFileStore(), cacheIndex: TestCacheIndex(),
-        clock: TestClock(), budget: try budget(high: 1_000_000, low: 500_000))
+        clock: FakeClock(), budget: try budget(high: 1_000_000, low: 500_000))
     let wanted = try request(itemID: 1, path: "a.jpg")
     let item = try catalogItem(of: wanted)
     _ = try await service.requestThumbnail(for: wanted)
@@ -305,7 +306,7 @@ func thumbnailOfAnotherItemIsMadeAgain(canBeRemoved: Bool) async throws {
     let store = TestFileStore()
     let index = TestCacheIndex()
     let service = ThumbnailService(
-        generator: generator, fileStore: store, cacheIndex: index, clock: TestClock(),
+        generator: generator, fileStore: store, cacheIndex: index, clock: FakeClock(),
         budget: try budget(high: 1_000_000, low: 500_000)
     )
     let old = try request(itemID: 1, path: "place.jpg")
@@ -333,7 +334,7 @@ func thumbnailThatIsBeingMadeForAnotherItemIsNotShared() async throws {
         return jpeg(tag: UInt8(number))
     }
     let service = ThumbnailService(
-        generator: generator, fileStore: TestFileStore(), cacheIndex: TestCacheIndex(), clock: TestClock(),
+        generator: generator, fileStore: TestFileStore(), cacheIndex: TestCacheIndex(), clock: FakeClock(),
         budget: try budget(high: 1_000_000, low: 500_000)
     )
     let old = try request(itemID: 1, path: "place.jpg")

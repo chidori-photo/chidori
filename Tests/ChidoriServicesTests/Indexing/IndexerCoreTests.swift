@@ -4,12 +4,13 @@ import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 @Test func indexerWalksEverythingAndClassifiesMedia() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     let rootAbsolute = absolute(testRootPath)
     let childAbsolute = absolute("Library/2024")
     let grandchildAbsolute = absolute("Library/2024/Trip")
@@ -108,9 +109,9 @@ import ChidoriServices
     #expect(grandchildItems[0].path.displayPath == "Library/2024/Trip/c.png")
     #expect(grandchildItems[0].kind == .photo)
 
-    #expect(decoder.videoCallPaths.count == 2)
-    #expect(decoder.photoCallPaths.count == 4)
-    #expect(!decoder.photoCallPaths.contains(where: { $0.hasSuffix("notes.txt") }))
+    #expect(decoder.videoPaths.count == 2)
+    #expect(decoder.photoPaths.count == 4)
+    #expect(!decoder.photoPaths.contains(where: { $0.hasSuffix("notes.txt") }))
     #expect(!fileSystem.listedPaths.contains(where: { $0.contains("@eaDir") }))
     #expect(!folders.contains(where: { $0.displayName == "bad/dir" }))
 
@@ -137,7 +138,7 @@ import ChidoriServices
         foundBy: .other
     )
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     fileSystem.set(absolute("Library"), [directory("Selected"), directory("Sibling")])
     fileSystem.set(absolute("Library/Selected"), [directory("Nested"), file("s.jpg")])
     fileSystem.set(absolute("Library/Selected/Nested"), [file("n.jpg")])
@@ -174,12 +175,12 @@ import ChidoriServices
 @Test func cancellationStopsUnfinishedFoldersAndResumeSkipsIndexedOnes() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     fileSystem.set(absolute("Library"), [directory("A"), directory("B")])
     fileSystem.set(absolute("Library/A"), [file("first.jpg")])
     fileSystem.set(absolute("Library/B"), [file("second.jpg")])
     let job = try queueEverything(catalog)
-    decoder.setPhotoCancellationPath("first.jpg")
+    decoder.setBefore { if $0.hasSuffix("first.jpg") { throw CancellationError() } }
 
     let indexer = makeIndexer(
         catalog: catalog,
@@ -207,7 +208,7 @@ import ChidoriServices
         absolute("Library/A"),
     ])
 
-    decoder.setPhotoCancellationPath(nil)
+    decoder.setBefore(nil)
     let report = try #require(try await indexer.runNextJob())
     #expect(report.jobID == job.id)
     #expect(report.processedFolderCount == 2)
@@ -228,14 +229,14 @@ import ChidoriServices
 @Test func missingVolumeFailsWithoutStartingQueuedJob() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     let job = try queueEverything(catalog)
 
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: TestMountResolver(paths: [:])
+        mountResolver: FakeMountResolver(path: nil)
     )
     await #expect(throws: IndexingError.volumeUnavailable) {
         _ = try await indexer.runNextJob()
@@ -250,7 +251,7 @@ import ChidoriServices
 @Test func decoderToolUnavailableInterruptsJobSafely() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     fileSystem.set(absolute("Library"), [file("clip.mkv")])
     let job = try queueEverything(catalog)
     decoder.setVideoError(.toolUnavailable)
@@ -265,7 +266,7 @@ import ChidoriServices
     #expect(try catalog.database.folders().first?.indexState == .notIndexed)
     #expect(try catalog.database.folders().first?.failure == nil)
     #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).isEmpty)
-    #expect(decoder.videoCallPaths.count == 1)
+    #expect(decoder.videoPaths.count == 1)
 
     decoder.setVideoError(nil)
     let report = try #require(try await indexer.runNextJob())
@@ -278,12 +279,12 @@ import ChidoriServices
 @Test func runNextJobReturnsNilWithoutQueuedWork() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: TestMountResolver(paths: [:])
+        mountResolver: FakeMountResolver(path: nil)
     )
     #expect(try await indexer.runNextJob() == nil)
     #expect(fileSystem.listedPaths.isEmpty)
@@ -293,7 +294,7 @@ import ChidoriServices
 @Test func orphanedRunningJobIsRecoveredAndResumed() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     fileSystem.set(absolute("Library"), [file("a.jpg")])
     let job = try queueEverything(catalog)
     // Simulate a crash after the job started but before it finished.
@@ -317,8 +318,8 @@ import ChidoriServices
 @Test func taskCancellationBetweenBatchesKeepsFlushedItemsAndResumes() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = StalledReads()
-    defer { decoder.open() }
+    let photos = StalledReads()
+    defer { photos.open() }
     fileSystem.set(
         absolute("Library"),
         (1...5).map { file("photo\($0).jpg") }
@@ -327,16 +328,16 @@ import ChidoriServices
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: decoder,
+        decoder: photos.decoder,
         batchSize: 2
     )
 
     let task = Task { try await indexer.runNextJob() }
     for number in 1...2 {
-        try await decoder.waitForRead(number)
-        decoder.release(number)
+        try await photos.waitForRead(number)
+        photos.release(number)
     }
-    try await decoder.waitForRead(3)
+    try await photos.waitForRead(3)
     task.cancel()
     await #expect(throws: CancellationError.self) {
         _ = try await task.value
@@ -357,7 +358,7 @@ import ChidoriServices
         (item.path.lastComponent, (item.id, item.dateAdded))
     })
 
-    decoder.open()
+    photos.open()
     let report = try #require(try await indexer.runNextJob())
     #expect(report.jobID == job.id)
     #expect(report.processedFolderCount == 1)
@@ -378,10 +379,10 @@ import ChidoriServices
 @Test func interruptionPersistenceFailureIsSurfaced() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     fileSystem.set(absolute("Library"), [file("a.jpg")])
     let job = try queueEverything(catalog)
-    decoder.setPhotoCancellationPath("a.jpg")
+    decoder.setBefore { if $0.hasSuffix("a.jpg") { throw CancellationError() } }
     catalog.writer.setInterruptFailure(true)
 
     let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: decoder)
@@ -395,7 +396,7 @@ import ChidoriServices
 
     // Once interruption can be persisted, the orphan recovery path resumes it.
     catalog.writer.setInterruptFailure(false)
-    decoder.setPhotoCancellationPath(nil)
+    decoder.setBefore(nil)
     let report = try #require(try await indexer.runNextJob())
     #expect(report.jobID == job.id)
     #expect(report.processedFolderCount == 1)

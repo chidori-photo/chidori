@@ -2,6 +2,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -29,7 +30,7 @@ struct ThumbnailStallTests {
             generator: StalledGenerator(stall: stall),
             fileStore: store,
             cacheIndex: TestCacheIndex(),
-            clock: TestClock(10),
+            clock: FakeClock(10),
             budget: try budget(high: 1_000_000, low: 500_000),
             reader: reader
         )
@@ -130,7 +131,7 @@ struct ThumbnailStallTests {
         let timeLimit = ManualTimeLimit()
         let builder = ThumbnailRequestBuilder(
             store: database,
-            mountResolver: StallingMountResolver(stall: stall),
+            mountResolver: FakeMountResolver(stall: stall),
             // The time that the status display waits is over at once.
             lookup: ThumbnailRequestBuilder.makeLookup { limit, stopWaiting in
                 if limit == MountPathLookup.longWait {
@@ -151,7 +152,7 @@ struct ThumbnailStallTests {
         defer { stall.open() }
         let database = try CatalogDatabase(path: ":memory:")
         let item = try makePhoto(in: database)
-        let resolver = StallingMountResolver(stall: nil)
+        let resolver = FakeMountResolver(stall: nil)
         let builder = ThumbnailRequestBuilder(store: database, mountResolver: resolver)
         let before = try await builder.makeRequest(for: item)
         resolver.setStall(stall)

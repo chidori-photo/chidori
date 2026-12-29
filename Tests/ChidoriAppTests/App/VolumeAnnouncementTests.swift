@@ -4,6 +4,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let gone = LibrarySummaryText.volumeText(.unavailable)
@@ -13,7 +14,7 @@ private let back = LibrarySummaryText.volumeText(.available)
 @MainActor
 private final class WatchedVolume {
     private let directory: URL
-    private let resolver = MutableMountResolver("/Volumes/Test")
+    private let resolver = FakeMountResolver(path: "/Volumes/Test")
     let monitor = FakeVolumeMonitor()
     /// Sees the reads of the folder list, which every refresh ends with.
     let folders: BrowserReadProbe

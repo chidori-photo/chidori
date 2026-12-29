@@ -9,24 +9,11 @@ import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let day: Int64 = 24 * 60 * 60 * 1_000
 private let startTime: Int64 = 1_800_000_000_000
-
-private final class DueClock: CatalogClock, @unchecked Sendable {
-    private let lock = NSLock()
-    private var now = startTime
-
-    func advance(by milliseconds: Int64) {
-        lock.withLock { now += milliseconds }
-    }
-
-    func awakeTime() -> Duration { .zero }
-    func nowMilliseconds() -> Int64 {
-        lock.withLock { now }
-    }
-}
 
 /// Makes fingerprints, or fails like a NAS that went away. It can hold a check
 /// until the test lets it go on.
@@ -72,17 +59,6 @@ private final class DueHasher: ContentHasher, @unchecked Sendable {
             throw ContentHashingError.unavailable
         }
         return try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
-    }
-}
-
-/// Reads photos, but finds no ffprobe for videos.
-private final class DueDecoder: ImageDecoder, @unchecked Sendable {
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.toolUnavailable
     }
 }
 
@@ -171,10 +147,10 @@ private final class DueSession {
 @MainActor
 private struct DueLibrary {
     let directory: URL
-    let clock = DueClock()
+    let clock = FakeClock(startTime)
     let hasher = DueHasher()
     let fileSystem = FakeFileSystem([:])
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
 
     /// Adds the library with one indexed photo, `Library/A/a.jpg`, which has changed since. So
     /// the first check reads it.
@@ -190,7 +166,7 @@ private struct DueLibrary {
         try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
-            decoder: DueDecoder(),
+            decoder: FakeDecoder(videoError: .toolUnavailable),
             mountResolver: mountResolver,
             hasher: hasher,
             clock: clock

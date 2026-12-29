@@ -38,7 +38,7 @@ private struct OutageLibrary {
         directory = try makeTemporaryDirectory()
         let environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
-            fileSystem: fileSystem, mountResolver: nas, connection: nas, volumeMonitor: monitor,
+            fileSystem: fileSystem, mountResolver: nas.mountResolver, connection: nas, volumeMonitor: monitor,
             thumbnailGenerator: nas)
         try addLibraryRoot(to: environment)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))

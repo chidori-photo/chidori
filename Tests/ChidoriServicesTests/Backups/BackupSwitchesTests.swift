@@ -31,10 +31,10 @@ struct BackupSwitchesTests {
     @Test(arguments: PlacesOn.all)
     func onlyPlacesThatAreOnGetBackupsAndCanBeOverdue(places: PlacesOn) async throws {
         let lab = try BackupLab()
-        let first = lab.clock.date
+        let first = lab.clock.now
         let backups = await lab.makeBackups(on: places)
         #expect(await !backups.isBackupDue())
-        lab.clock.advance(by: 4 * BackupLab.day)
+        lab.clock.advance(bySeconds: 4 * BackupLab.day)
 
         let isAnyOn = places.folder || places.iCloud
         var status = await backups.status()
@@ -49,8 +49,8 @@ struct BackupSwitchesTests {
         // What is off is remembered.
         status = await backups.status()
         #expect(status.folder == lab.location)
-        #expect(status.lastBackup == (places.folder ? lab.clock.date : first))
-        #expect(status.iCloud.lastCopy == (places.iCloud ? lab.clock.date : first))
+        #expect(status.lastBackup == (places.folder ? lab.clock.now : first))
+        #expect(status.iCloud.lastCopy == (places.iCloud ? lab.clock.now : first))
         #expect(!status.isOverdue && !status.iCloud.isOverdue)
 
         // Back Up Now does the same, also after chidori was opened again.
@@ -62,21 +62,21 @@ struct BackupSwitchesTests {
     @Test func aPlaceThatIsSwitchedOnAgainIsDueOnceItsLastBackupIsADayOld() async throws {
         let lab = try BackupLab()
         let backups = await lab.makeBackups(on: PlacesOn(folder: false, iCloud: false))
-        let first = lab.clock.date
-        lab.clock.advance(by: BackupLab.day / 2)
+        let first = lab.clock.now
+        lab.clock.advance(bySeconds: BackupLab.day / 2)
 
         await backups.setBacksUpToFolder(true)
         await backups.setCopiesToICloud(true)
         #expect(await !backups.isBackupDue())
         #expect(await backups.status().lastBackup == first)
         #expect(await backups.status().iCloud.lastCopy == first)
-        lab.clock.advance(by: BackupLab.day / 2)
+        lab.clock.advance(bySeconds: BackupLab.day / 2)
         #expect(await backups.isBackupDue())
         await backups.setBacksUpToFolder(false)
         #expect(await backups.isBackupDue(), "iCloud Drive")
         await backups.setCopiesToICloud(false)
         #expect(await !backups.isBackupDue())
-        lab.clock.advance(by: 30 * BackupLab.day)
+        lab.clock.advance(bySeconds: 30 * BackupLab.day)
         await backups.setBacksUpToFolder(true)
         #expect(await backups.isBackupDue())
         #expect(await !backups.status().isOverdue, "there was none to miss")
@@ -89,7 +89,7 @@ struct BackupSwitchesTests {
         let before = await lab.makeBackups(on: PlacesOn(folder: true, iCloud: true))
         lab.connection.setMount(nil, of: lab.share)
         lab.iCloud.setFailure(.noPermission)
-        lab.clock.advance(by: 4 * BackupLab.day)
+        lab.clock.advance(bySeconds: 4 * BackupLab.day)
         await lab.check(before)
         #expect(await before.status().isOverdue)
         #expect(await before.status().iCloud.isOverdue)
@@ -98,7 +98,7 @@ struct BackupSwitchesTests {
         await before.setCopiesToICloud(false)
         #expect(await !before.status().isOverdue)
         #expect(await !before.status().iCloud.isOverdue)
-        lab.clock.advance(by: offFor)
+        lab.clock.advance(bySeconds: offFor)
         let backups = lab.makeBackups()
         await backups.setBacksUpToFolder(true)
         await backups.setCopiesToICloud(true)
@@ -118,7 +118,7 @@ struct BackupSwitchesTests {
             if fails { throw CatalogBackupError.nasFull }
         }
         let backups = lab.makeBackups()
-        let time = lab.clock.date
+        let time = lab.clock.now
 
         let running = Task { await backups.backUp() }
         try await gate.waitForBlocked(1)
@@ -260,7 +260,7 @@ struct BackupSwitchesTests {
         await backups.setCopiesToICloud(true)
         try CatalogTrouble.cannotBeCopied.begin(in: lab)
         await lab.check(backups)
-        lab.clock.advance(by: 59 * 60)
+        lab.clock.advance(bySeconds: 59 * 60)
         #expect(await !backups.isBackupDue())
         #expect(await backups.status().failure == .catalogNotCopied)
 
@@ -271,7 +271,7 @@ struct BackupSwitchesTests {
         await lab.check(backups)
         #expect(await !backups.isBackupDue())
 
-        lab.clock.advance(by: 60 * 60)
+        lab.clock.advance(bySeconds: 60 * 60)
         try CatalogTrouble.cannotBeCopied.end(in: lab)
         await lab.check(backups)
         #expect(await backups.status().failure == nil)
@@ -286,7 +286,7 @@ struct BackupSwitchesTests {
         let backups = await lab.makeBackups(on: PlacesOn(folder: true, iCloud: true))
         try CatalogTrouble.cannotBeCopied.begin(in: lab)
         #expect(await !backups.backUp())
-        lab.clock.advance(by: 2 * 60 * 60)
+        lab.clock.advance(bySeconds: 2 * 60 * 60)
         #expect(await !backups.isBackupDue())
         #expect(await backups.status().failure == .catalogNotCopied)
     }
@@ -342,9 +342,9 @@ struct BackupSwitchesTests {
     func howLongEachPlaceTookIsRemembered(places: PlacesOn) async throws {
         let lab = try BackupLab()
         let clock = lab.clock
-        lab.copier.intercept { clock.advance(by: 5) }
-        lab.files.intercept { call, _ in if call == .rename { clock.advance(by: 200) } }
-        lab.iCloud.setBeforeAdding { clock.advance(by: 2) }
+        lab.copier.intercept { clock.advance(bySeconds: 5) }
+        lab.files.intercept { call, _ in if call == .rename { clock.advance(bySeconds: 200) } }
+        lab.iCloud.setBeforeAdding { clock.advance(bySeconds: 2) }
         let backups = lab.makeBackups()
         await backups.setBacksUpToFolder(places.folder)
         await backups.setCopiesToICloud(places.iCloud)
@@ -362,12 +362,12 @@ struct BackupSwitchesTests {
         let lab = try BackupLab()
         let clock = lab.clock
         lab.copier.intercept {
-            clock.advance(by: 5)
-            clock.jump(by: seconds)
+            clock.advance(bySeconds: 5)
+            clock.jump(bySeconds: seconds)
         }
         lab.iCloud.setBeforeAdding {
-            clock.advance(by: 2)
-            clock.jump(by: seconds)
+            clock.advance(bySeconds: 2)
+            clock.jump(bySeconds: seconds)
         }
         let backups = lab.makeBackups()
         await backups.setCopiesToICloud(true)

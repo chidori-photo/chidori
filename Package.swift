@@ -196,12 +196,18 @@ let package = Package(
             dependencies: ["ChidoriDomain", "ChidoriServices"],
             path: "Tests/CatalogDefaults"
         ),
+        // Fakes that the tests of several modules share, one for each port.
+        .target(
+            name: "TestSupport",
+            dependencies: ["ChidoriDomain", "ChidoriServices"],
+            path: "Tests/TestSupport"
+        ),
         .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(
             name: "ChidoriServicesTests",
             dependencies: [
                 "ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriFileSystem",
-                "ChidoriImaging", "CatalogDefaults",
+                "ChidoriImaging", "CatalogDefaults", "TestSupport",
             ]
         ),
         .testTarget(
@@ -210,22 +216,24 @@ let package = Package(
                 "ChidoriDomain",
                 "ChidoriServices",
                 "ChidoriPersistence",
+                "TestSupport",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             resources: [.copy("Catalog/RecordedCatalogs")]
         ),
         .testTarget(
             name: "ChidoriFileSystemTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem"]
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "TestSupport"]
         ),
         .testTarget(
             name: "ChidoriImagingTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging"]
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging", "TestSupport"]
         ),
         .testTarget(
             name: "ChidoriAppTests",
             dependencies: [
                 "ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriApp", "CatalogDefaults",
+                "TestSupport",
             ]
         ),
     ],

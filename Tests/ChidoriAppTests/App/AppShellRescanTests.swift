@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private func rescanEntry(_ name: String, size: Int64 = 100, modified: Int64 = 1_000) -> FileEntry {
@@ -142,7 +143,7 @@ private func makeIndexedFolderEnvironment(
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")],
     ])
@@ -185,7 +186,7 @@ private func makeIndexedFolderEnvironment(
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
     let hasher = CountingHasher(fingerprint: try rescanFingerprint())
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")],
@@ -222,8 +223,8 @@ private func makeIndexedFolderEnvironment(
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let decoder = HoldableDecoder()
-    defer { decoder.release() }
+    let reads = HeldReads()
+    defer { reads.release() }
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/A": [rescanEntry("a0.jpg")],
         "/Volumes/Test/Library/B": [rescanEntry("b0.jpg")],
@@ -231,7 +232,7 @@ private func makeIndexedFolderEnvironment(
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: decoder,
+        decoder: reads.decoder,
         hasher: CountingHasher(fingerprint: try rescanFingerprint())
     )
     try addLibraryRoot(to: environment)
@@ -251,7 +252,7 @@ private func makeIndexedFolderEnvironment(
         [rescanEntry("b0.jpg"), rescanEntry("bNew.jpg")],
         at: "/Volumes/Test/Library/B"
     )
-    decoder.hold()
+    reads.hold()
 
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
     await model.start()
@@ -262,7 +263,7 @@ private func makeIndexedFolderEnvironment(
     await model.selectFolder(folderB.id)
     #expect(model.selectedFolderID == folderB.id)
     #expect(model.isRescanning)
-    decoder.release()
+    reads.release()
     await selectingA.value
     await waitUntil {
         model.folderContents?.items.map(\.displayName) == ["b0.jpg", "bNew.jpg"]

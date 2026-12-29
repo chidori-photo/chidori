@@ -6,6 +6,7 @@ import AppKit
 import SwiftUI
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriApp
 
@@ -177,7 +178,7 @@ private func revealGivesUpWhenTheNASDoesNotAnswer(stalled: StalledPart) async th
     defer { nas.end() }
     let timeLimit = ActionTimeLimit()
     let model = try stalled == .volume
-        ? makeRevealModel(performer, volumes: nas, timeLimit: timeLimit)
+        ? makeRevealModel(performer, volumes: nas.mountResolver, timeLimit: timeLimit)
         : makeRevealModel(performer, files: nas, timeLimit: timeLimit)
     let videos = try model.folderID("Library/Videos")
 

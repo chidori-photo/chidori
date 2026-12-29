@@ -4,6 +4,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let mountPrefix = "/Volumes/Test/"
@@ -92,7 +93,7 @@ private struct RescanLibrary {
     let fileSystem: FakeFileSystem
     let model: AppModel
     let pauses = Pauses()
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
 
     /// The indexed photos have changed since they were indexed. So a check reads each of them for
     /// its fingerprint, where a test can hold it up.

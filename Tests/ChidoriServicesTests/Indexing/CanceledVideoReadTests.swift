@@ -3,12 +3,13 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
 /// Stands for ffprobe on a slow NAS: the first read goes on until it is canceled.
 /// Later ones succeed at once.
-private final class SlowVideoDecoder: ImageDecoder, @unchecked Sendable {
+private final class SlowVideo: @unchecked Sendable {
     static let clip = Result {
         try VideoMetadata(
             captureDate: 222, width: 640, height: 480, durationMilliseconds: 3_000, codec: "h264"
@@ -23,11 +24,9 @@ private final class SlowVideoDecoder: ImageDecoder, @unchecked Sendable {
     /// Reads that ended because of their cancellation.
     var canceledCount: Int { lock.withLock { canceled } }
 
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        throw ImageDecodingError.unreadable
-    }
+    var decoder: FakeDecoder { FakeDecoder(video: { try self.read(until: $1) }) }
 
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
+    private func read(until cancellation: ReadCancellation) throws -> VideoMetadata {
         let isFirst = lock.withLock {
             started += 1
             return started == 1
@@ -48,7 +47,7 @@ private final class SlowVideoDecoder: ImageDecoder, @unchecked Sendable {
 struct CanceledVideoReadTests {
     private let catalog: TestCatalog
     private let fileSystem = TestFileSystem()
-    private let decoder = SlowVideoDecoder()
+    private let video = SlowVideo()
     private let timeLimit = ManualTimeLimit()
     private let indexer: CatalogIndexer
 
@@ -57,7 +56,7 @@ struct CanceledVideoReadTests {
         indexer = makeIndexer(
             catalog: catalog,
             fileSystem: fileSystem,
-            decoder: decoder,
+            decoder: video.decoder,
             reader: NASReader(
                 maxReads: 16,
                 maxThreads: 64,
@@ -71,10 +70,10 @@ struct CanceledVideoReadTests {
         let job = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
-        try await waitUntil { [decoder] in decoder.startedCount == 1 }
+        try await waitUntil { [video] in video.startedCount == 1 }
         run.cancel()
         await #expect(throws: CancellationError.self) { try await run.value }
-        try await waitUntil { [decoder] in decoder.canceledCount == 1 }
+        try await waitUntil { [video] in video.canceledCount == 1 }
         #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
         #expect(try items().isEmpty)
 
@@ -89,10 +88,10 @@ struct CanceledVideoReadTests {
         fileSystem.set(absolute("Library"), [file("clip.mkv")])
 
         let check = Task { try await indexer.rescanFolder(catalog.root.id, policy: .scheduled) }
-        try await waitUntil { [decoder] in decoder.startedCount == 1 }
+        try await waitUntil { [video] in video.startedCount == 1 }
         check.cancel()
         await #expect(throws: CancellationError.self) { try await check.value }
-        try await waitUntil { [decoder] in decoder.canceledCount == 1 }
+        try await waitUntil { [video] in video.canceledCount == 1 }
         #expect(try items().isEmpty)
 
         _ = try await indexer.rescanFolder(catalog.root.id, policy: .scheduled)
@@ -105,10 +104,10 @@ struct CanceledVideoReadTests {
         _ = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
-        try await waitUntil { [decoder] in decoder.startedCount == 1 }
+        try await waitUntil { [video] in video.startedCount == 1 }
         timeLimit.pass()
         _ = try await run.value
-        try await waitUntil { [decoder] in decoder.canceledCount == 1 }
+        try await waitUntil { [video] in video.canceledCount == 1 }
         #expect(try items().map(\.kind) == [.unsupported])
     }
 
@@ -119,6 +118,6 @@ struct CanceledVideoReadTests {
     private func expectClip() throws {
         let items = try items()
         #expect(items.map(\.kind) == [.video])
-        #expect(items.map(\.metadata) == [.video(try SlowVideoDecoder.clip.get())])
+        #expect(items.map(\.metadata) == [.video(try SlowVideo.clip.get())])
     }
 }

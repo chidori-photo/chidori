@@ -4,40 +4,12 @@ import Testing
 import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 let testMountPath = "/Volumes/TestShare"
 
 let testRootPath = "Library"
-
-struct TestMountResolver: VolumeMountResolver {
-    let paths: [String: String]
-
-    func mountPath(for volume: Volume) -> String? {
-        paths[volume.identity.canonicalKey]
-    }
-}
-
-final class SwitchableMountResolver: VolumeMountResolver, @unchecked Sendable {
-    private let lock = NSLock()
-    private var currentPath: String?
-
-    init(path: String?) {
-        currentPath = path
-    }
-
-    func setPath(_ path: String?) {
-        lock.lock()
-        currentPath = path
-        lock.unlock()
-    }
-
-    func mountPath(for volume: Volume) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return currentPath
-    }
-}
 
 /// A volume that is mounted while `mountResolver` finds it. Tests can also
 /// mount it again, or choose how reads of known files end.
@@ -97,33 +69,6 @@ final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
             paths.append(path)
             return results[path] ?? defaultResult
         }
-    }
-}
-
-final class DisconnectingDecoder: ImageDecoder, @unchecked Sendable {
-    private let resolver: SwitchableMountResolver
-
-    init(resolver: SwitchableMountResolver) {
-        self.resolver = resolver
-    }
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        resolver.setPath(nil)
-        throw ImageDecodingError.unreadable
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        resolver.setPath(nil)
-        throw ImageDecodingError.unreadable
-    }
-}
-
-struct FixedClock: CatalogClock {
-    let value: Int64
-
-    func awakeTime() -> Duration { .zero }
-    func nowMilliseconds() -> Int64 {
-        value
     }
 }
 
@@ -232,95 +177,6 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return listed
-    }
-}
-
-final class TestDecoder: ImageDecoder, @unchecked Sendable {
-    private let lock = NSLock()
-    private var photoError: ImageDecodingError?
-    private var videoError: ImageDecodingError?
-    private var photoCancellationPath: String?
-    private var photoPaths: [String] = []
-    private var videoPaths: [String] = []
-
-    func setPhotoError(_ error: ImageDecodingError?) {
-        lock.lock()
-        photoError = error
-        lock.unlock()
-    }
-
-    func setVideoError(_ error: ImageDecodingError?) {
-        lock.lock()
-        videoError = error
-        lock.unlock()
-    }
-
-    func setPhotoCancellationPath(_ path: String?) {
-        lock.lock()
-        photoCancellationPath = path
-        lock.unlock()
-    }
-
-    private func beginPhoto(_ path: String) -> (ImageDecodingError?, String?) {
-        lock.lock()
-        defer { lock.unlock() }
-        photoPaths.append(path)
-        return (photoError, photoCancellationPath)
-    }
-
-    private func beginVideo(_ path: String) -> ImageDecodingError? {
-        lock.lock()
-        defer { lock.unlock() }
-        videoPaths.append(path)
-        return videoError
-    }
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        let (error, cancellationPath) = beginPhoto(path)
-        if let cancellationPath, path.hasSuffix(cancellationPath) {
-            throw CancellationError()
-        }
-        if let error {
-            throw error
-        }
-        if path.hasSuffix("broken.jpg") {
-            throw ImageDecodingError.invalidMetadata
-        }
-        return try PhotoMetadata(
-            captureDate: 100,
-            width: 100,
-            height: 50,
-            orientation: .up
-        )
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        let error = beginVideo(path)
-        if let error {
-            throw error
-        }
-        if path.hasSuffix("broken.mkv") {
-            throw ImageDecodingError.unreadable
-        }
-        return try VideoMetadata(
-            captureDate: 222,
-            width: 640,
-            height: 480,
-            durationMilliseconds: 3_000,
-            codec: "h264"
-        )
-    }
-
-    var photoCallPaths: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return photoPaths
-    }
-
-    var videoCallPaths: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return videoPaths
     }
 }
 
@@ -901,14 +757,14 @@ func makeIndexer(
     batchSize: Int = 200,
     maxReads: Int = 1,
     contentHasher: any ContentHasher = NoopContentHasher(),
-    clock: any CatalogClock = FixedClock(value: 5_000),
+    clock: any CatalogClock = FakeClock(),
     reader: NASReader? = nil,
     slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
     store: (any CatalogStore)? = nil,
     forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
 ) -> CatalogIndexer {
-    let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
-        paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
+    let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? FakeMountResolver(
+        path: mountPath ?? testMountPath, of: catalog.identity
     )
     return CatalogIndexer(
         store: store ?? catalog.database,
@@ -949,69 +805,3 @@ func file(_ name: String, size: Int64 = 100, modified: Int64 = 1_000) -> FileEnt
 func directory(_ name: String) -> FileEntry {
     FileEntry(name: name, kind: .directory)
 }
-
-final class ConcurrencyProbeDecoder: ImageDecoder, @unchecked Sendable {
-    private let lock = NSLock()
-    private let delayForIndex: @Sendable (Int) -> TimeInterval
-    private var active = 0
-    private var peak = 0
-
-    init(delayForIndex: @escaping @Sendable (Int) -> TimeInterval) {
-        self.delayForIndex = delayForIndex
-    }
-
-    private func enter() -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        active += 1
-        peak = max(peak, active)
-        return active
-    }
-
-    private func leave() {
-        lock.lock()
-        active -= 1
-        lock.unlock()
-    }
-
-    private func index(of path: String) -> Int {
-        Int((path as NSString).deletingPathExtension.suffix(2)) ?? 0
-    }
-
-    var maxActive: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return peak
-    }
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        _ = enter()
-        defer { leave() }
-        let index = index(of: path)
-        Thread.sleep(forTimeInterval: delayForIndex(index))
-        return try PhotoMetadata(
-            captureDate: Int64(index),
-            width: 100 + index,
-            height: 50,
-            orientation: .up
-        )
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
-struct FailingPathDecoder: ImageDecoder {
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        if path.hasSuffix("zfail.jpg") {
-            throw ImageDecodingError.toolUnavailable
-        }
-        return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-

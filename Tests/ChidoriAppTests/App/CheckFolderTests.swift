@@ -4,6 +4,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let libraryPath = "/Volumes/Test/Library"
@@ -13,7 +14,7 @@ private let libraryPath = "/Volumes/Test/Library"
 private struct Library {
     let directory: URL
     let fileSystem: FakeFileSystem
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
     let environment: AppEnvironment
     let model: AppModel
 

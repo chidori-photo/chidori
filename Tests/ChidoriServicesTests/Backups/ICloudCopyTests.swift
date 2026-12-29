@@ -58,9 +58,9 @@ struct ICloudCopyTests {
         #expect(lab.files.count(of: .makeTemporaryFolder) == 1)
         #expect(try FileManager.default.contentsOfDirectory(atPath: lab.temporaryDirectory.path).isEmpty)
         #expect(await backups.newestStatus() == CatalogBackupStatus(
-            folder: lab.location, lastBackup: lab.clock.date, lastBackupDuration: 0,
+            folder: lab.location, lastBackup: lab.clock.now, lastBackupDuration: 0,
             iCloud: ICloudCopyStatus(
-                isOn: true, lastCopy: lab.clock.date, lastCopyDuration: 0, upload: .done, lastUploaded: lab.clock.date
+                isOn: true, lastCopy: lab.clock.now, lastCopyDuration: 0, upload: .done, lastUploaded: lab.clock.now
             )
         ))
     }
@@ -91,7 +91,7 @@ struct ICloudCopyTests {
         #expect(lab.iCloudNames().count == 1)
 
         for _ in 0..<12 {
-            lab.clock.advance(by: 5 * 60)
+            lab.clock.advance(bySeconds: 5 * 60)
             await lab.check(backups)
         }
         lab.connection.setMount(lab.mount, of: lab.share)
@@ -116,9 +116,9 @@ struct ICloudCopyTests {
         // Looking for iCloud Drive costs nothing. After anything else, chidori
         // waits an hour.
         lab.iCloud.setFailure(nil)
-        lab.clock.advance(by: 5 * 60)
+        lab.clock.advance(bySeconds: 5 * 60)
         #expect(await backups.isBackupDue() == (problem == .unavailable))
-        lab.clock.advance(by: 60 * 60)
+        lab.clock.advance(bySeconds: 60 * 60)
         await lab.check(backups)
         #expect(await backups.newestStatus().iCloud.failure == nil)
         #expect(lab.iCloudNames().count == 1)
@@ -153,14 +153,14 @@ struct ICloudCopyTests {
 
         // Days pass while chidori stays open.
         for _ in 0..<(7 * 24) {
-            lab.clock.advance(by: 60 * 60)
+            lab.clock.advance(bySeconds: 60 * 60)
             await lab.check(backups)
         }
 
         let copies = lab.iCloudNames().compactMap(CatalogBackupName.init(fileName:))
         #expect(copies.count == 5)
-        #expect(copies.map(\.time).max() == lab.clock.date)
-        #expect(copies.map(\.time).min() == lab.clock.date - 4 * BackupLab.day)
+        #expect(copies.map(\.time).max() == lab.clock.now)
+        #expect(copies.map(\.time).min() == lab.clock.now - 4 * BackupLab.day)
         #expect(lab.iCloudNames().contains("notes.txt"))
     }
 
@@ -170,21 +170,21 @@ struct ICloudCopyTests {
         let backups = lab.makeBackups()
         await backups.setCopiesToICloud(true)
         await backups.backUp()
-        let uploaded = lab.clock.date
+        let uploaded = lab.clock.now
         #expect(await backups.newestStatus().iCloud.lastUploaded == uploaded)
 
         lab.iCloud.setUpload(.waiting)
         for _ in 0..<(4 * 24 - 1) {
-            lab.clock.advance(by: 60 * 60)
+            lab.clock.advance(bySeconds: 60 * 60)
             await lab.check(backups)
         }
         #expect(await !backups.newestStatus().iCloud.isOverdue)
-        lab.clock.advance(by: 60 * 60)
+        lab.clock.advance(bySeconds: 60 * 60)
         await lab.check(backups)
 
         let status = await backups.newestStatus().iCloud
         #expect(status == ICloudCopyStatus(
-            isOn: true, lastCopy: lab.clock.date, lastCopyDuration: 0, upload: .waiting, lastUploaded: uploaded, isOverdue: true
+            isOn: true, lastCopy: lab.clock.now, lastCopyDuration: 0, upload: .waiting, lastUploaded: uploaded, isOverdue: true
         ))
         // chidori was opened again, and iCloud Drive is off now.
         lab.iCloud.setFailure(.unavailable)
@@ -203,7 +203,7 @@ struct ICloudCopyTests {
 
         #expect(await backups.newestStatus().iCloud.upload == .iCloudFull)
         #expect(await !backups.newestStatus().iCloud.isOverdue)
-        lab.clock.advance(by: BackupLab.day)
+        lab.clock.advance(bySeconds: BackupLab.day)
         #expect(await backups.newestStatus().iCloud.isOverdue)
     }
 
@@ -217,7 +217,7 @@ struct ICloudCopyTests {
 
         lab.iCloud.setUpload(.failed)
         for _ in 0..<9 {
-            lab.clock.advance(by: BackupLab.day)
+            lab.clock.advance(bySeconds: BackupLab.day)
             await lab.check(backups)
         }
         #expect(lab.iCloudNames().contains(uploaded))
@@ -225,7 +225,7 @@ struct ICloudCopyTests {
 
         lab.iCloud.setUpload(.done)
         await backups.refreshICloudUploads()
-        lab.clock.advance(by: BackupLab.day)
+        lab.clock.advance(bySeconds: BackupLab.day)
         await lab.check(backups)
         #expect(!lab.iCloudNames().contains(uploaded))
         #expect(lab.iCloudNames().count == 5)
@@ -238,13 +238,13 @@ struct ICloudCopyTests {
         await backups.setCopiesToICloud(true)
         await lab.check(backups)
         let uploaded = try #require(lab.iCloudNames().first)
-        lab.clock.advance(by: 365 * BackupLab.day)
+        lab.clock.advance(bySeconds: 365 * BackupLab.day)
         await lab.check(backups)
-        lab.clock.jump(by: -365 * BackupLab.day)
+        lab.clock.jump(bySeconds: -365 * BackupLab.day)
 
         lab.iCloud.setUpload(.waiting)
         for _ in 0..<6 {
-            lab.clock.advance(by: BackupLab.day)
+            lab.clock.advance(bySeconds: BackupLab.day)
             await backups.backUp()
         }
 
@@ -257,7 +257,7 @@ struct ICloudCopyTests {
         let backups = lab.makeBackups()
         await backups.setCopiesToICloud(true)
         await lab.check(backups)
-        lab.clock.advance(by: 7 * BackupLab.day)
+        lab.clock.advance(bySeconds: 7 * BackupLab.day)
         lab.iCloud.setUpload(.waiting)
         let reopened = lab.makeBackups()
 
@@ -278,7 +278,7 @@ struct ICloudCopyTests {
         try await gate.waitForBlocked(1)
 
         #expect(try lab.backupNames().count == 1)
-        #expect(await backups.status().lastBackup == lab.clock.date)
+        #expect(await backups.status().lastBackup == lab.clock.now)
         gate.open()
         #expect(await running.value)
     }
@@ -306,23 +306,23 @@ struct ICloudCopyTests {
     @Test func afterTurningItOnAgainANewCopyHasOneDayForItsUpload() async throws {
         let lab = try BackupLab(choosesFolder: false)
         let backups = lab.makeBackups()
-        let earlier = lab.clock.date
+        let earlier = lab.clock.now
         await backups.setCopiesToICloud(true)
         await lab.check(backups)
         await backups.setCopiesToICloud(false)
-        lab.clock.advance(by: 90 * BackupLab.day)
+        lab.clock.advance(bySeconds: 90 * BackupLab.day)
         lab.iCloud.setUpload(.waiting)
 
         await backups.setCopiesToICloud(true)
         await lab.check(backups)
 
         #expect(await backups.status().iCloud == ICloudCopyStatus(
-            isOn: true, lastCopy: lab.clock.date, lastCopyDuration: 0, upload: .waiting, lastUploaded: earlier
+            isOn: true, lastCopy: lab.clock.now, lastCopyDuration: 0, upload: .waiting, lastUploaded: earlier
         ))
-        lab.clock.advance(by: BackupLab.day - 1)
+        lab.clock.advance(bySeconds: BackupLab.day - 1)
         await lab.check(backups)
         #expect(await !backups.status().iCloud.isOverdue)
-        lab.clock.advance(by: 1)
+        lab.clock.advance(bySeconds: 1)
         await lab.check(backups)
         #expect(await backups.status().iCloud.isOverdue)
     }
@@ -330,10 +330,10 @@ struct ICloudCopyTests {
     @Test func aClockSetBackDoesNotHideThatUploadsAreMissing() async throws {
         let lab = try BackupLab(choosesFolder: false)
         let backups = lab.makeBackups()
-        lab.clock.advance(by: 400 * BackupLab.day)
+        lab.clock.advance(bySeconds: 400 * BackupLab.day)
         await backups.setCopiesToICloud(true)
         await lab.check(backups)
-        lab.clock.jump(by: -400 * BackupLab.day)
+        lab.clock.jump(bySeconds: -400 * BackupLab.day)
         lab.iCloud.setUpload(.waiting)
         await backups.setCopiesToICloud(false)
         await backups.setCopiesToICloud(true)
@@ -349,7 +349,7 @@ struct ICloudCopyTests {
         let backups = lab.makeBackups()
         await backups.setCopiesToICloud(true)
         await lab.check(backups)
-        lab.clock.advance(by: BackupLab.day)
+        lab.clock.advance(bySeconds: BackupLab.day)
         await lab.check(backups)
         let newest = try #require(lab.iCloudNames().max())
 
@@ -390,10 +390,10 @@ struct ICloudCopyTests {
         let backups = lab.makeBackups()
         await backups.setCopiesToICloud(true)
         await backups.backUp()
-        let time = lab.clock.date
+        let time = lab.clock.now
 
         await backups.setCopiesToICloud(false)
-        lab.clock.advance(by: 9 * BackupLab.day)
+        lab.clock.advance(bySeconds: 9 * BackupLab.day)
 
         #expect(await !backups.isBackupDue())
         #expect(await !backups.backUp())
@@ -419,7 +419,7 @@ struct ICloudCopyTests {
         gate.open()
 
         #expect(await !running.value)
-        #expect(await backups.status().iCloud == ICloudCopyStatus(lastCopy: lab.clock.date, lastCopyDuration: 0),
+        #expect(await backups.status().iCloud == ICloudCopyStatus(lastCopy: lab.clock.now, lastCopyDuration: 0),
                 "it is there all the same")
         #expect(lab.iCloudNames().count == 1)
     }

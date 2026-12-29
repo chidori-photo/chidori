@@ -7,6 +7,7 @@ import Testing
 import UniformTypeIdentifiers
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriImaging
 
 private enum FixtureError: Error {
@@ -224,14 +225,14 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
 @Test func ffprobeNonzeroExitMapsToUnreadable() {
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/bin/sh", videoTimeoutSeconds: 2)
     expectDecodingError(.unreadable) {
-        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv", cancellation: ReadCancellation())
+        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv")
     }
 }
 
 @Test func missingFFprobeReportsToolUnavailable() {
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/nonexistent/ffprobe", videoTimeoutSeconds: 1)
     expectDecodingError(.toolUnavailable) {
-        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv", cancellation: ReadCancellation())
+        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv")
     }
 }
 
@@ -247,12 +248,12 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
 
     expectDecodingError(.toolUnavailable) {
         try ChidoriImageDecoder(videoExecutablePath: probe.path)
-            .videoMetadata(atPath: "video.mov", cancellation: ReadCancellation())
+            .videoMetadata(atPath: "video.mov")
     }
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: probe.path)
     expectDecodingError(.timedOut) {
         try ChidoriImageDecoder(videoExecutablePath: probe.path, videoTimeoutSeconds: 0.5)
-            .videoMetadata(atPath: "video.mov", cancellation: ReadCancellation())
+            .videoMetadata(atPath: "video.mov")
     }
 }
 
@@ -334,7 +335,7 @@ func ffprobeReadsGeneratedVideoMetadata() throws {
     #expect(status == 0)
 
     let decoder = ChidoriImageDecoder(videoExecutablePath: VideoTools.ffprobe, videoTimeoutSeconds: 5)
-    let metadata = try decoder.videoMetadata(atPath: url.path, cancellation: ReadCancellation())
+    let metadata = try decoder.videoMetadata(atPath: url.path)
     #expect(metadata.width == 64)
     #expect(metadata.height == 48)
     #expect(metadata.codec == "mpeg4")
@@ -369,7 +370,7 @@ func turnedVideoHasItsSizeUpright(container: String, turn: (degrees: Int, width:
     ]) == 0)
 
     let decoder = ChidoriImageDecoder(videoExecutablePath: VideoTools.ffprobe, videoTimeoutSeconds: 5)
-    let metadata = try decoder.videoMetadata(atPath: turned, cancellation: ReadCancellation())
+    let metadata = try decoder.videoMetadata(atPath: turned)
     #expect(metadata.width == turn.width)
     #expect(metadata.height == turn.height)
 }
@@ -449,6 +450,6 @@ func photoAndVideoFilesOfTheSameMomentGetTheSameCaptureDate(container: String) a
     }
     let expected = try #require(try decoder(in: "Asia/Tokyo").photoMetadata(atPath: photo.path).captureDate)
     // The Mac's time zone must not matter when the video has its own local time.
-    #expect(try decoder(in: "America/New_York").videoMetadata(atPath: local, cancellation: ReadCancellation()).captureDate == expected)
-    #expect(try decoder(in: "Asia/Tokyo").videoMetadata(atPath: utc, cancellation: ReadCancellation()).captureDate == expected)
+    #expect(try decoder(in: "America/New_York").videoMetadata(atPath: local).captureDate == expected)
+    #expect(try decoder(in: "Asia/Tokyo").videoMetadata(atPath: utc).captureDate == expected)
 }

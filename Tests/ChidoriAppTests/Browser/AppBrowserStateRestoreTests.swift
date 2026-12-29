@@ -3,19 +3,10 @@ import Testing
 import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 // Steps for the scenarios in features/browsing/browser-state.feature.
-
-private struct BrowserStateDecoder: ImageDecoder {
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        try VideoMetadata(captureDate: 100, width: 10, height: 20, durationMilliseconds: 1_000, codec: "h264")
-    }
-}
 
 private struct BrowserStateLibrary {
     let environment: AppEnvironment
@@ -45,7 +36,7 @@ private func makeBrowserStateLibrary() async throws -> BrowserStateLibrary {
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: BrowserStateDecoder()
+        decoder: FakeDecoder()
     )
     try addLibraryRoot(to: environment)
     _ = try environment.chooseIndexScope.execute(.everything)
@@ -446,7 +437,7 @@ private final class StateSaveRecorder: @unchecked Sendable {
     let unmountedEnvironment = try makeTestEnvironment(
         databaseURL: library.directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: FakeFileSystem([:]),
-        decoder: BrowserStateDecoder(),
+        decoder: FakeDecoder(),
         mountResolver: FakeMountResolver(path: nil)
     )
     let model = makeBrowserStateModel(environment: unmountedEnvironment, store: store)

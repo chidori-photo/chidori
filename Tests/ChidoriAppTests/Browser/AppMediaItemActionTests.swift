@@ -3,18 +3,9 @@ import Foundation
 import Synchronization
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriApp
-
-private struct PhotoVideoTestDecoder: ImageDecoder {
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        try VideoMetadata(captureDate: 100, width: 10, height: 20, durationMilliseconds: 1_000, codec: "h264")
-    }
-}
 
 private final class RecordingActionFileProbe: MediaItemFileProbing, @unchecked Sendable {
     private let lock = NSLock()
@@ -102,7 +93,7 @@ private func makeActionLibrary(
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: PhotoVideoTestDecoder(),
+        decoder: FakeDecoder(),
         mountResolver: mountResolver,
         mediaItemFileProbe: fileProbe,
         mediaItemActionPerformer: performer
@@ -385,7 +376,7 @@ func commandsWorkAgainAfterAVolumeLookupThatNeverEnds(action: MediaItemBrowserAc
     let timeLimit = ActionTimeLimit()
     let model = await makeModel(in: library, resolver: ResolveMediaItemAction(
         store: library.environment.catalogStore,
-        mountResolver: volumes,
+        mountResolver: volumes.mountResolver,
         fileProbe: AlwaysPresentMediaFileProbe(),
         reader: NASReader(timeLimit: .never),
         lookup: MountPathLookup(after: { timeLimit.schedule($1) })
@@ -464,7 +455,7 @@ func lateAnswerDoesNothingForAPhotoTheUserHasLeft(action: MediaItemBrowserAction
     defer { try? FileManager.default.removeItem(at: library.directory) }
     let volumes = StallingLookup()
     defer { volumes.end() }
-    let model = await makeModelWithoutTimeLimit(in: library, volumes: volumes)
+    let model = await makeModelWithoutTimeLimit(in: library, volumes: volumes.mountResolver)
 
     let command = Task { await model.performMediaItemAction(action) }
     await waitUntil { volumes.hasStarted }

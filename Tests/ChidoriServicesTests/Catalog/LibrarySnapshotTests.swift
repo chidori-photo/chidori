@@ -1,21 +1,14 @@
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
-
-private struct SnapshotMountResolver: VolumeMountResolver {
-    let path: String?
-
-    func mountPath(for volume: Volume) -> String? {
-        path
-    }
-}
 
 @Test func librarySnapshotWithoutRootHasNoCoverageOrVolumeStatus() async throws {
     let catalog = try CatalogDatabase(path: ":memory:")
     let snapshot = try await GetLibrarySnapshot(
         store: catalog,
-        mountResolver: SnapshotMountResolver(path: "/Volumes/Test")
+        mountResolver: FakeMountResolver(path: "/Volumes/Test")
     ).execute()
     #expect(snapshot == LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil))
 }
@@ -29,7 +22,7 @@ private struct SnapshotMountResolver: VolumeMountResolver {
 
     let mounted = try await GetLibrarySnapshot(
         store: catalog,
-        mountResolver: SnapshotMountResolver(path: "/Volumes/Test")
+        mountResolver: FakeMountResolver(path: "/Volumes/Test")
     ).execute()
     #expect(mounted.rootFolder == root)
     #expect(mounted.coverage?.rootID == root.id)
@@ -42,7 +35,7 @@ private struct SnapshotMountResolver: VolumeMountResolver {
 
     let unmounted = try await GetLibrarySnapshot(
         store: catalog,
-        mountResolver: SnapshotMountResolver(path: nil)
+        mountResolver: FakeMountResolver(path: nil)
     ).execute()
     #expect(unmounted.rootFolder == root)
     #expect(unmounted.volumeStatus?.availability == .unavailable)

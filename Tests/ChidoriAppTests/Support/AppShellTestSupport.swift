@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 final class FakeFileSystem: FileSystem, @unchecked Sendable {
@@ -111,12 +112,23 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
     }
 }
 
-/// Reads photos at once, except between `hold()` and `release()`: then every read
+/// Lets photos be read at once, except between `hold()` and `release()`: then every read
 /// waits for the release. Those of a job that the test canceled wait too, so
 /// release them at the end of the test.
-final class HoldableDecoder: ImageDecoder, @unchecked Sendable {
+final class HeldReads: @unchecked Sendable {
     private let lock = NSLock()
+    private let holds: @Sendable (String) -> Bool
     private var gate: AppTestGate?
+    private var waiting = false
+
+    /// `holds` chooses by path which reads wait.
+    init(holds: @escaping @Sendable (String) -> Bool = { _ in true }) {
+        self.holds = holds
+    }
+
+    var decoder: FakeDecoder { FakeDecoder(before: { self.read($0) }) }
+    /// Whether a read waits for the release.
+    var isWaiting: Bool { lock.withLock { waiting } }
 
     func hold() {
         lock.withLock { gate = AppTestGate() }
@@ -126,34 +138,19 @@ final class HoldableDecoder: ImageDecoder, @unchecked Sendable {
         lock.withLock {
             gate?.open()
             gate = nil
+            waiting = false
         }
     }
 
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        lock.withLock { gate }?.blockUntilOpen()
-        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
-struct FakeDecoder: ImageDecoder {
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
-struct FakeMountResolver: VolumeMountResolver {
-    let path: String?
-
-    func mountPath(for volume: Volume) -> String? {
-        path
+    private func read(_ path: String) {
+        guard holds(path) else {
+            return
+        }
+        let gate = lock.withLock {
+            waiting = self.gate != nil
+            return self.gate
+        }
+        gate?.blockUntilOpen()
     }
 }
 
@@ -293,15 +290,6 @@ final class CountingHasher: ContentHasher, @unchecked Sendable {
     }
 }
 
-struct FakeClock: CatalogClock {
-    let value: Int64
-
-    func awakeTime() -> Duration { .zero }
-    func nowMilliseconds() -> Int64 {
-        value
-    }
-}
-
 final class OpenCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -383,7 +371,7 @@ final class FakeFolderPicker: FolderPicker {
 func makeTestEnvironment(
     databaseURL: URL,
     fileSystem: FakeFileSystem = FakeFileSystem([:]),
-    decoder: any ImageDecoder = FakeDecoder(),
+    decoder: any ImageDecoder = FakeDecoder(videoError: .unreadable),
     mountResolver: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
     // Nil for one that is connected while `mountResolver` finds the volume.
     connection: (any VolumeConnection)? = nil,
@@ -393,7 +381,7 @@ func makeTestEnvironment(
     hasher: (any ContentHasher)? = nil,
     // Without it, indexing never makes way, so that nothing a test holds slows it down.
     userWaits: UserWaits? = nil,
-    clock: any CatalogClock = FakeClock(value: 1_234),
+    clock: any CatalogClock = FakeClock(1_234),
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
     thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
     thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
@@ -510,32 +498,6 @@ private func sourceCode(ofCallAt line: Int, in filePath: String) -> String {
 
 struct UnexpectedFailure: Error {}
 
-final class MutableMountResolver: VolumeMountResolver, @unchecked Sendable {
-    private let lock = NSLock()
-    private var path: String?
-    private var beforeLookup: (@Sendable () -> Void)?
-
-    init(_ path: String?) {
-        self.path = path
-    }
-
-    /// Runs `action` at the start of every lookup, for example to block it.
-    func setBeforeLookup(_ action: (@Sendable () -> Void)?) {
-        lock.withLock { beforeLookup = action }
-    }
-
-    func setPath(_ path: String?) {
-        lock.lock()
-        self.path = path
-        lock.unlock()
-    }
-
-    func mountPath(for volume: Volume) -> String? {
-        lock.withLock { beforeLookup }?()
-        return lock.withLock { path }
-    }
-}
-
 final class FakeThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
     private let lock = NSLock()
     private let data: Data
@@ -589,29 +551,23 @@ final class FakeThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
     }
 }
 
-/// Reads files whose path contains `marker` only after the test opens the gate.
-struct SlowPathDecoder: ImageDecoder {
-    let marker: String
-    let gate = AppTestGate()
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        if path.contains(marker) {
-            gate.blockUntilOpen()
-        }
-        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
-struct BatchedSlowDecoder: ImageDecoder {
+/// Reads of a folder in three steps, however slow this Mac is.
+struct BatchedReads {
     private let secondBatch = AppTestGate()
     private let slowFile = AppTestGate()
 
+    var decoder: FakeDecoder {
+        FakeDecoder(before: { [secondBatch, slowFile] path in
+            if path.hasSuffix("slow.jpg") {
+                slowFile.blockUntilOpen()
+            } else if path.contains("/b") {
+                secondBatch.blockUntilOpen()
+            }
+        })
+    }
+
     /// Lets the files whose names start with "b" be read. Until then the folder
-    /// stays half indexed, however slow this Mac is.
+    /// stays half indexed.
     func releaseSecondBatch() {
         secondBatch.open()
     }
@@ -621,18 +577,4 @@ struct BatchedSlowDecoder: ImageDecoder {
         secondBatch.open()
         slowFile.open()
     }
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        if path.hasSuffix("slow.jpg") {
-            slowFile.blockUntilOpen()
-        } else if path.contains("/b") {
-            secondBatch.blockUntilOpen()
-        }
-        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
 }
-

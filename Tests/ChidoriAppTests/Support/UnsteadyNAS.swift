@@ -1,11 +1,12 @@
 import Foundation
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// A NAS that can go away or stop answering, as the volume, the connection check and the
 /// thumbnails see it.
-final class UnsteadyNAS: VolumeMountResolver, VolumeConnection, ThumbnailGenerator, @unchecked Sendable {
+final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendable {
     private let lock = NSLock()
     private var isMounted = true
     private var answers = true
@@ -13,7 +14,15 @@ final class UnsteadyNAS: VolumeMountResolver, VolumeConnection, ThumbnailGenerat
     private var readNames: [String] = []
     private var checks = 0
 
-    func setMounted(_ value: Bool) { lock.withLock { isMounted = value } }
+    /// Finds the volume while it is mounted.
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
+
+    func setMounted(_ value: Bool) {
+        lock.withLock {
+            isMounted = value
+            mountResolver.setPath(value ? "/Volumes/Test" : nil)
+        }
+    }
 
     /// Without an answer, every read fails although the volume is mounted.
     func setAnswers(_ value: Bool) { lock.withLock { answers = value } }
@@ -26,8 +35,6 @@ final class UnsteadyNAS: VolumeMountResolver, VolumeConnection, ThumbnailGenerat
     var askedNames: [String] { lock.withLock { readNames } }
     /// How many connection checks have begun.
     var checkCount: Int { lock.withLock { checks } }
-
-    func mountPath(for volume: Volume) -> String? { lock.withLock { isMounted ? "/Volumes/Test" : nil } }
 
     func currentMount(of volume: Volume) -> VolumeMount? {
         lock.withLock {

@@ -2,16 +2,9 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
-
-private struct ActionMountResolver: VolumeMountResolver {
-    let path: String?
-
-    func mountPath(for volume: Volume) -> String? {
-        path
-    }
-}
 
 private final class ActionFileProbe: MediaItemFileProbing, @unchecked Sendable {
     private let lock = NSLock()
@@ -114,7 +107,7 @@ private func assertActionResolutionContract(
     let probe = ActionFileProbe(present: Set(paths))
     let resolver = ResolveMediaItemAction(
         store: catalog,
-        mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+        mountResolver: FakeMountResolver(path: "/Volumes/Test"),
         fileProbe: probe
     )
 
@@ -151,7 +144,7 @@ private func assertActionResolutionContract(
     // Unmounted or blank mount path.
     let unmounted = ResolveMediaItemAction(
         store: catalog,
-        mountResolver: ActionMountResolver(path: nil),
+        mountResolver: FakeMountResolver(path: nil),
         fileProbe: probe
     )
     await #expect(throws: MediaItemActionError.volumeUnavailable) {
@@ -160,7 +153,7 @@ private func assertActionResolutionContract(
     for invalidMount in ["   ", "Volumes/Test", " /Volumes/Test"] {
         let invalid = ResolveMediaItemAction(
             store: catalog,
-            mountResolver: ActionMountResolver(path: invalidMount),
+            mountResolver: FakeMountResolver(path: invalidMount),
             fileProbe: probe
         )
         await #expect(throws: MediaItemActionError.volumeUnavailable) {
@@ -172,7 +165,7 @@ private func assertActionResolutionContract(
     let failingProbe = ThrowingFileProbe()
     let failingResolver = ResolveMediaItemAction(
         store: catalog,
-        mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+        mountResolver: FakeMountResolver(path: "/Volumes/Test"),
         fileProbe: failingProbe
     )
     await #expect(throws: MediaItemActionError.actionFailed) {
@@ -183,7 +176,7 @@ private func assertActionResolutionContract(
     // always means a disconnect (decision 0016).
     let disconnected = ResolveMediaItemAction(
         store: catalog,
-        mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+        mountResolver: FakeMountResolver(path: "/Volumes/Test"),
         fileProbe: ThrowingFileProbe(error: FileSystemError.unavailable)
     )
     await #expect(throws: MediaItemActionError.timedOut) {
@@ -197,14 +190,14 @@ private func assertActionResolutionContract(
     ]))
     let trailingSlash = ResolveMediaItemAction(
         store: catalog,
-        mountResolver: ActionMountResolver(path: "/Volumes/Test/"),
+        mountResolver: FakeMountResolver(path: "/Volumes/Test/"),
         fileProbe: probeWithPaths
     )
     #expect(try await trailingSlash.execute(itemID: fixture.photo.id, action: .revealInFinder).absolutePath
         == "/Volumes/Test/Library/photo.jpg")
     let rootMount = ResolveMediaItemAction(
         store: catalog,
-        mountResolver: ActionMountResolver(path: "/"),
+        mountResolver: FakeMountResolver(path: "/"),
         fileProbe: probeWithPaths
     )
     #expect(try await rootMount.execute(itemID: fixture.photo.id, action: .revealInFinder).absolutePath
@@ -229,7 +222,7 @@ private func assertFolderResolutionContract(_ catalog: any CatalogStore & Catalo
         mountPath: String? = "/Volumes/Test", probe: any MediaItemFileProbing
     ) -> ResolveMediaItemAction {
         ResolveMediaItemAction(
-            store: catalog, mountResolver: ActionMountResolver(path: mountPath), fileProbe: probe
+            store: catalog, mountResolver: FakeMountResolver(path: mountPath), fileProbe: probe
         )
     }
     let present = ActionFileProbe(present: ["/Volumes/Test/Library/", "/Volumes/Test/Library/Trip/"])
@@ -302,7 +295,7 @@ struct MediaItemActionStallTests {
         let timeLimit = ManualTimeLimit()
         let resolver = ResolveMediaItemAction(
             store: database,
-            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            mountResolver: FakeMountResolver(path: "/Volumes/Test"),
             fileProbe: StallingFileProbe(stall: stall),
             reader: NASReader(maxReads: 1, maxThreads: 4) { timeLimit.schedule($0) },
             lookup: MountPathLookup(after: { _, _ in })
@@ -328,7 +321,7 @@ struct MediaItemActionStallTests {
         let timeLimit = ManualTimeLimit()
         let resolver = ResolveMediaItemAction(
             store: database,
-            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            mountResolver: FakeMountResolver(path: "/Volumes/Test"),
             fileProbe: StallingFileProbe(stall: stall),
             reader: NASReader(maxReads: 1, maxThreads: 4) { timeLimit.schedule($0) },
             lookup: MountPathLookup(after: { _, _ in })
@@ -347,7 +340,7 @@ struct MediaItemActionStallTests {
     func volumeLookupThatNeverEndsFailsAfterTheTimeLimit(action: MediaItemBrowserAction) async throws {
         defer { stall.open() }
         let timeLimit = ManualTimeLimit()
-        let mountResolver = StallingMountResolver(stall: stall)
+        let mountResolver = FakeMountResolver(stall: stall)
         let resolver = ResolveMediaItemAction(
             store: database,
             mountResolver: mountResolver,
@@ -376,7 +369,7 @@ struct MediaItemActionStallTests {
         defer { stall.open() }
         let resolver = ResolveMediaItemAction(
             store: database,
-            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            mountResolver: FakeMountResolver(path: "/Volumes/Test"),
             fileProbe: StallingFileProbe(stall: stall)
         )
         // Canceling leaves a lookup stuck, as the time limit does.
@@ -400,7 +393,7 @@ struct MediaItemActionStallTests {
         let timeLimit = ManualTimeLimit()
         let resolver = ResolveMediaItemAction(
             store: database,
-            mountResolver: StallingMountResolver(stall: stall),
+            mountResolver: FakeMountResolver(stall: stall),
             fileProbe: ActionFileProbe(present: ["/Volumes/Share/Library/clip.mkv"]),
             reader: NASReader(),
             // The time that the status display waits is over at once.
@@ -426,7 +419,7 @@ struct MediaItemActionStallTests {
         let waits = WaitRecorder()
         let resolver = ResolveMediaItemAction(
             store: database,
-            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            mountResolver: FakeMountResolver(path: "/Volumes/Test"),
             fileProbe: ActionFileProbe(present: ["/Volumes/Test/Library/clip.mkv"]),
             reader: ResolveMediaItemAction.makeReader { limit, _ in waits.append(limit) },
             lookup: ResolveMediaItemAction.makeLookup { limit, _ in waits.append(limit) }

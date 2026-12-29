@@ -3,10 +3,11 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 @Test func loweringBudgetEvictsLeastRecentlyUsedEntriesToNewLowWater() async throws {
-    let clock = TestClock(10)
+    let clock = FakeClock(10)
     let generator = TestGenerator()
     let store = TestFileStore()
     let index = TestCacheIndex()
@@ -22,7 +23,7 @@ import ChidoriServices
     let third = try request(itemID: 3, path: "third.jpg")
     for item in [first, second, third] {
         _ = try await service.requestThumbnail(for: item)
-        clock.advance(1)
+        clock.advance(by: 1)
     }
     #expect(try index.totalBytes() == 27)
     #expect(try index.oldestEntries(limit: .max).count == 3)
@@ -38,7 +39,7 @@ import ChidoriServices
 }
 
 @Test func raisingBudgetKeepsExistingEntries() async throws {
-    let clock = TestClock(10)
+    let clock = FakeClock(10)
     let generator = TestGenerator()
     let store = TestFileStore()
     let index = TestCacheIndex()
@@ -52,7 +53,7 @@ import ChidoriServices
     let first = try request(itemID: 1, path: "first.jpg")
     let second = try request(itemID: 2, path: "second.jpg")
     _ = try await service.requestThumbnail(for: first)
-    clock.advance(1)
+    clock.advance(by: 1)
     _ = try await service.requestThumbnail(for: second)
     #expect(try index.oldestEntries(limit: .max).count == 2)
 
@@ -65,7 +66,7 @@ import ChidoriServices
 }
 
 @Test func failedBudgetEvictionKeepsPreviousBudget() async throws {
-    let clock = TestClock(10)
+    let clock = FakeClock(10)
     let generator = TestGenerator()
     let store = TestFileStore()
     let baseIndex = TestCacheIndex()
@@ -83,7 +84,7 @@ import ChidoriServices
         _ = try await service.requestThumbnail(
             for: try request(itemID: Int64(itemID), path: "item-\(itemID).jpg")
         )
-        clock.advance(1)
+        clock.advance(by: 1)
     }
     #expect(try baseIndex.oldestEntries(limit: .max).count == 3)
 
@@ -102,7 +103,7 @@ import ChidoriServices
         generator: TestGenerator(),
         fileStore: TestFileStore(),
         cacheIndex: TestCacheIndex(),
-        clock: TestClock(10),
+        clock: FakeClock(10),
         budget: try budget(high: 1_000, low: 500)
     )
     #expect(await service.currentConcurrencyLimit == 16)

@@ -192,7 +192,7 @@ private func run(seed: UInt64, reader: NASReader) async throws -> (stages: [Stag
     // MARK: The checks
 
     let indexer = makeIndexer(
-        catalog: library.catalog, fileSystem: nas, decoder: nas, connection: AnsweringNAS(nas: nas),
+        catalog: library.catalog, fileSystem: nas, decoder: nas.decoder, connection: AnsweringNAS(nas: nas),
         batchSize: Int.random(in: 1...30, using: &random), contentHasher: nas, clock: library.clock, reader: reader
     )
     let labeled = try library.allItems().filter { $0.colorLabel != nil }

@@ -4,12 +4,13 @@ import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 @Test func disconnectMidJobInterruptsWithoutLosingIndexedItemsAndResumes() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     fileSystem.set(
         absolute("Library"),
         [directory("A"), file("already.jpg", size: 100, modified: 1_000)]
@@ -68,8 +69,8 @@ import ChidoriServices
 @Test func listingNotFoundAfterUnmountMapsToVolumeDisconnected() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
-    let resolver = SwitchableMountResolver(path: testMountPath)
+    let decoder = FakeDecoder()
+    let resolver = FakeMountResolver(path: testMountPath)
     fileSystem.set(absolute("Library"), [directory("A"), file("kept.jpg")])
     fileSystem.set(absolute("Library/A"), [file("a.jpg")])
     fileSystem.fail(absolute("Library/A"), .notFound)
@@ -103,13 +104,16 @@ import ChidoriServices
 @Test func disconnectDuringDecodeStopsUnsupportedFallbackAndInterrupts() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let resolver = SwitchableMountResolver(path: testMountPath)
+    let resolver = FakeMountResolver(path: testMountPath)
     fileSystem.set(absolute("Library"), [file("photo.jpg")])
     let job = try queueEverything(catalog)
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: DisconnectingDecoder(resolver: resolver),
+        decoder: FakeDecoder(before: { _ in
+            resolver.setPath(nil)
+            throw ImageDecodingError.unreadable
+        }),
         mountResolver: resolver
     )
     await #expect(throws: IndexingError.volumeDisconnected(folderID: catalog.root.id)) {
@@ -127,7 +131,7 @@ import ChidoriServices
     let resumed = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: TestDecoder(),
+        decoder: FakeDecoder(),
         mountResolver: resolver
     )
     let report = try #require(try await resumed.runNextJob())
@@ -152,8 +156,8 @@ import ChidoriServices
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: TestDecoder(),
-        mountResolver: TestMountResolver(paths: [:])
+        decoder: FakeDecoder(),
+        mountResolver: FakeMountResolver(path: nil)
     )
     await #expect(throws: IndexingError.volumeUnavailable) {
         _ = try await indexer.runNextJob()
@@ -167,7 +171,7 @@ import ChidoriServices
     let resumed = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: TestDecoder()
+        decoder: FakeDecoder()
     )
     let report = try #require(try await resumed.runNextJob())
     #expect(report.jobID == job.id)
@@ -179,7 +183,7 @@ import ChidoriServices
 @Test func missingVolumeLeavesInterruptedJobUnchanged() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     let job = try queueEverything(catalog)
     _ = try catalog.database.startNextIndexJob()
     _ = try catalog.database.interruptActiveIndexJob()
@@ -188,7 +192,7 @@ import ChidoriServices
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: TestMountResolver(paths: [:])
+        mountResolver: FakeMountResolver(path: nil)
     )
     await #expect(throws: IndexingError.volumeUnavailable) {
         _ = try await indexer.runNextJob()
@@ -203,7 +207,7 @@ import ChidoriServices
 @Test func decoderTimeoutFallsBackToUnsupportedItem() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     fileSystem.set(absolute("Library"), [file("slow.jpg")])
     let job = try queueEverything(catalog)
     decoder.setPhotoError(.timedOut)
@@ -229,15 +233,13 @@ import ChidoriServices
     for testCase in mountCases {
         let catalog = try makeCatalog()
         let fileSystem = TestFileSystem()
-        let decoder = TestDecoder()
+        let decoder = FakeDecoder()
         fileSystem.set(testCase.listed, [directory("Child"), file("a.jpg")])
         fileSystem.set(testCase.listed + "/Child", [directory("Inner"), file("b.jpg")])
         fileSystem.set(testCase.listed + "/Child/Inner", [file("c.jpg")])
         _ = try queueEverything(catalog)
         let store = CountingStore(base: catalog.database)
-        let mountResolver = TestMountResolver(
-            paths: [catalog.identity.canonicalKey: testCase.mount]
-        )
+        let mountResolver = FakeMountResolver(path: testCase.mount, of: catalog.identity)
         let indexer = CatalogIndexer(
             store: store,
             writer: catalog.writer,
@@ -245,7 +247,7 @@ import ChidoriServices
             decoder: decoder,
             connection: FakeVolumeConnection(mountResolver: mountResolver),
             contentHasher: NoopContentHasher(),
-            clock: FixedClock(value: 5_000),
+            clock: FakeClock(),
             randomSeed: 7,
             // Non-positive batch sizes are clamped to 1.
             batchSize: 0

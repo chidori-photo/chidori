@@ -4,6 +4,7 @@ import Foundation
 import GRDB
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -70,7 +71,7 @@ func scheduledRescanHashesAtMostOnePassAndSavesWhenItRan() async throws {
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher,
         batchSize: fileCount
     )
@@ -99,7 +100,7 @@ func scheduledRescanCompletesFolderWhoseLastHashExactLimit() async throws {
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher
     )
 
@@ -124,7 +125,7 @@ func stoppedScheduledRescanKeepsNewFileHashAndContinuesNextPass() async throws {
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher,
         // Then `new.jpg` is done once `slow.jpg` is being read.
         reader: NASReader(maxReads: 1)
@@ -164,7 +165,7 @@ func stoppedScheduledRescanSavesNoTime() async throws {
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher
     )
 
@@ -186,7 +187,7 @@ func stoppedScheduledRescanSavesNoTime() async throws {
 /// was checked longest ago, and nothing has a fingerprint yet.
 private struct ThreeFolders {
     let nas = FakeNAS()
-    let clock = AdjustableClock()
+    let clock = FakeClock()
     let catalog: TestCatalog
     let indexer: CatalogIndexer
     let hasher: StalledReads
@@ -196,7 +197,7 @@ private struct ThreeFolders {
         catalog = try makeCatalog()
         hasher = StalledReads(blocks: blocks)
         indexer = makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: nas, connection: nas,
+            catalog: catalog, fileSystem: nas, decoder: nas.decoder, connection: nas,
             contentHasher: hasher, clock: clock
         )
         for name in ["A", "B", "C"] {

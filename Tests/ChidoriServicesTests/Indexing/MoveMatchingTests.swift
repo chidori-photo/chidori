@@ -2,6 +2,7 @@
 // and features/indexing/missing-files-and-folders.feature.
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -250,14 +251,14 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
 
 @Test func stoppedPassFinishesMoveMatchingOnNextPass() async throws {
     let nas = FakeNAS()
-    let clock = AdjustableClock()
+    let clock = FakeClock()
     let catalog = try makeCatalog()
     let hasher = StalledReads(blocks: { $0.hasSuffix("slow.jpg") })
     let timeLimit = ManualTimeLimit()
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: nas,
-        decoder: nas,
+        decoder: nas.decoder,
         connection: nas,
         contentHasher: hasher,
         clock: clock,
@@ -295,7 +296,7 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     let secondIndexer = makeIndexer(
         catalog: catalog,
         fileSystem: nas,
-        decoder: nas,
+        decoder: nas.decoder,
         connection: nas,
         contentHasher: nas,
         clock: clock,

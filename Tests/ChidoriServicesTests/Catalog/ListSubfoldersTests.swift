@@ -2,6 +2,7 @@
 import Testing
 import CatalogDefaults
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -9,7 +10,7 @@ import ChidoriDomain
 private struct Library {
     let nas = FakeNAS()
     let catalog: TestCatalog
-    let mountResolver = SwitchableMountResolver(path: testMountPath)
+    let mountResolver = FakeMountResolver(path: testMountPath)
     /// Only for the mount. Everything else is read from `nas`.
     let connection: FakeVolumeConnection
     let timeLimit = ManualTimeLimit()
@@ -25,7 +26,7 @@ private struct Library {
         indexer = makeIndexer(
             catalog: catalog,
             fileSystem: nas,
-            decoder: decoder ?? nas,
+            decoder: decoder ?? nas.decoder,
             connection: nas,
             maxReads: maxReads,
             contentHasher: nas
@@ -227,7 +228,7 @@ struct ListSubfoldersTests {
     @Test func expandingNextToARunningJobLeavesItAlone() async throws {
         let photos = StalledReads()
         defer { photos.open() }
-        let library = try Library(decoder: photos)
+        let library = try Library(decoder: photos.decoder)
         library.nas.addFolders(
             "Library/A", "Library/B", "Library/B/Gone", "Library/B/Old", "Library/C", "Library/C/Day"
         )

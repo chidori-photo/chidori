@@ -22,7 +22,7 @@ private extension BackupLab {
     /// Lets time pass, and does what chidori does every few minutes meanwhile.
     func wait(_ time: TimeInterval, _ backups: CatalogBackups) async {
         for _ in 0..<Int(time / (5 * minute)) {
-            clock.advance(by: 5 * minute)
+            clock.advance(bySeconds: 5 * minute)
             await check(backups)
         }
     }
@@ -37,7 +37,7 @@ private extension BackupLab {
         await lab.check(backups)
         try #require(try lab.backupNames().count == 1 && lab.iCloudNames().count == 1)
         await lab.wait(2 * hour, backups)
-        try #require(await backups.status().lastBackup == lab.clock.date - 2 * hour)
+        try #require(await backups.status().lastBackup == lab.clock.now - 2 * hour)
         return (lab, backups)
     }
 
@@ -52,14 +52,14 @@ struct BackupsAfterMuchWorkTests {
         let (before, earlier) = (lab.lastBackups(), try lab.backupNames())
         try lab.changeMuch()
         await lab.check(backups)
-        lab.clock.advance(by: 2 * minute)
+        lab.clock.advance(bySeconds: 2 * minute)
         await lab.check(backups)
         #expect(lab.lastBackups() == before)
 
-        lab.clock.advance(by: minute)
+        lab.clock.advance(bySeconds: minute)
         await lab.check(backups)
 
-        let made = lab.clock.date
+        let made = lab.clock.now
         #expect(lab.lastBackups() == [made, made])
         let name = try #require(try lab.backupNames().subtracting(earlier).first)
         #expect(try lab.backupNames() == earlier.union([name]), "the earlier one of today stays")
@@ -107,7 +107,7 @@ struct BackupsAfterMuchWorkTests {
         #expect(try lab.restore(morning) == good)
         #expect(try lab.restore(morning, from: lab.iCloudFolder) == good)
 
-        lab.clock.advance(by: BackupLab.day)
+        lab.clock.advance(bySeconds: BackupLab.day)
         await lab.check(backups)
         let nextDay = try lab.backupNames()
         #expect(nextDay.count == 2 && nextDay.intersection(names) == names.subtracting([morning]))
@@ -129,10 +129,10 @@ struct BackupsAfterMuchWorkTests {
         _ = try lab.catalog.undo(.colorLabels(label))
         let redo = try lab.catalog.undo(.ratings(rating)).change
         await lab.wait(5 * minute, backups)
-        #expect(lab.lastBackups() != [lab.clock.date, lab.clock.date])
+        #expect(lab.lastBackups() != [lab.clock.now, lab.clock.now])
         _ = try lab.catalog.undo(redo)
         await lab.wait(5 * minute, backups)
-        #expect(lab.lastBackups() == [lab.clock.date, lab.clock.date])
+        #expect(lab.lastBackups() == [lab.clock.now, lab.clock.now])
     }
 
     /// Much is changed every ten minutes, from 3 in the morning until 11 at night.
@@ -142,7 +142,7 @@ struct BackupsAfterMuchWorkTests {
         await backups.setCopiesToICloud(true)
         for _ in 0..<5 {
             await lab.check(backups)
-            lab.clock.advance(by: BackupLab.day)
+            lab.clock.advance(bySeconds: BackupLab.day)
         }
         let earlier = Set(try lab.backupNames().sorted().suffix(4))
 
@@ -162,7 +162,7 @@ struct BackupsAfterMuchWorkTests {
         #expect(names.count == 4 + times.count)
         #expect(lab.iCloudNames() == names)
 
-        lab.clock.advance(by: BackupLab.day)
+        lab.clock.advance(bySeconds: BackupLab.day)
         await lab.check(backups)
         let nextDay = try lab.backupNames()
         #expect(nextDay.count == 5)
@@ -173,7 +173,7 @@ struct BackupsAfterMuchWorkTests {
     @Test func theCountSurvivesQuitting() async throws {
         let (lab, _) = try await BackupLab.withBackups()
         try lab.changeMuch()
-        lab.clock.advance(by: 5 * minute)
+        lab.clock.advance(bySeconds: 5 * minute)
         let reopened = lab.makeBackups()
         #expect(await reopened.isBackupDue())
         await lab.check(reopened)
@@ -194,7 +194,7 @@ struct BackupsAfterMuchWorkTests {
 
         lab.connection.setMount(lab.mount, of: lab.share)
         await lab.wait(5 * minute, backups)
-        #expect(lab.lastBackups() == [lab.clock.date, copied])
+        #expect(lab.lastBackups() == [lab.clock.now, copied])
     }
 
     /// Restoring a backup puts another catalog in the place of this one.
@@ -203,9 +203,9 @@ struct BackupsAfterMuchWorkTests {
         lab.copier.restoreBackup()
         let backups = lab.makeBackups()
         await lab.check(backups)
-        #expect(lab.lastBackups() != [lab.clock.date, lab.clock.date])
+        #expect(lab.lastBackups() != [lab.clock.now, lab.clock.now])
         await lab.wait(5 * minute, backups)
-        let made = lab.clock.date
+        let made = lab.clock.now
         #expect(lab.lastBackups() == [made, made])
         await lab.wait(5 * hour, lab.makeBackups())
         #expect(lab.lastBackups() == [made, made])
@@ -218,9 +218,9 @@ struct BackupsAfterMuchWorkTests {
         await backups.backUp()
         lab.copier.intercept(nil)
         await lab.wait(55 * minute, backups)
-        #expect(lab.lastBackups() == [lab.clock.date - 55 * minute, lab.clock.date - 55 * minute])
+        #expect(lab.lastBackups() == [lab.clock.now - 55 * minute, lab.clock.now - 55 * minute])
         await lab.wait(5 * minute, backups)
-        #expect(lab.lastBackups() == [lab.clock.date, lab.clock.date])
+        #expect(lab.lastBackups() == [lab.clock.now, lab.clock.now])
     }
 
     /// The first one of the next day replaces all but the last of them, but only once that is checked.
@@ -231,7 +231,7 @@ struct BackupsAfterMuchWorkTests {
         await lab.wait(5 * minute, backups)
         let earlier = try lab.backupNames()
         try #require(earlier.count == 2)
-        lab.clock.advance(by: BackupLab.day)
+        lab.clock.advance(bySeconds: BackupLab.day)
         lab.files.intercept { if $0 == failing, $1 == 1 { throw CatalogBackupError.nasFailed } }
         await lab.wait(5 * minute, backups)
         #expect(await backups.status().failure == .nasFailed)
