@@ -6,8 +6,8 @@
 /// A supplied fingerprint replaces the cached one; a nil fingerprint preserves it
 /// only when the file is the same (`KnownFile.isSameFile`) and clears it
 /// otherwise. `isProvisional` marks an item that wasn't compared with the others
-/// yet; an empty file never is, because it can't be told from other empty ones. A draft
-/// never takes that mark away (`CatalogWriter.markCompared`).
+/// yet; an empty file never is, because it can't be told from other empty ones. Apart
+/// from that, a draft never takes that mark away (`CatalogWriter.markCompared`).
 ///
 /// A draft says only what is on the NAS. It carries nothing that the user can
 /// change, such as a color label: the draft may be older than the change. So the
