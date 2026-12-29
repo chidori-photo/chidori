@@ -69,6 +69,9 @@ The Keyword List has all keywords as a tree, sorted as in Finder, in rows as hig
 At the end of each row, in one column, stands how many photos and videos in the whole library have the keyword or one inside it, each counted once, and it looks and follows changes as the numbers of the folder tree do.
 A name has one line and makes room for the number, so that a new number never moves a row.
 A name that is too long ends in an ellipsis.
+Deep keywords are indented less, and names scroll sideways, by the same rule as [deep folders](sidebar.md#deep-folders).
+The box goes along to the left until it is at the edge and stays there, and the name goes on behind it; the number, the field above the list and the heading don't move.
+A box is never pushed out of view: from about the 18th level on, all rows begin at the same place.
 The tooltip has the whole path and says "in the whole library", because the open folder can have fewer.
 A keyword that no photo has shows 0, and one that isn't counted yet nothing.
 Closing the list keeps its numbers until something changes, and opening it counts at once.

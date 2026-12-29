@@ -42,28 +42,28 @@ struct RightPanel: View {
                     }
                 }
                 .modifier(KeywordingScrolling(model: model, scrolling: scrolling))
+                .panelList()
             }
             .accessibilityLabel("Keywords")
             // A list of its own, so that no row above it moves one that the user is about to click.
-            ScrollViewReader { scrolling in
-                List {
-                    Section(isExpanded: $model.expandsKeywordList) {
-                        KeywordListSection(model: model)
-                            .panelText()
-                    } header: {
-                        heading("Keyword List")
+            KeywordListScroller(sideways: model.keywordList.sideways, isOpen: model.expandsKeywordList) {
+                ScrollViewReader { scrolling in
+                    List {
+                        Section(isExpanded: $model.expandsKeywordList) {
+                            KeywordListSection(model: model)
+                                .panelText()
+                        } header: {
+                            heading("Keyword List")
+                        }
                     }
+                    .modifier(KeywordListScrolling(model: model, scrolling: scrolling))
+                    .panelList()
                 }
-                .modifier(KeywordListScrolling(model: model, scrolling: scrolling))
+                .accessibilityLabel("Keyword List")
             }
-            .accessibilityLabel("Keyword List")
             // The sections above it scroll under this line.
             .overlay(alignment: .top) { Divider() }
         }
-        // Gives the sections a triangle to collapse them.
-        .listStyle(.sidebar)
-        // Rows as high as those of the folder tree, with the usual size of text.
-        .environment(\.sidebarRowSize, .small)
         .modifier(KeywordReading(model: model))
     }
 
@@ -78,6 +78,14 @@ struct RightPanel: View {
 }
 
 private extension View {
+    /// How both lists look.
+    func panelList() -> some View {
+        // Gives the sections a triangle to collapse them.
+        listStyle(.sidebar)
+            // Rows as high as those of the folder tree, with the usual size of text.
+            .environment(\.sidebarRowSize, .small)
+    }
+
     /// The size and color of the text in the rows, unless one of them has its own. Without a
     /// color, macOS draws it gray in a sidebar's list while another window is in front.
     func panelText() -> some View {
@@ -158,11 +166,13 @@ private struct KeywordListScrolling: ViewModifier {
             .onChange(of: list.renamedID, initial: true) { _, id in
                 if let row = list.rows.first(where: { $0.keywordID == id }) {
                     scrolling.scrollTo(row.id)
+                    list.sideways.showName(ofDepth: row.depth)
                 }
             }
             .onChange(of: list.highlightRequest) {
                 if let row = list.highlightedRow {
                     scrolling.scrollTo(row.id)
+                    list.sideways.showName(ofDepth: row.depth)
                 }
             }
     }

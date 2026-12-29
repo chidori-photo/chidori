@@ -162,7 +162,13 @@ final class KeywordListState {
     @ObservationIgnored var wait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// How many photos and videos have each keyword or one inside it, by its ID. Before the
     /// first count, and after one that failed, there are none.
-    var photoCounts: [Int64: Int] = [:]
+    var photoCounts: [Int64: Int] = [:] {
+        didSet {
+            if photoCounts != oldValue { sideways.fit(rows, counts: photoCounts, isAnyGone: false) }
+        }
+    }
+    /// How far the names are scrolled sideways.
+    @ObservationIgnored let sideways = KeywordListSideways()
     /// The keyword that Return and the arrow keys are about.
     var highlighted: Int64?
     /// Only keywords with this in their name are shown, with those they are in.
@@ -415,7 +421,10 @@ final class KeywordListState {
             }
         }
         add(inside: nil, path: "", depth: 0, generation: oldestGeneration)
+        let shownIDs = Set(rows.map(\.keywordID))
+        let isAnyGone = self.rows.contains { !shownIDs.contains($0.keywordID) }
         self.rows = rows
+        sideways.fit(rows, counts: photoCounts, isAnyGone: isAnyGone)
         if highlighted != nil, highlightedRow == nil {
             highlighted = nil
         }
