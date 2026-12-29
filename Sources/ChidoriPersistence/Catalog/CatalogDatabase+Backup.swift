@@ -75,13 +75,17 @@ extension CatalogDatabase: CatalogCopier {
         }
     }
 
-    /// How many labels, ratings and keywords the user has added. Also reads the whole table of photos.
+    /// How much the user has added, as one number (`CopiedCatalog.annotationCount`). Also reads the
+    /// whole table of photos.
     private static func annotationCount(_ db: Database) throws -> Int {
         try Int.fetchOne(db, sql: """
             SELECT (SELECT COALESCE(SUM((color_label IS NOT NULL) + (rating <> 0)), 0) FROM media_items)
                 + (SELECT COUNT(*) FROM folders WHERE color_label IS NOT NULL)
                 + (SELECT COUNT(*) FROM keywords)
                 + (SELECT COUNT(*) FROM media_item_keywords)
+                + (SELECT COUNT(*) FROM smart_collections)
+                + (SELECT COUNT(*) FROM collection_folders)
+                + (SELECT COUNT(*) FROM label_names)
             """) ?? 0
     }
 
