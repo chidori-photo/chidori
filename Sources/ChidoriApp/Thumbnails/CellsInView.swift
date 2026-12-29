@@ -18,6 +18,8 @@ final class CellsInView {
 
     private weak var view: NSCollectionView?
     private var look: Task<Void, Never>?
+    /// Whether it is about to look, for tests.
+    var isLooking: Bool { look != nil }
 
     init(of view: NSCollectionView) {
         self.view = view
@@ -41,6 +43,9 @@ final class CellsInView {
               let layout = view.collectionViewLayout else {
             return false
         }
+        // While the user scrolls, macOS makes the new cells only in its next layout. In a list that is
+        // left behind, this makes none.
+        view.layoutSubtreeIfNeeded()
         let cells = view.indexPathsForVisibleItems()
         return layout.layoutAttributesForElements(in: clip.bounds)
             .contains { $0.indexPath.map { !cells.contains($0) } ?? false }

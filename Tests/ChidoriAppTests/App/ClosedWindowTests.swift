@@ -170,6 +170,9 @@ extension WindowTests {
             clip.scroll(to: layout == .grid ? NSPoint(x: 0, y: place) : NSPoint(x: place, y: 0))
             scrollView.reflectScrolledClipView(clip)
         }
+        // Nothing that came before may be what brings them back.
+        let cells = try #require(list as? ThumbnailCollectionView).cellsInView
+        await waitUntil { !cells.isLooking }
         NotificationCenter.default.removeObserver(list, name: NSView.boundsDidChangeNotification, object: clip)
         clip.postsBoundsChangedNotifications = byScrolling
         scroll(to: 2_000)
@@ -180,6 +183,25 @@ extension WindowTests {
             NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: app.window)
         }
         await waitUntil { hasPhotos() }
+    }
+
+    /// Another size means work for macOS, which only a list needs that it has lost track of.
+    @Test func aListThatFollowsKeepsItsSize() async throws {
+        let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), size: NSSize(width: 1_200, height: 850))
+        defer { app.closeForGood() }
+        try await app.showNumberedPhotos(200)
+        let clip = try #require(app.grid().enclosingScrollView).contentView
+        let cells = try #require(try app.grid() as? ThumbnailCollectionView).cellsInView
+        await waitUntil { !cells.isLooking }
+        clip.postsFrameChangedNotifications = true
+        nonisolated(unsafe) var changes = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: clip, queue: nil) { _ in changes += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        try app.scrollGrid(to: 2_000)
+        #expect(cells.isLooking)
+        await waitUntil { !cells.isLooking }
+        #expect(changes == 0)
     }
 
     @Test(arguments: [false, true])
