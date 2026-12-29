@@ -141,3 +141,43 @@ func photosAreReadAgainIfOnlyTheUnicodeFormOfTheirFolderChanged(plainOrder: Stor
     }
 }
 #endif
+
+struct LoadBasisTests {
+    private static let list = FolderList()
+
+    private func basis(
+        load: Int = 1, _ requested: PhotoSource? = .folder(2), opened: Int = 1, order: Int = 1,
+        list: FolderList = Self.list
+    ) -> LoadBasis {
+        LoadBasis(
+            loadGeneration: load, requested: requested, selectionGeneration: opened, sortRevision: order,
+            folderList: list)
+    }
+
+    @Test(arguments: [false, true])
+    func theNewestLoadWins(hasFolderList: Bool) {
+        #expect(basis().answer(now: basis(), hasFolderList: hasFolderList) == .all)
+        // Whatever else is different: the newer one began with that.
+        let later = basis(load: 2, .folder(3), opened: 2, order: 2, list: FolderList())
+        #expect(basis().answer(now: later, hasFolderList: hasFolderList) == .nothing)
+    }
+
+    @Test func aLoadStartsOverIfItsOrderOrItsFolderListIsOld() {
+        #expect(basis().answer(now: basis(order: 2), hasFolderList: false) == .startOver)
+        // Also if the user opened something else: the rest of what it was to refresh isn't shown yet.
+        #expect(basis().answer(now: basis(.folder(3), opened: 2, order: 2), hasFolderList: false) == .startOver)
+        // A label that was set meanwhile makes another list of the same folders.
+        #expect(basis().answer(now: basis(list: FolderList()), hasFolderList: true) == .startOver)
+        #expect(basis().answer(now: basis(list: FolderList()), hasFolderList: false) == .all)
+    }
+
+    @Test(arguments: [false, true])
+    func thePhotosOfAnotherFolderAreNotShown(hasFolderList: Bool) {
+        #expect(basis().answer(now: basis(.folder(3), opened: 2), hasFolderList: hasFolderList) == .withoutPhotos)
+        // The same folder, which was opened again meanwhile.
+        #expect(basis().answer(now: basis(opened: 2), hasFolderList: hasFolderList) == .withoutPhotos)
+        // An opening that failed or was canceled goes back without counting as another one.
+        #expect(basis().answer(now: basis(.collection(2)), hasFolderList: hasFolderList) == .withoutPhotos)
+        #expect(basis().answer(now: basis(nil), hasFolderList: hasFolderList) == .withoutPhotos)
+    }
+}
