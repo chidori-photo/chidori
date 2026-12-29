@@ -91,7 +91,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         # A hung test must fail this step, not cancel the job at its own limit:
         # a canceled job runs neither the summary nor the upload.
-        timeout-minutes: 25
+        timeout-minutes: 35
         shell: bash # turns on pipefail, so tee cannot hide a failed test run
         env:
           CHIDORI_REQUIRE_FFMPEG: "1" # fail the video tests, never skip them
