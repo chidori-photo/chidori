@@ -11,9 +11,19 @@ private let names = (0..<12).map { String(format: "%02d.jpg", $0) }
 
 @MainActor
 private func openApp(_ size: NSSize = NSSize(width: 1_200, height: 850)) async throws -> HostedApp {
-    let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), size: size)
+    let model = try makeLoupeModel(NumberedPhotoLoader())
+    try model.removeRatings()
+    let app = await HostedApp(model, size: size)
     app.window.isInFront = true
     return app
+}
+
+/// Two photos of the previews have a rating. The tests here only look at those that they give.
+@MainActor
+private func makeUnratedModel() throws -> AppModel {
+    let (model, _) = try makeKeywordModel()
+    try model.removeRatings()
+    return model
 }
 
 // MARK: - The keys
@@ -243,7 +253,7 @@ extension WindowTests {
 
 @MainActor
 @Test func theSameRatingAgainChangesNothing() async throws {
-    let (model, _) = try makeKeywordModel()
+    let model = try makeUnratedModel()
     try model.select(["beach.jpg"])
     await model.rate(.rejected)
     #expect(model.undoReport == nil)
@@ -260,7 +270,7 @@ extension WindowTests {
 
 @MainActor
 @Test func withoutASelectedPhotoTheKeySaysSo() async throws {
-    let (model, _) = try makeKeywordModel()
+    let model = try makeUnratedModel()
     model.selectItem(nil)
     await model.rate(.rejected)
     #expect(model.ratingError == .nothingSelected)
@@ -272,7 +282,7 @@ extension WindowTests {
 
 @MainActor
 @Test func filesThatChidoriCannotShowAreLeftOut() async throws {
-    let (model, _) = try makeKeywordModel()
+    let model = try makeUnratedModel()
     try model.select(["beach.jpg", "notes.xyz", "sunset.jpg"])
     await model.rate(.stars(.five))
     #expect(try model.savedRatings() == ["beach.jpg": .stars(.five), "sunset.jpg": .stars(.five)])
@@ -523,7 +533,7 @@ private func choose(_ title: String, in menu: NSMenu) throws {
 
 @MainActor
 @Test func onlyTheMenuBarHasTheKeysAndTheNextPhoto() throws {
-    let (model, _) = try makeKeywordModel()
+    let model = try makeUnratedModel()
     try model.select(["beach.jpg"])
     let photo = try #require(model.selectedItem)
     // Without its parent, a submenu of SwiftUI stops working.
@@ -554,7 +564,7 @@ private func checked(_ model: AppModel, _ title: String) throws -> [String] {
 
 @MainActor
 @Test func theRatingThatAllHaveIsChecked() throws {
-    let (model, _) = try makeKeywordModel()
+    let model = try makeUnratedModel()
     try model.seed(["beach.jpg": .rejected, "sunset.jpg": .rejected, "harbor.jpg": .stars(.one)])
     try model.select(["beach.jpg", "sunset.jpg"])
     #expect(try checked(model, "Rating for 2 Photos") == ["Rejected"])
@@ -625,7 +635,7 @@ func theMenuBarKnowsTheRatingOfPhotosThatINeverSaw(haveSame: Bool) async throws 
 
 @MainActor
 @Test func aRatingInTheMenuOfAnotherPhotoIsOnlyForThatOne() async throws {
-    let (model, _) = try makeKeywordModel()
+    let model = try makeUnratedModel()
     try model.select(["beach.jpg", "sunset.jpg"])
     let selection = model.selection
     let harbor = try #require(model.folderContents?.items.first { $0.displayName == "harbor.jpg" })
@@ -665,7 +675,7 @@ func theMenuBarKnowsTheRatingOfPhotosThatINeverSaw(haveSame: Bool) async throws 
 @MainActor
 @Test(arguments: [false, true])
 func theMenusRateOnlyThePhotosTheyNamed(isMenuBar: Bool) async throws {
-    let (model, _) = try makeKeywordModel()
+    let model = try makeUnratedModel()
     try model.select(["beach.jpg", "sunset.jpg"])
     let photo = try #require(model.selectedItem)
     model.menuBarDidOpen()
@@ -681,7 +691,7 @@ func theMenusRateOnlyThePhotosTheyNamed(isMenuBar: Bool) async throws {
 
 @MainActor
 @Test func theMenuBarGoesToTheNextPhotoToo() async throws {
-    let (model, _) = try makeKeywordModel()
+    let model = try makeUnratedModel()
     try model.select(["beach.jpg"])
     model.menuBarDidOpen()
     let menu = NSHostingMenu(rootView: PhotoMenuItems(model: model))

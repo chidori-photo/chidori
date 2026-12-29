@@ -121,7 +121,7 @@ Not part of this. It fits the history in memory ([decision 0021](0021-keywords-i
 - **At most 10 layers of shared collections,** with the same error as for too many. The time grows faster than their number: in a review with 200,000 narrow rows, 10 layers took up to 0.3 seconds and 100 up to 20. With 3,500,000 photos, 10 layers take 1.6 seconds, so more would miss the goal of 2. It is checked when the photos are searched for, not when rules are saved: new rules of one collection can add a layer to all that use it, so saving would have to look at each of those.
 - **Canceling interrupts SQLite,** as with the filter.
 
-**With 3,500,000 photos, every kind of rule takes less than 1.7 seconds** ([smart-collections.md](../benchmarks/smart-collections.md)). The goal was 2, so there is no index for this. The rule for the path is in the benchmark, but hasn't been measured yet.
+**With 3,500,000 photos, every kind of rule took less than 1.7 seconds** ([smart-collections.md](../benchmarks/smart-collections.md)). The goal was 2, so there is no index for this. With the [shape of a real library](../benchmarks/smart-collections.md#with-the-shape-of-a-real-library), measured on 2026-12-29, 10 layers take 2.1 seconds and four rules for the number of keywords in one group 3.0. All others stay below 2.
 
 **Tested** with random rules in 250 random catalogs: the real one must find what a simple evaluation finds that asks every rule about every item. Loops, deleted keywords and collections in use are among them.
 

@@ -60,11 +60,12 @@ extension WindowTests {
         #expect(places["Rating"] != nil)
         #expect(try checked() == ["Any rating"] && value() == "Any rating")
 
+        let rejected = ["beach.jpg", "wedding.jpg"]
         for (title, expected) in [
-            ("1 star or more", ["clip.mkv", "forest.jpg", "harbor.jpg"]),
-            ("3 stars or more", ["forest.jpg", "harbor.jpg"]), ("5 stars", ["harbor.jpg"]),
-            ("No rating", ["missing.jpg", "notes.xyz", "sunset.jpg"]), ("Rejected", ["beach.jpg"]),
-            ("Not rejected", all.filter { $0 != "beach.jpg" }), ("Any rating", all),
+            ("1 star or more", ["clip.mkv", "forest.jpg", "harbor.jpg", "tower.jpg"]),
+            ("3 stars or more", ["forest.jpg", "harbor.jpg", "tower.jpg"]), ("5 stars", ["harbor.jpg"]),
+            ("No rating", ["missing.jpg", "notes.xyz", "sunset.jpg", "valley.jpg", all[all.count - 1]]), ("Rejected", rejected),
+            ("Not rejected", all.filter { !rejected.contains($0) }), ("Any rating", all),
         ] {
             try await app.chooseRating(title)
             #expect(app.names == expected, "\(title)")
@@ -100,7 +101,7 @@ extension WindowTests {
         try await app.chooseRating("3 stars or more")
         #expect(!model.filtering.showsBar)
         #expect(try app.texts().contains("Filter: 3 stars or more"))
-        #expect(try app.texts().contains("1 of 7 photos"))
+        #expect(try app.texts().contains("2 of 11 photos"))
         model.selectedSource = nil
         await app.settle()
         #expect(try app.ratingMenu().allSatisfy { !$0.isEnabled })

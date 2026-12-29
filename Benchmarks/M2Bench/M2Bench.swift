@@ -13,7 +13,8 @@ import ChidoriServices
 //
 // Defaults to synthetic local JPEGs so it is reproducible without the library.
 // Set CHIDORI_M2_SOURCE_DIR to a directory of stills to run the same workload
-// against real files. Library paths and names are never printed or stored.
+// against real files. They have to be copies, not symlinks. Library paths and
+// names are never printed or stored.
 
 struct BenchError: Error, CustomStringConvertible {
     let description: String
@@ -173,7 +174,7 @@ func prepareSource(options: Options, root: URL) throws -> (urls: [URL], kind: St
         do {
             contents = try FileManager.default.contentsOfDirectory(
                 at: sourceDirectory,
-                includingPropertiesForKeys: [.isRegularFileKey],
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
                 options: [.skipsHiddenFiles]
             )
         } catch {
@@ -185,6 +186,12 @@ func prepareSource(options: Options, root: URL) throws -> (urls: [URL], kind: St
                     && (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true
             }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        // chidori doesn't open them, so each would fail later without saying why.
+        guard !files.contains(where: {
+            (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+        }) else {
+            throw BenchError("the source directory has symlinks, which chidori refuses; put copies of the photos there")
+        }
         guard !files.isEmpty else {
             throw BenchError("source directory has no supported still images")
         }

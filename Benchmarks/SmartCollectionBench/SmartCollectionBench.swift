@@ -3,6 +3,7 @@ import GRDB
 import ChidoriDomain
 import ChidoriPersistence
 import ChidoriServices
+import LibraryShape
 
 // Benchmark of smart collections (decision 0023): how long does it take to find the
 // photos of a collection in the largest library, by label, keyword, number of keywords,
@@ -14,51 +15,52 @@ import ChidoriServices
 // How long does it take to count the photos of 98 collections for the sidebar, one after the
 // other? Set CHIDORI_COUNTS_ONLY to measure only that.
 //
+// Set CHIDORI_LIBRARY to another shape of the library (`LibraryShape`).
+//
 // It makes a catalog of its own in a temporary folder and removes it again, and
 // also what an interrupted run left there. It never opens the real one and never reads the
 // NAS.
 
 private let photoCount = 3_500_000
-private let folderCount = 3_900
 private let keywordCount = 2_000
-/// Has 100 of the other folders inside it.
-private let groupFolderID: Int64 = 3
 private let firstDate: Int64 = 1_100_000_000_000
 private let millisecondsPerYear: Int64 = 31_557_600_000
 
 /// Writes the rows with SQL, because indexing so many files would take too long. The
 /// production code makes the schema.
 ///
-/// The photos of about 20 years are spread over all folders. Every third one has 5
-/// keywords, every 21st a label, every 10th stars, every 20th is a video, and every 50th has no date. The
+/// The photos of about 20 years are spread over all folders but the root folder. Every third one
+/// has 5 keywords, every 21st a label, every 10th stars, and every 20th is a video. The
 /// first keyword has half of all others nested in it, as in the benchmark of keywords.
-private func fill(_ path: String) throws {
+private func fill(_ path: String, _ library: LibraryFolders) throws {
     _ = try CatalogDatabase(path: path)
     let queue = try DatabaseQueue(path: path)
     try queue.write { db in
-        try db.execute(sql: """
-            INSERT INTO volumes (identity_key, kind) VALUES ('server/share', 'network');
-            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state,
-                last_checked_at)
-            VALUES (1, NULL, 'library', 'library', 'library', 'indexed', 1);
-            WITH RECURSIVE numbers(n) AS (SELECT 2 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(folderCount))
-            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state,
-                last_checked_at)
-            SELECT 1, 1, 'album ' || n, 'library/album ' || n, 'library/album ' || n, 'indexed', 1 FROM numbers;
-            UPDATE folders SET parent_id = \(groupFolderID)
-            WHERE id > \(groupFolderID) AND id <= \(groupFolderID + 100);
-
-            WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(photoCount))
+        try db.execute(sql: "INSERT INTO volumes (identity_key, kind) VALUES ('server/share', 'network')")
+        for folder in library.folders {
+            try db.execute(
+                sql: """
+                    INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key,
+                        index_state, last_checked_at) VALUES (1, ?, ?, ?, ?, 'indexed', 1)
+                    """,
+                arguments: [folder.parentID, folder.name, folder.path.displayPath, folder.path.canonicalKey])
+        }
+        let statement = try db.makeStatement(sql: """
             INSERT INTO media_items (folder_id, kind, display_name, canonical_name, capture_date, width, height,
                 file_size, modified_at, date_added, quick_hash, color_label, rating)
-            SELECT 2 + n % (\(folderCount) - 1), CASE WHEN n % 20 = 0 THEN 'video' ELSE 'photo' END,
-                'img_20190304_' || n || '.jpg', 'img_20190304_' || n || '.jpg',
-                CASE WHEN n % 50 > 0 THEN \(firstDate) + n * 180000 END, 4032, 3024,
-                1000000 + n, \(firstDate) + n * 1000, 1, randomblob(32),
-                CASE WHEN n % 42 = 0 THEN 'red' WHEN n % 21 = 0 THEN 'blue' END,
-                CASE WHEN n % 10 = 0 THEN 1 + n / 10 % 5 ELSE 0 END
-            FROM numbers;
-
+            VALUES (?, ?, ?, ?, ?, 4032, 3024, ?, ?, 1, ?, ?, ?)
+            """)
+        var photos = LibraryPhotos(.ofThisRun, seed: 7)
+        for number in 1...photoCount {
+            let photo = photos.next(number: number, takenAt: firstDate + Int64(number) * 180_000)
+            try statement.execute(arguments: [
+                folderID(ofPhoto: number, library), number.isMultiple(of: 20) ? "video" : "photo",
+                photo.name, photo.name, photo.captureDate, photo.fileSize, photo.modifiedAt, photo.contentHash,
+                number.isMultiple(of: 42) ? "red" : number.isMultiple(of: 21) ? "blue" : nil,
+                number.isMultiple(of: 10) ? 1 + number / 10 % 5 : 0,
+            ])
+        }
+        try db.execute(sql: """
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(keywordCount))
             INSERT INTO keywords (id, parent_id, name, canonical_name)
             SELECT n, CASE WHEN n > 10 THEN (n + 9) / 10 - 1 END, 'keyword ' || n, 'keyword ' || n FROM numbers;
@@ -71,6 +73,10 @@ private func fill(_ path: String) throws {
     try queue.close()
 }
 
+private func folderID(ofPhoto number: Int, _ library: LibraryFolders) -> Int64 {
+    Int64(2 + number % (library.folders.count - 1))
+}
+
 private func number(_ value: Int) throws -> NumberOfKeywords {
     guard let number = NumberOfKeywords(value) else { throw CatalogError.invalidRuleTree }
     return number
@@ -78,6 +84,16 @@ private func number(_ value: Int) throws -> NumberOfKeywords {
 
 private struct Bench {
     let catalog: CatalogDatabase
+    let library: LibraryFolders
+    /// Has about 90,000 photos with its subfolders.
+    let groupFolderID: Int64
+
+    init(_ catalog: CatalogDatabase, _ library: LibraryFolders) {
+        self.catalog = catalog
+        self.library = library
+        let counts = (1...photoCount).reduce(into: [:]) { $0[folderID(ofPhoto: $1, library), default: 0] += 1 }
+        groupFolderID = library.folder(withShare: 90_000 / Double(photoCount), of: counts).id
+    }
 
     @discardableResult
     func save(_ rule: CollectionRule) throws -> CollectionRule {
@@ -169,7 +185,9 @@ private struct Bench {
             let keyword = CollectionRule.keyword(Int64(1 + number * 3), includesNested: true)
             let start = firstDate + Int64(number % 15) * millisecondsPerYear
             guard let year = CaptureDateRange(from: start, before: start + millisecondsPerYear),
-                  let text = PathText("album \(number)"), let stars = Rating.Stars(rawValue: 1 + number % 5) else {
+                  // The rule that needs it has at least the number 4, so never the root folder.
+                  let text = PathText(library.folders[number].name),
+                  let stars = Rating.Stars(rawValue: 1 + number % 5) else {
                 throw CatalogError.invalidRuleTree
             }
             let earlier = saved.isEmpty ? CollectionRule.noKeyword : saved[number / 2]
@@ -283,7 +301,7 @@ private struct Bench {
         try await measure("Label", red)
         try await measure("No label", .label(nil))
         try await measure("Capture date, one year", .captured(year))
-        try await measure("Folder with 100 subfolders", .folder(groupFolderID, includesSubfolders: true))
+        try await measure("Folder with its subfolders", .folder(groupFolderID, includesSubfolders: true))
         try await measure("Keyword with few photos", few)
         try await measure("Keyword with 1,000 nested ones", many)
         try await measure("Not that keyword", .not(many))
@@ -307,11 +325,16 @@ private struct Bench {
             guard let text = PathText(text) else { throw CatalogError.invalidRuleTree }
             return .pathContains(text)
         }
-        let inFolders = try path("/Album 12/"), inFilenames = try path("_1234"), inNone = try path("Winter")
+        guard let folder = library.folders.last?.name else { return }
+        // Written in another case, as somebody types it.
+        let inFolders = try path("/\(folder.uppercased())/")
+        // An eighth of the long names begin like this, but most photos are inside one of those.
+        let partOfFolders = try path(LibraryShape.ofThisRun.names == .long ? "Walk through" : "album 1")
+        let inFilenames = try path("_1234"), inNone = try path("Winter")
         try await measure("Path contains a whole folder name", inFolders)
-        try await measure("Path contains a part of folder names", path("album 1"))
+        try await measure("Path contains a part of folder names", partOfFolders)
         try await measure("Path contains a part of filenames", inFilenames)
-        try await measure("Path contains a folder name and the start of a filename", path("Album 12/IMG"))
+        try await measure("Path contains a folder name and the start of a filename", path("\(folder)/IMG"))
         try await measure("Path contains a text that no path has", inNone)
         try await measure("Path doesn't contain that text", .not(inNone))
         try await measure("Path doesn't contain a part of filenames", .not(inFilenames))
@@ -361,8 +384,10 @@ struct SmartCollectionBench {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("catalog.sqlite").path
-        try fill(path)
-        let bench = Bench(catalog: try CatalogDatabase(path: path))
+        let library = try LibraryFolders(.ofThisRun)
+        try fill(path, library)
+        let bench = Bench(try CatalogDatabase(path: path), library)
+        print("\(photoCount) photos in \(LibraryShape.ofThisRun)\n")
         let environment = ProcessInfo.processInfo.environment
         if environment["CHIDORI_COUNTS_ONLY"] != nil {
             try await bench.runCounts()

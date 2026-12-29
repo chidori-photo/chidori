@@ -257,7 +257,7 @@ extension WindowTests {
         #expect(app.filmstrip != nil)
 
         // The last photo is out of view when the filmstrip starts at its beginning.
-        try await app.select("sunset.jpg")
+        try await app.select(try #require(app.model.folderContents?.items.last).displayName)
         await app.resize(to: HostedApp.smallest)
         #expect(app.filmstrip == nil)
 

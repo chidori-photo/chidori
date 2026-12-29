@@ -127,6 +127,10 @@ extension AppModel {
         await newestChange?.value
     }
 
+    func removeRatings() throws {
+        try seed(savedRatings().mapValues { _ in .unrated })
+    }
+
     /// Gives these photos a rating at once, without the window.
     func seed(_ ratings: [String: Rating]) throws {
         let writer = try #require(environment?.catalogStore as? any CatalogWriter)

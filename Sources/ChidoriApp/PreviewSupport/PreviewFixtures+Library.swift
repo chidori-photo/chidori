@@ -345,6 +345,7 @@ extension PreviewFixtures {
         )
         func photoDraft(
             name: String,
+            metadata: PhotoMetadata = photoMetadata,
             fileSize: Int64,
             modifiedAt: Int64,
             dateAdded: Int64
@@ -354,7 +355,7 @@ extension PreviewFixtures {
                 folderID: photos.id,
                 kind: .photo,
                 path: RelativePath("Library/Photos/\(name)"),
-                metadata: .photo(photoMetadata),
+                metadata: .photo(metadata),
                 fileSize: fileSize,
                 modifiedAt: modifiedAt,
                 dateAdded: dateAdded
@@ -411,6 +412,35 @@ extension PreviewFixtures {
                 modifiedAt: 1_700_000_500_000,
                 dateAdded: 1_700_000_006_000
             ),
+            // What most real photos are like: other shapes, and many without a date.
+            try photoDraft(
+                name: "tower.jpg",
+                metadata: PhotoMetadata(captureDate: 1_700_000_600_000, width: 3000, height: 4000, orientation: .up),
+                fileSize: 430_000,
+                modifiedAt: 1_700_000_600_000,
+                dateAdded: 1_700_000_007_000
+            ),
+            try photoDraft(
+                name: "valley.jpg",
+                metadata: PhotoMetadata(captureDate: 1_700_000_700_000, width: 12_000, height: 3000, orientation: .up),
+                fileSize: 900_000,
+                modifiedAt: 1_700_000_700_000,
+                dateAdded: 1_700_000_008_000
+            ),
+            try photoDraft(
+                name: "wedding.jpg",
+                metadata: PhotoMetadata(width: 4000, height: 3000, orientation: .up),
+                fileSize: 440_000,
+                modifiedAt: 1_700_000_800_000,
+                dateAdded: 1_700_000_009_000
+            ),
+            try photoDraft(
+                name: "京都で見た秋の紅葉と古いお寺の写真、二日目の午後に撮ったもの.jpg",
+                metadata: PhotoMetadata(width: 4000, height: 3000, orientation: .up),
+                fileSize: 460_000,
+                modifiedAt: 1_700_000_900_000,
+                dateAdded: 1_700_000_010_000
+            ),
         ]
         try database.upsertMediaItems(drafts)
         let items = try database.mediaItems(inFolder: photos.id)
@@ -425,6 +455,12 @@ extension PreviewFixtures {
         for (name, label) in labels {
             if let item = byName[name] {
                 _ = try database.setMediaItemColorLabels([item], label: label)
+            }
+        }
+        let ratings: [(String, Rating)] = [("tower.jpg", .stars(.four)), ("wedding.jpg", .rejected)]
+        for (name, rating) in ratings {
+            if let item = byName[name] {
+                _ = try database.setMediaItemRatings([item], rating: rating)
             }
         }
         let keywords: [(String, String)] = [

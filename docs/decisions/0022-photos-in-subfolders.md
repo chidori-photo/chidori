@@ -43,7 +43,7 @@ It is stored apart from the shuffle settings, which lose their own choice.
 
 ### 3. SQLite sorts, without a new index
 
-Measured on 2026-12-24 in a spike with Python and SQLite, with synthetic photos in 50,000 folders. The numbers led to the decision and come from that spike. The real code is faster: 1.4 to 1.8 seconds for 3,500,000 photos and 39 to 48 ms for 134,400 ([shuffle.md](../benchmarks/shuffle.md)).
+Measured on 2026-12-24 in a spike with Python and SQLite, with synthetic photos in 50,000 folders. The numbers led to the decision and come from that spike. The real code is faster: 1.4 to 1.8 seconds for 3,500,000 photos and 39 to 48 ms for 134,400 ([shuffle.md](../benchmarks/shuffle.md)). With the long folder names of a real library, it is [3.8 to 4.7 seconds](../benchmarks/shuffle.md#with-the-shape-of-a-real-library), measured on 2026-12-29.
 
 | Photos below the open folder | Read and sorted, no new index | With an index over the whole library |
 |---|---:|---:|

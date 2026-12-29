@@ -2,16 +2,12 @@ import Foundation
 import GRDB
 import ChidoriDomain
 import ChidoriPersistence
+import LibraryShape
 
 /// A made-up catalog. The production code makes the schema; the rows are written
 /// with SQL, because indexing millions of files one by one would take hours.
 struct SyntheticCatalog {
-    static let folderCount = measuresPhotoCounts || measuresCatalogCheck ? 40_000 : 50_000
-    /// Each folder has up to 12 subfolders, so there are five levels.
-    private static let subfoldersPerFolder = 12
-
-    /// A folder in the second level, with about a thirteenth of the library.
-    static let middleFolderID: Int64 = 5
+    static let folderCount = LibraryShape.ofThisRun.folderCount
 
     private let queue: DatabaseQueue
 
@@ -25,21 +21,19 @@ struct SyntheticCatalog {
         }
     }
 
-    func fill(photoCount: Int) throws {
+    /// Returns the ID of a folder that has, with its subfolders, about a twenty-sixth of the photos.
+    func fill(photoCount: Int) throws -> Int64 {
         var random = SplitMix64(seed: 7)
+        let library = try LibraryFolders(.ofThisRun)
         try queue.write { db in
             try db.execute(sql: "INSERT INTO volumes (identity_key, kind) VALUES ('server/share', 'network')")
-            var paths = ["", "library"]
-            for id in 1...Self.folderCount {
-                let parent = id == 1 ? nil : (id - 2) / Self.subfoldersPerFolder + 1
-                let name = id == 1 ? "library" : "holiday album \(id)"
-                if let parent { paths.append(paths[parent] + "/" + name) }
+            for folder in library.folders {
                 try db.execute(
                     sql: """
                         INSERT INTO folders (volume_id, parent_id, display_name, display_path,
                             canonical_key, index_state, last_checked_at) VALUES (1, ?, ?, ?, ?, 'indexed', 1)
                         """,
-                    arguments: [parent, name, paths[id], paths[id]])
+                    arguments: [folder.parentID, folder.name, folder.path.displayPath, folder.path.canonicalKey])
             }
         }
         // In a random order of folders, so that the IDs don't follow the tree.
@@ -47,19 +41,24 @@ struct SyntheticCatalog {
         Self.shuffle(&folders, &random)
         var sizes = Self.folderSizes(photoCount: photoCount)
         Self.shuffle(&sizes, &random)
+        var photos = LibraryPhotos(.ofThisRun, seed: 7)
         try queue.write { db in
             for (folderID, size) in zip(folders, sizes) {
-                try Self.add(size, to: Int64(folderID), db, &random)
+                try Self.add(size, to: Int64(folderID), db, &random, &photos, firstNumber: 100_000)
             }
         }
         try queue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+        let counts = Dictionary(uniqueKeysWithValues: zip(folders.map(Int64.init), sizes))
+        return library.folder(withShare: 1.0 / 26, of: counts).id
     }
 
     /// Adds photos as one batch of an index job does.
     func add(_ count: Int, to folderID: Int64, seed: UInt64) throws {
         var random = SplitMix64(seed: seed)
         try queue.write { db in
-            try Self.add(count, to: folderID, db, &random, prefix: "new \(seed)")
+            var photos = LibraryPhotos(.ofThisRun, seed: seed)
+            // The seeds are far enough apart for names that no other photo has.
+            try Self.add(count, to: folderID, db, &random, &photos, firstNumber: Int(seed) * 1_000)
         }
     }
 
@@ -93,7 +92,7 @@ struct SyntheticCatalog {
 
     private static func add(
         _ count: Int, to folderID: Int64, _ db: Database, _ random: inout SplitMix64,
-        prefix: String = "img"
+        _ photos: inout LibraryPhotos, firstNumber: Int
     ) throws {
         let statement = try db.cachedStatement(sql: """
             INSERT INTO media_items (folder_id, kind, display_name, canonical_name,
@@ -111,13 +110,13 @@ struct SyntheticCatalog {
             default: .unsupported
             }
             let hasDetails = kind != .unsupported
-            let date = hasDetails && (dice >> 8) % 100 >= 3 ? start + Int64((dice >> 16) % 2_000_000_000) : nil
+            let photo = photos.next(
+                number: firstNumber + number, takenAt: start + Int64((dice >> 16) % 2_000_000_000))
             let label = (dice >> 32) % 20 == 0 ? Label.allCases[Int((dice >> 40) % 5)] : nil
-            let name = "\(prefix)_20190304_\(100_000 + number).jpg"
             try statement.execute(arguments: [
-                folderID, kind.rawValue, name, name, date,
-                hasDetails ? 4_032 : nil, hasDetails ? 3_024 : nil, Int64(1_000_000 + dice % 9_000_000),
-                start, start, Data(repeating: UInt8(dice % 256), count: 32), (dice >> 24) % 200 == 0,
+                folderID, kind.rawValue, photo.name, photo.name, hasDetails ? photo.captureDate : nil,
+                hasDetails ? 4_032 : nil, hasDetails ? 3_024 : nil, photo.fileSize,
+                photo.modifiedAt, start, photo.contentHash, (dice >> 24) % 200 == 0,
                 label?.rawValue,
             ])
         }

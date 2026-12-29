@@ -127,6 +127,7 @@ let package = Package(
                 "ChidoriDomain",
                 "ChidoriServices",
                 "ChidoriPersistence",
+                "LibraryShape",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "Benchmarks/ShuffleSessionBench"
@@ -151,6 +152,7 @@ let package = Package(
                 "ChidoriDomain",
                 "ChidoriServices",
                 "ChidoriPersistence",
+                "LibraryShape",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "Benchmarks/SmartCollectionBench"
@@ -196,13 +198,15 @@ let package = Package(
             dependencies: ["ChidoriDomain", "ChidoriServices"],
             path: "Tests/CatalogDefaults"
         ),
+        // What the made-up libraries of tests and benchmarks look like. Never for the app.
+        .target(name: "LibraryShape", dependencies: ["ChidoriDomain"], path: "Tests/LibraryShape"),
         // Fakes that the tests of several modules share, one for each port.
         .target(
             name: "TestSupport",
             dependencies: ["ChidoriDomain", "ChidoriServices"],
             path: "Tests/TestSupport"
         ),
-        .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
+        .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain", "LibraryShape"]),
         .testTarget(
             name: "ChidoriServicesTests",
             dependencies: [

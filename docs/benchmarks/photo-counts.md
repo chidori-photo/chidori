@@ -1,5 +1,7 @@
 # Photo counts of folders and keywords
 
+**Measured in two shapes:** the tables under "Folders" and "Keywords" are for a library that was too tidy, with five levels, short names and 3% of the photos without a date. In [the shape of a real library](#with-the-shape-of-a-real-library), all goals are met too.
+
 ## Folders
 
 How long it takes to count the photos and videos of every folder for the folder tree, with all subfolders ([#656](https://github.com/chidori-photo/chidori/issues/656)). Measured on 2026-12-25 with `just bench-photo-counts`: release build, the production catalog and query, 3,500,000 made-up photos in 40,000 folders in a temporary folder, which is removed afterwards. Apple M5 Pro, macOS 27.4. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle.
@@ -44,3 +46,22 @@ The goal was 0.5 seconds. It takes 0.36, again without a new index or a stored n
 - **Two queries:** `CatalogDatabase.keywordsByItemSQL` reads all links in the order of their primary key (`SCAN media_item_keywords`), so all keywords of a photo come one after another. `KeywordPhotoCount` goes up from each to the top and stops where the photo is counted already. Before that, `uncountedItemsSQL` finds the missing items and unsupported files (`SCAN media_items USING COVERING INDEX idx_media_items_shuffle`), which takes about 0.12 seconds however few photos have keywords.
 - **Looking up each photo with keywords** in the table instead, to see whether it is missing, took 2.4 seconds of computing in SQLite's own tool with a similar catalog, and 7 seconds with reading from the disk.
 - The time grows with the number of links. Without any keywords, nothing is read.
+
+## With the shape of a real library
+
+Measured on 2026-12-29 for [#1101](https://github.com/chidori-photo/chidori/issues/1101) with `just bench-photo-counts`, which now has [the shape of a real library](../../Tests/LibraryShape/LibraryShape.swift): 40,000 folders 6 to 10 levels below the root folder with long names, some in Japanese or Chinese, 80% of the photos without a date, and 10% copies. Apple M5 Pro, macOS 27.4, release build, one run of each shape one after the other. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle: with the old shape, many times are longer than in the older tables below. So compare the two columns only with each other. The old shape is `CHIDORI_LIBRARY="undated=3 levels=5 names=short copies=0 folders=40000"`.
+
+| Median | Old shape | Real shape |
+|---|---:|---:|
+| Counting the photos of all folders, with all subfolders | 175 ms | 144 ms |
+| The same, nothing cached | 2,693 ms | 2,836 ms |
+| Opening a folder | 0.6 ms | 1.3 ms |
+| Opening a folder, longest | 3.9 ms | 8.7 ms |
+| Counting all keywords | 447 ms | 371 ms |
+| The same, nothing cached | 3,297 ms | 3,253 ms |
+| Adding a keyword to a photo | 0.1 ms | 0.1 ms |
+| Adding a keyword to 1,000 photos | 65 ms | 108 ms |
+| Removing it from 1,000 photos | 62 ms | 105 ms |
+
+- **Counting** meets its goals of 0.5 seconds. It is even a little faster, probably because the index is smaller without the dates (91 instead of 110 MB).
+- **Changing 1,000 photos** takes 1.7 times as long, and opening a folder twice as long. Nobody notices either.

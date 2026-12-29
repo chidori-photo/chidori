@@ -13,7 +13,7 @@ private let places = [PhotoPlace.grid, .filmstrip]
 @MainActor
 private func openApp(_ performer: FakeMediaItemActionPerformer = .init()) async throws -> HostedApp {
     let app = await HostedApp(
-        try makeLoupeModel(NumberedPhotoLoader(), performer: performer), size: NSSize(width: 1_200, height: 850))
+        try makeLoupeModel(NumberedPhotoLoader(), performer: performer), size: NSSize(width: 1_600, height: 850))
     try app.model.select(["beach.jpg", "sunset.jpg"])
     app.model.chooseItem(try app.itemID("sunset.jpg"))
     await app.settle()
@@ -129,7 +129,8 @@ extension WindowTests {
         let id = try app.itemID("clip.mkv")
         let ids = try #require(app.model.folderContents).snapshot.itemIDs
         _ = try app.menu(of: "clip.mkv", in: place) { _ in
-            try app.show(ids.reversed())
+            // Not further away, or the filmstrip doesn't show it.
+            try app.show(ids.prefix(6).reversed() + ids.dropFirst(6))
             #expect(try app.outlined() == [place: [id]], "at another place")
             try app.show(ids.filter { $0 != id })
             #expect(try app.outlined() == [:], "gone")
