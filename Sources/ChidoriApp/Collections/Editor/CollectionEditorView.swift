@@ -94,6 +94,11 @@ struct CollectionEditorView: View {
                     .labelsHidden()
                     .accessibilityLabel("Name")
                     .accessibilityHint(problem ?? "")
+                    .onKeyPress(keys: [.tab]) { press in
+                        // Caps Lock counts as a modifier too, but changes nothing here.
+                        press.modifiers.isDisjoint(with: [.shift, .command, .control, .option])
+                            && editor.goToFirstPath() ? .handled : .ignored
+                    }
                 let places = model.collections.places
                 // Without collection folders, there is no choice.
                 if places.count > 1 {

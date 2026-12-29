@@ -14,6 +14,30 @@ extension AppModel {
         await openEditor(of: nil, inFolder: collections.folderForNew(at: row ?? collections.highlighted)) { _ in nil }
     }
 
+    /// Opens the sheet with the name of a folder and a rule for its photos. The new one goes where the
+    /// highlight in the list of collections is, like everything new.
+    func newSmartCollection(for folder: Folder) async {
+        await openEditor(
+            of: nil, inFolder: collections.folderForNew(at: collections.highlighted),
+            startingWith: CollectionStart(for: folder)) { _ in nil }
+    }
+
+    /// Opens the sheet for a new smart collection with the rules of this one, which stays as it is.
+    func newSmartCollection(like other: CollectionReference) async {
+        await openEditor(of: nil, like: other) { try $0.collection(other.id).rules }
+    }
+
+    /// The one that a new smart collection can be made for, among the folders of a menu.
+    func folderForCollection(among folderIDs: [Int64]) -> Folder? {
+        let folders = folderList.known(folderIDs)
+        return folders.count == 1 ? folders.first : nil
+    }
+
+    /// The tooltip of that item, or nil if it needs none.
+    func whyNoCollection(for folderIDs: [Int64]) -> String? {
+        folderList.known(folderIDs).count > 1 ? CollectionText.onlyOneFolder : nil
+    }
+
     /// Reads the rules and opens the sheet. If this version can't read them, asks first whether
     /// they can be replaced.
     func editRules(of collection: CollectionReference) async {
@@ -27,8 +51,13 @@ extension AppModel {
         await openEditor(of: collection) { _ in nil }
     }
 
+    /// - Parameters:
+    ///   - collection: The one to edit, or nil for a new one.
+    ///   - other: The one whose rules a new one gets. It then goes into the same collection folder.
+    ///   - start: What a new one for a folder begins with.
     private func openEditor(
-        of collection: CollectionReference?, inFolder folderID: Int64? = nil,
+        of collection: CollectionReference?, like other: CollectionReference? = nil, inFolder folderID: Int64? = nil,
+        startingWith start: CollectionStart? = nil,
         reading readRules: @escaping @Sendable (SmartCollections) throws -> RuleTree?
     ) async {
         guard canEditCollections, let environment, let service = environment.smartCollections else {
@@ -51,9 +80,13 @@ extension AppModel {
             let context = RuleContext(
                 keywords: named.keywords, folders: named.folders, collections: collections.tree, uses: named.uses,
                 editedID: collection?.id)
+            // Either can have moved by now.
             let current = collection.map { collections.collection($0.id) ?? $0 }
+            let otherNow = other.map { collections.collection($0.id) ?? $0 }
             let editor = CollectionEditor(
-                current, inFolder: current.map(\.folderID) ?? folderID, rules: rules, context: context, today: today)
+                current, inFolder: (current ?? otherNow).map(\.folderID) ?? folderID,
+                startingWith: other == nil ? start : rules.map(CollectionStart.init(like:)), rules: rules,
+                context: context, today: today)
             let id = editor.collection?.id
             editor.startCounting { [weak self] rules in
                 do {
@@ -63,14 +96,19 @@ extension AppModel {
                 }
             }
             collections.editor = editor
-        } catch CatalogError.unreadableSmartCollection(let reference) where reference.name != nil {
+        } catch CatalogError.unreadableSmartCollection(let reference) where reference.name != nil && other == nil {
             if !collections.isAsking {
                 collections.toReplaceRules = reference
             }
         } catch {
-            showCollectionError(.notEditable(
-                name: collection.map { collections.name(of: $0.id) },
-                collection.flatMap { CollectionProblem(error, of: $0.id) }))
+            if let other {
+                showCollectionError(.nothingLike(
+                    name: CollectionText.name(other.name), CollectionProblem(error, of: other.id)))
+            } else {
+                showCollectionError(.notEditable(
+                    name: collection.map { collections.name(of: $0.id) },
+                    collection.flatMap { CollectionProblem(error, of: $0.id) }))
+            }
         }
     }
 

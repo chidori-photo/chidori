@@ -39,6 +39,14 @@ final class RuleFocus {
         if let first = views(in: row).first(where: values.contains) { first.window?.makeFirstResponder(first) }
     }
 
+    /// Goes to the text field of a row, with all of its text selected.
+    ///
+    /// - Returns: False if it has none that can be used now.
+    func enterText(of row: Int) -> Bool {
+        guard let field = views(in: row).first(where: { $0 is NSTextField }) else { return false }
+        return field.window?.makeFirstResponder(field) == true
+    }
+
     func returnToList() { list?.window?.makeFirstResponder(list) }
 
     /// The next or previous control of the row. After the last one comes the list.
