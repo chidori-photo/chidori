@@ -34,6 +34,18 @@ shift
 
 if [[ -n "${CHIDORI_SLOT:-}" || -n "${GITHUB_ACTIONS:-}" || -t 2 ]]; then exec "$@"; fi
 
+# Some tools of agents start each step in the main checkout. What one writes there is
+# neither built nor tested here, and stops the maintainer's next `git pull`.
+# The merge check says nothing: its folder is its own.
+if [[ "${CHIDORI_NICE:-}" != 0 ]] && common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+  [[ "$common" != "$(git rev-parse --absolute-git-dir)" && "$common" == */.git ]]; then
+  stray=$(git -C "${common%/.git}" status --porcelain -- \
+    Benchmarks Package.swift Sources Tests docs features scripts 2>/dev/null)
+  if [[ -n "$stray" ]]; then
+    echo "WARNING: the main checkout has $(wc -l <<<"$stray" | tr -d ' ') changed files, which this run doesn't check. If you wrote them, they belong in your worktree. If not, leave them alone." >&2
+  fi
+fi
+
 # Each slot is a file, and holding it means locking it. The lock belongs to the
 # open file, which this process and its children share, so it ends with them.
 slots=${CHIDORI_SLOT_DIR:-/tmp/chidori-slots-$UID}

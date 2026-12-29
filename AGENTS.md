@@ -39,7 +39,7 @@ Each fact lives in one file; link to it. Keep these files true in the same chang
 
 ## Set up
 
-- **Work in your own worktree:** `git fetch origin && git worktree add --no-track -b <branch> worktrees/<slug> origin/main`. If the fetch reports a lock, try again. Use absolute paths when a tool resolves them against the main checkout.
+- **Work in your own worktree:** `git fetch origin && git worktree add --no-track -b <branch> worktrees/<slug> origin/main`. If the fetch reports a lock, try again. Your tool may start each step in the main checkout again, even after a `cd` in the step before: use absolute paths of your worktree in every step, above all when writing.
 - **Remove the worktree and branch** once GitHub reports the pull request as merged, never before.
 - **Tests and scripts use temporary folders** for catalogs, caches and backups, and never `UserDefaults.standard`.
 - **`just run`** opens a development build with its own catalog, which all worktrees and the maintainer share. Its folders may be on the NAS. Run it only when the maintainer wants a look at the real window, one at a time, and not on a branch with a new migration, because other builds then refuse that catalog: test migrations on temporary catalogs. Ask before resetting it.

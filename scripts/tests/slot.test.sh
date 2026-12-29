@@ -409,6 +409,27 @@ touch "$work/go"
 for i in 1 2 3; do slot 60 "$work/job" "$i" || status=$?; done
 check "no slot is lost afterwards" test "$status" -eq 0
 
+# What an agent writes into the main checkout by mistake isn't in its own worktree.
+checkout="$work/checkout"
+git init -q "$checkout"
+mkdir "$checkout/Sources"
+echo one > "$checkout/Sources/a.swift"
+git -C "$checkout" add .
+git -C "$checkout" -c user.name=Test -c user.email=test@example.com commit -qm "test: one file"
+git -C "$checkout" worktree add -q "$work/linked"
+# warnings FOLDER — how many it gives there.
+warnings() { (cd "$1" && bash "$root/scripts/slot.sh" 60 true 2>&1) | grep -c "WARNING: the main checkout" || true; }
+check "a clean main checkout gives no warning" test "$(warnings "$work/linked")" -eq 0
+echo two > "$work/linked/Sources/b.swift"
+check "nor do changes in the worktree itself" test "$(warnings "$work/linked")" -eq 0
+echo two > "$checkout/notes.txt"
+check "nor files that no check looks at" test "$(warnings "$work/linked")" -eq 0
+echo two > "$checkout/Sources/a.swift"
+check "changes in the main checkout give one in a worktree" test "$(warnings "$work/linked")" -eq 1
+check "but not in the main checkout itself" test "$(warnings "$checkout")" -eq 0
+check "and not for a merge check" test "$(CHIDORI_NICE=0 warnings "$work/linked")" -eq 0
+check "the command runs all the same" test "$(cd "$work/linked" && slot 60 echo ran)" = ran
+
 check "never more than three ran at once" test "$(sort -n "$work/counts" | tail -n 1)" -eq 3
 
 exit $((failures > 0))
