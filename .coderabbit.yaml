@@ -1,0 +1,86 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews pull requests as a second pair of eyes. It never decides anything: its
+# comments are claims to check, and only `just merge` says what may go into `main`
+# (docs/CI.md#merging).
+language: en-US
+tone_instructions: >-
+  Be brief. Only report what can go wrong, with the sequence of events that shows it. No praise.
+issue_enrichment:
+  planning:
+    enabled: false
+chat:
+  art: false
+  allow_non_org_members: false
+knowledge_base:
+  code_guidelines:
+    # AGENTS.md is read without being named.
+    filePatterns:
+      - docs/ARCHITECTURE.md
+      - docs/SWIFT-GUIDE.md
+      - DESIGN.md
+reviews:
+  profile: chill
+  # `just merge` waits for every status and refuses one that failed. A review that is stuck or
+  # out of its hourly limit must not hold that up.
+  commit_status: false
+  review_progress: false
+  # The description becomes the text of the commit on `main`, so nobody else writes in it.
+  high_level_summary: false
+  # One person and his agents work here, and issues keep their labels.
+  suggested_labels: false
+  suggested_reviewers: false
+  related_prs: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  in_progress_fortune: false
+  auto_review:
+    # One review an hour is free, so "@coderabbitai review" asks for the few that are needed.
+    enabled: false
+    auto_incremental_review: false
+    ignore_usernames:
+      - dependabot[bot]
+  # It only comments. Commits come from here, after the checks on the Mac.
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+  pre_merge_checks:
+    title:
+      mode: "off" # The check "Pull request title" does that.
+    description:
+      mode: "off"
+  path_filters:
+    - "!.opencode/**" # Skills from elsewhere, copied as they are.
+    - "!**/Package.resolved"
+  path_instructions:
+    - path: "Sources/**"
+      instructions: >-
+        One person uses this app, with 3.5 million photos on a NAS over SMB. What matters most, in
+        this order: a color label, rating or keyword that is lost or reaches a photo that the user
+        didn't choose or didn't see (S1 to S9 and D17 in docs/ARCHITECTURE.md); a photo or video
+        file that is changed; a catalog or backup that is damaged; work on the main thread or
+        memory that grows with the size of the library; missing cancellation. Files on the NAS can
+        change, go missing or fail to answer between any two steps. Don't report missing support for
+        VoiceOver or other accessibility features, for other users, or for older versions of macOS.
+    - path: "Sources/ChidoriPersistence/**"
+      instructions: >-
+        A catalog change that a release contains is never edited. A new one keeps all data and has a
+        test that opens a catalog of the last release.
+    - path: "Tests/**"
+      instructions: >-
+        Report tests that would pass without the behavior they are named after, that wait for a fixed
+        time, or that could reach real data instead of temporary folders. Don't ask for more tests of
+        wiring.
+    - path: "scripts/**"
+      instructions: >-
+        scripts/release.sh and scripts/merge.sh guard the only catalog and `main`. Report every way in
+        which a failed step goes unnoticed. They run with the Bash and the tools of macOS.
+    - path: "docs/**"
+      instructions: >-
+        Only report what contradicts the code or another document, or private details such as names of
+        servers, shares or folders.
