@@ -270,7 +270,7 @@ final class SmallGrid {
         collectionView.delegate = coordinator
         scrollView.documentView = collectionView
         coordinator.collectionView = collectionView
-        coordinator.observeScroll(in: scrollView)
+        coordinator.place.observeScroll(in: scrollView)
         window.contentView = scrollView
     }
 

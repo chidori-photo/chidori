@@ -11,7 +11,6 @@ extension ThumbnailGridView {
         private let isHorizontal: Bool
         let layout: ThumbnailGridViewLayout
         weak var collectionView: NSCollectionView?
-        private weak var scrollView: NSScrollView?
         private var source: PhotoSource?
         private var itemIDs: [Int64] = []
         private var loadedItems = LoadedMediaItems()
@@ -38,8 +37,8 @@ extension ThumbnailGridView {
         private var updatesRequestsSoon = false
         /// The photos in view that aren't there yet.
         let waiting = WaitingPhotos()
-        /// When the user scrolled last.
-        private var lastScrolled: ContinuousClock.Instant?
+        /// Where the photos are, and everything about scrolling.
+        let place: PlaceKeeper
         /// What AppKit asked to load ahead since the last `reloadData`, by position. It says
         /// by position too what it doesn't need anymore.
         private var prefetchedItemIDs: [Int: Int64] = [:]
@@ -52,34 +51,8 @@ extension ThumbnailGridView {
         /// What the cells call the color labels. `updateNSView` sets it before each update.
         var labels = ColorLabelText.colors
         private var accessibilityLabel = ""
-        /// Whether the app scrolls or lays out the grid, which isn't the user's scrolling. In a
-        /// wider window a message has fewer lines, and while `cover` lays the grid out for that,
-        /// `keepPhotosInView` scrolls it for the new width. So that one puts back the value that it
-        /// found.
-        private var isApplyingScrollRestore = false
-        /// How far down the grid was scrolled when it was last scrolled in any direction.
-        private var lastScrollHeight: CGFloat?
-        /// The noted place that the model wants shown, and the last one that this view showed.
-        private var scrollRestore: BrowserScrollRestore?
-        private var lastScrollRestoreToken: Int?
-        /// How wide the rows were (`rowWidth`) when the last scroll anchor was noted or
-        /// applied. With another width, the photos are in other rows.
-        private var anchoredWidth: CGFloat = 0
-        /// Where the noted photo was found last.
-        private var lastNotedIndex: Int?
         /// The width of the rows that the model knows about, or soon will.
         private var notedRowWidth: Double = 0
-        /// A new view has no size yet and can't scroll to the selection.
-        private var revealsSelectionOnceSized = false
-        /// How much taller the grid is, because the filmstrip gave way to the bars.
-        private var gainedAtBottom = 0.0
-        /// The same after the next layout.
-        private var nextGainedAtBottom = 0.0
-        /// Set if bars came or went while the grid couldn't show the noted place, such as with
-        /// smaller thumbnails that all fit. The photos stay there too, and the place stays noted.
-        private var barsAtOtherPlace: BarsOverGrid?
-        /// The grid has just taken the place of Loupe view.
-        private var showsActiveItemOnceCovered = false
 
         convenience init(model: AppModel, isHorizontal: Bool = false) {
             self.init(model: model, layout: isHorizontal ? .filmstrip : .grid)
@@ -89,7 +62,16 @@ extension ThumbnailGridView {
             self.model = model
             self.layout = layout
             self.isHorizontal = layout == .filmstrip
+            place = PlaceKeeper(model: model, layout: layout)
             super.init()
+            // Set only now: before `super.init` is done, Swift lets no closure use `self`.
+            place.photos = { [weak self] in
+                guard let self else { return PlaceKeeper.Photos() }
+                return PlaceKeeper.Photos(
+                    itemIDs: self.itemIDs, loadedItems: self.loadedItems,
+                    activeID: self.selection.activeID, selectedIndexPath: self.selectedIndexPath)
+            }
+            place.now = { [waiting] in waiting.now() }
             model.visibleItemIDsByView[ownerID] = { [weak self] in
                 self?.visibleItemIDs ?? []
             }
@@ -145,7 +127,7 @@ extension ThumbnailGridView {
                 activePhoto: activeItemChanged ? model.placeChanges.activePhotoCause(since: seenChanges) : nil)
             seenChanges = model.placeChanges.count
             // Measured before the photos and their size change.
-            let before = placeBefore(change)
+            let before = place.before(change)
             thumbnailSide = newSide
             self.source = source
             self.itemIDs = snapshot.itemIDs
@@ -161,31 +143,23 @@ extension ThumbnailGridView {
                 (collectionView.collectionViewLayout as? FilmstripLayout)?.side = newSide
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
-            self.scrollRestore = scrollRestore
+            place.scrollRestore = scrollRestore
             if reloads {
                 // AppKit asks again for what it still needs, by the new positions.
                 prefetchedItemIDs.removeAll()
                 self.selection = selection
                 collectionView.reloadData()
                 resolveSelectionIndex()
-                let place = PlaceAfterChange.place(after: change, from: before, to: placeNow)
                 if layout == .grid {
                     model.newPhotos.show(itemIDs, highestOfAll: model.filtering.highestID)
                 }
-                if place == .stay, itemIDs.count < before.order.count {
-                    stayAsFarAsPossible()
-                }
-                go(to: place, showingWhole: sideChanged)
-                attemptPendingScrollRestore()
-                // The photos on screen can be others now, without any scrolling.
-                noteScrollAnchor(isScrolled: false)
+                place.goOn(after: change, from: before)
                 return
             }
             show(selection)
-            go(to: PlaceAfterChange.place(after: change, from: before, to: placeNow), showingWhole: sideChanged)
-            attemptPendingScrollRestore()
+            place.goOn(after: change, from: before)
             var missingIDs: [Int64] = []
-            let fadesIn = !isScrolling
+            let fadesIn = !place.isScrolling
             for indexPath in collectionView.indexPathsForVisibleItems() {
                 guard indexPath.item < itemIDs.count,
                       let cell = collectionView.item(at: indexPath) as? ThumbnailCollectionItem else {
@@ -371,7 +345,7 @@ extension ThumbnailGridView {
                 target = neighbor
             } else {
                 // Without a selection, the keys begin with what the user sees.
-                guard let first = currentScrollAnchor() else {
+                guard let first = place.currentScrollAnchor() else {
                     return
                 }
                 target = first.index
@@ -385,7 +359,7 @@ extension ThumbnailGridView {
             // As little as needed. macOS leaves out what the toolbars cover.
             if let cell = collectionView.layoutAttributesForItem(at: IndexPath(item: target, section: 0)),
                collectionView.scrollToVisible(cell.frame) {
-                userDidScroll()
+                place.userDidScroll()
             }
         }
 
@@ -417,7 +391,7 @@ extension ThumbnailGridView {
         /// Selects the whole view. Without an active photo, the first one that the
         /// user sees becomes it.
         func selectAll() {
-            model.selectAllItems(activating: currentScrollAnchor()?.anchor.itemID)
+            model.selectAllItems(activating: place.currentScrollAnchor()?.anchor.itemID)
             show(model.selection)
         }
 
@@ -436,6 +410,7 @@ extension ThumbnailGridView {
             NotificationCenter.default.removeObserver(self)
             isTornDown = true
             waiting.stop()
+            place.stop()
             let model = self.model
             let ownerID = self.ownerID
             Task { @MainActor in
@@ -689,16 +664,91 @@ extension ThumbnailGridView {
 
 // MARK: - Scrolling and keeping the place
 
-extension ThumbnailGridView.Coordinator {
+/// Keeps the photos of the grid or the filmstrip where they are, and scrolls to where they go.
+///
+/// `PlaceAfterChange` decides where that is, and `ScrollLimits` how far the grid may be scrolled.
+/// Neither knows a view. This type measures the view for them, scrolls it, and tells the model
+/// which place the user scrolled to.
+///
+/// It is a class and not a `struct`, because AppKit tells it when the user scrolls or the view gets
+/// another size. `NotificationCenter` does that by calling a method by its name, a *selector*, which
+/// comes from Objective-C. So those methods are `@objc`, and the class inherits from `NSObject`,
+/// from which all classes of AppKit descend.
+///
+/// It doesn't know the coordinator, only the scroll view and a closure that tells its photos. So a
+/// test needs a scroll view with a list, but no window.
+@MainActor
+final class PlaceKeeper: NSObject {
+    /// What it has to know about the photos in the view.
+    struct Photos {
+        /// All of them in their order.
+        var itemIDs: [Int64] = []
+        /// The details of those that were read.
+        var loadedItems: LoadedMediaItems?
+        var activeID: Int64?
+        /// Where the active one is. Nil also if it isn't among them.
+        var selectedIndexPath: IndexPath?
+    }
+
+    private let model: AppModel
+    private let layout: ThumbnailGridViewLayout
+    /// The photos in the view now. It asks each time and keeps no copy, which could be out of date
+    /// when AppKit scrolls in the middle of an update.
+    var photos: () -> Photos = { Photos() }
+    /// The time. A variable, so that a test can have a clock of its own.
+    var now: () -> ContinuousClock.Instant = { .now }
+    /// `weak`, because the scroll view belongs to its window.
+    private weak var scrollView: NSScrollView?
+    private var collectionView: NSCollectionView? { scrollView?.documentView as? NSCollectionView }
+    /// When the user scrolled last.
+    private var lastScrolled: ContinuousClock.Instant?
+    /// Whether the app scrolls or lays out the grid, which isn't the user's scrolling. In a
+    /// wider window a message has fewer lines, and while `cover` lays the grid out for that,
+    /// `keepPhotosInView` scrolls it for the new width. So that one puts back the value that it
+    /// found.
+    private var isApplyingScrollRestore = false
+    /// How far down the grid was scrolled when it was last scrolled in any direction.
+    private var lastScrollHeight: CGFloat?
+    /// The noted place that the model wants shown.
+    var scrollRestore: BrowserScrollRestore?
+    /// The last one that this view showed.
+    private var lastScrollRestoreToken: Int?
+    /// How wide the rows were (`rowWidth`) when the last scroll anchor was noted or
+    /// applied. With another width, the photos are in other rows.
+    private var anchoredWidth: CGFloat = 0
+    /// Where the noted photo was found last.
+    private var lastNotedIndex: Int?
+    /// A new view has no size yet and can't scroll to the selection.
+    private var revealsSelectionOnceSized = false
+    /// How much taller the grid is, because the filmstrip gave way to the bars.
+    private var gainedAtBottom = 0.0
+    /// The same after the next layout.
+    private var nextGainedAtBottom = 0.0
+    /// Set if bars came or went while the grid couldn't show the noted place, such as with
+    /// smaller thumbnails that all fit. The photos stay there too, and the place stays noted.
+    private var barsAtOtherPlace: BarsOverGrid?
+    /// The grid has just taken the place of Loupe view.
+    private var showsActiveItemOnceCovered = false
+
+    init(model: AppModel, layout: ThumbnailGridViewLayout) {
+        self.model = model
+        self.layout = layout
+    }
+
+    /// Hears nothing about the view anymore.
+    func stop() {
+        NotificationCenter.default.removeObserver(self)
+    }
+
     /// Whether the user is scrolling. A wheel or a held key does it in steps, and it goes on between
     /// them.
-    private var isScrolling: Bool {
-        lastScrolled.map { waiting.now() - $0 < .milliseconds(200) } ?? false
+    var isScrolling: Bool {
+        lastScrolled.map { now() - $0 < .milliseconds(200) } ?? false
     }
 
     /// The trackpad, the mouse and the scroll bar come here, also while a flick runs out.
-    @objc private func userDidScroll() {
-        lastScrolled = waiting.now()
+    @objc func userDidScroll() {
+        lastScrolled = now()
     }
 
     /// Starts observing bounds and frame changes so user scrolling reports
@@ -863,7 +913,7 @@ extension ThumbnailGridView.Coordinator {
     ///   the same one. The next time that chidori opens, a message that came meanwhile is
     ///   gone. So the place counts from what was covered when the user scrolled there.
     private func noteScrollAnchor(isScrolled: Bool) {
-        guard !hasPendingScrollRestore, !itemIDs.isEmpty, let scrollView else {
+        guard !hasPendingScrollRestore, !photos().itemIDs.isEmpty, let scrollView else {
             return
         }
         let width = rowWidth
@@ -923,7 +973,7 @@ extension ThumbnailGridView.Coordinator {
     /// width it is in another row.
     private func goToNotedPhoto() {
         let change = PlaceChange(isAnotherSize: true)
-        go(to: PlaceAfterChange.place(after: change, from: placeBefore(change), to: placeNow))
+        go(to: PlaceAfterChange.place(after: change, from: before(change), to: placeNow))
     }
 
     // MARK: - Where the photos are after a change
@@ -932,8 +982,9 @@ extension ThumbnailGridView.Coordinator {
     // and how to scroll there.
 
     /// What is in view, as far as it matters for this change.
-    private func placeBefore(_ change: PlaceChange) -> PlaceAfterChange.Before {
-        var before = PlaceAfterChange.Before(layout: layout, order: itemIDs, activeID: selection.activeID)
+    func before(_ change: PlaceChange) -> PlaceAfterChange.Before {
+        let photos = photos()
+        var before = PlaceAfterChange.Before(layout: layout, order: photos.itemIDs, activeID: photos.activeID)
         guard PlaceAfterChange.keepsPhotos(after: change, in: layout) else {
             return before
         }
@@ -943,15 +994,32 @@ extension ThumbnailGridView.Coordinator {
             return before
         }
         before.middle = Double((scrollView?.contentView.bounds.width ?? 0) / 2)
-        before.photos = isHorizontal ? filmstripPhotosInView() : gridPhotosInView()
+        before.photos = layout == .filmstrip ? filmstripPhotosInView() : gridPhotosInView()
         before.isAtStart = isAtStart
         return before
     }
 
     private var placeNow: PlaceAfterChange.Now {
-        PlaceAfterChange.Now(
-            order: itemIDs, activeID: selection.activeID, activeIndex: selectedIndexPath?.item,
+        let photos = photos()
+        return PlaceAfterChange.Now(
+            order: photos.itemIDs, activeID: photos.activeID, activeIndex: photos.selectedIndexPath?.item,
             isLoupeOpen: model.loupe != nil, isReturning: hasPendingScrollRestore)
+    }
+
+    /// Goes to where the photos are after a change, once the view has the new ones.
+    ///
+    /// - Parameter before: What `before(_:)` returned, called while the view still had the former ones.
+    func goOn(after change: PlaceChange, from before: PlaceAfterChange.Before) {
+        let place = PlaceAfterChange.place(after: change, from: before, to: placeNow)
+        if place == .stay, photos().itemIDs.count < before.order.count {
+            stayAsFarAsPossible()
+        }
+        go(to: place, showingWhole: change.isAnotherSize)
+        attemptPendingScrollRestore()
+        if change.photos != nil {
+            // The photos on screen can be others now, without any scrolling.
+            noteScrollAnchor(isScrolled: false)
+        }
     }
 
     /// - Parameter showingWhole: Moves a photo in the filmstrip that would be cut off where
@@ -964,7 +1032,7 @@ extension ThumbnailGridView.Coordinator {
         switch place {
         case .stay:
             break
-        case let .keep(index, distance) where isHorizontal:
+        case let .keep(index, distance) where layout == .filmstrip:
             collectionView.layoutSubtreeIfNeeded()
             keepInFilmstrip(index, at: distance, showingWhole: showingWhole, collectionView, scrollView)
         case let .keep(index, distance):
@@ -977,7 +1045,7 @@ extension ThumbnailGridView.Coordinator {
         case .show:
             collectionView.layoutSubtreeIfNeeded()
             // Always the active photo. A view without a size remembers to show it.
-            revealSelection(in: collectionView)
+            revealSelection()
         }
         seeNewPhotos(isScrolled: false)
     }
@@ -1035,7 +1103,7 @@ extension ThumbnailGridView.Coordinator {
             return
         }
         let place = BrowserScrollAnchor(
-            itemID: itemIDs[index],
+            itemID: photos().itemIDs[index],
             // Photos move to other columns, but the grid doesn't scroll sideways.
             offsetX: Double(cell.minX - Self.uncoveredRect(of: scrollView).minX),
             // In a smaller cell, the same distance could put it out of view.
@@ -1080,6 +1148,7 @@ extension ThumbnailGridView.Coordinator {
               let bounds = scrollView?.contentView.bounds else {
             return []
         }
+        let itemIDs = photos().itemIDs
         return filmstrip.layoutAttributesForElements(in: bounds).compactMap { cell in
             cell.indexPath.flatMap { path in
                 path.item < itemIDs.count ? PlaceAfterChange.Before.Photo(
@@ -1094,6 +1163,7 @@ extension ThumbnailGridView.Coordinator {
         guard let scrollView, let collectionView else {
             return []
         }
+        let itemIDs = photos().itemIDs
         let uncovered = Self.uncoveredRect(of: scrollView)
         return (collectionView.collectionViewLayout?.layoutAttributesForElements(in: uncovered) ?? [])
             .compactMap { cell in
@@ -1110,6 +1180,7 @@ extension ThumbnailGridView.Coordinator {
     /// Looks through all photos only once for each noted one, and not again at
     /// every step while the window is resized.
     private func notedIndex(of itemID: Int64) -> Int? {
+        let itemIDs = photos().itemIDs
         if let lastNotedIndex, lastNotedIndex < itemIDs.count, itemIDs[lastNotedIndex] == itemID {
             return lastNotedIndex
         }
@@ -1122,11 +1193,11 @@ extension ThumbnailGridView.Coordinator {
         attemptPendingScrollRestore()
         if revealsSelectionOnceSized, let collectionView {
             // Stays at the top if the selection is in view there.
-            let cell = selectedIndexPath.flatMap(collectionView.layoutAttributesForItem(at:))
+            let cell = photos().selectedIndexPath.flatMap(collectionView.layoutAttributesForItem(at:))
             if let cell, let scrollView, Self.uncoveredRect(of: scrollView).contains(cell.frame) {
                 revealsSelectionOnceSized = false
             } else {
-                revealSelection(in: collectionView)
+                revealSelection()
             }
         }
     }
@@ -1145,13 +1216,13 @@ extension ThumbnailGridView.Coordinator {
             return
         }
         showsActiveItemOnceCovered = false
-        if let cell = selectedIndexPath.flatMap(collectionView.layoutAttributesForItem(at:)),
+        if let cell = photos().selectedIndexPath.flatMap(collectionView.layoutAttributesForItem(at:)),
            !Self.uncoveredRect(of: scrollView).contains(cell.frame) {
             // On the way, a scroll bar can appear. Nobody has seen the photos at the noted
             // place yet, so that doesn't count as scrolling there.
             let wasApplying = isApplyingScrollRestore
             isApplyingScrollRestore = true
-            revealSelection(in: collectionView)
+            revealSelection()
             isApplyingScrollRestore = wasApplying
             noteScrollAnchor(isScrolled: true)
         }
@@ -1180,11 +1251,12 @@ extension ThumbnailGridView.Coordinator {
     ///
     /// - Parameter covered: How much the bars covered when the user scrolled here, if that
     ///   counts and not what they cover now.
-    private func currentScrollAnchor(below covered: Double? = nil) -> (index: Int, anchor: BrowserScrollAnchor)? {
-        guard let collectionView,
-              let scrollView = collectionView.enclosingScrollView ?? self.scrollView else {
+    func currentScrollAnchor(below covered: Double? = nil) -> (index: Int, anchor: BrowserScrollAnchor)? {
+        guard let scrollView, let collectionView else {
             return nil
         }
+        let photos = photos()
+        let itemIDs = photos.itemIDs
         // Asks the layout, because right after `reloadData` there are no cells.
         var uncovered = Self.uncoveredRect(of: scrollView)
         if let covered {
@@ -1203,7 +1275,7 @@ extension ThumbnailGridView.Coordinator {
             return nil
         }
         let itemID = itemIDs[first.index]
-        let itemKey = loadedItems[itemID]?.path.canonicalKey
+        let itemKey = photos.loadedItems?[itemID]?.path.canonicalKey
         let anchor = BrowserScrollAnchor(
             itemID: itemID,
             itemCanonicalKey: itemKey,
@@ -1221,8 +1293,7 @@ extension ThumbnailGridView.Coordinator {
         guard hasPendingScrollRestore, let restore = scrollRestore else {
             return
         }
-        guard let collectionView,
-              let scrollView = collectionView.enclosingScrollView ?? self.scrollView,
+        guard let scrollView, let collectionView,
               collectionView.frame.width > 0,
               collectionView.frame.height > 0,
               scrollView.contentView.bounds.width > 0,
@@ -1367,14 +1438,14 @@ extension ThumbnailGridView.Coordinator {
     }
 
     /// Centers the selected item in the part that nothing covers.
-    private func revealSelection(in collectionView: NSCollectionView) {
-        guard let scrollView = collectionView.enclosingScrollView else {
+    private func revealSelection() {
+        guard let scrollView, let collectionView else {
             return
         }
         let clip = scrollView.contentView
         let size = clip.bounds.size
         revealsSelectionOnceSized = size.width <= 0 || size.height <= 0
-        guard !revealsSelectionOnceSized, let selectedIndexPath,
+        guard !revealsSelectionOnceSized, let selectedIndexPath = photos().selectedIndexPath,
               let layout = collectionView.collectionViewLayout,
               let cell = layout.layoutAttributesForItem(at: selectedIndexPath)?.frame else {
             return
@@ -1382,7 +1453,7 @@ extension ThumbnailGridView.Coordinator {
         Self.growToContent(collectionView, in: clip)
         let uncovered = Self.uncoveredRect(of: scrollView)
         var origin = clip.bounds.origin
-        if isHorizontal {
+        if self.layout == .filmstrip {
             origin.x += cell.midX - uncovered.midX
         } else {
             // If it doesn't fit, its upper edge is what counts. In a low window, that is so

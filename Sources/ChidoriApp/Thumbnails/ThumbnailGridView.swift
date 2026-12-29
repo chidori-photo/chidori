@@ -109,10 +109,10 @@ struct ThumbnailGridView: NSViewRepresentable {
 
         let scrollView = ThumbnailScrollView()
         scrollView.onTile = { [weak coordinator = context.coordinator] in
-            coordinator?.scrollViewDidTile()
+            coordinator?.place.scrollViewDidTile()
         }
         scrollView.onInsetsChange = { [weak coordinator = context.coordinator] in
-            coordinator?.scrollViewDidMakeRoom()
+            coordinator?.place.scrollViewDidMakeRoom()
         }
         scrollView.hasVerticalScroller = layout == .grid
         scrollView.hasHorizontalScroller = layout == .filmstrip
@@ -125,7 +125,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         // `updateNSView`, which follows, adds what changes at the upper edge.
         scrollView.additionalSafeAreaInsets.bottom = coveredAtBottom
         context.coordinator.collectionView = collectionView
-        context.coordinator.observeScroll(in: scrollView)
+        context.coordinator.place.observeScroll(in: scrollView)
         collectionView.coordinator = context.coordinator
         collectionView.takesKeyboard = layout == .grid && scrollRestore?.cause.showsActivePhoto == true
         context.coordinator.update(
@@ -146,7 +146,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         // SwiftUI calls this function again when something changes that it read from the model, here
         // the names of the labels.
         context.coordinator.labels = model.labelText
-        context.coordinator.cover(coveredAtTop, gainedAtBottom: gainedAtBottom)
+        context.coordinator.place.cover(coveredAtTop, gainedAtBottom: gainedAtBottom)
         context.coordinator.update(
             source: source,
             snapshot: snapshot,
