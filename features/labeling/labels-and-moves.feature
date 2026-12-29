@@ -109,6 +109,18 @@ Feature: Labels and keywords follow photos that I move soon
     Then it looks for the old folder only a few times, and never for its photos
 
   @services
+  Scenario Outline: Labels stay when I rename or move a folder above others
+    Given labeled photos in a folder two levels below another one
+    When I <change> the upper one on the NAS
+    And chidori has indexed and checked it in its new place
+    Then each photo has its label there, and none is missing
+
+    Examples:
+      | change                   |
+      | rename                   |
+      | move into another folder |
+
+  @services
   Scenario: Twins change places while their folder is away
     Given a labeled photo and a twin of it in a folder that is missing
     When the folder is back, and the two have changed places

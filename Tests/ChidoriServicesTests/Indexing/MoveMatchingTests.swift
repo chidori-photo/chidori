@@ -1,5 +1,6 @@
 // Covers move and rename matching in features/indexing/folder-rescan.feature
-// and features/indexing/missing-files-and-folders.feature.
+// and features/indexing/missing-files-and-folders.feature, and "Labels stay when I rename or move a folder
+// above others" in features/labeling/labels-and-moves.feature.
 import Testing
 import ChidoriDomain
 import TestSupport
@@ -216,6 +217,34 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     #expect(renamed.colorLabel == .blue)
     #expect(renamed.dateAdded == original.dateAdded)
     #expect(!renamed.isMissing)
+    #expect(try library.missingPaths().isEmpty)
+}
+
+/// chidori doesn't follow folders. It finds a new one with others inside, and recognizes each photo in it. The
+/// upper folder has photos and a folder at two levels, so nothing goes by the depth.
+@Test(arguments: ["Library/Travel", "Library/Archive/2024"])
+func labelsStayWhenAFolderTwoLevelsAboveThePhotosMoves(target: String) async throws {
+    let library = try MoveLibrary()
+    let nas = library.nas
+    let labels: [String: Label?] = ["Italy/Rome/a.jpg": .red, "Italy/Rome/b.jpg": nil, "Italy/c.jpg": .blue]
+    nas.addFolders("Library/Archive", "Library/2024", "Library/2024/Italy", "Library/2024/Italy/Rome")
+    for (path, content) in zip(labels.keys.sorted(), "abc") { nas.addPhoto("Library/2024/\(path)", content) }
+    try await library.indexEverything()
+    try await library.rescanAll()
+    for case (let path, let label?) in labels { try library.label("Library/2024/\(path)", label) }
+    let before = try labels.keys.map { ($0, try library.item("Library/2024/\($0)")) }
+
+    nas.move("Library/2024", to: target)
+    try await library.rescanAll()
+    try await library.indexEverything()
+    try await library.rescanAll()
+
+    for (path, old) in before {
+        let new = try library.item("\(target)/\(path)")
+        #expect(new.id == old.id)
+        #expect(new.colorLabel == labels[path])
+        #expect(!new.isMissing)
+    }
     #expect(try library.missingPaths().isEmpty)
 }
 
