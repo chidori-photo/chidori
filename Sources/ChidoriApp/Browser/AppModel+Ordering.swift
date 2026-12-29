@@ -20,6 +20,13 @@ struct OrderChoice: Equatable {
         sortOrder == .random ? .shuffling : .sorting
     }
 
+    /// The nearest order for which a folder only has to be read.
+    var withoutSession: OrderChoice {
+        OrderChoice(
+            sortOrder: sortOrder == .random ? .filename : sortOrder, shuffleSettings: shuffleSettings,
+            showsSubfolders: false)
+    }
+
     /// The switch for subfolders is only for folders. The rules of a smart collection say
     /// themselves whether subfolders count.
     func population(of source: PhotoSource) -> Population {
@@ -454,68 +461,41 @@ extension AppModel {
         after error: any Error,
         using environment: AppEnvironment
     ) async {
-        let isCanceled = error is CancellationError
-        var isFolderGone = false
-        if case CatalogError.folderNotFound = error {
-            isFolderGone = true
-        }
-        let isPlain = choice.plainOrder(of: source) != nil
-        // Then only the folder couldn't be read, and no message about its order is needed.
-        let isSameChoice = isPlain && choice == orderChoice
-        if folderContents?.source == source {
-            if case .collection(let id) = source, !isCanceled, let problem = CollectionProblem(error, of: id) {
-                // Trying again wouldn't help.
-                show(problem, as: CollectionActionError.notReordered, ofCollection: id)
-            } else if isSameChoice, !isCanceled {
-                setBrowserError(isFolderGone ? .folderNotFound : .loadFailed, folderID: source.folderID)
-            } else if !isCanceled {
-                let changes = shownOrder != nil && !isShownOrderCurrent
-                    && newestOrder?.session.population.source == source
-                sortError = isFolderGone ? .folderNotFound
-                    : changes ? .earlierChoiceShown(choice.progress) : .notChanged(choice.progress)
-            }
+        let request = FailedRequest(
+            source: source, choice: choice, error: error, shown: folderContents?.source, shownChoice: orderChoice,
+            showsEarlierChoice: shownOrder != nil && !isShownOrderCurrent
+                && newestOrder?.session.population.source == source)
+        guard request.isOpening else {
+            showMessage(about: request)
             if await !returnToShownOrder() {
                 await loadLibrary(using: environment, refreshing: .contents)
             }
             return
         }
-
-        if case .collection(let id) = source {
-            await goBack(fromCollection: id, after: error, using: environment)
+        guard source.collectionID == nil else {
+            await goBackFromCollection(request, using: environment)
             return
         }
 
-        // The folder was about to open.
-        if let previous = folderContents {
-            selectedSource = previous.source
+        if let shown = request.shown {
+            selectedSource = shown
             collections.highlightOpenOne()
-            if !isCanceled, !isFolderGone, !isSameChoice {
-                sortError = isPlain ? .plainFolderNotOpened : .notOpened(choice.progress)
-            }
         } else {
             // There is nothing to go back to, and an empty window would have no menu
             // to choose another order. The saved choice stays, for the next launch.
-            if folderSortOrder == .random {
-                folderSortOrder = .filename
+            if folderSortOrder != request.fallback.sortOrder {
+                folderSortOrder = request.fallback.sortOrder
             }
-            showsSubfolders = false
+            showsSubfolders = request.fallback.showsSubfolders
             sortRevision += 1
-            // If the user chose what is shown now, the load below tries it again, and says
-            // so if that fails too.
-            if !isCanceled, !isFolderGone, choice != orderChoice {
-                sortError = isPlain ? .plainFolderInAnotherOrder : .shownAlone(choice.progress)
-            }
         }
-        if isFolderGone {
-            setBrowserError(.folderNotFound, folderID: source.folderID)
-        }
+        showMessage(about: request)
         _ = await returnToShownOrder()
         let shownSource = folderContents?.source
         let errors = browserErrorSequence
         // Whatever changed in the meantime wasn't shown.
         await loadLibrary(using: environment, refreshing: .contents)
-        guard isSameChoice, !isCanceled, !isFolderGone, let shownSource,
-              selectedSource == shownSource else {
+        guard request.isSaidAfterLoad, let shownSource, selectedSource == shownSource else {
             return
         }
         if browserErrorSequence == errors {
@@ -529,11 +509,9 @@ extension AppModel {
 
     /// The same for a smart collection that was about to open. A message names it and the
     /// reason, and its row says that something is wrong with it.
-    private func goBack(
-        fromCollection id: Int64, after error: any Error, using environment: AppEnvironment
-    ) async {
-        if let shown = folderContents {
-            selectedSource = shown.source
+    private func goBackFromCollection(_ request: FailedRequest, using environment: AppEnvironment) async {
+        if let shown = request.shown {
+            selectedSource = shown
         } else {
             // The folder that couldn't be read before. The load below tries it again, and says so if
             // that fails too.
@@ -541,17 +519,28 @@ extension AppModel {
             browserError = nil
         }
         collections.highlightOpenOne()
-        if !(error is CancellationError) {
-            if let problem = CollectionProblem(error, of: id) {
-                show(problem, as: CollectionActionError.notOpened, ofCollection: id)
-            } else {
-                showCollectionError(.couldNotBeOpened(name: collections.name(of: id), id: id))
-            }
-        }
+        showMessage(about: request)
         _ = await returnToShownOrder()
         // Whatever changed in the meantime wasn't shown. If no folder is selected, only a load of
         // the whole tree opens one: that from the last session, or else the root folder.
         await loadLibrary(using: environment, refreshing: selectedSource == nil ? .everything : .contents)
+    }
+
+    private func showMessage(about request: FailedRequest) {
+        switch request.message {
+        case nil:
+            break
+        case .folder(let error):
+            setBrowserError(error, folderID: request.source.folderID)
+        case .order(let error):
+            sortError = error
+        case .collection(let id, nil):
+            showCollectionError(.couldNotBeOpened(name: collections.name(of: id), id: id))
+        case .collection(let id, let problem?):
+            show(
+                problem, as: request.isOpening ? CollectionActionError.notOpened : CollectionActionError.notReordered,
+                ofCollection: id)
+        }
     }
 
     /// Whether the sessions still have the order that is shown, or the window shows a

@@ -154,10 +154,9 @@ extension AppModel {
     /// Reloads the library snapshot plus the parts of the browser in `refresh`.
     ///
     /// Parts that aren't requested still reload when the snapshot shows they
-    /// changed; see `LibraryWorkspaceLoader.load`. A result is dropped when a
-    /// newer load started, its contents are dropped when the user opened
-    /// another folder, and a changed sort order or folder label starts the load
-    /// over. Color labels set on photos while it was reading are kept.
+    /// changed; see `LibraryWorkspaceLoader.load`. What still counts of a result
+    /// if a newer load started, or the user did something meanwhile, is in
+    /// `LoadBasis`. Color labels set on photos while it was reading are kept.
     ///
     /// A progress poll doesn't reload a changed folder list more often than every
     /// `folderListInterval`.
@@ -179,13 +178,13 @@ extension AppModel {
         isVolumeCheck: Bool = false
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
-        let generation = loadGeneration
+        let basis = loadBasis
         let savedState = savedState ?? (selectedSource == nil ? unfinishedLaunch?.savedState : nil)
         let savedFolder = await runLoad(
-            generation, using: environment, refreshing: refresh, clearBrowserError: clearBrowserError,
+            basis, using: environment, refreshing: refresh, clearBrowserError: clearBrowserError,
             restoring: savedState, isProgressPoll: isProgressPoll, isVolumeCheck: isVolumeCheck)
-        if generation == loadGeneration {
-            endedLoadGeneration = generation
+        if basis.loadGeneration == loadGeneration {
+            endedLoadGeneration = loadGeneration
             await showFoundVolume()
             // At launch, this may be what the place from the last session waited for.
             await finishLaunch(using: environment)
@@ -194,9 +193,16 @@ extension AppModel {
         return savedFolder
     }
 
-    /// The part of `loadLibrary` that reads and shows. A newer load has another `generation`.
+    /// What a library load that began now would begin with.
+    private var loadBasis: LoadBasis {
+        LoadBasis(
+            loadGeneration: loadGeneration, requested: selectedSource, selectionGeneration: selectionGeneration,
+            sortRevision: sortRevision, folderList: folderList)
+    }
+
+    /// The part of `loadLibrary` that reads and shows. `basis` is from when it began.
     private func runLoad(
-        _ generation: Int,
+        _ basis: LoadBasis,
         using environment: AppEnvironment,
         refreshing refresh: BrowserRefresh,
         clearBrowserError: Bool,
@@ -219,9 +225,6 @@ extension AppModel {
             keywordsChangedDuringLoad.forgetAll()
             foldersLabeledDuringLoad.removeAll()
         }
-        let preferredSelection = selectedSource
-        let selectionGenerationAtStart = selectionGeneration
-        let previousList = folderList
         let listSnapshot = folderListSnapshot
         let postponesList = isProgressPoll
             && ContinuousClock.now - folderListReadAt < folderListInterval
@@ -234,14 +237,13 @@ extension AppModel {
         // Its own request reads its photos, and again if they change (`showPlainFolder`).
         // For a smart collection, the load reads no photos.
         let plainOrder = pendingOrder?.isOpening == true || choice.showsSubfolders ? nil : choice.sortOrder.stored
-        let sortRevisionAtStart = sortRevision
         let moment = replacedItems.now
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
                 try await LibraryWorkspaceLoader.load(
                     using: environment,
-                    preferredSelection: preferredSelection,
-                    previousFolderList: previousList,
+                    preferredSelection: basis.requested,
+                    previousFolderList: basis.folderList,
                     folderListSnapshot: listSnapshot,
                     postponingFolderList: postponesList,
                     previousContents: previousContents,
@@ -250,15 +252,11 @@ extension AppModel {
                     restoring: savedState
                 )
             }.value
-            guard generation == loadGeneration else {
+            let answer = basis.answer(now: loadBasis, hasFolderList: workspace.folderList != nil)
+            switch answer {
+            case .nothing:
                 return .unknown
-            }
-            guard sortRevision == sortRevisionAtStart,
-                  workspace.folderList == nil || folderList === previousList else {
-                // The items are in an order the user just changed, or the folder
-                // list may lack a label the user just set. Load again instead of
-                // dropping the result: a later rescan finds nothing new, so it
-                // wouldn't bring back what this refresh had to show.
+            case .startOver:
                 // `pendingRefresh` still has what is left to refresh.
                 return await loadLibrary(
                     using: environment,
@@ -267,6 +265,8 @@ extension AppModel {
                     isProgressPoll: isProgressPoll,
                     isVolumeCheck: isVolumeCheck
                 )
+            case .withoutPhotos, .all:
+                break
             }
             if workspace.snapshot.volumeStatus?.availability == .available {
                 // `.volumeDisconnected` stays: it explains why indexing or a check
@@ -284,105 +284,100 @@ extension AppModel {
             if refresh.contains(.contents) || workspace.snapshot.coverage != currentSnapshot?.coverage {
                 collectionMayHaveChanged(byUser: false)
             }
-            currentSnapshot = workspace.snapshot
             if savedState != nil, workspace.folderList != nil {
                 unfinishedLaunch?.savedFolder = workspace.savedFolder
             }
-            libraryState = workspace.snapshot.rootFolder == nil
-                ? .noRootFolder
-                : .ready(workspace.snapshot)
-            let isListCurrent = workspace.folderList != nil || workspace.snapshot == folderListSnapshot
-            if readingFolderIDs != reading, isListCurrent || readingFolderIDs.isEmpty {
-                readingFolderIDs = reading
-            }
-            let selectionStillCurrent = selectedSource == preferredSelection
-                && selectionGeneration == selectionGenerationAtStart
-            // A failure has its time before it is in the catalog, so this has it for each one read.
-            let failureTimes = environment.indexer.failureTimes
-            guard let loadedList = workspace.folderList else {
-                updateProblems(failureTimes: failureTimes, isListCurrent: isListCurrent)
-                // The folder list wasn't read: nothing changed, only the
-                // selected folder's contents were reloaded, or a poll left the
-                // list for later.
-                if selectionStillCurrent {
-                    if let loadedError = workspace.browserError {
-                        setBrowserError(loadedError, folderID: workspace.failedSelection)
-                    } else if case .loaded(let contents) = workspace.contents {
-                        // Keep any selection error banner visible until a
-                        // successful selection or explicit refresh clears it.
-                        showReloadedContents(contents, readAfter: moment, refreshing: refresh)
-                    } else if case .inSession(let folder, let hasPhotosInSubfolders) = workspace.contents {
-                        await showFolderInSession(
-                            folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
-                    } else if case .inCollection = workspace.contents {
-                        showCollectionAgain(readAfter: moment, refreshing: refresh)
-                    }
-                }
-                return workspace.savedFolder
-            }
-            // Assigning the same list again would still update the sidebar.
-            if loadedList !== folderList {
-                folderList = loadedList
-            }
-            folderListSnapshot = workspace.snapshot
-            updateProblems(failureTimes: failureTimes, isListCurrent: true)
-            folderListReadAt = .now
+            showLibrary(of: workspace, reading: reading, using: environment)
             if workspace.snapshot.rootFolder == nil {
-                selectedSource = nil
-                setFolderContents(nil)
-                browserError = nil
-                clearThumbnailState()
-                return workspace.savedFolder
-            }
-            if let loadedError = workspace.browserError {
-                // Attach an error only to the selection it was loaded for; a
-                // stale read for an earlier folder must not mark a newer one.
-                if selectionStillCurrent {
-                    setBrowserError(loadedError, folderID: workspace.failedSelection)
-                    selectedSource = workspace.selection
-                    setFolderContents(nil)
-                    clearThumbnailState()
-                }
-                return workspace.savedFolder
-            }
-            // A selection made while this workspace read was in flight owns
-            // the detail pane; apply the newer snapshot and rows but keep it.
-            if selectionStillCurrent {
-                let targetSelection = workspace.selection
-                let folderChanged = folderContents?.source != targetSelection
-                selectedSource = targetSelection
-                if clearBrowserError {
-                    browserError = nil
-                }
-                switch workspace.contents {
-                case .unchanged:
-                    if folderChanged {
-                        clearThumbnailState()
-                    }
-                case .loaded(let loadedContents):
-                    showReloadedContents(loadedContents, readAfter: moment, refreshing: refresh)
-                case .inSession(let folder, let hasPhotosInSubfolders):
-                    await showFolderInSession(
-                        folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
-                case .inCollection:
-                    showCollectionAgain(readAfter: moment, refreshing: refresh)
-                }
+                closeSource()
+            } else if answer == .all {
+                await showPhotos(
+                    of: workspace, readAfter: moment, refreshing: refresh, clearBrowserError: clearBrowserError)
             }
             return workspace.savedFolder
         } catch {
-            guard generation == loadGeneration else {
+            guard basis.loadGeneration == loadGeneration else {
                 return .unknown
             }
             currentSnapshot = nil
             libraryState = .failed(.catalogReadFailed)
             folderList = FolderList()
             folderListSnapshot = nil
-            selectedSource = nil
-            setFolderContents(nil)
-            browserError = nil
-            clearThumbnailState()
+            closeSource()
             return .unknown
         }
+    }
+
+    /// Shows how the library is and, if the load read them, its folders.
+    ///
+    /// - Parameter reading: The folders that were being indexed when the load began.
+    private func showLibrary(
+        of workspace: LibraryWorkspaceLoader.LoadedWorkspace, reading: [Int64], using environment: AppEnvironment
+    ) {
+        let isListCurrent = workspace.folderList != nil || workspace.snapshot == folderListSnapshot
+        currentSnapshot = workspace.snapshot
+        libraryState = workspace.snapshot.rootFolder == nil
+            ? .noRootFolder
+            : .ready(workspace.snapshot)
+        if readingFolderIDs != reading, isListCurrent || readingFolderIDs.isEmpty {
+            readingFolderIDs = reading
+        }
+        if let loadedList = workspace.folderList {
+            // Assigning the same list again would still update the sidebar.
+            if loadedList !== folderList {
+                folderList = loadedList
+            }
+            folderListSnapshot = workspace.snapshot
+            folderListReadAt = .now
+        }
+        // A failure has its time before it is in the catalog, so this has it for each one read.
+        updateProblems(failureTimes: environment.indexer.failureTimes, isListCurrent: isListCurrent)
+    }
+
+    /// Shows the photos that a load read, and selects what it found. Only for a load that nothing
+    /// was opened after: otherwise the photos and the message would be about the wrong folder.
+    private func showPhotos(
+        of workspace: LibraryWorkspaceLoader.LoadedWorkspace,
+        readAfter moment: ReplacedItems.Moment,
+        refreshing refresh: BrowserRefresh,
+        clearBrowserError: Bool
+    ) async {
+        let hasFolderList = workspace.folderList != nil
+        let isAnotherSource = hasFolderList && folderContents?.source != workspace.selection
+        if hasFolderList {
+            selectedSource = workspace.selection
+            // Otherwise a message stays until something opens or the user refreshes.
+            if clearBrowserError {
+                browserError = nil
+            }
+        }
+        switch workspace.contents {
+        case .unchanged:
+            if isAnotherSource {
+                clearThumbnailState()
+            }
+        case .loaded(let contents):
+            showReloadedContents(contents, readAfter: moment, refreshing: refresh)
+        case .inSession(let folder, let hasPhotosInSubfolders):
+            await showFolderInSession(
+                folder, hasPhotosInSubfolders: hasPhotosInSubfolders, refreshing: refresh)
+        case .inCollection:
+            showCollectionAgain(readAfter: moment, refreshing: refresh)
+        case .failed(let error, let folderID):
+            // Without the list, only the photos were read again, and those from before stay.
+            if hasFolderList {
+                closeSource()
+            }
+            setBrowserError(error, folderID: folderID)
+        }
+    }
+
+    /// Shows no folder and no smart collection, because there is none or it couldn't be read.
+    private func closeSource() {
+        selectedSource = nil
+        setFolderContents(nil)
+        browserError = nil
+        clearThumbnailState()
     }
 
     /// Shows contents loaded for the selected folder. A requested contents

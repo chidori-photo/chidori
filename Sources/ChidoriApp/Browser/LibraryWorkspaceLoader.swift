@@ -32,6 +32,8 @@ enum LibraryWorkspaceLoader {
         case inSession(Folder, hasPhotosInSubfolders: Bool?)
         /// A smart collection is open or about to. A load never decides what is in it.
         case inCollection
+        /// This folder couldn't be read.
+        case failed(AppModel.BrowserError, folderID: Int64)
     }
 
     /// What a load found out about the folder saved at the end of the last
@@ -52,11 +54,10 @@ enum LibraryWorkspaceLoader {
         /// Nil when the folder table was not read. If its rows didn't change,
         /// this is the list from before.
         let folderList: FolderList?
+        /// What `contents` is about. Only a load that read the folder list can find that it is
+        /// another one than was requested.
         let selection: PhotoSource?
         let contents: ContentsUpdate
-        let browserError: AppModel.BrowserError?
-        /// The folder that `browserError` is about.
-        var failedSelection: Int64?
         /// Set only when the load was asked to restore a saved folder. A `var`
         /// with a default value can be left out of the generated initializer.
         var savedFolder: SavedFolderMatch = .unknown
@@ -97,105 +98,21 @@ enum LibraryWorkspaceLoader {
         refreshing refresh: BrowserRefresh,
         restoring savedState: PersistedBrowserState? = nil
     ) async throws -> LoadedWorkspace {
-        /// The same as `GetFolderContentsPage` finds, for a folder that is open already.
-        /// An order with subfolders doesn't use it, and a folder that is still opening finds it
-        /// by itself. If the open one has photos, they may be gone by now.
-        func photosInSubfolders(of folder: Folder) throws -> Bool? {
-            let catalog = environment.catalogStore
-            guard let previousContents, previousContents.source == .folder(folder.id),
-                  !previousContents.snapshot.population.includesSubfolders,
-                  try previousContents.allItems.isEmpty
-                      || refresh.contains(.contents) && catalog.photoAndVideoCount(inFolders: [folder.id]) == 0 else {
-                return nil
-            }
-            return try catalog.photosInSubfolders(ofEmpty: folder)
-        }
         let snapshot = try await environment.getLibrarySnapshot.execute()
         guard snapshot.rootFolder != nil else {
             return LoadedWorkspace(
-                snapshot: snapshot,
-                folderList: FolderList(),
-                selection: nil,
-                contents: .loaded(nil),
-                browserError: nil
-            )
+                snapshot: snapshot, folderList: FolderList(), selection: nil, contents: .loaded(nil))
         }
-        if !refresh.contains(.folderList),
-           postponingFolderList || snapshot == folderListSnapshot {
-            if case .collection = preferredSelection {
-                return LoadedWorkspace(
-                    snapshot: snapshot,
-                    folderList: nil,
-                    selection: preferredSelection,
-                    contents: .inCollection,
-                    browserError: nil
-                )
+        let before = PhotosBefore(contents: previousContents, mayHaveChanged: refresh.contains(.contents))
+        guard refresh.contains(.folderList) || !postponingFolderList && snapshot != folderListSnapshot else {
+            let contents: ContentsUpdate = switch preferredSelection {
+            case .collection: .inCollection
+            case .folder(let id) where before.mayDiffer(inUnlisted: id):
+                readFolder(id, before, plainOrder, using: environment)
+            case .folder, nil: .unchanged
             }
-            let selectedIsIndexing = preferredSelection != nil
-                && previousContents?.source == preferredSelection
-                && previousContents?.folder?.indexState == .indexing
-            guard refresh.contains(.contents) || selectedIsIndexing,
-                  let folderID = preferredSelection?.folderID else {
-                return LoadedWorkspace(
-                    snapshot: snapshot,
-                    folderList: nil,
-                    selection: nil,
-                    contents: .unchanged,
-                    browserError: nil
-                )
-            }
-            do {
-                guard let plainOrder else {
-                    guard let folder = try environment.catalogStore.folder(id: folderID) else {
-                        throw CatalogError.folderNotFound(folderID)
-                    }
-                    let hasPhotosInSubfolders = try photosInSubfolders(of: folder)
-                    let isUnchanged = !refresh.contains(.contents) && folder == previousContents?.folder
-                        && [nil, previousContents?.hasPhotosInSubfolders].contains(hasPhotosInSubfolders)
-                    return LoadedWorkspace(
-                        snapshot: snapshot,
-                        folderList: nil,
-                        selection: preferredSelection,
-                        contents: isUnchanged
-                            ? .unchanged : .inSession(folder, hasPhotosInSubfolders: hasPhotosInSubfolders),
-                        browserError: nil
-                    )
-                }
-                let contents = try environment.getFolderContentsPage.execute(
-                    folderID: folderID,
-                    sortOrder: plainOrder
-                )
-                if !refresh.contains(.contents),
-                   let previousContents,
-                   previousContents.folder == contents.folder,
-                   previousContents.allItems.itemIDs.count
-                       == contents.snapshot.itemIDs.count,
-                   [nil, previousContents.hasPhotosInSubfolders].contains(contents.hasPhotosInSubfolders) {
-                    return LoadedWorkspace(
-                        snapshot: snapshot,
-                        folderList: nil,
-                        selection: preferredSelection,
-                        contents: .unchanged,
-                        browserError: nil
-                    )
-                }
-                return LoadedWorkspace(
-                    snapshot: snapshot,
-                    folderList: nil,
-                    selection: preferredSelection,
-                    contents: .loaded(contents),
-                    browserError: nil
-                )
-            } catch {
-                return LoadedWorkspace(
-                    snapshot: snapshot,
-                    folderList: nil,
-                    selection: preferredSelection,
-                    contents: .unchanged,
-                    browserError: mapBrowserError(error),
-                    failedSelection: folderID
-                )
-            }
+            return LoadedWorkspace(
+                snapshot: snapshot, folderList: nil, selection: preferredSelection, contents: contents)
         }
         let rows = try environment.getLibraryFolders.execute()
         let folderList = rows == previousFolderList.rows
@@ -204,96 +121,97 @@ enum LibraryWorkspaceLoader {
         let savedFolder = savedState.map {
             match($0, in: snapshot, rows: rows)
         } ?? .unknown
-        let selection: Int64?
-        if case .found(let savedFolderID) = savedFolder {
-            selection = savedFolderID
-        } else if case .collection = preferredSelection {
-            return LoadedWorkspace(
-                snapshot: snapshot,
-                folderList: folderList,
-                selection: preferredSelection,
-                contents: .inCollection,
-                browserError: nil,
-                savedFolder: savedFolder
-            )
-        } else if let folderID = preferredSelection?.folderID,
-           rows.contains(where: { $0.folder.id == folderID }) {
-            selection = folderID
-        } else {
-            selection = rows.first(where: { $0.depth == 0 })?.folder.id
-                ?? rows.first?.folder.id
+        let selection = selection(saved: savedFolder, requested: preferredSelection, in: folderList)
+        let contents: ContentsUpdate = switch selection {
+        case .collection: .inCollection
+        case .folder(let id):
+            // In `rows`, where a selected folder always is. `folderList` can be the one from before
+            // and have the old spelling of its path, because Swift finds two Unicode forms equal.
+            try rows.first { $0.folder.id == id }.map {
+                try readListed($0.folder, before, plainOrder, using: environment)
+            } ?? .loaded(nil)
+        case nil: .loaded(nil)
         }
-        let selectedFolder = selection.flatMap { id in
-            rows.first(where: { $0.folder.id == id })?.folder
+        return LoadedWorkspace(
+            snapshot: snapshot, folderList: folderList, selection: selection, contents: contents,
+            savedFolder: savedFolder)
+    }
+
+    /// What to select once all folders are known: the folder from the last session, or else what
+    /// was requested, or else the root folder. Only a folder can be gone from the list. Whether a
+    /// smart collection is there finds out who opens it.
+    static func selection(
+        saved: SavedFolderMatch, requested: PhotoSource?, in folders: FolderList
+    ) -> PhotoSource? {
+        if case .found(let folderID) = saved {
+            return .folder(folderID)
         }
-        let shouldLoadContents: Bool
-        if refresh.contains(.contents) {
-            shouldLoadContents = true
-        } else if let previousContents, let previousFolder = previousContents.folder, let selection,
-                  previousFolder.id == selection,
-                  previousFolder.indexState == .indexed,
-                  // Without photos, it says whether its subfolders have some.
-                  !previousContents.allItems.isEmpty,
-                  let selectedFolder,
-                  selectedFolder.indexState == .indexed,
-                  selectedFolder.path.hasSameDisplaySpelling(as: previousFolder.path) {
-            // Another folder finished: this indexed folder's contents are
-            // unchanged, so avoid re-decoding a potentially large item list.
-            // With a new spelling of its path, its items have new paths too.
-            shouldLoadContents = false
-        } else {
-            shouldLoadContents = true
+        switch requested {
+        case .collection:
+            return requested
+        case .folder(let folderID) where !folders.known([folderID]).isEmpty:
+            return requested
+        case .folder, nil:
+            return (folders.rows.first { $0.depth == 0 } ?? folders.rows.first).map { .folder($0.folder.id) }
         }
-        guard shouldLoadContents else {
-            return LoadedWorkspace(
-                snapshot: snapshot,
-                folderList: folderList,
-                selection: selection.map(PhotoSource.folder),
-                contents: .unchanged,
-                browserError: nil,
-                savedFolder: savedFolder
-            )
+    }
+
+    /// Reads the requested folder without the folder list.
+    private static func readFolder(
+        _ id: Int64, _ before: PhotosBefore, _ plainOrder: StoredSortOrder?,
+        using environment: AppEnvironment
+    ) -> ContentsUpdate {
+        do {
+            if let plainOrder {
+                let read = try environment.getFolderContentsPage.execute(folderID: id, sortOrder: plainOrder)
+                let isSame = before.isSame(
+                    read.folder, count: read.snapshot.itemIDs.count, hasPhotosInSubfolders: read.hasPhotosInSubfolders)
+                return isSame ? .unchanged : .loaded(read)
+            }
+            guard let folder = try environment.catalogStore.folder(id: id) else {
+                throw CatalogError.folderNotFound(id)
+            }
+            let inSubfolders = try photosInSubfolders(of: folder, before, using: environment)
+            return before.isSame(folder, count: nil, hasPhotosInSubfolders: inSubfolders)
+                ? .unchanged : .inSession(folder, hasPhotosInSubfolders: inSubfolders)
+        } catch {
+            return .failed(mapBrowserError(error), folderID: id)
         }
-        if plainOrder == nil, let selectedFolder {
-            return LoadedWorkspace(
-                snapshot: snapshot,
-                folderList: folderList,
-                selection: selection.map(PhotoSource.folder),
-                contents: .inSession(
-                    selectedFolder, hasPhotosInSubfolders: try photosInSubfolders(of: selectedFolder)),
-                browserError: nil,
-                savedFolder: savedFolder
-            )
+    }
+
+    /// Reads the selected folder, which was just read as part of the folder list.
+    private static func readListed(
+        _ folder: Folder, _ before: PhotosBefore, _ plainOrder: StoredSortOrder?,
+        using environment: AppEnvironment
+    ) throws -> ContentsUpdate {
+        guard before.mayDiffer(inListed: folder) else {
+            return .unchanged
+        }
+        guard let plainOrder else {
+            return .inSession(
+                folder, hasPhotosInSubfolders: try photosInSubfolders(of: folder, before, using: environment))
         }
         do {
-            let contents: FolderContents?
-            if let selection, let plainOrder {
-                contents = try environment.getFolderContentsPage.execute(
-                    folderID: selection,
-                    sortOrder: plainOrder
-                )
-            } else {
-                contents = nil
-            }
-            return LoadedWorkspace(
-                snapshot: snapshot,
-                folderList: folderList,
-                selection: selection.map(PhotoSource.folder),
-                contents: .loaded(contents),
-                browserError: nil,
-                savedFolder: savedFolder
-            )
+            return .loaded(try environment.getFolderContentsPage.execute(folderID: folder.id, sortOrder: plainOrder))
         } catch {
-            return LoadedWorkspace(
-                snapshot: snapshot,
-                folderList: folderList,
-                selection: nil,
-                contents: .loaded(nil),
-                browserError: mapBrowserError(error),
-                failedSelection: selection,
-                savedFolder: savedFolder
-            )
+            return .failed(mapBrowserError(error), folderID: folder.id)
         }
+    }
+
+    /// The same as `GetFolderContentsPage` finds, for a folder that is open already.
+    /// An order with subfolders doesn't use it, and a folder that is still opening finds it
+    /// by itself. If the open one has photos, they may be gone by now.
+    private static func photosInSubfolders(
+        of folder: Folder, _ before: PhotosBefore, using environment: AppEnvironment
+    ) throws -> Bool? {
+        let catalog = environment.catalogStore
+        guard let contents = before.contents, contents.source == .folder(folder.id),
+              !contents.snapshot.population.includesSubfolders,
+              try contents.allItems.isEmpty
+                  || before.mayHaveChanged && catalog.photoAndVideoCount(inFolders: [folder.id]) == 0 else {
+            return nil
+        }
+        return try catalog.photosInSubfolders(ofEmpty: folder)
     }
 
     /// Finds the saved folder by volume, root and folder path. IDs aren't
@@ -322,5 +240,46 @@ enum LibraryWorkspaceLoader {
             return .folderNotFound
         }
         return .loadFailed
+    }
+}
+
+/// The photos that the window showed when a library load began, and what the load decides from
+/// them: whether a folder has to be read, and whether what it read is news.
+struct PhotosBefore {
+    let contents: OpenFolderContents?
+    /// Whether the load was asked for photos (`BrowserRefresh.contents`), because something
+    /// changed that the folder itself doesn't show.
+    let mayHaveChanged: Bool
+
+    /// Without a new folder list, nothing says that a folder changed. Only one that is being
+    /// indexed gets photos meanwhile.
+    func mayDiffer(inUnlisted id: Int64) -> Bool {
+        mayHaveChanged || contents?.source == .folder(id) && contents?.folder?.indexState == .indexing
+    }
+
+    /// Something changed in the library, but often in another folder. One that is and was indexed
+    /// has the same photos, so a list that can be long isn't read again.
+    func mayDiffer(inListed folder: Folder) -> Bool {
+        guard !mayHaveChanged, let contents, let before = contents.folder, before.id == folder.id else {
+            return true
+        }
+        return before.indexState != .indexed || folder.indexState != .indexed
+            // Without photos, it says whether its subfolders have some.
+            || contents.allItems.isEmpty
+            // With a new spelling of its path, its items have new paths too.
+            || !folder.path.hasSameDisplaySpelling(as: before.path)
+    }
+
+    /// Whether what was read is what the window shows already.
+    ///
+    /// - Parameters:
+    ///   - count: How many items it has, or nil if the load didn't read them.
+    ///   - hasPhotosInSubfolders: Nil if nobody looked (`FolderContents`).
+    func isSame(_ folder: Folder, count: Int?, hasPhotosInSubfolders: Bool?) -> Bool {
+        guard !mayHaveChanged, let contents, contents.folder == folder else {
+            return false
+        }
+        return [nil, contents.allItems.itemIDs.count].contains(count)
+            && [nil, contents.hasPhotosInSubfolders].contains(hasPhotosInSubfolders)
     }
 }
