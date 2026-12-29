@@ -34,8 +34,8 @@ reviews:
   estimate_code_review_effort: false
   in_progress_fortune: false
   auto_review:
-    # A review starts by itself only from 10 stars on; until then, "@coderabbitai review" asks for
-    # one. If it does, a new one with every push would use up the hourly limit.
+    # One review an hour is free, so "@coderabbitai review" asks for the few that are needed.
+    enabled: false
     auto_incremental_review: false
     ignore_usernames:
       - dependabot[bot]

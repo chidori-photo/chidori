@@ -77,7 +77,7 @@ Once all that was tested together is merged and `main` has exactly the tested fi
 
 ## CodeRabbit
 
-CodeRabbit, an outside service, reviews a pull request when a comment says `@coderabbitai review`, set up in [`.coderabbit.yaml`](../.coderabbit.yaml). It is a second pair of eyes and can't stop or start anything: it posts no status, because `just merge` would wait for it, and it doesn't touch descriptions, labels or branches. It doesn't start by itself in public repositories with fewer than 10 stars. `coderabbit review --agent --committed --base origin/main` does the same before anything is pushed. Reviews are limited per hour, and `--use-credits` costs money: never use it.
+CodeRabbit, an outside service, reviews a pull request when a comment says `@coderabbitai review`, set up in [`.coderabbit.yaml`](../.coderabbit.yaml). It is a second pair of eyes and can't stop or start anything: it posts no status, because `just merge` would wait for it, and it doesn't touch descriptions, labels or branches. It never starts by itself, because only one review an hour is free, and nothing waits for it. `coderabbit review --agent --committed --base origin/main` does the same before anything is pushed, up to three times an hour. `--use-credits` costs money: never use it.
 
 ## Build slots
 
