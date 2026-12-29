@@ -71,7 +71,7 @@ What he needs himself:
 - Color alone may say something, where the meaning is learned at a glance, such as a label's color in the sidebar.
 
 ## Offer
-A free, personal, non-commercial project. Not sold or distributed.
+A free, personal, non-commercial project. Not sold or distributed. The code is public under the [MIT License](LICENSE.md), without support.
 
 ```json product.md#pricing
 { "model": "free", "price": 0 }
