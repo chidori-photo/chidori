@@ -289,6 +289,12 @@ Feature: The library window
       And also on a display with one pixel per point, after I made the thumbnails smaller meanwhile
 
     @ui
+    Scenario: The sidebar below messages
+      Given messages cover a part of the photos
+      When I hide the sidebar, so that the messages have fewer lines, and show it again
+      Then every photo is in its place again, also with permanent scroll bars
+
+    @ui
     Scenario: A message at the top of a folder
       Given I see the first row of photos
       When a message appears

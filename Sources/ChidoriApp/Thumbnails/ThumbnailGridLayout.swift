@@ -25,6 +25,8 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
     private var width: CGFloat = 0
     /// The width that the collection view is about to get.
     private var nextWidth: CGFloat?
+    /// Set only while `hold` runs.
+    private var heldWidth: CGFloat?
 
     private var cellSize: CGSize { ThumbnailGridMetrics.gridCellSize(side: row.side) }
     /// From the top of one row to the top of the next.
@@ -39,11 +41,20 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
             return
         }
         itemCount = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
-        width = nextWidth ?? collectionView.bounds.width
+        width = heldWidth ?? nextWidth ?? collectionView.bounds.width
         nextWidth = nil
         let rowWidth = rowWidth(in: width)
         row = ThumbnailGridMetrics.gridRow(width: rowWidth, requested: requestedSide)
         onRowWidth?(rowWidth)
+    }
+
+    /// Runs `body` with the rows of a collection view that is this wide, whatever width AppKit gives it
+    /// meanwhile. After that, its own width counts again.
+    func hold(width: CGFloat, while body: () -> Void) {
+        heldWidth = width
+        invalidateLayout()
+        body()
+        heldWidth = nil
     }
 
     override var collectionViewContentSize: NSSize {
