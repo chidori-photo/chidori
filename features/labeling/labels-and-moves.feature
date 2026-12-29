@@ -516,6 +516,19 @@ Feature: Labels and keywords follow photos that I move soon
     Then its thumbnail shows the twin, which is really there
     And it stays selected
 
+  @ui
+  Scenario Outline: The window learns of the twin before my change is done
+    Given a photo that swapped its place with a twin unnoticed
+    When I give the photo in its old place <something>
+    And the window shows the twin before it hears that this is saved
+    Then it goes on showing the twin, with what I gave it
+
+    Examples:
+      | something |
+      | a label   |
+      | a rating  |
+      | a keyword |
+
   @services @ui
   Scenario: Thumbnails of twins that changed places
     Given labeled twins whose thumbnails I have seen
