@@ -64,8 +64,8 @@ public final class NASReader: @unchecked Sendable {
     private static let usualAnswer = Duration.seconds(5)
 
     /// - Parameters:
-    ///   - qualityOfService: How important the work is to macOS. `.utility` lets everything
-    ///     the user waits for go first.
+    ///   - qualityOfService: How important the work is to macOS. `.utility` is for what may take
+    ///     several times as long, such as a backup.
     ///   - userWaits: What to make way for, if this is work in the background.
     public convenience init(
         maxReads: Int = 16,
