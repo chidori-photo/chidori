@@ -62,17 +62,6 @@ private final class DueHasher: ContentHasher, @unchecked Sendable {
     }
 }
 
-/// Reads photos, but finds no ffprobe for videos.
-private final class DueDecoder: ImageDecoder, @unchecked Sendable {
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.toolUnavailable
-    }
-}
-
 /// Stands for the time between two looks at whether a check is due. Each pause
 /// lasts until the test ends it.
 private final class DuePauses: @unchecked Sendable {
@@ -177,7 +166,7 @@ private struct DueLibrary {
         try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
-            decoder: DueDecoder(),
+            decoder: FakeDecoder(videoError: .toolUnavailable),
             mountResolver: mountResolver,
             hasher: hasher,
             clock: clock

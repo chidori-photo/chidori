@@ -4,7 +4,35 @@ import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
+
+/// Reads photos slowly, and counts how many at the same time. The details depend on the number in
+/// the name, so a test notices swapped results.
+private final class CountedReads: @unchecked Sendable {
+    private let lock = NSLock()
+    private let delayForIndex: @Sendable (Int) -> TimeInterval
+    private var active = 0
+    private var peak = 0
+
+    init(delayForIndex: @escaping @Sendable (Int) -> TimeInterval) {
+        self.delayForIndex = delayForIndex
+    }
+
+    var maxActive: Int { lock.withLock { peak } }
+    var decoder: FakeDecoder { FakeDecoder(photo: { try self.photo(atPath: $0) }) }
+
+    private func photo(atPath path: String) throws -> PhotoMetadata {
+        lock.withLock {
+            active += 1
+            peak = max(peak, active)
+        }
+        defer { lock.withLock { active -= 1 } }
+        let index = Int((path as NSString).deletingPathExtension.suffix(2)) ?? 0
+        Thread.sleep(forTimeInterval: delayForIndex(index))
+        return try PhotoMetadata(captureDate: Int64(index), width: 100 + index, height: 50, orientation: .up)
+    }
+}
 
 @Test func metadataDecodingUsesBoundedConcurrencyAndPreservesItemOrder() async throws {
     let fileNames = (0..<12).map { String(format: "photo%02d.jpg", $0) }
@@ -15,13 +43,13 @@ import ChidoriServices
         fileSystem.set(absolute("Library"), fileNames.map { file($0) })
         _ = try queueEverything(catalog)
         // Later entries finish first so completion order differs from entry order.
-        let decoder = ConcurrencyProbeDecoder { index in
+        let reads = CountedReads { index in
             Double(11 - index) * 0.005
         }
         let indexer = makeIndexer(
             catalog: catalog,
             fileSystem: fileSystem,
-            decoder: decoder,
+            decoder: reads.decoder,
             batchSize: 5,
             maxReads: concurrency
         )
@@ -29,7 +57,7 @@ import ChidoriServices
         #expect(report.processedFolderCount == 1)
         #expect(report.indexedMediaCount == 12)
         let items = try catalog.database.mediaItems(inFolder: catalog.root.id)
-        return (items, catalog.writer.batchSizes, decoder.maxActive)
+        return (items, catalog.writer.batchSizes, reads.maxActive)
     }
 
     let serial = try await run(concurrency: 1)
@@ -47,17 +75,17 @@ import ChidoriServices
     let fileSystem = TestFileSystem()
     fileSystem.set(absolute("Library"), (0..<5).map { file("photo\($0).jpg") })
     _ = try queueEverything(catalog)
-    let decoder = StalledReads()
-    defer { decoder.open() }
+    let photos = StalledReads()
+    defer { photos.open() }
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: decoder,
+        decoder: photos.decoder,
         maxReads: 8
     )
 
     let task = Task { try await indexer.runNextJob() }
-    try await decoder.waitForBlocked(5)
+    try await photos.waitForBlocked(5)
     task.cancel()
     await #expect(throws: CancellationError.self) {
         _ = try await task.value
@@ -78,7 +106,9 @@ import ChidoriServices
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: FailingPathDecoder(),
+        decoder: FakeDecoder(before: {
+            if $0.hasSuffix("zfail.jpg") { throw ImageDecodingError.toolUnavailable }
+        }),
         batchSize: 25,
         maxReads: 8
     )

@@ -71,7 +71,7 @@ func scheduledRescanHashesAtMostOnePassAndSavesWhenItRan() async throws {
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher,
         batchSize: fileCount
     )
@@ -100,7 +100,7 @@ func scheduledRescanCompletesFolderWhoseLastHashExactLimit() async throws {
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher
     )
 
@@ -125,7 +125,7 @@ func stoppedScheduledRescanKeepsNewFileHashAndContinuesNextPass() async throws {
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher,
         // Then `new.jpg` is done once `slow.jpg` is being read.
         reader: NASReader(maxReads: 1)
@@ -165,7 +165,7 @@ func stoppedScheduledRescanSavesNoTime() async throws {
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher
     )
 
@@ -197,7 +197,7 @@ private struct ThreeFolders {
         catalog = try makeCatalog()
         hasher = StalledReads(blocks: blocks)
         indexer = makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: nas, connection: nas,
+            catalog: catalog, fileSystem: nas, decoder: nas.decoder, connection: nas,
             contentHasher: hasher, clock: clock
         )
         for name in ["A", "B", "C"] {

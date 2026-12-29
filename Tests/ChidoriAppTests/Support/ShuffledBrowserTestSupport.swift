@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// The real catalog for ordering sessions, but a test can hold its reads or make
@@ -124,21 +125,6 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     }
 }
 
-/// Reads photos in folders named Late only after the gate opens, which keeps an
-/// index job or rescan running.
-private struct LateDecoder: ImageDecoder {
-    let gate: AppTestGate
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        if path.contains("/Late/") { gate.blockUntilOpen() }
-        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
 /// A library with the indexed folders Trip (12 photos), Trip/Day (5) and Other
 /// (6). Trip is open. `relaunch` opens the same catalog with the same settings.
 @MainActor
@@ -227,7 +213,10 @@ final class ShuffledBrowser {
     ) throws -> Opened {
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
-            fileSystem: fileSystem, decoder: LateDecoder(gate: gate), mountResolver: mount)
+            fileSystem: fileSystem,
+            // A closed gate keeps an index job or rescan running.
+            decoder: FakeDecoder(before: { if $0.contains("/Late/") { gate.blockUntilOpen() } }),
+            mountResolver: mount)
         let database = try #require(
             environment.catalogStore as? any CatalogStore & CatalogWriter & ShuffleCatalog & KeywordCatalog)
         let catalog = GatedShuffleCatalog(base: database)

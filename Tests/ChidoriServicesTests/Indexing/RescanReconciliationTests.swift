@@ -27,7 +27,7 @@ import ChidoriServices
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher,
         // The order of the reads is compared below.
         reader: NASReader(maxReads: 1)
@@ -80,7 +80,7 @@ import ChidoriServices
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher,
         // The order of the reads is compared below.
         reader: NASReader(maxReads: 1)
@@ -129,7 +129,7 @@ import ChidoriServices
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher
     )
     let openReport = try await indexer.rescanFolder(catalog.folder.id, policy: .folderOpen)
@@ -184,7 +184,7 @@ import ChidoriServices
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher
     )
 
@@ -230,7 +230,7 @@ import ChidoriServices
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher
     )
 
@@ -278,7 +278,7 @@ import ChidoriServices
     let failingIndexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: RescanHasher(outcomes: [
             rescanAbsolute("Library/2024/renamed.jpg"): .failure(.ioFailure(5)),
         ])
@@ -296,7 +296,7 @@ import ChidoriServices
     let succeedingIndexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: succeedingHasher
     )
     let secondReport = try await succeedingIndexer.rescanFolder(catalog.folder.id, policy: .scheduled)
@@ -341,7 +341,7 @@ func scheduledRescanAdoptsRenameAfterProvisionalWentMissingAndReappeared(modifie
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher
     )
 
@@ -407,7 +407,7 @@ func scheduledRescanAdoptsRenameAfterProvisionalWentMissingAndReappeared(modifie
     let indexer = makeRescanIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: RescanDecoder(),
+        decoder: makeRescanDecoder(),
         hasher: hasher
     )
 

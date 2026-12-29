@@ -2,21 +2,11 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 // Steps for the disconnect message scenarios in
 // features/indexing/nas-outages.feature.
-
-/// Reads photos, but finds no ffprobe for videos.
-private struct NoVideoToolDecoder: ImageDecoder {
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.toolUnavailable
-    }
-}
 
 /// A library whose only index job was just interrupted by a disconnect.
 @MainActor
@@ -38,7 +28,7 @@ private struct InterruptedLibrary {
         let environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
-            decoder: NoVideoToolDecoder(),
+            decoder: FakeDecoder(videoError: .toolUnavailable),
             mountResolver: mountResolver
         )
         try addLibraryRoot(to: environment)

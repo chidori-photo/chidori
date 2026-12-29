@@ -23,7 +23,7 @@ struct IndexProgressTests {
         let stall = StalledReads(blocks: { $0.hasSuffix("z.jpg") || $0.hasSuffix("c.jpg") })
         defer { stall.open() }
         let indexer = makeIndexer(
-            catalog: catalog, fileSystem: fileSystem, decoder: stall, batchSize: 1
+            catalog: catalog, fileSystem: fileSystem, decoder: stall.decoder, batchSize: 1
         )
         _ = try queueEverything(catalog)
         #expect(indexer.progress == nil)
@@ -55,7 +55,7 @@ struct IndexProgressTests {
         fileSystem.set(absolute("Library/Good"), [file("c.jpg")])
         let stall = StalledReads()
         defer { stall.open() }
-        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall)
+        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall.decoder)
         _ = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -80,7 +80,7 @@ struct IndexProgressTests {
         fileSystem.set(absolute("Library/B"), [file("b.jpg")])
         let stall = StalledReads()
         defer { stall.open() }
-        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall)
+        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall.decoder)
         _ = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -98,7 +98,7 @@ struct IndexProgressTests {
         fileSystem.set(absolute("Library"), [file("a.jpg")])
         let stall = StalledReads()
         defer { stall.open() }
-        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall)
+        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall.decoder)
         _ = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -118,7 +118,7 @@ struct IndexProgressTests {
         fileSystem.set(absolute("Library/Travel/Rome"), [file("b.jpg"), file("c.jpg")])
         let stall = StalledReads(blocks: { $0.hasSuffix("b.jpg") })
         defer { stall.open() }
-        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall)
+        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall.decoder)
         let travel = try catalog.database.upsertFolder(
             volumeID: catalog.root.volumeID, parentID: catalog.root.id,
             path: try RelativePath("Library/Travel"), otherName: nil, foundBy: .other)

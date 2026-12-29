@@ -10,7 +10,7 @@ import TestSupport
 @Test func disconnectMidJobInterruptsWithoutLosingIndexedItemsAndResumes() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     fileSystem.set(
         absolute("Library"),
         [directory("A"), file("already.jpg", size: 100, modified: 1_000)]
@@ -69,7 +69,7 @@ import TestSupport
 @Test func listingNotFoundAfterUnmountMapsToVolumeDisconnected() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     let resolver = SwitchableMountResolver(path: testMountPath)
     fileSystem.set(absolute("Library"), [directory("A"), file("kept.jpg")])
     fileSystem.set(absolute("Library/A"), [file("a.jpg")])
@@ -110,7 +110,10 @@ import TestSupport
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: DisconnectingDecoder(resolver: resolver),
+        decoder: FakeDecoder(before: { _ in
+            resolver.setPath(nil)
+            throw ImageDecodingError.unreadable
+        }),
         mountResolver: resolver
     )
     await #expect(throws: IndexingError.volumeDisconnected(folderID: catalog.root.id)) {
@@ -128,7 +131,7 @@ import TestSupport
     let resumed = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: TestDecoder(),
+        decoder: FakeDecoder(),
         mountResolver: resolver
     )
     let report = try #require(try await resumed.runNextJob())
@@ -153,7 +156,7 @@ import TestSupport
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: TestDecoder(),
+        decoder: FakeDecoder(),
         mountResolver: TestMountResolver(paths: [:])
     )
     await #expect(throws: IndexingError.volumeUnavailable) {
@@ -168,7 +171,7 @@ import TestSupport
     let resumed = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
-        decoder: TestDecoder()
+        decoder: FakeDecoder()
     )
     let report = try #require(try await resumed.runNextJob())
     #expect(report.jobID == job.id)
@@ -180,7 +183,7 @@ import TestSupport
 @Test func missingVolumeLeavesInterruptedJobUnchanged() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     let job = try queueEverything(catalog)
     _ = try catalog.database.startNextIndexJob()
     _ = try catalog.database.interruptActiveIndexJob()
@@ -204,7 +207,7 @@ import TestSupport
 @Test func decoderTimeoutFallsBackToUnsupportedItem() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
+    let decoder = FakeDecoder()
     fileSystem.set(absolute("Library"), [file("slow.jpg")])
     let job = try queueEverything(catalog)
     decoder.setPhotoError(.timedOut)
@@ -230,7 +233,7 @@ import TestSupport
     for testCase in mountCases {
         let catalog = try makeCatalog()
         let fileSystem = TestFileSystem()
-        let decoder = TestDecoder()
+        let decoder = FakeDecoder()
         fileSystem.set(testCase.listed, [directory("Child"), file("a.jpg")])
         fileSystem.set(testCase.listed + "/Child", [directory("Inner"), file("b.jpg")])
         fileSystem.set(testCase.listed + "/Child/Inner", [file("c.jpg")])

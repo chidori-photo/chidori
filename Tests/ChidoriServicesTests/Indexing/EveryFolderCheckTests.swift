@@ -174,7 +174,7 @@ func aCheckRecognizesAMovedPhotoThatIHaveSeenBefore() async throws {
     library.nas.addFile("Library/B/moved.jpg", modified: 9_000)
     library.nas.addFile("Library/B/other.jpg", size: 500)
     let indexerBeforeQuitting = makeIndexer(
-        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas, connection: library.nas,
+        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas.decoder, connection: library.nas,
         contentHasher: library.nas, clock: library.clock
     )
     _ = try await indexerBeforeQuitting.rescanFolder(library.folder("B").id, policy: .folderOpen)

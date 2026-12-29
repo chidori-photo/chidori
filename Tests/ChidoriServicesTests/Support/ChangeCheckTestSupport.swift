@@ -80,7 +80,7 @@ struct CheckedLibrary {
         catalog = try makeCatalog()
         store = CountingStore(base: catalog.database)
         indexer = makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: nas, connection: nas,
+            catalog: catalog, fileSystem: nas, decoder: nas.decoder, connection: nas,
             contentHasher: nas, clock: clock, store: store
         )
         nas.setBeforeHash { [files] in try files.read($0) }

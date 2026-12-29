@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 // Steps for "Folder tree follows changes while the user browses" and "Progress
@@ -58,23 +59,6 @@ private func storageAddress(of nodes: [OutlineNodeSnapshot<Int64>]) -> UnsafeRaw
     #expect(model.folderNodes.first?.mark?.text == "Indexed")
 }
 
-/// Reads files whose path contains `marker` only after the gate opens.
-private struct HeldDecoder: ImageDecoder {
-    let marker: String
-    let gate: AppTestGate
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        if path.contains(marker) {
-            gate.blockUntilOpen()
-        }
-        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
 /// Indexing that found the folders First and Second in the root folder, has
 /// finished all but Second, and waits there until the gate opens.
 @MainActor
@@ -96,7 +80,7 @@ private struct HeldIndexing {
                 "/Volumes/Test/Library/First": [photo],
                 "/Volumes/Test/Library/Second": [photo],
             ]),
-            decoder: HeldDecoder(marker: "Second", gate: gate)
+            decoder: FakeDecoder(before: { [gate] in if $0.contains("Second") { gate.blockUntilOpen() } })
         )
         try addLibraryRoot(to: environment)
         let model = AppModel(

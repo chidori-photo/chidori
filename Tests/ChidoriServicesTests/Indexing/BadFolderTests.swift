@@ -10,7 +10,7 @@ import TestSupport
 struct BadFolderTests {
     private let catalog: TestCatalog
     private let fileSystem = TestFileSystem()
-    private let decoder = TestDecoder()
+    private let decoder = FakeDecoder()
     private let mountResolver = SwitchableMountResolver(path: testMountPath)
     private let connection: FakeVolumeConnection
     private let indexer: CatalogIndexer
@@ -112,12 +112,12 @@ struct BadFolderTests {
         let choose = ChooseIndexScope(store: catalog.database, writer: catalog.database)
         _ = try #require(try choose.executeRemaining())
         // Pause in Good, which comes after Bad.
-        decoder.setPhotoCancellationPath("Good/photo.jpg")
+        decoder.setBefore { if $0.hasSuffix("Good/photo.jpg") { throw CancellationError() } }
         await #expect(throws: CancellationError.self) { try await indexer.runNextJob() }
         #expect(try state("Deeper") == .notIndexed)
         #expect(try state("Known") == .indexed)
 
-        decoder.setPhotoCancellationPath(nil)
+        decoder.setBefore(nil)
         fileSystem.clearFailure(absolute("Library/Bad"))
         _ = try #require(try await indexer.runNextJob())
 

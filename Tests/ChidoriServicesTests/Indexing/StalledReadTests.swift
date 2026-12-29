@@ -35,7 +35,7 @@ struct StalledReadTests {
         connection.setBeforeMountLookup { try? stall.block() }
         let limit = ManualTimeLimit()
         let indexer = CatalogIndexer(
-            store: catalog.database, writer: catalog.database, fileSystem: fileSystem, decoder: stall,
+            store: catalog.database, writer: catalog.database, fileSystem: fileSystem, decoder: stall.decoder,
             connection: connection, contentHasher: NoopContentHasher(), clock: FakeClock(),
             randomSeed: 7,
             repeatedCheckReader: NASReader(maxReads: 1, maxThreads: 1) { limit.schedule($0) })
@@ -65,7 +65,7 @@ struct StalledReadTests {
         case .listing: fileSystem.setBeforeListing { _ in try? stall.block() }
         case .metadata: break
         }
-        let indexer = makeIndexer(decoder: stall)
+        let indexer = makeIndexer(decoder: stall.decoder)
         let job = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -111,7 +111,7 @@ struct StalledReadTests {
             store: store,
             writer: catalog.writer,
             fileSystem: fileSystem,
-            decoder: TestDecoder(),
+            decoder: FakeDecoder(),
             connection: connection,
             contentHasher: NoopContentHasher(),
             clock: FakeClock(),
@@ -139,7 +139,7 @@ struct StalledReadTests {
         let stall = StalledReads()
         defer { stall.open() }
         fileSystem.set(absolute("Library"), (0..<10).map { file("\($0).jpg") })
-        let indexer = makeIndexer(decoder: stall, maxReads: 2, maxThreads: 5)
+        let indexer = makeIndexer(decoder: stall.decoder, maxReads: 2, maxThreads: 5)
         let job = try queueEverything(catalog)
 
         for round in 1...4 {
@@ -165,7 +165,7 @@ struct StalledReadTests {
         let indexer = ChidoriServicesTests.makeIndexer(
             catalog: catalog,
             fileSystem: fileSystem,
-            decoder: stall,
+            decoder: stall.decoder,
             connection: connection,
             reader: NASReader()
         )
@@ -194,7 +194,7 @@ struct StalledReadTests {
             let indexer = ChidoriServicesTests.makeIndexer(
                 catalog: catalog,
                 fileSystem: fileSystem,
-                decoder: stall,
+                decoder: stall.decoder,
                 batchSize: 15,
                 reader: NASReader(maxReads: maxReads)
             )
@@ -226,7 +226,7 @@ struct StalledReadTests {
         try addFolders(["A", "B"])
         fileSystem.set(absolute("Library/A"), [file("1.jpg"), file("slow.jpg"), file("z.jpg")])
         let reader = makeReader()
-        let indexer = makeIndexer(decoder: stall, reader: reader)
+        let indexer = makeIndexer(decoder: stall.decoder, reader: reader)
         let job = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -251,7 +251,7 @@ struct StalledReadTests {
                 try? stall.block()
             }
         }
-        let indexer = makeIndexer(decoder: stall)
+        let indexer = makeIndexer(decoder: stall.decoder)
         let job = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -280,7 +280,7 @@ struct StalledReadTests {
                 try? stall.block()
             }
         }
-        let indexer = makeIndexer(decoder: stall)
+        let indexer = makeIndexer(decoder: stall.decoder)
         let job = try queueEverything(catalog)
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
@@ -308,7 +308,7 @@ struct StalledReadTests {
             }
         }
         let slowFolders = EphemeralSlowFolderStore()
-        let indexer = makeIndexer(decoder: stall, slowFolderStore: slowFolders)
+        let indexer = makeIndexer(decoder: stall.decoder, slowFolderStore: slowFolders)
         _ = try queueEverything(catalog)
         let late = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
@@ -336,7 +336,7 @@ struct StalledReadTests {
             }
         }
         connection.setBeforeRead { try? stall.block() }
-        let indexer = makeIndexer(decoder: stall)
+        let indexer = makeIndexer(decoder: stall.decoder)
         _ = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -365,7 +365,7 @@ struct StalledReadTests {
         defer { stall.open() }
         try addFolders(["A", "B"])
         fileSystem.set(absolute("Library/B"), [file("1-broken.jpg"), file("2-broken.jpg")])
-        let indexer = makeIndexer(decoder: stall)
+        let indexer = makeIndexer(decoder: stall.decoder)
         _ = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -393,7 +393,7 @@ struct StalledReadTests {
         fileSystem.set(absolute("Library/B"), (1...10).map { file("\($0)-broken.jpg") })
         connection.setBeforeRead { try? check.block() }
         let reader = makeReader()
-        let indexer = makeIndexer(decoder: stall, reader: reader)
+        let indexer = makeIndexer(decoder: stall.decoder, reader: reader)
         _ = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -414,7 +414,7 @@ struct StalledReadTests {
         let stall = StalledReads()
         defer { stall.open() }
         connection.setBeforeMountLookup { try? stall.block() }
-        let indexer = makeIndexer(decoder: stall)
+        let indexer = makeIndexer(decoder: stall.decoder)
         _ = try queueEverything(catalog)
 
         let run = Task { try await indexer.runNextJob() }
@@ -432,7 +432,7 @@ struct StalledReadTests {
         let stall = StalledReads()
         defer { stall.open() }
         connection.setBeforeMountLookup { try? stall.block() }
-        let indexer = makeIndexer(decoder: stall)
+        let indexer = makeIndexer(decoder: stall.decoder)
         _ = try queueEverything(catalog)
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
@@ -456,13 +456,13 @@ struct StalledReadTests {
         // for it while A is checked alone.
         fileSystem.set(absolute("Library/B"), [file("photo.jpg", size: 200)])
         _ = try queueEverything(catalog)
-        _ = try await makeIndexer(decoder: TestDecoder()).runNextJob()
+        _ = try await makeIndexer(decoder: FakeDecoder()).runNextJob()
         let folderA = try folder("A")
         fileSystem.set(absolute("Library/A"), [file("photo.jpg"), file("slow.jpg")])
         connection.setResult(check)
         let stall = StalledReads(blocks: { $0.hasSuffix("slow.jpg") })
         defer { stall.open() }
-        let indexer = makeIndexer(decoder: TestDecoder(), hasher: stall)
+        let indexer = makeIndexer(decoder: FakeDecoder(), hasher: stall)
 
         let rescan = Task { try await indexer.rescanFolder(folderA.id, policy: .scheduled) }
         try await stall.waitForBlocked(1)
@@ -486,7 +486,7 @@ struct StalledReadTests {
         let fp = try fingerprint("a", size: 100)
         fileSystem.set(absolute("Library"), [file("a.jpg"), file("new.jpg")])
         _ = try queueEverything(catalog)
-        _ = try await makeIndexer(decoder: TestDecoder()).runNextJob()
+        _ = try await makeIndexer(decoder: FakeDecoder()).runNextJob()
         func draft(path: String, isProvisional: Bool) throws -> MediaItemDraft {
             try MediaItemDraft(
                 volumeID: catalog.root.volumeID,
@@ -512,7 +512,7 @@ struct StalledReadTests {
                 try? stall.block()
             }
         }
-        let indexer = makeIndexer(decoder: TestDecoder())
+        let indexer = makeIndexer(decoder: FakeDecoder())
         let rescan = Task {
             try await indexer.rescanFolder(catalog.root.id, policy: .scheduled)
         }

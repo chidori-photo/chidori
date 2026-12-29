@@ -35,7 +35,7 @@ struct MoveLibrary {
         indexer = makeIndexer(
             catalog: catalog,
             fileSystem: nas,
-            decoder: nas,
+            decoder: nas.decoder,
             connection: nas,
             batchSize: batchSize,
             contentHasher: hasher ?? nas,
@@ -140,7 +140,7 @@ extension MoveLibrary {
         makeIndexer(
             catalog: catalog,
             fileSystem: nas,
-            decoder: nas,
+            decoder: nas.decoder,
             connection: nas,
             batchSize: batchSize,
             contentHasher: nas,

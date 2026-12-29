@@ -36,7 +36,7 @@ private struct Library {
         indexer = makeIndexer(
             catalog: catalog,
             fileSystem: nas,
-            decoder: nas,
+            decoder: nas.decoder,
             connection: nas,
             contentHasher: nas,
             clock: clock,

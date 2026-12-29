@@ -1,6 +1,7 @@
 import Foundation
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 import Testing
 
 /// NAS reads that block their thread until the test releases them, like reads
@@ -11,7 +12,7 @@ import Testing
 /// 3 minutes, so that it can't block the other tests forever, and fails the test. That is
 /// long, because a test may hold a read while it does other work, and on a busy Mac this
 /// can take most of a minute.
-final class StalledReads: ImageDecoder, ContentHasher, @unchecked Sendable {
+final class StalledReads: ContentHasher, @unchecked Sendable {
     // A lock that can also wait: `wait` gives the lock up until another thread
     // calls `broadcast`.
     private let condition = NSCondition()
@@ -111,18 +112,19 @@ final class StalledReads: ImageDecoder, ContentHasher, @unchecked Sendable {
         }
     }
 
+    /// Its reads of photos block. It can't read any video.
+    var decoder: FakeDecoder {
+        FakeDecoder(videoError: .unreadable, photo: { try self.photo(atPath: $0) })
+    }
+
     /// The width depends on the name, so a test notices swapped results.
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
+    private func photo(atPath path: String) throws -> PhotoMetadata {
         try read(path)
         if path.hasSuffix("broken.jpg") {
             throw ImageDecodingError.unreadable
         }
         let width = path.utf8.reduce(1) { $0 + Int($1) }
         return try PhotoMetadata(captureDate: 100, width: width, height: 50, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
     }
 
     func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {

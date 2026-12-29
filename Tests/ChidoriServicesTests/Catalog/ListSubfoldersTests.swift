@@ -25,7 +25,7 @@ private struct Library {
         indexer = makeIndexer(
             catalog: catalog,
             fileSystem: nas,
-            decoder: decoder ?? nas,
+            decoder: decoder ?? nas.decoder,
             connection: nas,
             maxReads: maxReads,
             contentHasher: nas
@@ -227,7 +227,7 @@ struct ListSubfoldersTests {
     @Test func expandingNextToARunningJobLeavesItAlone() async throws {
         let photos = StalledReads()
         defer { photos.open() }
-        let library = try Library(decoder: photos)
+        let library = try Library(decoder: photos.decoder)
         library.nas.addFolders(
             "Library/A", "Library/B", "Library/B/Gone", "Library/B/Old", "Library/C", "Library/C/Day"
         )

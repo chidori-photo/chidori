@@ -144,7 +144,7 @@ func severalThingsGivenQuicklyAreAllForThatFile(whileItIsRead: Bool) async throw
     let library = twins.library
     let forgotten = Mutex<Set<String>>([])
     let indexer = makeIndexer(
-        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas, connection: library.nas,
+        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas.decoder, connection: library.nas,
         contentHasher: library.nas, clock: library.clock,
         forgetPictures: { item in forgotten.withLock { _ = $0.insert(item.path.displayPath) } }
     )

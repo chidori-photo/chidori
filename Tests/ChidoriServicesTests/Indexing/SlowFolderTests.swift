@@ -90,7 +90,7 @@ struct SlowFolderTests {
         catalog = try makeCatalog()
         nas = SlowNAS(connection: connection)
         indexer = makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: TestDecoder(), connection: connection,
+            catalog: catalog, fileSystem: nas, decoder: FakeDecoder(), connection: connection,
             slowFolderStore: slowFolders)
     }
 
@@ -100,7 +100,7 @@ struct SlowFolderTests {
     private func reopened(_ catalog: TestCatalog) throws -> App {
         let catalog = try catalog.reopened()
         return (catalog, makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: TestDecoder(), connection: connection,
+            catalog: catalog, fileSystem: nas, decoder: FakeDecoder(), connection: connection,
             slowFolderStore: slowFolders))
     }
 
@@ -163,7 +163,7 @@ struct SlowFolderTests {
         if slowAnswers == 1 { nas.answer(.tooSlow, for: "Slow") } else { nas.answer(.tooSlow, .tooSlow, for: "Slow") }
         let clock = FakeClock()
         let indexer = makeIndexer(
-            catalog: catalog, fileSystem: nas, decoder: TestDecoder(), connection: connection, clock: clock,
+            catalog: catalog, fileSystem: nas, decoder: FakeDecoder(), connection: connection, clock: clock,
             slowFolderStore: slowFolders)
         let timesMeanwhile = Failures()
         nas.setBeforeAnswer { _ in

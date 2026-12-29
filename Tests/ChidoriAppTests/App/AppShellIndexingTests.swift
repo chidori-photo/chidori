@@ -144,9 +144,9 @@ import ChidoriServices
 @Test func appModelPausesIndexingAndResumesInterruptedJob() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let decoder = HoldableDecoder()
-    decoder.hold()
-    defer { decoder.release() }
+    let reads = HeldReads()
+    reads.hold()
+    defer { reads.release() }
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library": [
             FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
@@ -155,7 +155,7 @@ import ChidoriServices
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: decoder
+        decoder: reads.decoder
     )
     try addLibraryRoot(to: environment)
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
@@ -177,7 +177,7 @@ import ChidoriServices
     #expect(paused.coverage?.notIndexedFolderCount == 1)
     #expect(paused.coverage?.indexedFolderCount == 0)
 
-    decoder.release()
+    reads.release()
     await model.resumeIndexing()
     #expect(!model.isIndexing)
     #expect(model.indexingError == nil)

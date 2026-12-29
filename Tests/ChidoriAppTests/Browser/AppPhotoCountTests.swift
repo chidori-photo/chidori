@@ -81,12 +81,12 @@ private let allNumbers = ["Library": 4, "Photos": 3, "Other": 1, "Empty": 0]
 
     // Another folder is open by the time a new photo is found.
     library.fileSystem.setListing([CountedLibrary.file("o.jpg", size: 400), CountedLibrary.file("new.jpg", size: 500)], at: CountedLibrary.root + "/Other")
-    library.decoder.hold()
+    library.reads.hold()
     let other = try library.id("Other")
     let opening = Task { await library.model.selectFolder(other) }
     await waitUntil { library.model.isRescanning }
     library.model.selectedSource = .folder(try library.id("Empty"))
-    library.decoder.release()
+    library.reads.release()
     await opening.value
     await library.finishCounting()
     #expect(library.numbers == ["Library": 4, "Photos": 2, "Other": 2, "Empty": 0])
@@ -157,14 +157,14 @@ private let allNumbers = ["Library": 4, "Photos": 3, "Other": 1, "Empty": 0]
     try await library.start()
     await waitUntil { library.pauses.startedCount == 1 }
 
-    library.decoder.hold()
+    library.reads.hold()
     let job = Task { await library.model.indexEverything() }
     await waitUntil { library.model.indexProgress != nil }
     let polls = library.model.loadGeneration
     await waitUntil { library.model.loadGeneration >= polls + 20 }
     #expect(library.probe.startedCount == 1)
 
-    library.decoder.release()
+    library.reads.release()
     await job.value
     #expect(library.probe.startedCount == 1, "also when it ends")
     pause.open()

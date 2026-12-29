@@ -65,7 +65,7 @@ private struct WorkLibrary {
 
     let directory: URL
     let activity = FakeWorkActivity()
-    let decoder = HoldableDecoder()
+    let reads = HeldReads()
     let hasher = HoldableHasher()
     let fileSystem = FakeFileSystem([:])
     let copying = AppTestGate()
@@ -82,7 +82,7 @@ private struct WorkLibrary {
             at: directory.appendingPathComponent("backups"), withIntermediateDirectories: true)
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
-            fileSystem: fileSystem, decoder: decoder, workActivity: activity, hasher: hasher)
+            fileSystem: fileSystem, decoder: reads.decoder, workActivity: activity, hasher: hasher)
         try addLibraryRoot(to: environment)
         func setPhoto(modified: Int64, in fileSystem: FakeFileSystem) {
             fileSystem.setListing([
@@ -137,7 +137,7 @@ private struct WorkLibrary {
 
     /// Starts an index job that waits for the photo.
     func startIndexing() async -> Task<Void, Never> {
-        decoder.hold()
+        reads.hold()
         let indexing = Task { await model.indexEverything() }
         await waitUntil { [fileSystem] in fileSystem.listedPaths.contains(Self.root) }
         return indexing
@@ -152,7 +152,7 @@ private struct WorkLibrary {
     }
 
     func remove() {
-        decoder.release()
+        reads.release()
         hasher.release()
         copying.open()
         pauseEnds.increment()
@@ -175,11 +175,11 @@ private func macOSIsToldAboutAnIndexJobUntilItEnds(end: WorkEnd) async throws {
     let indexing = await library.startIndexing()
     #expect(library.activity.counts == [1, 0])
     switch end {
-    case .done: library.decoder.release()
+    case .done: library.reads.release()
     case .stopped: model.cancelIndexing()
     case .outage:
         library.fileSystem.setFailure(.unavailable, at: WorkLibrary.root + "/Photos")
-        library.decoder.release()
+        library.reads.release()
     }
     await indexing.value
     #expect(model.indexingError == (end == .outage ? .volumeDisconnected : nil))
@@ -273,7 +273,7 @@ func workAtTheSameTimeIsOneActivity(backupEndsFirst: Bool) async throws {
     await waitUntil { model.isBackingUpCatalog }
     #expect(library.activity.counts == [1, 0])
     func endIndexing() async {
-        library.decoder.release()
+        library.reads.release()
         await indexing.value
     }
     func endBackup() async {
@@ -296,7 +296,7 @@ func closingTheWindowDoesNotEndTheActivity() async throws {
     let indexing = await library.startIndexing()
     model.windowDidClose()
     #expect(library.activity.counts == [1, 0])
-    library.decoder.release()
+    library.reads.release()
     await indexing.value
     #expect(library.activity.counts == [1, 1])
     model.windowDidOpen()

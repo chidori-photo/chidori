@@ -27,12 +27,12 @@ import ChidoriServices
     }
     entries.append(FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000))
     let fileSystem = FakeFileSystem(["/Volumes/Test/Library": entries])
-    let decoder = BatchedSlowDecoder()
-    defer { decoder.releaseAll() }
+    let reads = BatchedReads()
+    defer { reads.releaseAll() }
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: decoder,
+        decoder: reads.decoder,
         folderPageSize: 2
     )
     try addLibraryRoot(to: environment)
@@ -56,7 +56,7 @@ import ChidoriServices
     let selected = ids[5]
     model.selectItem(selected)
 
-    decoder.releaseSecondBatch()
+    reads.releaseSecondBatch()
     await waitUntil { model.folderContents?.snapshot.itemIDs.count == 400 }
     #expect(model.folderContents?.snapshot.itemIDs.count == 400)
     #expect(model.selectedItemID == selected)

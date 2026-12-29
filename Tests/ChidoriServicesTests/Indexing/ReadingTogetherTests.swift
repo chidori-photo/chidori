@@ -512,7 +512,7 @@ func photosThatNeedNoReadDoNotCountAsReadsAhead() async throws {
     connection.setResult(.gone)
     connection.setResult(.succeeded, atPath: absolute(paths[7]))
     let indexer = makeIndexer(
-        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas, connection: connection,
+        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas.decoder, connection: connection,
         contentHasher: library.nas, clock: library.clock, reader: NASReader()
     )
     var rescan = ScheduledRescan(readingWhatIsLeftAfter: previous)

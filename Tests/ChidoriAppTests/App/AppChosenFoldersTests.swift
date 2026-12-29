@@ -17,38 +17,6 @@ private func directory(_ name: String) -> FileEntry {
     FileEntry(name: name, kind: .directory)
 }
 
-/// Holds reads of the photos in `New` until it is opened.
-private final class HeldDecoder: ImageDecoder, @unchecked Sendable {
-    private let lock = NSLock()
-    private var isOpen = true
-    private var waiting = false
-
-    var isWaiting: Bool { lock.withLock { waiting } }
-
-    func setOpen(_ value: Bool) {
-        lock.withLock {
-            isOpen = value
-            waiting = false
-        }
-    }
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        if path.contains("/New/") {
-            while lock.withLock({
-                waiting = !isOpen
-                return waiting
-            }) {
-                Thread.sleep(forTimeInterval: 0.002)
-            }
-        }
-        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
 /// An opened library where the user indexed `Photos`, but not `Other`. Then the
 /// folder `New` was added to `Photos` on the NAS.
 @MainActor
@@ -56,7 +24,8 @@ private struct OpenedLibrary {
     let model: AppModel
     let environment: AppEnvironment
     let fileSystem: FakeFileSystem
-    let decoder = HeldDecoder()
+    /// Those of the photos in `New` can be held up.
+    let reads = HeldReads { $0.contains("/New/") }
     let mountResolver = MutableMountResolver("/Volumes/Test")
     let directoryURL: URL
 
@@ -70,7 +39,7 @@ private struct OpenedLibrary {
         let environment = try makeTestEnvironment(
             databaseURL: directoryURL.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
-            decoder: decoder,
+            decoder: reads.decoder,
             mountResolver: mountResolver
         )
         self.environment = environment
@@ -95,7 +64,7 @@ private struct OpenedLibrary {
     }
 
     func remove() {
-        decoder.setOpen(true)
+        reads.release()
         try? FileManager.default.removeItem(at: directoryURL)
     }
 
@@ -115,13 +84,13 @@ private struct OpenedLibrary {
 
     /// Lets chidori find `New` and pauses while it reads the photo in it.
     func pauseAutomaticIndexing() async throws {
-        decoder.setOpen(false)
+        reads.hold()
         try await openPhotos()
-        await waitUntil { decoder.isWaiting }
+        await waitUntil { reads.isWaiting }
         model.cancelIndexing()
         await waitUntil { !model.isIndexing }
         #expect(job?.status == .interrupted)
-        decoder.setOpen(true)
+        reads.release()
     }
 
     /// Makes every later change of this kind fail, such as "INSERT ON index_jobs".
@@ -143,7 +112,7 @@ private struct OpenedLibrary {
 func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) async throws {
     let library = try await OpenedLibrary()
     defer { library.remove() }
-    library.decoder.setOpen(false)
+    library.reads.hold()
 
     // Neither waits for the job, which can't finish yet.
     if byScheduledRescan {
@@ -152,7 +121,7 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
         try await library.openPhotos()
     }
     #expect(!library.model.isRescanning)
-    await waitUntil { library.decoder.isWaiting && library.job?.status == .running }
+    await waitUntil { library.reads.isWaiting && library.job?.status == .running }
     #expect(library.model.isIndexing)
     #expect(library.job?.isAutomatic == true)
     #expect(await !library.model.rescanIndexedFolders())
@@ -169,7 +138,7 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
     )
     #expect(status.controls == [.pause])
 
-    library.decoder.setOpen(true)
+    library.reads.release()
     await waitUntil { !library.model.isIndexing }
     #expect(library.state("Library/Photos/New") == .indexed)
     #expect(library.job == nil)

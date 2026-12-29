@@ -258,7 +258,7 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: nas,
-        decoder: nas,
+        decoder: nas.decoder,
         connection: nas,
         contentHasher: hasher,
         clock: clock,
@@ -296,7 +296,7 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     let secondIndexer = makeIndexer(
         catalog: catalog,
         fileSystem: nas,
-        decoder: nas,
+        decoder: nas.decoder,
         connection: nas,
         contentHasher: nas,
         clock: clock,

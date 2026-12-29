@@ -18,38 +18,6 @@ private func directory(_ name: String) -> FileEntry {
     FileEntry(name: name, kind: .directory)
 }
 
-/// Holds metadata reads while closed, which keeps a rescan running until the
-/// test opens it.
-private final class HeldDecoder: ImageDecoder, @unchecked Sendable {
-    private let lock = NSLock()
-    private var held = false
-    private var waiting = false
-
-    var isWaiting: Bool { lock.withLock { waiting } }
-
-    func setHeld(_ value: Bool) {
-        lock.withLock { held = value }
-    }
-
-    private func beginWait() -> Bool {
-        lock.withLock {
-            waiting = held
-            return held
-        }
-    }
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        while beginWait() {
-            Thread.sleep(forTimeInterval: 0.002)
-        }
-        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
 /// A started app model over a catalog with two indexed folders, Photos
 /// (`a.jpg`) and Other (`o.jpg`).
 @MainActor
@@ -58,7 +26,8 @@ private struct OpenedLibrary {
     let environment: AppEnvironment
     let probe: BrowserReadProbe
     let fileSystem: FakeFileSystem
-    let decoder: HeldDecoder
+    /// Held up, they keep a rescan running.
+    let reads = HeldReads()
     let mountResolver: MutableMountResolver
     let generator: FakeThumbnailGenerator
     let photos: Folder
@@ -68,13 +37,12 @@ private struct OpenedLibrary {
     init() async throws {
         directory = try makeTemporaryDirectory()
         fileSystem = FakeFileSystem([photosPath: [file("a.jpg")], otherPath: [file("o.jpg")]])
-        decoder = HeldDecoder()
         mountResolver = MutableMountResolver("/Volumes/Test")
         generator = FakeThumbnailGenerator()
         let base = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
-            decoder: decoder,
+            decoder: reads.decoder,
             mountResolver: mountResolver,
             thumbnailGenerator: generator
         )
@@ -272,12 +240,12 @@ private struct OpenedLibrary {
     let library = try await OpenedLibrary()
     defer { library.remove() }
     library.fileSystem.setListing([file("a.jpg"), file("b.jpg")], at: photosPath)
-    library.decoder.setHeld(true)
+    library.reads.hold()
     // Canceling doesn't end the read itself.
-    defer { library.decoder.setHeld(false) }
+    defer { library.reads.release() }
 
     let opening = Task { await library.model.selectFolder(library.photos.id) }
-    await waitUntil { library.decoder.isWaiting }
+    await waitUntil { library.reads.isWaiting }
     opening.cancel()
     await opening.value
 
@@ -369,14 +337,14 @@ private struct OpenedLibrary {
     let library = try await OpenedLibrary()
     defer { library.remove() }
     library.fileSystem.setListing([file("a.jpg"), file("b.jpg")], at: photosPath)
-    library.decoder.setHeld(true)
+    library.reads.hold()
     let openingPhotos = Task { await library.model.selectFolder(library.photos.id) }
-    await waitUntil { library.decoder.isWaiting }
+    await waitUntil { library.reads.isWaiting }
 
     // Showing Other is the only reload; its own rescan waits for Photos'.
     #expect(await library.open(library.other) == 1)
     let revision = library.model.folderSnapshotRevision
-    library.decoder.setHeld(false)
+    library.reads.release()
     await openingPhotos.value
 
     #expect(library.model.selectedFolderID == library.other.id)
@@ -393,9 +361,9 @@ private struct OpenedLibrary {
     let library = try await OpenedLibrary()
     defer { library.remove() }
     library.fileSystem.setListing([file("a.jpg"), file("b.jpg")], at: photosPath)
-    library.decoder.setHeld(true)
+    library.reads.hold()
     let firstOpen = Task { await library.model.selectFolder(library.photos.id) }
-    await waitUntil { library.decoder.isWaiting }
+    await waitUntil { library.reads.isWaiting }
 
     // The second open reads the items before the first rescan writes b.jpg,
     // but gets its result only after the first rescan has shown b.jpg.
@@ -403,7 +371,7 @@ private struct OpenedLibrary {
     library.probe.afterNextItemIDsRead { gate.pass() }
     let secondOpen = Task { await library.model.selectFolder(library.photos.id) }
     await waitUntil { gate.didEnter }
-    library.decoder.setHeld(false)
+    library.reads.release()
     await firstOpen.value
     #expect(library.shownNames == ["a.jpg", "b.jpg"])
     gate.release()

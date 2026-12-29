@@ -16,62 +16,6 @@ struct RescanMountResolver: VolumeMountResolver {
     }
 }
 
-final class RescanDecoder: ImageDecoder, @unchecked Sendable {
-    private let lock = NSLock()
-    private var photoPaths: [String] = []
-    private var videoPaths: [String] = []
-    private var photoError: ImageDecodingError?
-
-    func setPhotoError(_ error: ImageDecodingError?) {
-        lock.lock()
-        photoError = error
-        lock.unlock()
-    }
-
-    private func beginPhoto(_ path: String) -> ImageDecodingError? {
-        lock.lock()
-        defer { lock.unlock() }
-        photoPaths.append(path)
-        return photoError
-    }
-
-    private func beginVideo(_ path: String) {
-        lock.lock()
-        videoPaths.append(path)
-        lock.unlock()
-    }
-
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        if let failure = beginPhoto(path) {
-            throw failure
-        }
-        return try PhotoMetadata(captureDate: 100, width: 200, height: 100, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
-        beginVideo(path)
-        return try VideoMetadata(
-            captureDate: 200,
-            width: 640,
-            height: 480,
-            durationMilliseconds: 3_000,
-            codec: "h264"
-        )
-    }
-
-    var photoCallPaths: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return photoPaths
-    }
-
-    var videoCallPaths: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return videoPaths
-    }
-}
-
 final class RescanHasher: ContentHasher, @unchecked Sendable {
     private let lock = NSLock()
     private let outcomes: [String: Result<ContentFingerprint, ContentHashingError>]
@@ -177,10 +121,22 @@ func makeRescanDraft(
     )
 }
 
+/// Reads other sizes than the catalog has from before, so that a photo read again shows.
+func makeRescanDecoder() -> FakeDecoder {
+    FakeDecoder(
+        photo: { _ in try PhotoMetadata(captureDate: 100, width: 200, height: 100, orientation: .up) },
+        video: { _, _ in
+            try VideoMetadata(
+                captureDate: 200, width: 640, height: 480, durationMilliseconds: 3_000, codec: "h264"
+            )
+        }
+    )
+}
+
 func makeRescanIndexer(
     catalog: RescanCatalog,
     fileSystem: TestFileSystem,
-    decoder: RescanDecoder,
+    decoder: FakeDecoder,
     hasher: any ContentHasher = RescanHasher(),
     mountResolver: any VolumeMountResolver = RescanMountResolver(path: rescanMount),
     connection: (any VolumeConnection)? = nil,

@@ -38,7 +38,7 @@ struct CatalogState: Equatable {
 struct LateIndexRunTests {
     private let catalog: TestCatalog
     private let fileSystem = TestFileSystem()
-    private let decoder = StalledReads()
+    private let photos = StalledReads()
     private let hasher = StalledReads()
     private let mountResolver = SwitchableMountResolver(path: testMountPath)
     private let indexer: CatalogIndexer
@@ -49,7 +49,7 @@ struct LateIndexRunTests {
             store: catalog.database,
             writer: catalog.writer,
             fileSystem: fileSystem,
-            decoder: decoder,
+            decoder: photos.decoder,
             connection: FakeVolumeConnection(mountResolver: mountResolver),
             contentHasher: hasher,
             clock: FakeClock(),
@@ -63,20 +63,20 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library"), [file("old.jpg")])
         let job = try queueEverything(catalog)
         let first = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
 
         fileSystem.set(absolute("Library"), [file("new.jpg")])
         let resumed = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(2)
+        try await photos.waitForRead(2)
         let before = try CatalogState(catalog.database)
         #expect(before.job?.id == job.id)
         #expect(before.job?.status == .running)
 
-        decoder.release(1, throwing: lateRead.error)
+        photos.release(1, throwing: lateRead.error)
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(try CatalogState(catalog.database) == before)
 
-        decoder.open()
+        photos.open()
         let report = try #require(try await resumed.value)
         #expect(report.jobID == job.id)
         #expect(report.processedFolderCount == 1)
@@ -90,7 +90,7 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library/A"), [file("old.jpg")])
         let firstJob = try queueFolders(catalog, [folder.id])
         let first = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
 
         // The run doesn't notice that its job is interrupted.
         _ = try catalog.database.interruptActiveIndexJob()
@@ -100,16 +100,16 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library/A"), [file("new.jpg")])
         let secondJob = try queueEverything(catalog)
         let second = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(2)
+        try await photos.waitForRead(2)
         let before = try CatalogState(catalog.database)
         #expect(before.job?.id == secondJob.id)
         #expect(before.job?.status == .running)
 
-        decoder.release(1, throwing: lateRead.error)
+        photos.release(1, throwing: lateRead.error)
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(try CatalogState(catalog.database) == before)
 
-        decoder.open()
+        photos.open()
         let report = try #require(try await second.value)
         #expect(report.jobID == secondJob.id)
         #expect(report.processedFolderCount == 2)
@@ -129,7 +129,7 @@ struct LateIndexRunTests {
 
         let job = try queueFolders(catalog, [folder.id])
         let run = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
         let before = try CatalogState(catalog.database)
         #expect(before.job?.status == .running)
 
@@ -137,7 +137,7 @@ struct LateIndexRunTests {
         await #expect(throws: CancellationError.self) { try await rescan.value }
         #expect(try CatalogState(catalog.database) == before)
 
-        decoder.open()
+        photos.open()
         let report = try #require(try await run.value)
         #expect(report.jobID == job.id)
         #expect(try catalog.database.folder(id: folder.id)?.indexState == .indexed)
@@ -170,7 +170,7 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library/B"), [file("b.jpg")])
         let job = try queueFolders(catalog, [indexing.id])
         let run = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
         let before = try CatalogState(catalog.database)
 
         await #expect(throws: CatalogError.indexJobAlreadyActive) {
@@ -178,7 +178,7 @@ struct LateIndexRunTests {
         }
         #expect(try CatalogState(catalog.database) == before)
 
-        decoder.open()
+        photos.open()
         #expect(try await run.value?.jobID == job.id)
         try expectOnlyItem("b.jpg", inFolder: indexing.id)
     }
@@ -187,7 +187,7 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library"), [file("old.jpg")])
         _ = try queueEverything(catalog)
         let first = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
 
         mountResolver.setPath(nil)
         await #expect(throws: IndexingError.volumeUnavailable) {
@@ -197,7 +197,7 @@ struct LateIndexRunTests {
         let before = try CatalogState(catalog.database)
         #expect(before.job?.status == .interrupted)
 
-        decoder.release(1)
+        photos.release(1)
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(try CatalogState(catalog.database) == before)
     }
@@ -224,7 +224,7 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library/B"), [file("b.jpg")])
         _ = try queueFolders(catalog, [indexing.id])
         let run = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
         // The run doesn't notice that its job is interrupted.
         _ = try catalog.database.interruptActiveIndexJob()
 
@@ -232,7 +232,7 @@ struct LateIndexRunTests {
         let before = try CatalogState(catalog.database)
         #expect(before.job?.status == .interrupted)
 
-        decoder.release(1)
+        photos.release(1)
         await #expect(throws: CancellationError.self) { try await run.value }
         #expect(try CatalogState(catalog.database) == before)
     }

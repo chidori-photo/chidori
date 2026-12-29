@@ -1,6 +1,7 @@
 import Foundation
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 
 /// What the NAS doesn't say about a file, or says wrongly.
 enum UnknownDetail: CaseIterable, Sendable {
@@ -14,7 +15,7 @@ enum UnknownDetail: CaseIterable, Sendable {
 /// Like the share, it finds a file or folder also under a name with other case.
 ///
 /// Paths are relative to the volume, such as "Library/Trip/a.jpg".
-final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, @unchecked Sendable {
+final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sendable {
     private enum Node {
         case folder
         /// `content` stands for the bytes: equal ones have the same fingerprint.
@@ -322,7 +323,12 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         return .gone
     }
 
-    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
+    /// Reads the details of the photos and videos on this NAS.
+    var decoder: FakeDecoder {
+        FakeDecoder(photo: { try self.photo(atPath: $0) }, video: { path, _ in try self.video(atPath: path) })
+    }
+
+    private func photo(atPath path: String) throws -> PhotoMetadata {
         let relativePath = relative(path)
         lock.withLock { beforeMetadata }?(relativePath)
         guard case .file = node(path), !lock.withLock({ unreadable.contains(relativePath) }) else {
@@ -333,7 +339,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         return try PhotoMetadata(captureDate: captureDate, width: width, height: 50, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata {
+    private func video(atPath path: String) throws -> VideoMetadata {
         let relativePath = relative(path)
         let error = lock.withLock {
             videoReads.append(relativePath)

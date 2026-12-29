@@ -189,11 +189,11 @@ func manyPhotosAreReadOneAtATimeAndEachOnlyOnce() async throws {
 @Test(.timeLimit(.minutes(1)))
 func pausingAnIndexJobDoesNotEndTheReading() async throws {
     let hasher = StalledReads()
-    let decoder = StalledReads { $0.hasSuffix("new.jpg") }
-    defer { hasher.open(); decoder.open() }
+    let photos = StalledReads { $0.hasSuffix("new.jpg") }
+    defer { hasher.open(); photos.open() }
     let library = try await makeInbox(["1.jpg", "2.jpg"], hasher: hasher)
     let indexer = makeIndexer(
-        catalog: library.catalog, fileSystem: library.nas, decoder: decoder,
+        catalog: library.catalog, fileSystem: library.nas, decoder: photos.decoder,
         connection: library.nas, contentHasher: hasher, reader: NASReader()
     )
     await indexer.readFingerprints(ofItems: try library.ids(["1.jpg", "2.jpg"]))
@@ -202,7 +202,7 @@ func pausingAnIndexJobDoesNotEndTheReading() async throws {
     library.nas.addFile("Library/Inbox/new.jpg")
     _ = try queueEverything(library.catalog)
     let job = Task { try await indexer.runNextJob() }
-    try await decoder.waitForBlocked(1)
+    try await photos.waitForBlocked(1)
     job.cancel()
     await #expect(throws: CancellationError.self) { try await job.value }
 
@@ -302,7 +302,7 @@ func photosLabeledWithoutTheVolumeAreReadLater() async throws {
     let library = try await makeInbox(["1.jpg"], hasher: hasher)
     let mount = MutableMount()
     let indexer = makeIndexer(
-        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas,
+        catalog: library.catalog, fileSystem: library.nas, decoder: library.nas.decoder,
         mountResolver: mount, contentHasher: hasher
     )
     let ids = try library.ids(["1.jpg"])

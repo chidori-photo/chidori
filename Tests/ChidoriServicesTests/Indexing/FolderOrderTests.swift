@@ -3,12 +3,13 @@
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 struct FolderOrderTests {
     private let catalog: TestCatalog
     private let fileSystem = TestFileSystem()
-    private let decoder = TestDecoder()
+    private let decoder = FakeDecoder()
     private let indexer: CatalogIndexer
 
     init() throws {
@@ -74,12 +75,12 @@ struct FolderOrderTests {
     @Test(arguments: inOrder.dropFirst())
     func theOrderStaysTheSameAfterAPause(pausedIn path: String) async throws {
         _ = try queueEverything(catalog)
-        decoder.setPhotoCancellationPath(absolute(path + "/photo.jpg"))
+        decoder.setBefore { if $0.hasSuffix(absolute(path + "/photo.jpg")) { throw CancellationError() } }
         await #expect(throws: CancellationError.self) { try await indexer.runNextJob() }
         let position = try #require(Self.inOrder.firstIndex(of: path))
         #expect(listed == Array(Self.inOrder[...position]))
 
-        decoder.setPhotoCancellationPath(nil)
+        decoder.setBefore(nil)
         _ = try await indexer.runNextJob()
         // Only the folder it was paused in is read again.
         #expect(listed == Array(Self.inOrder[...position]) + Array(Self.inOrder[position...]))

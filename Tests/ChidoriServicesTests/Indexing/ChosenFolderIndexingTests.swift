@@ -1,6 +1,7 @@
 // Covers features/indexing/chosen-folders.feature.
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -12,12 +13,12 @@ private struct Library {
     var database: CatalogDatabase { catalog.database }
 
     /// `decoder` can block reads of photos; without one they always succeed.
-    init(decoder: StalledReads? = nil) async throws {
+    init(decoder: FakeDecoder? = nil) async throws {
         catalog = try makeCatalog()
         indexer = makeIndexer(
             catalog: catalog,
             fileSystem: nas,
-            decoder: decoder ?? nas,
+            decoder: decoder ?? nas.decoder,
             connection: nas,
             contentHasher: nas
         )
@@ -151,14 +152,14 @@ struct ChosenFolderIndexingTests {
     }
 
     @Test func abandonedFolderIsNotStartedAgain() async throws {
-        let decoder = StalledReads { $0.contains("/New/") }
-        let library = try await Library(decoder: decoder)
-        defer { decoder.open() }
+        let photos = StalledReads { $0.contains("/New/") }
+        let library = try await Library(decoder: photos.decoder)
+        defer { photos.open() }
         library.nas.addFolders("Library/A/New")
         library.nas.addFile("Library/A/New/n.jpg")
         try await library.rescan(.folderOpen)
         let run = Task { try await library.indexAutomatically() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
         run.cancel()
         await #expect(throws: CancellationError.self) { try await run.value }
         #expect(try library.database.activeIndexJob()?.status == .interrupted)
@@ -170,7 +171,7 @@ struct ChosenFolderIndexingTests {
         try await library.rescan(.folderOpen)
         #expect(try await !library.indexAutomatically())
 
-        decoder.open()
+        photos.open()
         try library.choose(library.folder("Library/A/New").id)
         _ = try await library.indexer.runNextJob()
         #expect(try library.folder("Library/A/New/Later").indexState == .indexed)
@@ -216,7 +217,7 @@ struct ChosenFolderIndexingTests {
         let indexer = makeIndexer(
             catalog: library.catalog,
             fileSystem: library.nas,
-            decoder: library.nas,
+            decoder: library.nas.decoder,
             connection: library.nas,
             contentHasher: library.nas,
             store: store
@@ -310,19 +311,19 @@ struct ChosenFolderIndexingTests {
     }
 
     @Test func runningAutomaticJobIsNotTakenForALeftover() async throws {
-        let decoder = StalledReads { $0.contains("/New/") }
-        let library = try await Library(decoder: decoder)
-        defer { decoder.open() }
+        let photos = StalledReads { $0.contains("/New/") }
+        let library = try await Library(decoder: photos.decoder)
+        defer { photos.open() }
         library.nas.addFolders("Library/A/New")
         library.nas.addFile("Library/A/New/n.jpg")
         try await library.rescan(.folderOpen)
         // The rescan reads only files directly in `A`.
         let run = Task { try await library.indexAutomatically() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
 
         try await library.indexer.interruptLeftoverAutomaticJob()
         #expect(try library.database.activeIndexJob()?.status == .running)
-        decoder.open()
+        photos.open()
         #expect(try await run.value)
     }
 }

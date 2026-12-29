@@ -9,12 +9,12 @@ import ChidoriServices
 struct AbandonJobTests {
     private let catalog: TestCatalog
     private let fileSystem = TestFileSystem()
-    private let decoder = StalledReads()
+    private let photos = StalledReads()
     private let indexer: CatalogIndexer
 
     init() throws {
         catalog = try makeCatalog()
-        indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: decoder)
+        indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: photos.decoder)
         fileSystem.set(absolute("Library"), [file("a.jpg")])
     }
 
@@ -27,10 +27,10 @@ struct AbandonJobTests {
         )
         _ = try queueEverything(catalog)
         let run = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
         run.cancel()
         await #expect(throws: CancellationError.self) { try await run.value }
-        decoder.open()
+        photos.open()
 
         #expect(try await indexer.abandonJob())
         #expect(try catalog.database.activeIndexJob() == nil)
@@ -47,14 +47,14 @@ struct AbandonJobTests {
     @Test func runningJobCannotBeAbandoned() async throws {
         let job = try queueEverything(catalog)
         let run = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
 
         await #expect(throws: CatalogError.indexJobAlreadyActive) {
             _ = try await indexer.abandonJob()
         }
         #expect(try catalog.database.activeIndexJob()?.status == .running)
 
-        decoder.open()
+        photos.open()
         #expect(try await run.value?.jobID == job.id)
         #expect(try jobStatus(catalog.database, id: job.id) == "completed")
     }
@@ -71,13 +71,13 @@ struct AbandonJobTests {
     @Test func lateReadOfAnAbandonedJobChangesNothing() async throws {
         _ = try queueEverything(catalog)
         let run = Task { [indexer] in try await indexer.runNextJob() }
-        try await decoder.waitForRead(1)
+        try await photos.waitForRead(1)
         // The run doesn't notice that its job is interrupted.
         _ = try catalog.database.interruptActiveIndexJob()
         #expect(try await indexer.abandonJob())
         let next = try queueEverything(catalog)
 
-        decoder.release(1)
+        photos.release(1)
         await #expect(throws: CancellationError.self) { try await run.value }
         #expect(try catalog.database.activeIndexJob() == next)
         #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).isEmpty)
