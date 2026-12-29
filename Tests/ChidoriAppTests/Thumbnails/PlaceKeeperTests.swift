@@ -1,5 +1,5 @@
-// Covers what keeps the photos in their place, with a list of its own instead of the app's window.
-// The scenarios are tried in the window: PlaceAfterRefreshTests, MessagesOverPhotosTests.
+// Scenarios: features/browsing/folder-refresh.feature, here with a list of its own instead of the
+// app's window. In the window they are tried in PlaceAfterRefreshTests.
 import AppKit
 import Testing
 @testable import ChidoriApp
@@ -80,7 +80,7 @@ private final class PlainGrid: NSObject, NSCollectionViewDataSource {
 }
 
 @MainActor
-@Test func nothingIsNotedAnymoreOnceTheViewIsGone() throws {
+@Test func afterStopNothingIsNotedAnymore() throws {
     let grid = PlainGrid(Array(1...100))
     grid.scroll(to: 1_000)
     let noted = try #require(grid.notedID)
@@ -100,6 +100,9 @@ private final class PlainGrid: NSObject, NSCollectionViewDataSource {
     grid.keeper.userDidScroll()
     now = start + .milliseconds(150)
     #expect(grid.keeper.isScrolling)
-    now = start + .milliseconds(250)
+    grid.keeper.userDidScroll()
+    now = start + .milliseconds(300)
+    #expect(grid.keeper.isScrolling)
+    now = start + .milliseconds(400)
     #expect(!grid.keeper.isScrolling)
 }
