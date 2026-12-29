@@ -199,18 +199,44 @@ extension AppModel {
         await showAgain(change.photos.map(\.itemID), using: environment)
     }
 
+    /// Shows photos as a change returned them, if the open folder has details of them. A read that is
+    /// still running has what they were before. It doesn't replace what is shown here.
+    ///
+    /// The folder can have been refreshed before the window heard of the change, and those details can
+    /// be newer: once a photo has its first label, chidori may find another one in its place
+    /// (`showFoundPhotos`). Then the catalog says what is true now.
+    ///
+    /// - Parameter generation: `itemLoadGeneration` from before the change.
+    func showChanged(_ items: [MediaItem], since generation: Int, using environment: AppEnvironment) async {
+        guard generation == itemLoadGeneration else {
+            await showAgain(items.map(\.id), using: environment)
+            return
+        }
+        showReadItems(items.filter { isLoadedOrLoading($0.id) })
+    }
+
     /// Reads those of these photos again that the open folder has details of.
     private func showAgain(_ itemIDs: [Int64], using environment: AppEnvironment) async {
         let shown = itemIDs.filter(isLoadedOrLoading)
         guard !shown.isEmpty else {
             return
         }
+        let generation = itemLoadGeneration
         let service = environment.getMediaItems
         let read = try? await Task.detached(priority: .userInitiated) {
             try service.execute(ids: shown)
         }.value
         // Another folder can be open by now.
-        showReadItems((read ?? []).filter { isLoadedOrLoading($0.id) })
+        var items = (read ?? []).filter { isLoadedOrLoading($0.id) }
+        guard generation != itemLoadGeneration, let loadedItems = folderContents?.loadedItems else {
+            showReadItems(items)
+            return
+        }
+        // The folder was refreshed meanwhile. What that brought can be newer than these. The other
+        // photos show the change now, and are read once more when a cell shows them.
+        items.removeAll { !loadedItems.needsReading($0.id) }
+        showReadItems(items)
+        loadedItems.markOutdated(items.map(\.id))
     }
 
     /// Whether the window has details of an item, or a read is running that may have
