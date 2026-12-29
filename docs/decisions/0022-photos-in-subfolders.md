@@ -1,6 +1,6 @@
 # 0022: Photos in subfolders, in every sort order
 
-- **Status:** Accepted — 2026-12-24. Built, and measured in [shuffle.md](../benchmarks/shuffle.md).
+- **Status:** Accepted — 2026-12-24. Built, and measured in [shuffle.md](../benchmarks/shuffle.md). Amended 2026-12-29: SQLite compares a number for each folder instead of its path (section 3).
 - **Date:** 2026-12-24
 - **Decides:** how photos of several folders are sorted together, where that order comes from, and how it stays up to date. Replaces section 8 of [decision 0019](0019-shuffle-strategies.md#8-subfolders-belong-to-the-shuffle-settings).
 
@@ -43,7 +43,7 @@ It is stored apart from the shuffle settings, which lose their own choice.
 
 ### 3. SQLite sorts, without a new index
 
-Measured on 2026-12-24 in a spike with Python and SQLite, with synthetic photos in 50,000 folders. The numbers led to the decision and come from that spike. The real code is faster: 1.4 to 1.8 seconds for 3,500,000 photos and 39 to 48 ms for 134,400 ([shuffle.md](../benchmarks/shuffle.md)). With the long folder names of a real library, it is [3.8 to 4.7 seconds](../benchmarks/shuffle.md#with-the-shape-of-a-real-library), measured on 2026-12-29.
+Measured on 2026-12-24 in a spike with Python and SQLite, with synthetic photos in 50,000 folders. The numbers led to the decision and come from that spike. The real code is faster: 1.4 to 1.8 seconds for 3,500,000 photos and 39 to 48 ms for 134,400 ([shuffle.md](../benchmarks/shuffle.md)). With the long folder names of a real library, it was [3.8 to 4.7 seconds](../benchmarks/shuffle.md#with-the-shape-of-a-real-library), and is [1.5 to 1.9](../benchmarks/shuffle.md#a-number-for-each-folder) since the folders have numbers, both measured on 2026-12-29.
 
 | Photos below the open folder | Read and sorted, no new index | With an index over the whole library |
 |---|---:|---:|
@@ -53,6 +53,8 @@ Measured on 2026-12-24 in a spike with Python and SQLite, with synthetic photos 
 | 3,500,000 | 2.9–3.1 s | 1.7–2.1 s |
 
 Two such indexes add about 213 MB with 3,500,000 photos. They only help near the top of the library, and even there the user has to wait. So there is no new index and no migration, and an order that takes long shows its progress with Cancel, as shuffling does.
+
+**Amended 2026-12-29 ([#1127](https://github.com/chidori-photo/chidori/issues/1127)):** each sort first numbers the folders in the order of their paths, and then compares the numbers. No two folders have the same path, so this is the order of [section 2](#2-the-order). SQLite puts whatever it sorts by into the entry of every photo, and wrote 3.3 GB of paths into temporary files that way. The numbers are part of the query and are never stored, so no change of a folder can make them wrong. A smart collection numbers all folders, because nobody knows before which ones it needs.
 
 SQLite has no first row before it has sorted all of them. Checking for a cancellation between two rows, as a shuffle does, would come too late. GRDB's asynchronous `read` interrupts SQLite when the task is canceled, as for [the filter](0021-keywords-in-the-catalog.md#9-filtering-the-open-view).
 
@@ -98,7 +100,6 @@ Opening a folder and sorting one on its own go through the same request (`Pendin
 - **An index over the whole library for each order.** Slower for all but the largest folders, 213 MB more, and every write has to update it.
 - **Folder by folder, each sorted on its own.** Needs no sorting, but photos of one day in two folders would be far apart. The maintainer wants one order.
 - **Merging the sorted folders in Swift.** The index gives each folder's photos in order, but there can be 50,000 folders, and it would be a second implementation of the order.
-- **Sorting by a number for each folder instead of its path.** It would make the sorted entries shorter, but the spike sorted 3,500,000 photos no faster with only a date and an ID than with names and paths.
 - **Sorting in Swift.** Millions of names would have to be read into memory first.
 - **A second mechanism next to `OrderingSessions`.** It would need the same rules about overlapping requests, and rules for switching between the two.
 - **Inserting new photos into the shown order.** Finding their places needs the names and dates of the others, which a session doesn't keep.
