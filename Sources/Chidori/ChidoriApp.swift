@@ -65,6 +65,11 @@ struct Chidori: App {
         }
         .defaultSize(width: 1_000, height: 560)
         .defaultLaunchBehavior(.suppressed)
+        Window(KeyListView.title, id: KeyListView.windowID) {
+            KeyListView(model: model)
+        }
+        .defaultSize(width: 480, height: 640)
+        .defaultLaunchBehavior(.suppressed)
         Settings {
             SettingsView(model: model)
         }
