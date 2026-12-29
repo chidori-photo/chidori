@@ -40,7 +40,7 @@ struct LateIndexRunTests {
     private let fileSystem = TestFileSystem()
     private let photos = StalledReads()
     private let hasher = StalledReads()
-    private let mountResolver = SwitchableMountResolver(path: testMountPath)
+    private let mountResolver = FakeMountResolver(path: testMountPath)
     private let indexer: CatalogIndexer
 
     init() throws {

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 struct AlwaysPresentMediaFileProbe: MediaItemFileProbing {
@@ -39,7 +40,7 @@ final class FakeMediaItemActionPerformer: MediaItemActionPerforming {
 
 /// One call, by default the first, blocks until the test opens the gate, like a
 /// lookup on a NAS that doesn't answer. All others succeed at once.
-final class StallingLookup: MediaItemFileProbing, VolumeMountResolver, @unchecked Sendable {
+final class StallingLookup: MediaItemFileProbing, @unchecked Sendable {
     private let lock = NSLock()
     private let gate = AppTestGate()
     private let blockedCall: Int
@@ -76,9 +77,9 @@ final class StallingLookup: MediaItemFileProbing, VolumeMountResolver, @unchecke
         return true
     }
 
-    func mountPath(for volume: Volume) -> String? {
-        lookUp()
-        return "/Volumes/Test"
+    /// Its lookups of the volume count as calls too.
+    var mountResolver: FakeMountResolver {
+        FakeMountResolver(path: "/Volumes/Test", beforeLookup: { self.lookUp() })
     }
 }
 

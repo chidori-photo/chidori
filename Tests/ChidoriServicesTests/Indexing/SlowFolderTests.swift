@@ -81,7 +81,7 @@ private final class SlowNAS: FileSystem, @unchecked Sendable {
 
 struct SlowFolderTests {
     private let catalog: TestCatalog
-    private let connection = FakeVolumeConnection(mountResolver: SwitchableMountResolver(path: testMountPath))
+    private let connection = FakeVolumeConnection(mountResolver: FakeMountResolver(path: testMountPath))
     private let nas: SlowNAS
     private let slowFolders = EphemeralSlowFolderStore()
     private let indexer: CatalogIndexer

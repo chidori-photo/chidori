@@ -223,7 +223,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ChidoriFileSystemTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem"]
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "TestSupport"]
         ),
         .testTarget(
             name: "ChidoriImagingTests",

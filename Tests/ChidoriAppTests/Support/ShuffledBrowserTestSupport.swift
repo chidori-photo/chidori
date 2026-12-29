@@ -137,7 +137,7 @@ final class ShuffledBrowser {
     /// `remove` opens them. Otherwise a test that fails while it holds up reads would take
     /// their threads from the tests after it.
     var readGates: [ReadGate] = []
-    let mount = MutableMountResolver("/Volumes/Test")
+    let mount = FakeMountResolver(path: "/Volumes/Test")
     let sortStore: FolderSortPreferenceStore
     let settingsStore: ShuffleSettingsStore
     private let seeds = SeedCounter()
@@ -209,7 +209,7 @@ final class ShuffledBrowser {
 
     private static func open(
         _ directory: URL, _ fileSystem: FakeFileSystem, _ gate: AppTestGate,
-        _ mount: MutableMountResolver, _ seed: ShuffleSeed, _ seeds: SeedCounter
+        _ mount: FakeMountResolver, _ seed: ShuffleSeed, _ seeds: SeedCounter
     ) throws -> Opened {
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),

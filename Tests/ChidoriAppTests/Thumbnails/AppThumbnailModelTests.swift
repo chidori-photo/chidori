@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriApp
 
@@ -453,7 +454,7 @@ private func upgradeToVisible(
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let resolver = MutableMountResolver("/Volumes/Test")
+    let resolver = FakeMountResolver(path: "/Volumes/Test")
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/Photos": [
             FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),

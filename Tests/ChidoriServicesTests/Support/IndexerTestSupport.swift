@@ -11,35 +11,6 @@ let testMountPath = "/Volumes/TestShare"
 
 let testRootPath = "Library"
 
-struct TestMountResolver: VolumeMountResolver {
-    let paths: [String: String]
-
-    func mountPath(for volume: Volume) -> String? {
-        paths[volume.identity.canonicalKey]
-    }
-}
-
-final class SwitchableMountResolver: VolumeMountResolver, @unchecked Sendable {
-    private let lock = NSLock()
-    private var currentPath: String?
-
-    init(path: String?) {
-        currentPath = path
-    }
-
-    func setPath(_ path: String?) {
-        lock.lock()
-        currentPath = path
-        lock.unlock()
-    }
-
-    func mountPath(for volume: Volume) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return currentPath
-    }
-}
-
 /// A volume that is mounted while `mountResolver` finds it. Tests can also
 /// mount it again, or choose how reads of known files end.
 final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
@@ -792,8 +763,8 @@ func makeIndexer(
     store: (any CatalogStore)? = nil,
     forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
 ) -> CatalogIndexer {
-    let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
-        paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
+    let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? FakeMountResolver(
+        path: mountPath ?? testMountPath, of: catalog.identity
     )
     return CatalogIndexer(
         store: store ?? catalog.database,

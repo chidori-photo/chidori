@@ -1,6 +1,7 @@
 // Covers the connection check in features/indexing/nas-outages.feature.
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 
 // The time limit only ends a test that would otherwise wait forever.
@@ -14,7 +15,7 @@ struct ConnectionCheckerTests {
     @Test(arguments: Call.allCases)
     func noAnswerWithinTheTimeLimitIsADisconnect(call: Call) async throws {
         let volume = Volume(id: 1, identity: try #require(VolumeIdentity(networkServer: "server", share: "share")))
-        let connection = FakeVolumeConnection(mountResolver: SwitchableMountResolver(path: testMountPath))
+        let connection = FakeVolumeConnection(mountResolver: FakeMountResolver(path: testMountPath))
         let mount = try #require(connection.currentMount(of: volume))
         let stall = StalledReads()
         defer { stall.open() }

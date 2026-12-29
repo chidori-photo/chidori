@@ -3,6 +3,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -14,7 +15,7 @@ struct LargePhotosTests {
     private static let photoBytes = 20 * 15 * 4
 
     private let catalog: TestCatalog
-    private let mounts = SwitchableMountResolver(path: testMountPath)
+    private let mounts = FakeMountResolver(path: testMountPath)
     private let connection: FakeVolumeConnection
     private let loader = FakeLargePhotoLoader()
     private let stall = StalledReads()

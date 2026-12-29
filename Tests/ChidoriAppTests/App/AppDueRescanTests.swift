@@ -150,7 +150,7 @@ private struct DueLibrary {
     let clock = FakeClock(startTime)
     let hasher = DueHasher()
     let fileSystem = FakeFileSystem([:])
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
 
     /// Adds the library with one indexed photo, `Library/A/a.jpg`, which has changed since. So
     /// the first check reads it.

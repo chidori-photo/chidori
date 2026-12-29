@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 // Steps for the "refreshes only what changed" scenarios in
@@ -28,7 +29,7 @@ private struct OpenedLibrary {
     let fileSystem: FakeFileSystem
     /// Held up, they keep a rescan running.
     let reads = HeldReads()
-    let mountResolver: MutableMountResolver
+    let mountResolver: FakeMountResolver
     let generator: FakeThumbnailGenerator
     let photos: Folder
     let other: Folder
@@ -37,7 +38,7 @@ private struct OpenedLibrary {
     init() async throws {
         directory = try makeTemporaryDirectory()
         fileSystem = FakeFileSystem([photosPath: [file("a.jpg")], otherPath: [file("o.jpg")]])
-        mountResolver = MutableMountResolver("/Volumes/Test")
+        mountResolver = FakeMountResolver(path: "/Volumes/Test")
         generator = FakeThumbnailGenerator()
         let base = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),

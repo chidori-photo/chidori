@@ -236,7 +236,7 @@ import TestSupport
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: TestMountResolver(paths: [:])
+        mountResolver: FakeMountResolver(path: nil)
     )
     await #expect(throws: IndexingError.volumeUnavailable) {
         _ = try await indexer.runNextJob()
@@ -284,7 +284,7 @@ import TestSupport
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: TestMountResolver(paths: [:])
+        mountResolver: FakeMountResolver(path: nil)
     )
     #expect(try await indexer.runNextJob() == nil)
     #expect(fileSystem.listedPaths.isEmpty)

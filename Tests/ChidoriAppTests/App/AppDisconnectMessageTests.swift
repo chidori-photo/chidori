@@ -15,7 +15,7 @@ private struct InterruptedLibrary {
 
     let model: AppModel
     let fileSystem: FakeFileSystem
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
 
     /// The share fails one listing but is mounted again by the time the app
     /// looks, as after a brief network drop.

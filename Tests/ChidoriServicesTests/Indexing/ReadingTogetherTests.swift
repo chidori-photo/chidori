@@ -3,6 +3,7 @@
 import Synchronization
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriPersistence
 @testable import ChidoriServices
 
@@ -508,7 +509,7 @@ func photosThatNeedNoReadDoNotCountAsReadsAhead() async throws {
     let items = try library.allItems()
     let paths = try ids.map { id in try #require(items.first { $0.id == id }).path.displayPath }
     library.nas.failLookup(of: paths[8], .ioFailure(5))
-    let connection = FakeVolumeConnection(mountResolver: SwitchableMountResolver(path: testMountPath))
+    let connection = FakeVolumeConnection(mountResolver: FakeMountResolver(path: testMountPath))
     connection.setResult(.gone)
     connection.setResult(.succeeded, atPath: absolute(paths[7]))
     let indexer = makeIndexer(

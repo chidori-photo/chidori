@@ -2,6 +2,7 @@
 import Testing
 import CatalogDefaults
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -9,7 +10,7 @@ import ChidoriDomain
 private struct Library {
     let nas = FakeNAS()
     let catalog: TestCatalog
-    let mountResolver = SwitchableMountResolver(path: testMountPath)
+    let mountResolver = FakeMountResolver(path: testMountPath)
     /// Only for the mount. Everything else is read from `nas`.
     let connection: FakeVolumeConnection
     let timeLimit = ManualTimeLimit()

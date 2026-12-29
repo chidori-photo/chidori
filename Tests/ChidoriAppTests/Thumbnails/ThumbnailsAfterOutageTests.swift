@@ -25,7 +25,7 @@ private struct OutageFolder {
         let environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: FakeFileSystem(["/Volumes/Test/Library": names.map { LargeFolder.file($0) }]),
-            mountResolver: nas,
+            mountResolver: nas.mountResolver,
             connection: nas,
             volumeMonitor: monitor,
             thumbnailGenerator: nas

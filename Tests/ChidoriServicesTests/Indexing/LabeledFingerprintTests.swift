@@ -3,6 +3,7 @@
 import Synchronization
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -300,7 +301,7 @@ func anOutageLeavesTheRestToTheNextCheck(outage: ReadingOutage) async throws {
 func photosLabeledWithoutTheVolumeAreReadLater() async throws {
     let hasher = StalledReads(blocks: { _ in false })
     let library = try await makeInbox(["1.jpg"], hasher: hasher)
-    let mount = MutableMount()
+    let mount = FakeMountResolver(path: nil)
     let indexer = makeIndexer(
         catalog: library.catalog, fileSystem: library.nas, decoder: library.nas.decoder,
         mountResolver: mount, contentHasher: hasher
@@ -310,25 +311,16 @@ func photosLabeledWithoutTheVolumeAreReadLater() async throws {
     await indexer.waitForFingerprints()
     #expect(hasher.readPaths.isEmpty)
 
-    mount.path = testMountPath
+    mount.setPath(testMountPath)
     await indexer.readFingerprints(ofItems: ids)
     await indexer.waitForFingerprints()
     #expect(try library.hashedNames() == ["1.jpg"])
 
     // Now there is nothing to read, so the volume isn't needed.
-    let lookups = mount.lookupCount
+    let lookups = mount.lookups
     await indexer.readFingerprints(ofItems: ids)
     await indexer.waitForFingerprints()
-    #expect(mount.lookupCount == lookups)
-}
-
-private final class MutableMount: VolumeMountResolver, @unchecked Sendable {
-    var path: String?
-    var lookupCount = 0
-    func mountPath(for volume: Volume) -> String? {
-        lookupCount += 1
-        return path
-    }
+    #expect(mount.lookups == lookups)
 }
 
 @Test(.timeLimit(.minutes(1)))

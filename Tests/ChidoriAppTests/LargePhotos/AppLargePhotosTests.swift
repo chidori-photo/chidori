@@ -4,6 +4,7 @@ import CoreGraphics
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriApp
 

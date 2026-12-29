@@ -133,6 +133,21 @@ final class StalledReads: ContentHasher, @unchecked Sendable {
     }
 }
 
+extension FakeMountResolver {
+    /// Finds the volume at `/Volumes/Share`. While a stall is set, lookups block first.
+    convenience init(stall: StalledReads?) {
+        self.init(path: "/Volumes/Share")
+        setStall(stall)
+    }
+
+    func setStall(_ stall: StalledReads?) {
+        guard let stall else {
+            return setBeforeLookup(nil)
+        }
+        setBeforeLookup { try? stall.block() }
+    }
+}
+
 /// Lets a test decide when the time limit of the reads in progress passes.
 final class ManualTimeLimit: @unchecked Sendable {
     private let lock = NSLock()

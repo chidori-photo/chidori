@@ -2,6 +2,7 @@
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 struct UnreadableFileRescanTests {
@@ -9,7 +10,7 @@ struct UnreadableFileRescanTests {
     private let fileSystem = TestFileSystem()
     private let decoder = makeRescanDecoder()
     private let connection = FakeVolumeConnection(
-        mountResolver: RescanMountResolver(path: rescanMount)
+        mountResolver: FakeMountResolver(path: rescanMount)
     )
     private let photoPath = rescanAbsolute("Library/2024/photo.jpg")
 

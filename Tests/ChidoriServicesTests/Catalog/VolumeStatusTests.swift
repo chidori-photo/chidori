@@ -3,31 +3,9 @@ import Foundation
 import Testing
 import CatalogDefaults
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
-
-private final class RecordingMountResolver: VolumeMountResolver, @unchecked Sendable {
-    private let lock = NSLock()
-    private let path: String?
-    private var requestedVolumeIDs: [Int64] = []
-
-    init(path: String?) {
-        self.path = path
-    }
-
-    func mountPath(for volume: Volume) -> String? {
-        lock.lock()
-        requestedVolumeIDs.append(volume.id)
-        lock.unlock()
-        return path
-    }
-
-    var requestedIDs: [Int64] {
-        lock.lock()
-        defer { lock.unlock() }
-        return requestedVolumeIDs
-    }
-}
 
 private func addRoot(
     to database: CatalogDatabase
@@ -45,25 +23,25 @@ private func addRoot(
 @Test func volumeStatusReportsAvailableWhenMountPathResolves() async throws {
     let database = try CatalogDatabase(path: ":memory:")
     let (root, identity) = try addRoot(to: database)
-    let resolver = RecordingMountResolver(path: "/Volumes/Share")
+    let resolver = FakeMountResolver(path: "/Volumes/Share")
     let status = try await GetVolumeStatus(store: database, mountResolver: resolver).execute()
     #expect(status.volumeID == root.volumeID)
     #expect(status.identity == identity)
     #expect(status.identity.canonicalKey == "nas.local/photos")
     #expect(status.availability == .available)
-    #expect(resolver.requestedIDs == [root.volumeID])
+    #expect(resolver.lookups == [root.volumeID])
 }
 
 @Test func volumeStatusReportsUnavailableForUnusableMountPaths() async throws {
     let database = try CatalogDatabase(path: ":memory:")
     let (root, identity) = try addRoot(to: database)
     for path in [nil, "", "   ", "Volumes/Share"] as [String?] {
-        let resolver = RecordingMountResolver(path: path)
+        let resolver = FakeMountResolver(path: path)
         let status = try await GetVolumeStatus(store: database, mountResolver: resolver).execute()
         #expect(status.volumeID == root.volumeID)
         #expect(status.identity == identity)
         #expect(status.availability == .unavailable)
-        #expect(resolver.requestedIDs == [root.volumeID])
+        #expect(resolver.lookups == [root.volumeID])
     }
 }
 
@@ -72,7 +50,7 @@ private func addRoot(
     await #expect(throws: CatalogError.rootFolderNotFound) {
         _ = try await GetVolumeStatus(
             store: database,
-            mountResolver: RecordingMountResolver(path: "/Volumes/Share")
+            mountResolver: FakeMountResolver(path: "/Volumes/Share")
         ).execute()
     }
 }
@@ -137,34 +115,10 @@ private final class MissingVolumeStore: CatalogStore, @unchecked Sendable {
     await #expect(throws: CatalogError.invalidStoredData) {
         _ = try await GetVolumeStatus(
             store: store,
-            mountResolver: RecordingMountResolver(path: "/Volumes/Share")
+            mountResolver: FakeMountResolver(path: "/Volumes/Share")
         ).execute()
     }
     #expect(store.requestedIDs == [99])
-}
-
-/// Finds the volume at `path`. While a stall is set, lookups block first.
-final class StallingMountResolver: VolumeMountResolver, @unchecked Sendable {
-    private let lock = NSLock()
-    private var stall: StalledReads?
-    private var path: String? = "/Volumes/Share"
-
-    init(stall: StalledReads?) {
-        self.stall = stall
-    }
-
-    func setStall(_ stall: StalledReads?) {
-        lock.withLock { self.stall = stall }
-    }
-
-    func setPath(_ path: String?) {
-        lock.withLock { self.path = path }
-    }
-
-    func mountPath(for volume: Volume) -> String? {
-        try? lock.withLock { stall }?.block()
-        return lock.withLock { path }
-    }
 }
 
 /// `answeredBefore` says whether a lookup succeeded before the stall.
@@ -174,7 +128,7 @@ func stalledLookupsReportTheLastAnswerAndUseOneThread(answeredBefore: Bool) asyn
     _ = try addRoot(to: database)
     let stall = StalledReads()
     defer { stall.open() }
-    let resolver = StallingMountResolver(stall: answeredBefore ? nil : stall)
+    let resolver = FakeMountResolver(stall: answeredBefore ? nil : stall)
     let timeLimit = ManualTimeLimit()
     let getStatus = GetVolumeStatus(
         store: database,
@@ -220,7 +174,7 @@ func slowLookupIsWaitedForInsteadOfStartedAgain() async throws {
     let waits = WaitRecorder()
     let getStatus = GetVolumeStatus(
         store: database,
-        mountResolver: StallingMountResolver(stall: stall),
+        mountResolver: FakeMountResolver(stall: stall),
         lookup: MountPathLookup(after: { limit, _ in waits.append(limit) })
     )
 
@@ -251,7 +205,7 @@ func answerThatComesTooLateIsUsedByTheNextRefresh() async throws {
         slow.open()
         stuck.open()
     }
-    let resolver = StallingMountResolver(stall: slow)
+    let resolver = FakeMountResolver(stall: slow)
     let timeLimit = ManualTimeLimit()
     let lookup = MountPathLookup(after: { timeLimit.schedule($1) })
     let getStatus = GetVolumeStatus(store: database, mountResolver: resolver, lookup: lookup)
@@ -323,7 +277,7 @@ func lookingAgainWaitsForASlowAnswer(isKnown: Bool) async throws {
     _ = try addRoot(to: database)
     let stall = StalledReads()
     defer { stall.open() }
-    let resolver = StallingMountResolver(stall: isKnown ? nil : stall)
+    let resolver = FakeMountResolver(stall: isKnown ? nil : stall)
     // Every wait with a limit is over at once.
     let lookup = MountPathLookup(after: { _, end in end() })
     let getStatus = GetVolumeStatus(store: database, mountResolver: resolver, lookup: lookup)

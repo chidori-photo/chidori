@@ -70,7 +70,7 @@ import TestSupport
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
     let decoder = FakeDecoder()
-    let resolver = SwitchableMountResolver(path: testMountPath)
+    let resolver = FakeMountResolver(path: testMountPath)
     fileSystem.set(absolute("Library"), [directory("A"), file("kept.jpg")])
     fileSystem.set(absolute("Library/A"), [file("a.jpg")])
     fileSystem.fail(absolute("Library/A"), .notFound)
@@ -104,7 +104,7 @@ import TestSupport
 @Test func disconnectDuringDecodeStopsUnsupportedFallbackAndInterrupts() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let resolver = SwitchableMountResolver(path: testMountPath)
+    let resolver = FakeMountResolver(path: testMountPath)
     fileSystem.set(absolute("Library"), [file("photo.jpg")])
     let job = try queueEverything(catalog)
     let indexer = makeIndexer(
@@ -157,7 +157,7 @@ import TestSupport
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: FakeDecoder(),
-        mountResolver: TestMountResolver(paths: [:])
+        mountResolver: FakeMountResolver(path: nil)
     )
     await #expect(throws: IndexingError.volumeUnavailable) {
         _ = try await indexer.runNextJob()
@@ -192,7 +192,7 @@ import TestSupport
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: TestMountResolver(paths: [:])
+        mountResolver: FakeMountResolver(path: nil)
     )
     await #expect(throws: IndexingError.volumeUnavailable) {
         _ = try await indexer.runNextJob()
@@ -239,9 +239,7 @@ import TestSupport
         fileSystem.set(testCase.listed + "/Child/Inner", [file("c.jpg")])
         _ = try queueEverything(catalog)
         let store = CountingStore(base: catalog.database)
-        let mountResolver = TestMountResolver(
-            paths: [catalog.identity.canonicalKey: testCase.mount]
-        )
+        let mountResolver = FakeMountResolver(path: testCase.mount, of: catalog.identity)
         let indexer = CatalogIndexer(
             store: store,
             writer: catalog.writer,

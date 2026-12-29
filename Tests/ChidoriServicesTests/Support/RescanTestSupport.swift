@@ -8,14 +8,6 @@ import TestSupport
 
 let rescanMount = "/Volumes/TestShare"
 
-struct RescanMountResolver: VolumeMountResolver {
-    let path: String?
-
-    func mountPath(for volume: Volume) -> String? {
-        path
-    }
-}
-
 final class RescanHasher: ContentHasher, @unchecked Sendable {
     private let lock = NSLock()
     private let outcomes: [String: Result<ContentFingerprint, ContentHashingError>]
@@ -138,7 +130,7 @@ func makeRescanIndexer(
     fileSystem: TestFileSystem,
     decoder: FakeDecoder,
     hasher: any ContentHasher = RescanHasher(),
-    mountResolver: any VolumeMountResolver = RescanMountResolver(path: rescanMount),
+    mountResolver: any VolumeMountResolver = FakeMountResolver(path: rescanMount),
     connection: (any VolumeConnection)? = nil,
     batchSize: Int = 2,
     reader: NASReader = NASReader()

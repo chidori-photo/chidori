@@ -19,7 +19,7 @@ struct StalledReadTests {
     private let catalog: TestCatalog
     private let fileSystem = TestFileSystem()
     private let connection = FakeVolumeConnection(
-        mountResolver: SwitchableMountResolver(path: testMountPath)
+        mountResolver: FakeMountResolver(path: testMountPath)
     )
     private let timeLimit = ManualTimeLimit()
 

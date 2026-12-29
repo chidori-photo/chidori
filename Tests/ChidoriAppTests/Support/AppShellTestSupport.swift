@@ -154,14 +154,6 @@ final class HeldReads: @unchecked Sendable {
     }
 }
 
-struct FakeMountResolver: VolumeMountResolver {
-    let path: String?
-
-    func mountPath(for volume: Volume) -> String? {
-        path
-    }
-}
-
 /// A volume that is connected while `mountResolver` finds it.
 struct FakeVolumeConnection: VolumeConnection {
     let mountResolver: any VolumeMountResolver
@@ -505,32 +497,6 @@ private func sourceCode(ofCallAt line: Int, in filePath: String) -> String {
 }
 
 struct UnexpectedFailure: Error {}
-
-final class MutableMountResolver: VolumeMountResolver, @unchecked Sendable {
-    private let lock = NSLock()
-    private var path: String?
-    private var beforeLookup: (@Sendable () -> Void)?
-
-    init(_ path: String?) {
-        self.path = path
-    }
-
-    /// Runs `action` at the start of every lookup, for example to block it.
-    func setBeforeLookup(_ action: (@Sendable () -> Void)?) {
-        lock.withLock { beforeLookup = action }
-    }
-
-    func setPath(_ path: String?) {
-        lock.lock()
-        self.path = path
-        lock.unlock()
-    }
-
-    func mountPath(for volume: Volume) -> String? {
-        lock.withLock { beforeLookup }?()
-        return lock.withLock { path }
-    }
-}
 
 final class FakeThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
     private let lock = NSLock()

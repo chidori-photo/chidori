@@ -3,13 +3,8 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriFileSystem
-
-private struct FixedMountResolver: VolumeMountResolver {
-    let path: String?
-
-    func mountPath(for volume: Volume) -> String? { path }
-}
 
 private struct FakeVolumeConnection: VolumeConnection {
     let mount: VolumeMount?
@@ -78,8 +73,8 @@ private func assertVolumeConnectionContract(
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
 
     try assertVolumeConnectionContract(
-        mounted: SystemVolumeConnection(mountResolver: FixedMountResolver(path: "/")),
-        unmounted: SystemVolumeConnection(mountResolver: FixedMountResolver(path: nil)),
+        mounted: SystemVolumeConnection(mountResolver: FakeMountResolver(path: "/")),
+        unmounted: SystemVolumeConnection(mountResolver: FakeMountResolver(path: nil)),
         directory: directory
     )
 }

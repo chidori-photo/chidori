@@ -4,6 +4,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// Calls that block their thread, like calls to a stalled NAS, until the test
@@ -24,28 +25,13 @@ private final class Stall: @unchecked Sendable {
     func end() { gate.open() }
 }
 
-/// Finds the volume, but blocks once a stall is set.
-private final class StallingMountResolver: VolumeMountResolver, @unchecked Sendable {
-    private let lock = NSLock()
-    private var stall: Stall?
-
-    func setStall(_ stall: Stall?) {
-        lock.withLock { self.stall = stall }
-    }
-
-    func mountPath(for volume: Volume) -> String? {
-        lock.withLock { stall }?.block()
-        return "/Volumes/Test"
-    }
-}
-
 /// Photos is indexed. Indexing the rest is blocked listing the root folder.
 @MainActor
 private struct StalledLibrary {
     nonisolated static let rootPath = "/Volumes/Test/Library"
 
     let model: AppModel
-    let mountResolver = StallingMountResolver()
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
     let listing = Stall()
     let fileSystem: FakeFileSystem
     let photos: Folder
@@ -128,7 +114,7 @@ private struct StalledLibrary {
     let model = library.model
     let lookups = Stall()
     defer { lookups.end() }
-    library.mountResolver.setStall(lookups)
+    library.mountResolver.setBeforeLookup { lookups.block() }
     await waitUntil { lookups.blockedCount == 1 }
 
     model.cancelIndexing()

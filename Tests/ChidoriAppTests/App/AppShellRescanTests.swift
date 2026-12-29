@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private func rescanEntry(_ name: String, size: Int64 = 100, modified: Int64 = 1_000) -> FileEntry {
@@ -142,7 +143,7 @@ private func makeIndexedFolderEnvironment(
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")],
     ])
@@ -185,7 +186,7 @@ private func makeIndexedFolderEnvironment(
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
     let hasher = CountingHasher(fingerprint: try rescanFingerprint())
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")],

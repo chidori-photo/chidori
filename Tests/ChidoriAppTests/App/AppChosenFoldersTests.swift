@@ -5,6 +5,7 @@ import SQLite3
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let libraryPath = "/Volumes/Test/Library"
@@ -26,7 +27,7 @@ private struct OpenedLibrary {
     let fileSystem: FakeFileSystem
     /// Those of the photos in `New` can be held up.
     let reads = HeldReads { $0.contains("/New/") }
-    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let mountResolver = FakeMountResolver(path: "/Volumes/Test")
     let directoryURL: URL
 
     init() async throws {

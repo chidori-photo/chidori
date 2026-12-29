@@ -11,7 +11,7 @@ struct BadFolderTests {
     private let catalog: TestCatalog
     private let fileSystem = TestFileSystem()
     private let decoder = FakeDecoder()
-    private let mountResolver = SwitchableMountResolver(path: testMountPath)
+    private let mountResolver = FakeMountResolver(path: testMountPath)
     private let connection: FakeVolumeConnection
     private let indexer: CatalogIndexer
 

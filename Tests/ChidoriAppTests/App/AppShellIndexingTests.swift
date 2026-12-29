@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 @MainActor
@@ -259,7 +260,7 @@ import ChidoriServices
 @Test func appModelRefreshesVolumeAvailabilityAfterRemount() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let resolver = MutableMountResolver(nil)
+    let resolver = FakeMountResolver(path: nil)
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: FakeFileSystem(["/Volumes/Test/Library": []]),
