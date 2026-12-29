@@ -273,12 +273,6 @@ private extension HostedApp {
     func folderRow(_ row: Int) throws -> OutlineRowCellView {
         try #require(try folderTree().view(atColumn: 0, row: row, makeIfNecessary: true) as? OutlineRowCellView)
     }
-
-    /// The buttons of the filter bar for the labels, by name, from left to right.
-    func filterLabels() throws -> [(name: String, frame: NSRect)] {
-        try controls(["AXButton"], inside: "Color labels").sorted { $0.value.minX < $1.value.minX }
-            .map { ($0.key, $0.value) }
-    }
 }
 
 extension WindowTests {
@@ -304,8 +298,6 @@ extension WindowTests {
         #expect(try app.folderRow(labeledRow).toolTip?.hasSuffix("\nTo print (red label)") == true)
         #expect(try app.folderRow(labeledRow).accessibilityLabel()?.hasSuffix("To print (red label)") == true)
         #expect(try app.menus().keys.contains("To print (red label)"), "the menu in the toolbar")
-        #expect(try app.filterLabels().map(\.name)
-            == ["No label", "To print (red label)", "Yellow label", "Green label", "Blue label", "Purple label"])
         let selectedID = try #require(app.model.selectedItemID)
         let index = try #require(app.model.openContents?.snapshot.itemIDs.firstIndex(of: selectedID))
         let spoken = try #require(try app.photoCell(index, in: grid).view.accessibilityLabel())
@@ -321,6 +313,9 @@ extension WindowTests {
         #expect(try titles("Color Label", PhotoMenuItems(model: app.model))
             == expected + ["-"] + expected.map { "\($0), then next photo" })
         #expect(try titles("Filter by Color Label", GridMenuItems(model: app.model)) == expected)
+        let inBar = NSHostingMenu(rootView: FilterLabelMenu(model: app.model, isShort: false))
+        inBar.update()
+        #expect(menuTitles(try #require(inBar.items.first?.submenu)) == expected + ["-", "Any label"])
         #expect(try titles("Folder Color Label", LibraryMenuItems(model: app.model)) == expected)
         let folder = try #require(app.model.folderMenu(for: app.model.selectedFolderIDs).first { $0.title == "Color Label" })
         #expect(folder.submenu.map(\.title) == expected)
@@ -367,7 +362,7 @@ extension WindowTests {
         #expect(app.model.selectionAnnouncement?.contains("To print (blue label)") == true)
     }
 
-    /// In windows that have room for names, only for letters, and for as little as possible.
+    /// In windows with much room, with less, and with as little as possible.
     @Test(arguments: [1_700, 1_440, HostedApp.smallest.width])
     func longLabelNamesMoveNothingInTheBars(width: Double) async throws {
         let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: width, height: 850))
@@ -387,56 +382,27 @@ extension WindowTests {
         #expect(withLongNames.filter { $0.key != menuName } == toolbar.filter { $0.key != menuName })
         #expect(abs(menu.midX - middle) <= 1)
         for (name, frame) in toolbar where name != menuName { #expect(!frame.intersects(menu), "\(name)") }
-
-        let grid = try app.gridFrame()
-        let buttons = try app.filterLabels()
-        #expect(buttons.count == 6)
-        for (one, next) in zip(buttons, buttons.dropFirst()) { #expect(one.frame.maxX <= next.frame.minX) }
-        let filter = try app.controls(["AXButton", "AXMenuButton", "AXPopUpButton"], inside: "Filter")
-        #expect(filter["Clear Filter"] != nil && filter["Keywords"] != nil)
-        for (name, frame) in filter {
-            let frame = app.window.convertFromScreen(frame)
-            #expect(frame.minX >= grid.minX && frame.maxX <= grid.maxX, "\(name)")
-        }
-        let last = try #require(buttons.last)
-        for (name, frame) in filter where !buttons.contains(where: { $0.name == name }) {
-            #expect(frame.minX >= last.frame.maxX, "\(name)")
-        }
-        // A tooltip has the whole name wherever it is cut off or only a letter.
-        let blue = app.window.convertFromScreen(try #require(buttons.first { $0.name.contains("blue") }).frame)
-        #expect(try app.tooltip(at: NSPoint(x: blue.midX, y: blue.midY))
-            == "Show photos with \(longNames[3].1) (blue label)")
+        // A tooltip has the whole name wherever it is cut off.
         #expect(try app.tooltip(at: NSPoint(x: menu.midX, y: menu.midY))
             == "Color label for beach.jpg: \(longNames[0].1) (red label)")
-    }
-}
 
-extension WindowTests {
-    /// The letters are those of the colors, so the narrow bar looks the same with every name. In a
-    /// wide one, the names are there.
-    @Test func aNarrowFilterBarLooksTheSameWithOwnNames() async throws {
-        func picture(width: CGFloat, _ names: [(ChidoriDomain.Label, String)]) async throws -> Data {
-            let model = PreviewFixtures.makeModel()
-            for (label, name) in names { await model.call(label, name) }
-            model.filtering.showsBar = true
-            let window = PretendWindow(
-                contentRect: NSRect(x: 0, y: 0, width: width, height: FilterBar.height),
-                styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            defer { window.close() }
-            let host = NSHostingView(rootView: FilterBar(model: model).frame(width: width))
-            window.contentView = host
-            for _ in 0..<3 {
-                window.layoutIfNeeded()
-                await waitUntilMainThreadIsIdle()
-            }
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            return try #require(bitmap.tiffRepresentation)
+        let grid = try app.gridFrame()
+        func filterBar() throws -> [String: NSRect] {
+            try app.controls(HostedApp.buttonRoles, inside: "Filter").mapValues(app.window.convertFromScreen)
         }
-        let own: [(ChidoriDomain.Label, String)] = [(.blue, "To print"), (.red, "To do"), (.green, "🖼️")]
-        #expect(try await picture(width: 700, own) == picture(width: 700, []))
-        #expect(try await picture(width: 1_200, own) != picture(width: 1_200, []))
+        let withoutChoice = try filterBar()
+        app.model.toggleFilterLabel(.blue)
+        await app.model.waitForFilter()
+        await app.settle()
+        let filter = try filterBar()
+        let labels = try #require(filter["Color labels"])
+        #expect(filter["Clear Filter"] != nil && filter["Keywords"] != nil)
+        #expect(filter["Rating"] == withoutChoice["Rating"] && filter["Keywords"] == withoutChoice["Keywords"])
+        for (name, frame) in filter {
+            #expect(frame.minX >= grid.minX && frame.maxX <= grid.maxX, "\(name)")
+            if name != "Color labels" { #expect(frame.minX >= labels.maxX, "\(name)") }
+        }
+        #expect(try app.tooltip(at: NSPoint(x: labels.midX, y: labels.midY)) == "\(longNames[3].1) (blue label)")
     }
 }
 
