@@ -67,6 +67,9 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         // after every write, as without the log.
         try dbQueue.writeWithoutTransaction { db in
             try db.execute(sql: "PRAGMA synchronous = FULL")
+            // `INSERT OR REPLACE` deletes a row first. SQLite asks the triggers that protect
+            // labels and ratings about that only with this.
+            try db.execute(sql: "PRAGMA recursive_triggers = ON")
         }
         // A new catalog has no migration yet, and one that is up to date has the last one.
         let newest = try dbQueue.read(Self.migrator.completedMigrations).last

@@ -372,6 +372,28 @@ extension CatalogDatabase {
                     CHECK (listed_modified_at IS NULL OR index_state = 'indexed')
                 """)
         }
+        migrator.registerMigration("v16_keep_labels", foreignKeyChecks: .immediate) { db in
+            // What has a label or rating can't be deleted, missing or not (#1140), like an item
+            // with keywords (`v6_keywords`). A mistake fails instead of losing them. Whoever deletes
+            // such a row on purpose hands them over first and takes them off it.
+            //
+            // It adds only triggers, so no row is read or written. SQLite runs them for replaced
+            // rows too, because `CatalogDatabase.init` turns `recursive_triggers` on.
+            try db.execute(sql: """
+                CREATE TRIGGER prevent_annotated_item_delete
+                BEFORE DELETE ON media_items
+                WHEN OLD.color_label IS NOT NULL OR OLD.rating <> 0
+                BEGIN
+                    SELECT RAISE(ABORT, 'a photo with a label or rating cannot be deleted');
+                END;
+                CREATE TRIGGER prevent_labeled_folder_delete
+                BEFORE DELETE ON folders
+                WHEN OLD.color_label IS NOT NULL
+                BEGIN
+                    SELECT RAISE(ABORT, 'a folder with a color label cannot be deleted');
+                END;
+                """)
+        }
         return migrator
     }
 
