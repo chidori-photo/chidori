@@ -283,7 +283,7 @@ private func fourPlaces(_ early: Date, _ late: Date) -> [Places] {
     let texts = window.spokenNames(.staticText)
     #expect(texts.contains { $0.contains("keywords, color labels and everything else in the catalog") })
     #expect(
-        texts.filter { $0.contains("from today, the newest of each of the four days before and the one with the most labels, ratings and keywords") }.count == 2,
+        texts.filter { $0.contains("from today, the newest of each of the four days before and the one with the most labels, ratings, keywords and smart collections") }.count == 2,
         "in both places")
     #expect(texts.contains { $0.contains("Turning this off keeps the folder and its backups.") })
     #expect(texts.contains { $0.contains("Turning this off keeps the existing copies.") })

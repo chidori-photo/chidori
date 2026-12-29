@@ -32,8 +32,10 @@ public enum CatalogBackupError: Error, Equatable, Sendable {
 /// What is in a copy of the catalog.
 public struct CopiedCatalog: Equatable, Sendable {
     public let catalogNumber: Int
-    /// How many labels, ratings and keywords it has: labels of photos and folders, keywords, and
-    /// keywords of photos.
+    /// How much the user has added to it, as one number: labels of photos and folders, ratings,
+    /// keywords, keywords of photos, smart collections, folders for them, and names of labels.
+    /// Whatever else he can add must count here too, or the last backup that has it can go after
+    /// it was lost (decision 0014).
     public let annotationCount: Int
 
     public init(catalogNumber: Int, annotationCount: Int) {
@@ -127,8 +129,8 @@ public protocol CatalogBackupSettingsStore: Sendable {
     func loadHadLibrary() -> Bool
     func saveHadLibrary()
     /// How much the user has changed so far. The catalog doesn't know that, and neither do the
-    /// names of the backups: they say how many labels, ratings and keywords there are, which is
-    /// the same after 500 photos got another label.
+    /// names of the backups: they say how much there is, which is the same after 500 photos got
+    /// another label.
     func loadWork() -> CatalogWork
     func saveWork(_ work: CatalogWork)
 }

@@ -3,8 +3,8 @@ import Foundation
 /// The file name of one catalog backup, such as
 /// `chidori-20270105T190000Z-catalog-v1-1234-annotations.sqlite`.
 ///
-/// It holds when the copy was made, in UTC, the catalog number, and how many labels and
-/// keywords are in it. The time comes first, so sorting by name sorts by time.
+/// It holds when the copy was made, in UTC, the catalog number, and how much the user has added to
+/// it, as one number. The time comes first, so sorting by name sorts by time.
 ///
 /// chidori only ever removes files whose names this type recognizes, so it is
 /// strict: a name counts only if chidori would write exactly the same one.
@@ -12,7 +12,9 @@ public struct CatalogBackupName: Hashable, Sendable {
     /// Whole seconds, because the name holds no more than that.
     public let time: Date
     public let catalogNumber: Int
-    /// How many labels, ratings and keywords it has. Nil for backups from before the names said it.
+    /// How many labels, ratings, keywords, smart collections and the like it has. Nil for backups
+    /// from before the names said it. In the first names with a number, that counts only labels,
+    /// ratings and keywords, so it is a little lower (decision 0014).
     public let annotationCount: Int?
 
     private static let format = Date.ISO8601FormatStyle(
@@ -101,9 +103,9 @@ public struct CatalogBackupName: Hashable, Sendable {
     ///
     /// - All others from the day of `new`. A mistake that changes many photos soon leads to another
     ///   backup, and the ones from before it would otherwise go with that.
-    /// - The one with the most labels, ratings and keywords; the newest of them if several have as many.
-    ///   Otherwise the backups of a catalog that lost some would push out the last good one.
-    ///   While the catalog grows, that is `new` itself.
+    /// - The one with the most labels, ratings, keywords and smart collections; the newest of
+    ///   them if several have as many. Otherwise the backups of a catalog that lost some would push
+    ///   out the last good one. While the catalog grows, that is `new` itself.
     /// - The newest from before the names said how many there are. Nobody knows what is in it,
     ///   so only the user can decide that it is no longer needed.
     ///
