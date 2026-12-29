@@ -1,0 +1,130 @@
+# Window and toolbars
+
+Part of [DESIGN.md](../../DESIGN.md#layout).
+
+## Window
+
+- **While chidori opens,** the window has only a spinner in its middle.
+  If that takes longer than a second, one line fades in below it, and nothing moves: "Updating your catalog…" for a catalog of an older version, or else "Opening your library…".
+  It stays until the library is there.
+
+The smallest window has 960 by 500 points below its toolbar, whichever panels are shown.
+One that was narrower when it closed opens 960 points wide, inside the screen.
+
+## The window's toolbar
+
+- **Window toolbar:** the open folder's name as title, and as subtitle one short line about it ([#282](https://github.com/chidori-photo/chidori/issues/282)): how many photos it shows (“240 photos”, with a filter “12 of 240 photos”), before that its state unless it is indexed (“Partly indexed · 240 photos”), and after it “With subfolders” if theirs are among them.
+  The number and its word are the same as in the filter bar.
+  It counts all that can be selected, also videos, missing ones and unsupported files, unlike in the folder tree.
+  Only two things take the place of this line: that the volume is away, and an index job that the user started or paused, with how many folders are done.
+  Checks, reading photos, backups and index jobs that chidori starts by itself are only in the details.
+  macOS draws title and subtitle and shortens them if they are too long; the tooltip then has the whole text.
+  Both have the color of all text, unlike in other apps, where the subtitle is gray.
+- **Right side of the window toolbar,** from left to right: the index button, the button for the filter bar, the switch between the grid and Loupe view, a menu with the other index actions, the details, and the button for the right panel, each on a piece of glass of its own.
+  They stand at the right edge, so when the index button comes, goes or gets another title, nothing else moves.
+  A check, whoever started it, changes only the symbol of the details.
+  Search joins the toolbar in 0.2.
+  - **The index button** is there only while there is something to index, pause, resume or reconnect.
+    Index Folder is suggested while something in the selected folders is left to index, then Choose Folders… while other folders are.
+    The root folder can't be chosen, so it isn't one of them.
+    If only that one is left, the message after a job offers Index Remaining….
+    After that there is no button.
+  - **The filter button** (`line.3.horizontal.decrease.circle`) shows and hides the filter bar, as `\` does ([#1072](https://github.com/chidori-photo/chidori/issues/1072)).
+    It is filled while a filter is on, whether the bar is shown or not, and never because the bar is there.
+    It says what a click does, Show Filter Bar or Hide Filter Bar, and is gray in a smart collection.
+  - **The switch** is macOS's own for toolbars, with `square.grid.2x2` for Grid and `squares.below.rectangle` for Loupe, as Finder has them for icons and its gallery.
+    It does the same as `G` and `E`, which its tooltips name, and is gray while there is no photo to show large.
+    It is just wide enough that the line between the photos and the right panel runs between two buttons and not through one.
+    What joins the toolbar next goes to the left of the filter button.
+  - **The menu “…”** has Check for Changes, Stop Checking or Stop Reading Photos while that goes on, Abandon Indexing…, and the other ways to start indexing.
+    What can't be done at the moment is gray there.
+  - **The details** have the problems, the whole status, folder counts and paths.
+    Their button has macOS's badge with the number of problems while there are any, at most 999+, and the tooltip and VoiceOver say them in words (The Details First Rule).
+    The badge lies over the corner of the button, so nothing in the toolbar moves.
+    A toolbar that the user has hidden comes back when the menu opens the details, because they hang on this button.
+    Of all that shows indexing or checking for changes, only the symbol of the details, a list, moves: a spinner takes its place, and the triangle stays beside it.
+    With Reduce Motion, the list stays.
+  - **The button at the right end** shows and hides the right panel (`sidebar.trailing`), as macOS's own at the other end does for the sidebar.
+    It has the same place and symbol whether the panel is shown or not.
+    Its name and tooltip say what a click does, Show Right Panel or Hide Right Panel, the tooltip with F8, and VoiceOver also says whether the panel is shown.
+
+## Filter bar
+
+**Filter bar:** hidden until the user shows it with its button in the window's toolbar, `\` or the View menu, one matte row of 32 points below the messages, over the photos as they are.
+It is the same in the grid and in Loupe view.
+From left to right: the color labels with "no label", the rating, the keywords, how many photos are left of all, Update Photos (The Update Rule), and Clear Filter.
+In a wide window each label has its name, and in a narrow one the first letter of its color, also if it has a name of the user's own; chosen ones have a frame.
+The labels never move, except for a new name in Settings.
+View > Filter by Color Label has the same choices, with check marks, and leaves a hidden bar hidden.
+The rating is a menu with one choice at a time: so many stars or more, no rating, rejected, or not rejected.
+It has a frame while one is chosen, keeps its width, and shows only a star with the number or a symbol in a narrow window, where the outline of rejected stands for "not rejected".
+View > Filter by Rating has the same choices.
+Keywords are chosen by typing in a popover, whose suggestions show the parents (`Italy > Rome`).
+Each chosen one is a button that removes it; where they have no room, their number opens the popover, which lists them.
+**An active filter is always visible:** with the bar hidden, a row of the same height says in words what is filtered, with the number of photos, Update Photos and Clear Filter in the same place.
+If folders of the view aren't completely indexed, a message says that photos may be missing.
+If no photo fits, the photos' place says so and has the same button.
+
+## Grid toolbar
+
+**Grid toolbar:** one piece of glass over the lower edge of the grid with the switch Show Photos in Subfolders, sort order, the active photo's rating and color label, and thumbnail size.
+In random order, a menu named after the shuffle strategy in use and the button Reshuffle follow right after the sort order.
+The menu has the five strategies, each with its explanation from the shuffle settings as tooltip, then Balance by with what counts as a group, and Shuffle Settings….
+Balance by is gray for Uniform and Hierarchical, which leave no choice, and its tooltip says why.
+While Show Photos in Subfolders is off, a line in the menu says that balancing folders turns it on, because a tooltip comes too late for a quick click.
+It isn't there with Uniform, which has nothing to balance; the tooltips of the strategies that would turn it on say so too.
+Every choice in the menu shuffles at once, also while the photos are sorted, and starts from the choice before, even if its order isn't there yet.
+A strategy starts with the options that were chosen last.
+They take their room from the empty middle.
+The sort menu there has only the five sort orders; the View menu has everything.
+The switch is at the left end, where nothing before it can change its place.
+While it is on, its symbol is filled and has a frame, as the chosen labels in the filter bar do; it is never blue, because it is neither a selection nor the suggested action.
+All of it stays in place without a selection.
+The rating, the label and the thumbnail size follow from the width of the grid alone, so no sort order moves them.
+
+## What the grid toolbar shows with less room
+
+**The rating** is a menu before the label, as in the line below a photo ([#1072](https://github.com/chidori-photo/chidori/issues/1072)): its title has the stars, “Rejected” after its symbol, or “No rating”, and its items are those of the Photo menu.
+With less room, in a narrower window or beside the right panel, the stars become one with their number first, “No rating” the outline of a star and “Rejected” its symbol; then the word Sort: goes, because the symbol says it too, and then the name of the strategy, which leaves its symbol.
+In a narrow place, as in the smallest window with the right panel, Random goes too, because the symbol for the shuffle is beside it.
+In the narrowest place, 419 points between the widest sidebar and the right panel in the smallest window, the color label is Red instead of Red label, while No label stays, another sort order has only its name without the symbol, and of a selection only the number is left: “12 of 240 selected” becomes “12 selected” and then “12”.
+VoiceOver still says all of it.
+The tooltips say what went: Sort: with the order, Shuffle: with the strategy and what it balances (“Weighted by folder”), that the color is a label, and what the number counts.
+The frame that shows the keyboard focus has room around the symbol of Reshuffle, as around the titles of the menus.
+While the photos of one folder are read in a sort order, without those in subfolders, none of the controls for the order can be used.
+During a shuffle, or a sort with subfolders, all of them can, and the newest choice counts.
+
+## What the grid toolbar says about the selection
+
+With several photos selected, it says right before the rating how many of all in view, in tabular numerals.
+Only the empty middle is before the number, so nothing moves when it comes, changes or goes.
+A rating or label chosen there goes to all that were selected when the menu opened.
+When photos of subfolders are shown, it also says where the active one is: at the left of the middle, with a symbol if the window is wide enough, whatever is selected.
+In Loupe view it names the photo shown, a rating or label goes only to that one, and the zoom takes the place of the thumbnail size.
+For a video, that is the button that opens the external player.
+
+## The Closed Window Rule
+
+chidori works on when its window is closed.
+What is new by then waits: it is in the window when that is back, and VoiceOver says it then, not before.
+Menu items that need the window are gray meanwhile, except Index Details, which opens the window first: nothing else says what is wrong with the library.
+There is nothing in the menu bar's status area, and the Dock icon has no badge, only the bar of an index job.
+
+## The Dock Bar Rule
+
+While an index job runs, the app's icon has one thin bar at the bottom, with or without the window, and nothing else ever changes the icon.
+The bar is black with a white edge and fills up with white, so that it stands out on every icon and Dock, also at the smallest size.
+It has no color, because it is a state.
+A paused job has the pause sign on a black disc above it.
+The bar never moves back, and it jumps from one percent to the next without motion.
+The icon never bounces.
+
+## The One Symbol Rule
+
+Symbols are Apple's SF Symbols.
+Each has one meaning in the whole app and each meaning one symbol, in toolbars, menus and messages alike.
+The filled variant says that something is on or active, as in the filter, and the outline that it is off.
+A symbol without text beside it has a tooltip.
+If SF Symbols lacks one, a custom symbol in its format takes the place, not a second set of icons: macOS draws menu arrows, check marks and the sidebar's button itself, so there would be two styles.
+That is why Lucide was rejected on 2026-12-24.
+Some symbols from before this rule don't follow it yet: Add and Remove each have two symbols.

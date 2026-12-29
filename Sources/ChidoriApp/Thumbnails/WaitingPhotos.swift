@@ -1,6 +1,6 @@
 /// The photos in one view that the user waits for, and which of them already for long. Those get a
 /// symbol, so that their plain area doesn't look like a gray photo (The Calm Loading Rule in
-/// DESIGN.md).
+/// docs/design/grid.md).
 ///
 /// It goes by the photo and not by its cell, because a refresh gives the photos other cells.
 /// All of them share one timer, which runs only while there is one that waits but not for long yet.

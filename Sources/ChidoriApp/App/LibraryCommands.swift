@@ -81,7 +81,7 @@ struct LibraryMenuItems: View {
             }
         }
         .disabled(!model.canLabelFolders(labels))
-        // Without a key: ⌘R is about the active photo everywhere (DESIGN.md, "Keyboard").
+        // Without a key: ⌘R is about the active photo everywhere (docs/design/keyboard.md).
         Button("Reveal Folder in Finder") {
             if let folder = model.folderToReveal(among: model.selectedFolderIDs) {
                 Task { await model.revealFolder(folder.id) }

@@ -1,0 +1,164 @@
+# Grid and filmstrip
+
+Part of [DESIGN.md](../../DESIGN.md#layout).
+
+## Photos
+
+- **Photos:** a dense uniform thumbnail grid with gaps of 12 points, later with subfolder tiles before media items, or one large photo in Loupe view.
+  That lies between the toolbars, so nothing covers it at fit, and a line below it says why a photo can't be shown.
+
+## New photos above
+
+**New photos above:** when a refresh finds new photos before the ones in view, a small button lies over the upper edge of the grid, in its middle and below the messages and the filter bar: "12 new photos above".
+A click goes to the start and leaves the selection as it is; `Home` goes there too and selects the first photo.
+The button moves nothing, never takes the keyboard, and lets clicks beside it through.
+The number is exact: it counts the photos above the view that chidori has found since the folder, sort order or filter was opened and that the user hasn't seen.
+What was in view, or is below it once the user went up, counts no more, and neither does a photo that comes back, that chidori recognizes after a move, or that the filter hid when it was found.
+So the button is gone at the start, and with another folder, sort order, filter or setting of Show Photos in Subfolders.
+It stays there without a break while the number changes.
+VoiceOver says only the first number.
+It slides out from under what is above it in the same time as a message, and fades with Reduce Motion.
+Videos count as photos, as in the filter bar.
+The filmstrip and Loupe view have none.
+
+## Filmstrip
+
+**Filmstrip:** along the bottom, matte, mirroring the grid's selection.
+At first its thumbnails are 72 points wide and high, about half as large as the grid's, and the strip has 32 points more than they do; a scroll bar that is always visible comes on top.
+The user changes that by dragging the strip's upper edge, or with View > Taller Filmstrip and Shorter Filmstrip in steps of 8 points; chidori remembers it.
+It has no names at any size.
+The one line below a photo or video has the rating as a star with the number or the symbol for rejected, the color label as a dot with its name, and the state in a word, such as Missing.
+The user can hide it, which chidori remembers.
+In a low window it is shorter for the time being, so that a full row of photos of the default size stays in view, and it gives way when even its smallest thumbnails leave no room for that.
+
+## The Still Photos Rule
+
+Photos move only when the user moves them.
+A message or the filter row that comes, goes or changes its height covers photos in the grid instead of pushing them away.
+What it leaves behind stays empty until the user scrolls, also after a refresh or Loupe view.
+Only if too few photos are left to stay in their place do they move, to the start or the end of the grid.
+New photos that a refresh finds before the ones in view don't move them either, also at the start of a folder: a small button says that they are above.
+Only Show Photos in Subfolders, when the user turns it on or off at the very start, stays there and shows the photos that come first, because the user asked for them.
+As long as all photos fit into the grid, new ones appear in their place.
+In random order, new photos follow at the end.
+The one time that the photos are shuffled again without being asked is when indexing ends or is paused and more than half of them are new.
+It holds for the Keyword List too, where the user ticks one keyword after the other: no row there moves because of what a click or another selection changes elsewhere, not even for a moment.
+It is about the rows in view and not about the panel as a whole: the sections above the list grow and shrink with the keywords of the photos.
+
+## The Update Rule
+
+A photo that no longer fits the filter of the open folder, or the rules of the open smart collection, stays in its place until the user asks for others.
+So nothing disappears under the pointer, and a wrong label can be corrected on the photo in view.
+Until then it is a photo like the others: the keys, Select All, the filmstrip, Loupe view and all numbers count it.
+Update Photos, a single round arrow, shows what fits now, and so does everything else that asks for photos anew: another filter, another sort order, a shuffle, Show Photos in Subfolders, and opening the folder or smart collection.
+Indexing and checks don't.
+They take away only what is gone, and bring only photos that are new in a filtered folder, as without a filter; in a smart collection they bring none.
+Update Photos is gray while all photos fit and no others do.
+Its tooltip says what it would change (“3 photos no longer fit, 12 new ones do”), and VoiceOver says that once, not again after each further label.
+After a change, it says “Finding out which photos fit.” until chidori has looked, and “Couldn't find out which photos fit.” if that failed; VoiceOver reads these only on the button.
+So it never says that all photos fit while nobody knows.
+After an update, the photos are where they would be after a refresh, and they have the keyboard if the button had it.
+
+## The Active Photo Rule
+
+Every selected photo has the same outline.
+It fills the space of 4 points around the photo, so it covers nothing of the photo, and no cell changes its size.
+It is blue where the keys go and gray elsewhere, both with a contrast of about 4:1 to the background in light and dark.
+Among several, the active one also has a filled name, as selected files do in Finder, in the system's blue or gray for selections.
+In the filmstrip, which has no names, the line below the photo is filled instead, with a small triangle if it has nothing else to say, and on blue with a white edge around the label's dot.
+So it differs by shape and not only by color.
+
+While a context menu is open for a photo that isn't selected, that photo has a dashed line in the color of text, in the space around it.
+The outline of a selected photo is solid and twice as wide, so the two differ by shape, also when it is gray.
+
+## The Badge Rule
+
+A badge is a small symbol over the lower right corner of a thumbnail, as in Lightroom Classic.
+It says that the photo has something that can't be seen in the thumbnail, also what a still picture can't show: that it is a video.
+A photo without any of that has no badge.
+There is one for keywords ([#757](https://github.com/chidori-photo/chidori/issues/757)), one for videos ([#797](https://github.com/chidori-photo/chidori/issues/797)) and one for a missing photo; cropping and the automatic fixes get theirs later.
+Rating, color label, name and state stay below the photo, where they are read as text.
+Missing is the only state that has a badge as well ([#793](https://github.com/chidori-photo/chidori/issues/793)): the thumbnail alone would look as if the photo were there, and in the smallest cells the word below can be cut off after a rating and a label.
+Badges stand in one row in a fixed order, from the corner to the left: keywords, video, missing.
+One that isn't there leaves no gap.
+Each is white on a dark, matte square of its own, so that its contrast is at least 3:1 over any photo; it is opaque with Increase Contrast.
+They are in the grid and the filmstrip, never on the large photo in Loupe view, and never change the size of a cell.
+One exception to the corner: where a photo is too narrow or too low for its badges and their margins, as a panorama in the filmstrip, they are in the middle of that side and reach as far beyond the photo on both sides, but never out of the thumbnail's square.
+Its tooltip says in words what it stands for, and VoiceOver says that with the photo, never the badge on its own.
+A click on the badge for keywords goes to them; a click on any other does what a click on the photo does.
+The badge of a video is the filled camera, also while there is no thumbnail and when the video is missing, and its tooltip says “Video”.
+The badge of a missing photo is the filled triangle, only while the photo has its thumbnail; without one, the triangle in its place says it.
+Its tooltip is that of the photo, which says that the file is missing (The Thumbnail Tooltip Rule), and VoiceOver says “Missing”.
+The badge for keywords is the filled tag.
+A click on it selects the photo, keeps the others of a selection, and shows Keywording in the right panel, while the keyboard stays with the photos; `⌘K` does the same and goes to the field.
+The panel comes only once no second click can follow, because it makes the grid narrower: a double-click would otherwise open another photo.
+Whatever else the user does until then counts instead, and the panel stays hidden.
+The tooltip names the keywords.
+
+## The Rating Rule
+
+The rating is the first thing in the line below a photo, in the color of text: in the grid as many stars as it has, in the filmstrip, where five have no room, a star with the number.
+A rejected photo has `xmark.square.fill` there, with the word "Rejected" if it has no label.
+It is also dimmed with 65 percent of the window's background color, so that it recedes in light and dark, but its outline, the words and the symbols that stand in for a photo stay as strong as others.
+It keeps its place until the user filters.
+Loupe view shows the rating in the menu of its toolbar and never dims the large photo, because there the user judges it.
+
+## The Full Line Rule
+
+Where the line below a photo in the grid has no room for everything, this gives way, in this order, until it fits: several stars become a star with their number, and “Rejected” its symbol alone; the spaces between the parts get narrower; the name of the label gets shorter with an ellipsis, down to its first letter; and only then is the state cut off.
+“Missing” is whole at every size with every rating and label.
+“Unsupported” and “Unavailable” are whole wherever the first three steps leave enough room ([#799](https://github.com/chidori-photo/chidori/issues/799)).
+The line never says that a photo is loading, so it is the same before and after (The Calm Loading Rule).
+
+## The Missing Photo Rule
+
+A missing photo or video keeps the thumbnail that the cache on the Mac has of it, so that the user can tell which one is gone.
+It is as pale as a rejected one, and paleness alone never tells the two apart: a missing one has the badge with the triangle and the word "Missing" below it, a rejected one the symbol for rejected in the line below.
+One that is both has all of that and is no paler.
+While the cache is looked at, it has the plain area of any photo that loads, with that badge.
+Without a cached thumbnail, a missing photo has the triangle in its place, and nothing is read from the NAS for it.
+Loupe view never dims it and says below it that the file is missing.
+
+## The Calm Loading Rule
+
+Until a photo in the grid or the filmstrip is there, it has a plain gray area in its shape as it is seen, one step from the gray of the square behind it, and with its badges where they will be ([#1086](https://github.com/chidori-photo/chidori/issues/1086)).
+If nobody knows the shape yet, the area fills the square, and without the details there is no name either.
+Nothing says “Loading”.
+Only after a second of waiting does a small symbol appear in the middle, that of a photo or a video, for all that have waited long enough together; where a badge is in the way, it is above that.
+A photo that the user waited for fades in within 100 ms.
+It is there at once while the user scrolls, after a refresh, when it was loaded already, and with Reduce Motion.
+
+## The Thumbnail Tooltip Rule
+
+The tooltip of a thumbnail has the full name where it can't be read below the photo: in the filmstrip always, in the grid if it is cut off.
+If the photo can't be shown, the name is there in any case, and on the next line the reason in the words of Loupe view, with what helps if something does.
+The same goes for a photo that has been loading for more than a second: “The photo is still loading.”
+Without any of that, there is no tooltip.
+The badges for keywords and for videos keep theirs, and so does a color label if it has a name of the user's own or is cut off.
+VoiceOver has the reason as the help of the photo.
+Nothing is read or measured for a tooltip before the mouse rests on the photo.
+
+## The Fixed Cell Rule
+
+Every thumbnail cell of the grid, and every one of the filmstrip, keeps one fixed footprint and caption position regardless of filename length, label, rating or load state.
+When a photo arrives, its badges, its name and the line below it stay as they are.
+Only the width of the grid and the chosen size change the grid's, for all cells at once: as many columns as have room at that size, which then grow to fill the row, at most to 320 points.
+A size at which they would grow beyond that gets one more column.
+All sizes are whole points.
+In the filmstrip, only its height changes the size.
+
+## The Filmstrip Size Rule
+
+The filmstrip's thumbnails have between 72 and 144 points.
+Below 72, the words for a state no longer fit under them (Unsupported needs 71), and next to a color label nothing is left of them.
+144 is twice that and less than the 160 that the grid's have at first: larger ones would compete with the grid.
+In a window of 1440 by 848 points, the grid still shows two whole rows then and nearly all of the photos in a third.
+The thumbnails also have enough pixels for it on a Retina display.
+The edge is the hairline with 3 points above it and 4 below, where neither the grid's toolbar nor a photo is.
+Dragging it keeps the active photo in view, or the one in the middle if the user has scrolled away from it.
+
+## The One Column Rule
+
+Each step of the slider, the keys and the menu is one column fewer or one more, so none is without effect.
+The slider has a stop for each number of columns that keeps the thumbnails between 96 and 320 points, and stands at the size that is drawn.
+Resizing the window doesn't change the chosen size: back at the former width, the thumbnails are as large as before.

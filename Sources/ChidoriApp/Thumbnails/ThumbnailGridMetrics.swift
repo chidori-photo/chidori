@@ -8,8 +8,8 @@ enum ThumbnailGridMetrics {
     static let defaultSide: Double = 160
     /// The filmstrip's thumbnails, whose size the user chooses by dragging the strip's
     /// upper edge. At first about half as large as the grid's, so that the strip shows
-    /// many neighbors and leaves the window to the photos above it. DESIGN.md has the
-    /// reasons for the limits.
+    /// many neighbors and leaves the window to the photos above it. The
+    /// Filmstrip Size Rule in docs/design/grid.md has the reasons for the limits.
     static let minimumFilmstripSide: Double = 72
     static let maximumFilmstripSide: Double = 144
     static let defaultFilmstripSide = minimumFilmstripSide

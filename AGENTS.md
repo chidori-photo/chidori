@@ -32,7 +32,7 @@ This never relaxes the invariants or the protection of originals.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, invariants S1–S9 and D1–D20 |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Before naming anything in code, scenarios or the app |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Before writing Swift: the table of contents, then the topics that your task touches |
-| [DESIGN.md](DESIGN.md) | Before UI work. If a rule stands against something that other photo apps do well, propose the feature and the change of the rule together, and say which rule changes |
+| [DESIGN.md](DESIGN.md) | Before UI work, then the file in `docs/design/` that it names for your area. If a rule stands against something that other photo apps do well, propose the feature and the change of the rule together, and say which rule changes |
 | [features/README.md](features/README.md) | Before writing scenarios: tags and which tests cover them |
 | [docs/CI.md](docs/CI.md), [docs/RELEASING.md](docs/RELEASING.md) | Before changing checks, scripts or releases |
 

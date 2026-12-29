@@ -2,7 +2,7 @@ import ChidoriDomain
 import ChidoriServices
 
 /// What the tooltip of a thumbnail says: the name, and below it why the photo can't be shown and
-/// what helps, or that it is still loading (The Thumbnail Tooltip Rule in DESIGN.md).
+/// what helps, or that it is still loading (The Thumbnail Tooltip Rule in docs/design/grid.md).
 ///
 /// Everything in it is known already. Nothing is put together before the mouse rests on a photo.
 enum ThumbnailTooltip {
