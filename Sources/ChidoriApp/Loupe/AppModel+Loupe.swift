@@ -40,6 +40,8 @@ extension AppModel {
             browserScrollAnchors[.grid] = startAnchor
             barsAtGridAnchor = BarsOverGrid()
         }
+        // The large photo gets the keyboard from the grid, wherever the user was before.
+        panels?.focusPhotos()
         loupe = LoupeState()
     }
 
@@ -49,6 +51,8 @@ extension AppModel {
         guard loupe != nil, !isLeavingFolder else {
             return
         }
+        // The same the other way round.
+        panels?.focusPhotos()
         loupe = nil
         // The grid is a new view now, which knows nothing about the old one.
         if let anchor = browserScrollAnchors[.grid] {

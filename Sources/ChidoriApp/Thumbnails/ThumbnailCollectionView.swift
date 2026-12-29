@@ -14,8 +14,6 @@ import AppKit
 /// cells show it.
 final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     weak var coordinator: ThumbnailGridView.Coordinator?
-    /// Whether it gets the keyboard as soon as it is in the window.
-    var takesKeyboard = false
     /// Where the key for context menus opens one: at the active photo. Zero at all other times.
     private var menuAnchor = NSRect.zero
     /// The photo whose badge the mouse button went down on.
@@ -33,8 +31,8 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
                 self, selector: #selector(windowCameOrWent),
                 name: NSWindow.didChangeOcclusionStateNotification, object: window)
         }
-        if takesKeyboard {
-            window?.makeFirstResponder(self)
+        if window != nil {
+            coordinator?.photosCame()
         }
     }
 

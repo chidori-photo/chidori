@@ -301,6 +301,11 @@ extension ThumbnailGridView {
             show(model.selection)
         }
 
+        /// The view is in the window now.
+        func photosCame() {
+            model.panels?.photosCame()
+        }
+
         func openLoupe() {
             model.openLoupe()
         }
