@@ -7,6 +7,14 @@ import Dispatch
 /// saved, because nothing may depend on that. The actor saves what waits, in batches, one after the
 /// other.
 public actor EventLog {
+    /// What someone who shows the entries has to know.
+    public enum News: Equatable, Sendable {
+        /// New entries, and new versions of some that were there.
+        case saved([EventLogEntry])
+        /// Old entries went, or a new file began.
+        case removed
+    }
+
     /// Only tests choose others.
     public struct Limits: Sendable {
         /// In milliseconds, as the times of the entries.
@@ -53,6 +61,8 @@ public actor EventLog {
     private var entryCount: Int?
     private var growing = GrowingEntries()
     private var dailyCleanUp: Task<Void, Never>?
+    private var listeners: [Int: AsyncStream<News>.Continuation] = [:]
+    private var listenerCount = 0
 
     /// - Parameter failed: Called when the log itself doesn't work, for the log of macOS.
     public init(
@@ -102,12 +112,35 @@ public actor EventLog {
 
     /// The newest entries that fit, the newest first, at most `limit`.
     ///
+    /// `nonisolated`, so that making entries of many rows doesn't hold up what waits to be saved.
+    ///
     /// - Parameter id: Only older entries than this one.
-    public func entries(
+    public nonisolated func entries(
         matching query: EventQuery = EventQuery(), before id: Int64? = nil, limit: Int
     ) async throws -> [EventLogEntry] {
-        try await withStore { try await $0.rows(matching: query, before: id, limit: limit) }.map(EventLogEntry.init)
+        try await rows(matching: query, before: id, limit: limit).map(EventLogEntry.init)
     }
+
+    /// The same as they are in the file, for whoever makes entries of very many at once.
+    public func rows(matching query: EventQuery, before id: Int64?, limit: Int) async throws -> [EventLogRow] {
+        try await withStore { try await $0.rows(matching: query, before: id, limit: limit) }
+    }
+
+    /// Everything that is saved or removed from now on, until the task that listens is canceled.
+    public func news() -> AsyncStream<News> {
+        listenerCount += 1
+        let id = listenerCount
+        let (news, listener) = AsyncStream.makeStream(of: News.self)
+        listeners[id] = listener
+        listener.onTermination = { [weak self] _ in
+            Task { await self?.forgetListener(id) }
+        }
+        return news
+    }
+
+    private func forgetListener(_ id: Int) { listeners[id] = nil }
+
+    private func tell(_ news: News) { listeners.values.forEach { $0.yield(news) } }
 
     // MARK: - Saving
 
@@ -157,6 +190,9 @@ public actor EventLog {
         lostEarlierEntries = false
         growing = batch.growing(savedAs: ids)
         entryCount? += batch.newCount
+        if !listeners.isEmpty {
+            tell(.saved(zip(ids, batch.events).map { EventLogEntry(EventLogRow(id: $0, event: $1.event)) }))
+        }
     }
 
     private func currentRun(in store: any EventLogStore) async throws -> Int64 {
@@ -198,9 +234,12 @@ public actor EventLog {
     private func cleanUp() async {
         do {
             let (time, limits) = (clock.nowMilliseconds() - limits.age, limits)
-            entryCount = try await withStore {
+            let left = try await withStore {
                 try await $0.cleanUp(lastBefore: time, limit: limits.entries, target: limits.entriesAfterCleanUp)
             }
+            // Nobody knows before the first time.
+            if entryCount.map({ left < $0 }) ?? true { tell(.removed) }
+            entryCount = left
         } catch {
             failed(error)
         }
@@ -236,6 +275,7 @@ public actor EventLog {
                 }
                 lostEarlierEntries = true
                 growing = GrowingEntries()
+                tell(.removed)
             }
             return try await body(try await openedStore())
         }

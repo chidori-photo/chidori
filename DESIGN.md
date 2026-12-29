@@ -89,6 +89,7 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 | Loupe view | One large photo in place of the grid, with zoom levels as in Lightroom Classic | [loupe.md](docs/design/loupe.md) |
 | Right panel | Hidden at first. Keywording, Recent Keywords and the Keyword List, about the selection or the photo shown | [right-panel.md](docs/design/right-panel.md) |
 | Messages and details | Messages over the upper edge of the grid. The details have the problems of the library and what chidori is doing | [messages.md](docs/design/messages.md) |
+| Event log | A window of its own with a plain table of what chidori did and what was changed, and one row that finds an entry | [event-log.md](docs/design/event-log.md) |
 | Keyboard | Lightroom Classic's keys. Each is also a menu item | [keyboard.md](docs/design/keyboard.md) |
 | Menus | Short context menus. The menu bar has everything | [menus.md](docs/design/menus.md) |
 

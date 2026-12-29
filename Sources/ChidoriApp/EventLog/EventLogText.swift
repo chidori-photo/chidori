@@ -1,0 +1,216 @@
+import Foundation
+import ChidoriDomain
+import ChidoriServices
+
+/// What the window says about the entries of the event log.
+///
+/// The log has only facts. This is the one place that makes texts of them, so a better wording also
+/// counts for old entries.
+struct EventLogText: Equatable, Sendable {
+    /// With the user's names for the color labels, as they are now.
+    let labels: ColorLabelText
+
+    /// The whole text of an entry, in one line.
+    func text(for entry: EventLogEntry) -> String {
+        var parts: [String]
+        switch entry.contents {
+        case .known(let event, let others):
+            parts = [text(for: event, duration: entry.lastAt - entry.startedAt)]
+            // Of a newer version.
+            parts += others.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)." }
+        case .unknown(let kind, let json):
+            parts = ["This version of chidori doesn't know this event: \(kind) \(json)"]
+        }
+        if let state = Self.stateText(entry.state) { parts.append(state) }
+        if let level = Self.unknownLevelText(entry.severity) { parts.append(level) }
+        if entry.count > 1 {
+            parts.append("\(entry.count.formatted()) times, last on \(Self.time(entry.lastAt)).")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// Whoever adds an event has to add its text here, or this doesn't compile.
+    private func text(for event: LoggedEvent, duration: Int64) -> String {
+        switch event {
+        case .opened(let start):
+            (start.version.map { "Opened chidori \($0)" } ?? "Opened a development build")
+                + ", catalog v\(start.catalogNumber)."
+                + (start.updatedFrom.map { " Updated from \($0)." } ?? "")
+        case .notQuit(let run):
+            "chidori wasn't quit properly before this start. The last sign of it is from \(Self.time(run.lastHeardOf))."
+        case .quit: "Quit chidori."
+        case .entriesMissing(let missing):
+            switch missing.count {
+            case nil: "All earlier entries are gone, because the file of the event log was damaged."
+            case 1: "1 entry is missing, because it couldn't be saved."
+            case let count?: "\(count.formatted()) entries are missing, because they couldn't be saved."
+            }
+        case .labels(let changed):
+            labelText(changed) + Self.time(for: changed, duration) + Self.place(changed.folder) + "."
+        case .ratings(let changed):
+            ratingText(changed) + Self.time(for: changed, duration) + Self.place(changed.folder) + "."
+        case .keywords(let changed):
+            keywordText(changed) + Self.time(for: changed, duration) + Self.place(changed.folder) + "."
+        case .undo(let change): takenBack(change, .undo)
+        case .redo(let change): takenBack(change, .redo)
+        }
+    }
+
+    // MARK: - My changes
+
+    private func labelText(_ changed: ChangedPhotos) -> String {
+        let photos = Self.photos(changed.photoCount)
+        return switch changed.action?.action {
+        case .setLabel(let label): "\(labels.labelText(for: label)) for \(photos)"
+        case .removeLabel: "Label removed from \(photos)"
+        default: "Labels changed for \(photos)"
+        }
+    }
+
+    private func ratingText(_ changed: ChangedPhotos) -> String {
+        let photos = Self.photos(changed.photoCount)
+        return switch changed.action?.action {
+        case .rate(.unrated): "Rating removed from \(photos)"
+        case .rate(.rejected): "Rejected \(photos)"
+        case .rate(let rating): "\(RatingText.name(for: rating)) for \(photos)"
+        default: "Rated \(photos)"
+        }
+    }
+
+    private func keywordText(_ changed: ChangedPhotos) -> String {
+        let photos = Self.photos(changed.photoCount)
+        let name = changed.keyword.map { " “\($0)”" } ?? ""
+        return switch changed.action?.action {
+        case .addKeywords(let count): "Added \(Self.keywords(count)) to \(photos)"
+        case .removeKeyword: "Removed a keyword from \(photos)"
+        case .moveKeywords(let count):
+            "Moved \(Self.keywords(count))" + (changed.photoCount > 0 ? ", and added keywords to \(photos)" : "")
+        case .renameKeyword: "Renamed the keyword\(name)" + (changed.newName.map { " to “\($0)”" } ?? "")
+        case .deleteKeyword:
+            "Deleted the keyword\(name)" + (changed.photoCount > 0 ? ", which \(photos) had" : "")
+        default: "Changed the keywords of \(photos)"
+        }
+    }
+
+    private func takenBack(_ change: TakenBackChange, _ direction: UndoDirection) -> String {
+        // As in the Edit menu, but in quotes. A name inside it gets single ones.
+        let name = UndoText.name(change.action.action, labels: labels)
+            .replacing("“", with: "‘").replacing("”", with: "’")
+        let keyword = change.keyword.map { ", “\($0)”," } ?? ""
+        let start = if change.changedNothing {
+            direction == .undo ? "Couldn't undo" : "Couldn't redo"
+        } else {
+            direction == .undo ? "Undid" : "Redid"
+        }
+        let photos = change.photoCount > 0 ? " for \(Self.photos(change.photoCount))" : ""
+        let leftOut = change.leftOutCount > 0
+            ? " \(Self.photos(change.leftOutCount)) \(change.leftOutCount == 1 ? "was" : "were") left out." : ""
+        return "\(start) “\(name)”\(keyword)\(photos)\(Self.place(change.folder)).\(leftOut)"
+            .replacing(",.", with: ".")
+    }
+
+    /// Videos are called photos here, as in menus, because a line is short.
+    private static func photos(_ count: Int) -> String { count == 1 ? "1 photo" : "\(count.formatted()) photos" }
+    private static func keywords(_ count: Int) -> String {
+        count == 1 ? "a keyword" : "\(count.formatted()) keywords"
+    }
+    /// The whole path, because many folders can have the same name.
+    private static func place(_ folder: LoggedFolder?) -> String { folder.map { " in \($0.path)" } ?? "" }
+
+    /// How long going through photos took. A single change took no time that matters.
+    private static func time(for changed: ChangedPhotos, _ milliseconds: Int64) -> String {
+        guard changed.changeCount > 1, milliseconds >= 60_000 else { return "" }
+        let duration = Duration.milliseconds(milliseconds)
+            .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        return " within \(duration)"
+    }
+
+    // MARK: - The other columns
+
+    /// Nil for what is simply done.
+    private static func stateText(_ state: EventState) -> String? {
+        switch state {
+        case .done: nil
+        case .running: "Still running."
+        case .stopped: "Stopped."
+        case .failed: "Failed."
+        case .interrupted: "chidori ended before it was done."
+        // Of a newer version.
+        default: "State: \(state.rawValue)."
+        }
+    }
+
+    /// Nil for a level that this version knows. Those have a symbol instead, and a name.
+    private static func unknownLevelText(_ severity: EventSeverity) -> String? {
+        switch severity {
+        case .routine, .warning, .error: nil
+        default: "Level: \(severity.rawValue)."
+        }
+    }
+
+    static func time(_ milliseconds: Int64) -> String {
+        Date(timeIntervalSince1970: Double(milliseconds) / 1_000).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    static func name(of category: EventCategory) -> String {
+        switch category {
+        case .changes: "My Changes"
+        case .chidori: "chidori"
+        }
+    }
+
+    /// Nil for what is only routine, and for a level of a newer version, which the text has.
+    static func name(of severity: EventSeverity) -> String? {
+        switch severity {
+        case .warning: "Warning"
+        case .error: "Error"
+        default: nil
+        }
+    }
+
+    static func symbol(of severity: EventSeverity) -> String? {
+        switch severity {
+        case .warning: MessageKind.problem.symbol
+        case .error: "xmark.octagon"
+        default: nil
+        }
+    }
+
+    static func name(of level: EventLogFilter.Level) -> String {
+        switch level {
+        case .everything: "All Levels"
+        case .warnings: "Warnings and Errors"
+        case .errors: "Errors Only"
+        }
+    }
+
+    static func name(of time: EventLogFilter.When) -> String {
+        switch time {
+        case .anyTime: "Any Time"
+        case .today: "Today"
+        case .last7Days: "Last 7 Days"
+        case .last30Days: "Last 30 Days"
+        case .dates: "Date Range"
+        }
+    }
+
+    static func categories(_ chosen: Set<EventCategory>) -> String {
+        switch chosen.count {
+        case 0: "All Categories"
+        case 1: chosen.first.map(name(of:)) ?? ""
+        case let count: "\(count) Categories"
+        }
+    }
+
+    /// - Parameter isComplete: False while older entries are still being looked through.
+    static func count(_ count: Int, isFiltered: Bool, isComplete: Bool) -> String {
+        (isFiltered ? "\(count.formatted()) found" : count == 1 ? "1 entry" : "\(count.formatted()) entries")
+            + (isComplete ? "" : "…")
+    }
+
+    static let reset = "Reset"
+    static let empty = "There is nothing in the event log yet. It keeps what you change and what chidori does for 180 days."
+    static let nothingFound = "No entries found."
+    static let unreadable = "Can't read the event log. Your photos, labels and keywords have nothing to do with that."
+    static let nothingSelected = "Select an entry to read all of it."
+}

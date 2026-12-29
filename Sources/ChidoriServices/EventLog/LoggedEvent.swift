@@ -27,6 +27,15 @@ public enum LoggedEvent: Equatable, Sendable {
         case .opened, .quit, .labels, .ratings, .keywords, .undo, .redo: .routine
         }
     }
+
+    /// Where it was, or nil if that is nowhere in particular.
+    public var folder: LoggedFolder? {
+        switch self {
+        case .labels(let changed), .ratings(let changed), .keywords(let changed): changed.folder
+        case .undo(let change), .redo(let change): change.folder
+        case .opened, .notQuit, .quit, .entriesMissing: nil
+        }
+    }
 }
 
 /// The names of the events in the file. Never change one, nor use it for something else.

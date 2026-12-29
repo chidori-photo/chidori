@@ -11,6 +11,7 @@
 // CHIDORI_THUMBNAILS_ONLY set to 1 measures only screens of new thumbnails and their memory.
 // CHIDORI_LABELS_ONLY set to 1 measures only labels and ratings for all photos of a folder.
 // CHIDORI_NO_EVENT_LOG set to 1 does that without the event log, to see what it adds.
+// CHIDORI_EVENT_LOG_ONLY set to 1 measures only the window of a full event log.
 // CHIDORI_NO_THUMBNAILS set to 1 shows no thumbnails, to see what they add.
 // CHIDORI_KEYWORDS set to 1 gives every photo keywords, to see what their badges add.
 //
@@ -858,6 +859,10 @@ struct LoadedItemsBench {
         }
         if ProcessInfo.processInfo.environment["CHIDORI_FILMSTRIP_ONLY"] != nil {
             try printFilmstripDrag()
+            return
+        }
+        if ProcessInfo.processInfo.environment["CHIDORI_EVENT_LOG_ONLY"] != nil {
+            try EventLogBench.run(in: directory.appendingPathComponent("log", isDirectory: true))
             return
         }
         if ProcessInfo.processInfo.environment["CHIDORI_LABELS_ONLY"] != nil {
