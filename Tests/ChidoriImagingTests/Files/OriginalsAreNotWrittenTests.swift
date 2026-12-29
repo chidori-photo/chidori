@@ -28,6 +28,8 @@ private let exceptions = [
     // The catalog on the Mac.
     "ChidoriPersistence/Catalog/CatalogDatabase+Backup.swift",
     "ChidoriPersistence/Catalog/CatalogDatabase+File.swift",
+    // The event log on the Mac. It only gets the folder of the catalog.
+    "ChidoriPersistence/EventLog/EventLogDatabase.swift",
     // The list of the thumbnails.
     "ChidoriPersistence/ThumbnailCache/SelfRepairingThumbnailCacheIndex.swift",
 ]

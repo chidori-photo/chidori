@@ -35,3 +35,12 @@ The spikes are mostly synchronous command-line benchmarks. `GridSpike` is the ex
 - **`Task { ... }.value`** waits for a task without passing on a cancellation. When polling ends, its task is canceled, but an order it happened to wait for goes on.
 - **A queue instead of many tasks.** Refreshes run one after the other in a single task (`orderRefreshTask`), and two of the same kind in a row count once. Otherwise each poll during a slow first order would leave a task behind.
 - **`@State` with `.sheet(item:)`** shows the settings. The sheet opens when the value is set and closes when it is nil. A new `id` each time makes SwiftUI start with a new draft.
+
+## The event log: telling an actor something without waiting
+
+`EventLog` in `ChidoriServices/EventLog` hears of things in the middle of work that must not wait for it ([decision 0030](../decisions/0030-event-log.md)):
+
+- **`nonisolated`** on a function of an actor runs it where it is called, without waiting for the actor's turn. So `record` isn't `async`, and it can't touch what the actor protects. It puts the event into `EventQueue`, a class with a `Mutex`: a lock that is only held while an array grows by one.
+- **A `Task` for each event would lose the order,** because nothing says which of two tasks gets to the actor first. Here the queue has the order, and one task at a time takes everything out of it.
+- **A stored `Task` as the result of work:** `openedStore` keeps the task that opens the file. Whoever needs the file meanwhile awaits the same one, so it is opened only once although the actor can be interrupted at each `await`.
+- **`DispatchSemaphore.wait`** holds up a thread, which async code must never do. `finish` does it on the main thread, once, right before chidori is gone: nothing else can happen there anymore, and that is what is wanted.

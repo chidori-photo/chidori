@@ -1,0 +1,118 @@
+import ChidoriDomain
+
+/// The entries that can still grow, because the user goes through photos one by one.
+struct GrowingEntries {
+    /// Changes that belong together have the same one.
+    struct Key: Hashable {
+        let kind: EventKind
+        let view: PhotoSource?
+    }
+
+    struct Entry {
+        /// Nil until it is saved.
+        var id: Int64?
+        let startedAt: Int64
+        var lastAt: Int64
+        var changed: ChangedPhotos
+        var folder: CommonFolder?
+        var itemIDs: Set<Int64>
+        /// Its place in the batch that is made now.
+        var place: Int?
+    }
+
+    var entries: [Key: Entry] = [:]
+}
+
+/// Makes the entries that are saved together.
+struct EventBatch {
+    private(set) var events: [EventToSave] = []
+    private(set) var newCount = 0
+    private let run: Int64
+    private let pause: Int64
+    private var growing: GrowingEntries
+
+    init(run: Int64, growing: GrowingEntries, pause: Int64) {
+        self.run = run
+        self.growing = growing
+        self.pause = pause
+    }
+
+    mutating func add(_ event: LoggedEvent, at time: Int64, growing change: GrowingChange? = nil) throws {
+        switch event {
+        case .labels(let changed):
+            try add(changed, LoggedEvent.labels, at: time, growing: change)
+        case .ratings(let changed):
+            try add(changed, LoggedEvent.ratings, at: time, growing: change)
+        case .keywords(let changed):
+            try add(changed, LoggedEvent.keywords, at: time, growing: change)
+        case .undo, .redo:
+            // What comes after it is something new, or the undo would seem to be about that too.
+            growing.entries = [:]
+            try append(event, from: time, to: time)
+        case .opened, .notQuit, .quit, .entriesMissing:
+            try append(event, from: time, to: time)
+        }
+    }
+
+    private mutating func add(
+        _ changed: ChangedPhotos, _ event: (ChangedPhotos) -> LoggedEvent, at time: Int64, growing change: GrowingChange?
+    ) throws {
+        guard let change else {
+            // As after an undo: if an older entry went on, this one would seem to be the last change.
+            let kind = event(changed).kind
+            growing.entries = growing.entries.filter { $0.key.kind != kind }
+            try append(event(changed), from: time, to: time)
+            return
+        }
+        // If the clock was set back, that isn't a short pause but none that anybody knows.
+        growing.entries = growing.entries.filter { (0...pause).contains(time - $0.value.lastAt) }
+        let key = GrowingEntries.Key(kind: event(changed).kind, view: change.view)
+        guard var entry = growing.entries[key] else {
+            growing.entries[key] = .init(
+                startedAt: time, lastAt: time, changed: changed, folder: change.folder,
+                itemIDs: Set(change.itemIDs), place: events.count)
+            try append(event(changed), from: time, to: time)
+            return
+        }
+        entry.lastAt = time
+        entry.itemIDs.formUnion(change.itemIDs)
+        entry.folder = entry.folder.flatMap { before in change.folder.flatMap(before.shared(with:)) }
+        entry.changed.folder = entry.folder.map(LoggedFolder.init)
+        entry.changed.photoCount = entry.itemIDs.count
+        entry.changed.changeCount += changed.changeCount
+        entry.changed.lastChange = changed.lastChange
+        if entry.changed.action != changed.action { entry.changed.action = nil }
+        let stored = try stored(event(entry.changed), from: entry.startedAt, to: time)
+        if let place = entry.place {
+            events[place] = EventToSave(id: entry.id, stored)
+        } else {
+            entry.place = events.count
+            events.append(EventToSave(id: entry.id, stored))
+        }
+        growing.entries[key] = entry
+    }
+
+    private mutating func append(_ event: LoggedEvent, from start: Int64, to end: Int64) throws {
+        events.append(EventToSave(try stored(event, from: start, to: end)))
+        newCount += 1
+    }
+
+    private func stored(_ event: LoggedEvent, from start: Int64, to end: Int64) throws -> StoredEvent {
+        StoredEvent(
+            startedAt: start, endedAt: end, lastAt: end, severity: event.severity, run: run,
+            kind: event.kind.rawValue, contents: try event.json())
+    }
+
+    /// What can grow in the next batch.
+    ///
+    /// - Parameter ids: The IDs of `events`.
+    func growing(savedAs ids: [Int64]) -> GrowingEntries {
+        var growing = growing
+        for (key, var entry) in growing.entries {
+            if let place = entry.place { entry.id = ids[place] }
+            entry.place = nil
+            growing.entries[key] = entry
+        }
+        return growing
+    }
+}

@@ -145,7 +145,7 @@ struct LargeFolder {
         var undoableChanges = base.undoableChanges
         if let newlyAnnotated {
             let database = try #require(base.catalogStore as? any CatalogWriter & KeywordCatalog)
-            undoableChanges = UndoableChanges(keywords: database, writer: database) { [indexer = base.indexer] in
+            undoableChanges = UndoableChanges(keywords: database, writer: database, eventLog: nil) { [indexer = base.indexer] in
                 newlyAnnotated(indexer, $0)
             }
         }

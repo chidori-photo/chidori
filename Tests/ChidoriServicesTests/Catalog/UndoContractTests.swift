@@ -28,11 +28,11 @@ struct UndoTest {
     let changes: UndoableChanges
     let newlyAnnotated = NewlyAnnotated()
 
-    init(_ kind: CatalogKind) throws {
+    init(_ kind: CatalogKind, eventLog: EventLog? = nil) throws {
         catalog = try #require(try kind.make() as? any CatalogStore & CatalogWriter & KeywordCatalog)
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
         changes = UndoableChanges(
-            keywords: catalog, writer: catalog, newlyAnnotated: newlyAnnotated.add)
+            keywords: catalog, writer: catalog, eventLog: eventLog, newlyAnnotated: newlyAnnotated.add)
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")

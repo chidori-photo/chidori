@@ -10,6 +10,7 @@
 // CHIDORI_FILMSTRIP_ONLY set to 1 measures only dragging the filmstrip's edge.
 // CHIDORI_THUMBNAILS_ONLY set to 1 measures only screens of new thumbnails and their memory.
 // CHIDORI_LABELS_ONLY set to 1 measures only labels and ratings for all photos of a folder.
+// CHIDORI_NO_EVENT_LOG set to 1 does that without the event log, to see what it adds.
 // CHIDORI_NO_THUMBNAILS set to 1 shows no thumbnails, to see what they add.
 // CHIDORI_KEYWORDS set to 1 gives every photo keywords, to see what their badges add.
 //
@@ -644,7 +645,7 @@ struct Bench {
             model.labelToConfirm = nil
             await model.confirmLabel(question)
         }
-        guard model.labelError == nil else { fatalError("not labeled") }
+        guard model.labelError == nil else { fatalError("not labeled: \(String(describing: model.labelError))") }
         measure("Rating", [Rating.rejected, .stars(.three), .rejected]) { rating in
             model.chooseRating(rating, for: model.photosNow)
             await model.newestChange?.value
@@ -761,11 +762,14 @@ struct LoadedItemsBench {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("chidori-bench-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        let eventLog = AppEventLog(directory: { directory })
+        let hasEventLog = ProcessInfo.processInfo.environment["CHIDORI_NO_EVENT_LOG"] == nil
         let base = try AppEnvironment.open(
             databaseURL: directory.appendingPathComponent("catalog.sqlite"),
             mountResolver: MadeUpVolume(),
             thumbnailGenerator: try MadeUpThumbnails(),
-            thumbnailCacheDirectoryURL: directory.appendingPathComponent("thumbnails")
+            thumbnailCacheDirectoryURL: directory.appendingPathComponent("thumbnails"),
+            eventLog: hasEventLog ? eventLog.log : nil
         )
         guard let identity = VolumeIdentity(networkServer: "bench.local", share: "photos") else { return }
         _ = try base.addRootFolder.execute(
@@ -816,7 +820,7 @@ struct LoadedItemsBench {
             try printLabels()
         }
         func printLabels() throws {
-            print("\nA change to all photos of a folder, in ms (3 runs each).\n")
+            print("\nA change to all photos of a folder, in ms (3 runs each), \(hasEventLog ? "with" : "without") the event log.\n")
             print("| Photos | Change | Median | Longest | Main thread busy at once (CPU) | Longest read of 40 photos meanwhile |")
             print("|---:|---|---:|---:|---:|---:|")
             guard let writer = base.catalogStore as? any CatalogWriter,

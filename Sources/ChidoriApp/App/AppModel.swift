@@ -671,7 +671,9 @@ public final class AppModel {
     var labelLimit: Int { limits.labels }
 
     /// Creates the production app model backed by the default local catalog.
-    public convenience init() {
+    ///
+    /// - Parameter eventLog: Hears of the changes to photos. The model doesn't keep it.
+    public convenience init(eventLog: AppEventLog) {
         self.init(
             // No test covers this line, because that would change the Dock.
             dockProgress: DockProgress(icon: SystemDockIcon()),
@@ -681,7 +683,8 @@ public final class AppModel {
             slowFolderStore: UserDefaultsSlowFolderStore(defaults: .standard),
             loupeDefaults: .standard,
             browserStateStore: BrowserStateStore(),
-            catalogBackupSettings: UserDefaultsCatalogBackupSettingsStore()
+            catalogBackupSettings: UserDefaultsCatalogBackupSettingsStore(),
+            eventLog: eventLog
         )
     }
 
@@ -738,6 +741,7 @@ public final class AppModel {
         pauseBetweenProgressChecks: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: .milliseconds(500))
         },
+        eventLog: AppEventLog? = nil,
         makeFileManager: @escaping @Sendable () -> FileManager = { .default }
     ) {
         self.pauseBeforeOpeningText = pauseBeforeOpeningText
@@ -749,6 +753,7 @@ public final class AppModel {
                     thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
                     slowFolderStore: slowFolderStore,
                     catalogBackupSettings: catalogBackupSettings,
+                    eventLog: eventLog?.log,
                     fileManager: makeFileManager(),
                     willUpgradeCatalog: willUpgradeCatalog
                 )
