@@ -64,7 +64,7 @@ Feature: Catalog backups
     Given a library on the NAS and a backup folder
     When I use chidori for several days without quitting it
     Then there is a new backup for each day in the backup folder
-    And only the backups of the five newest days are kept while the catalog doesn't lose any labels or keywords
+    And only the backups of the five newest days are kept while the catalog doesn't lose any labels, ratings, keywords or smart collections
 
   @domain @services @ui
   Scenario Outline: I change a lot
@@ -110,7 +110,7 @@ Feature: Catalog backups
     Then all of that day are kept until there is one from a later day, and one for each of the four days before
     And from then on only the newest of it is kept
     And a day begins at my midnight, although the names of the backups have the time in UTC
-    And the one with the most labels, ratings and keywords stays as well
+    And the one with the most labels, ratings, keywords and smart collections stays as well
     But the earlier ones of a day are only removed once the new one is there and checked
 
   @domain @services
@@ -139,9 +139,9 @@ Feature: Catalog backups
     Then the backup is made within minutes
 
   @domain @services
-  Scenario Outline: The catalog has fewer labels, ratings and keywords than before
-    Given older backups of a catalog with <before> labels and keywords
-    And the catalog has <now> of them now, for example because I started with an empty one
+  Scenario Outline: The catalog has fewer labels, ratings, keywords and smart collections than before
+    Given older backups of a catalog with <before> of them
+    And the catalog has <now> now, for example because I started with an empty one
     When chidori makes more than five new backups, on the NAS and in iCloud Drive
     Then besides those of the five newest days, <what stays>
 
@@ -160,15 +160,25 @@ Feature: Catalog backups
 
   @domain @services
   Scenario: A backup from before chidori counted labels and keywords
-    Given backups whose names don't say how many labels, ratings and keywords they have
+    Given backups whose names have no number for how much is in them
     When chidori makes more than five new backups
     Then the newest of those without the number stays until I delete it
     And there are never more than seven backups in the folder, besides the earlier ones of today
 
+  @services
+  Scenario: I delete my smart collections by mistake
+    Given a backup with 30 smart collections
+    When I delete them, and change nothing else
+    And chidori makes a backup on each of six more days, on the NAS and in iCloud Drive
+    Then the backup with the smart collections is still in both places
+    But if I add 40 labels after deleting them, it goes like any other, because one number stands for everything
+
   @domain @persistence
   Scenario: I see how much is in a backup
     When chidori makes a backup
-    Then its file name says how many labels, ratings and keywords it has
+    Then its file name says how much of my work it has, as one number
+    And that counts each label of a photo or folder, each rating, each keyword, and each keyword of a photo
+    And each smart collection, each folder for them, and each name of my own for a color label
 
   @services @persistence
   Scenario: I go on labeling during a backup
@@ -418,7 +428,7 @@ Feature: Catalog backups
     Given backups with a time in the future
     When chidori makes a new backup
     Then the new backup is kept
-    And those with a time in the future are the first to be removed, except the one with the most labels, ratings and keywords
+    And those with a time in the future are the first to be removed, except the one with the most labels, ratings, keywords and smart collections
 
   @ui
   Scenario: I see the last backup and make one myself
