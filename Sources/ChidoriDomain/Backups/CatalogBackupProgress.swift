@@ -12,10 +12,11 @@ public enum CatalogBackupStep: String, CaseIterable, Sendable {
 
     /// About how many seconds it takes with a large catalog, if nobody knows better. What
     /// counts is how they compare: sending and reading back take equally long, and all others
-    /// next to nothing.
+    /// much less. Preparing took 19.8 seconds with 3.5 million photos
+    /// (docs/benchmarks/catalog-check.md).
     fileprivate var assumedTime: Double {
         switch self {
-        case .preparing: 4
+        case .preparing: 20
         case .sending, .readingBack: 150
         case .copyingToICloud: 1
         }

@@ -541,7 +541,7 @@ Feature: Catalog backups
     When the next one is made
     Then sending and checking have the parts of the bar that they needed of the time then
     But for the first backup in a folder, they have equal parts
-    And the rest always has next to nothing
+    And the rest always counts for the same few seconds
 
   @domain
   Scenario Outline: I see about how long a backup still takes

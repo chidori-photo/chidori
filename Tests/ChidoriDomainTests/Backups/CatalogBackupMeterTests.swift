@@ -39,22 +39,22 @@ func theProgressOfABackupGoesFromStartToEndWithoutGoingBack(
 /// What there is to do on the Mac takes seconds, and the NAS minutes.
 @Test func inTheFirstBackupSendingAndCheckingHaveHalfTheBarEach() throws {
     var meter = CatalogBackupMeter(steps: onNAS)
-    #expect(try #require(meter.run(.preparing, from: 0).last) <= 2)
-    #expect((49...51).contains(try #require(meter.run(.sending, from: 20).last)))
-    #expect((74...76).contains(try #require(meter.run(.readingBack, from: 30, until: 5).last)))
+    #expect(try #require(meter.run(.preparing, from: 0).last) <= 7)
+    #expect((52...54).contains(try #require(meter.run(.sending, from: 20).last)))
+    #expect((76...77).contains(try #require(meter.run(.readingBack, from: 30, until: 5).last)))
 }
 
 @Test func eachStepOnTheNASHasThePartOfTheBarThatItNeededLastTime() {
-    // With the 4 seconds that preparing always counts for, that makes 100.
-    var meter = CatalogBackupMeter(steps: onNAS, lastTimes: [.sending: 72, .readingBack: 24])
-    #expect(meter.run(.preparing, from: 0).last == 4)
-    #expect(meter.run(.sending, from: 20, until: 5).last == 40)
+    // With the 20 seconds that preparing always counts for, that makes 100.
+    var meter = CatalogBackupMeter(steps: onNAS, lastTimes: [.sending: 56, .readingBack: 24])
+    #expect(meter.run(.preparing, from: 0).last == 20)
+    #expect(meter.run(.sending, from: 20, until: 5).last == 48)
     #expect(meter.run(.sending, from: 25).last == 76)
 }
 
 /// Nobody counts what is done while the catalog is copied on the Mac and the copy is checked.
 @Test func aStepThatNeverSaysHowFarItIsHasItsPartOfTheBarAllTheSame() {
-    var meter = CatalogBackupMeter(steps: onNAS, lastTimes: [.sending: 8, .readingBack: 4])
+    var meter = CatalogBackupMeter(steps: onNAS, lastTimes: [.sending: 40, .readingBack: 20])
     let percents = CatalogBackupStep.allCases.filter(onNAS.contains).enumerated().map { number, step in
         meter.begin(step, at: .seconds(number * 10))
         return meter.progress(at: .seconds(number * 10))?.percent
@@ -113,7 +113,7 @@ func afterAProblemOnTheNASTheBarGoesOnWithoutGoingBack(step: CatalogBackupStep?)
     #expect(percents == percents.sorted())
     #expect(percents.last == 99)
     if step == nil {
-        #expect(try #require(percents.suffix(11).first) == 80, "nothing is kept free for the NAS")
+        #expect(try #require(percents.suffix(11).first) == 95, "nothing is kept free for the NAS")
     }
 }
 

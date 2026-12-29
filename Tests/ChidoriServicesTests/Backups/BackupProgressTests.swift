@@ -97,7 +97,7 @@ struct BackupProgressTests {
         #expect(lab.files.count(of: .write) == parts)
         // Each part is read on the Mac and then sent.
         try #require(sending.count > parts)
-        #expect(abs(sending[parts] - (sending[0] + 50) / 2) <= 2, "half of it is sent")
+        #expect(abs(sending[parts] - (sending[0] + 53) / 2) <= 2, "half of it is sent")
     }
 
     /// Sending takes 30 seconds for each part and reading back 10.
@@ -220,7 +220,7 @@ struct BackupProgressTests {
         let probe = lab.probe(backups)
         #expect(await !backups.backUp())
         #expect(probe.steps == [.preparing, .copyingToICloud])
-        #expect(probe.percents.last == 80, "the copy in iCloud Drive has a part of the bar too")
+        #expect(probe.percents.last == 95, "the copy in iCloud Drive has a part of the bar too")
     }
 
     @Test func aDamagedCatalogEndsTheProgressToo() async throws {
