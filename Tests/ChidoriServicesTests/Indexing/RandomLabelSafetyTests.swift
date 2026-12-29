@@ -239,6 +239,10 @@ private final class RandomLibrary: @unchecked Sendable {
     private var timeRandom: SplitMix64
     /// Whether the NAS says them.
     private let tellsFolderTimes: Bool
+    /// Whether their times and listings come late from the Mac's cache.
+    private let cachesFolders: Bool
+    /// The places of the folders whose times were ever wrong.
+    private var foldersWithWrongTimes: Set<String> = []
     /// The item that got a label, rating or keyword last.
     private var markedID: Int64?
     /// How many photos got a fingerprint right after they got a label, rating or keyword.
@@ -467,15 +471,16 @@ private final class RandomLibrary: @unchecked Sendable {
         batchSize = [200, 1, 2, 3][Int(seed % 4)]
         timeRandom = SplitMix64(seed: seed &+ 12_000_000)
         tellsFolderTimes = seed / 4 % 4 != 0
+        // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
+        // many of the cases that this test is about wouldn't happen.
+        cachesFolders = seed / 4 % 8 == 1
         // Long after the times of all photos, so that none looks as if it was still being written.
         let clock = tellsFolderTimes ? FakeClock(1_800_000_000_000) : FakeClock()
         library = try MoveLibrary(clock: clock, batchSize: batchSize, reader: NASReader(maxReads: 1))
         for folder in allFolders { library.nas.addFolders(spelled(folder)) }
         if tellsFolderTimes {
             library.nas.tellFolderTimes(by: clock)
-            // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
-            // many of the cases that this test is about wouldn't happen.
-            library.nas.cacheFolders(seed / 4 % 8 == 1)
+            library.nas.cacheFolders(cachesFolders)
         }
     }
 
@@ -530,12 +535,14 @@ private final class RandomLibrary: @unchecked Sendable {
         case 0:
             // Another program copies the time of a folder, or a clock was wrong.
             library.nas.setFolderTime(library.clock.nowMilliseconds() + 100_000 * second, of: folder)
+            foldersWithWrongTimes.insert(folder.lowercased())
             wrongFolderTimes += 1
         case 1...2:
             // It keeps its old time, whatever changes, until this step comes again.
             guard let time = library.nas.folderTime(folder) else { break }
             library.nas.forgetRememberedFolderTimes()
             library.nas.rememberFolderTime(time, of: folder)
+            foldersWithWrongTimes.insert(folder.lowercased())
             wrongFolderTimes += 1
         case 3:
             library.nas.failFolderTime(of: folder, [.notFound, .permissionDenied].randomElement(using: &timeRandom)!)
@@ -579,7 +586,7 @@ private final class RandomLibrary: @unchecked Sendable {
         /// Returns whether it got through.
         func check(isDaily: Bool) async throws -> Bool {
             reads = [:]
-            for attempt in 1...10 {
+            for attempt in 1...100 {
                 do {
                     var check = ScheduledRescan(isDaily: isDaily)
                     try await library.indexer.rescanScheduledFolders(&check)
@@ -587,15 +594,18 @@ private final class RandomLibrary: @unchecked Sendable {
                     try await library.indexer.rescanScheduledFolders(&reading)
                     break
                 } catch IndexingError.volumeDisconnected {
-                    // With so few files, some that were moved can look like an outage. chidori tries again soon.
-                    guard attempt == 10 else { continue }
-                    // Without any file left that it knows, that is all it can say, however often it tries.
+                    // With so few files, some that were moved can look like an outage, because it tries only three
+                    // of those that it knows. chidori tries again soon. But without any that is still there, that
+                    // is all it can say.
                     look()
                     let isAnyThere = try library.allItems().contains {
                         !$0.isMissing && library.nas.content($0.path.displayPath) != nil
                     }
-                    if isAnyThere { problem = "ten checks in a row took something for an outage" }
-                    return false
+                    guard isAnyThere else { return false }
+                    if attempt == 100 {
+                        problem = "a hundred checks in a row took something for an outage"
+                        return false
+                    }
                 }
             }
             look()
@@ -1045,8 +1055,9 @@ private final class RandomLibrary: @unchecked Sendable {
             // What the user does while the check reads a photo is left to the read right after that.
             guard lastSteps[id, default: 0] <= stepBefore else { continue }
             // Another file than a twin is only noticed with its folder, which the Mac's cache can hide, or whose
-            // time says nothing. `expectNothingLeft` is about those.
-            if tellsFolderTimes, files[place(item)]?.time != item.modifiedAt / 1_000 { continue }
+            // time was wrong. `expectNothingLeft` is about those. In all other folders, this check has to notice it.
+            if files[place(item)]?.time != item.modifiedAt / 1_000,
+               cachesFolders || foldersWithWrongTimes.contains(where: { place(item).hasPrefix($0 + "/") }) { continue }
             twinsInPlace += 1
             if files[place(item)]?.content != version(of: item)?.content {
                 problem = "item \(id) is still at \(place(item)), where another photo is"
