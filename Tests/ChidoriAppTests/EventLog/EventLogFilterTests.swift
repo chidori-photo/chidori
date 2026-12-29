@@ -56,7 +56,7 @@ private func filter(_ change: (inout EventLogFilter) throws -> Void) rethrows ->
     /// Whatever can be read in the row, wherever it is.
     @Test(arguments: [
         ("harb", true), ("HARBOR", true), ("red label", true), ("240 photos", true), ("my changes", true),
-        ("2001", true), (" Harbor ", true), ("Meadow", false), ("Warning", false),
+        ("2001", true), ("september", true), ("library/HAR", true), (" Harbor ", true), ("Meadow", false), ("Warning", false),
     ])
     func theSearchFindsAnyPartOfWhatIsShown(text: String, isFound: Bool) throws {
         let september2001: Int64 = 1_000_000_000_000

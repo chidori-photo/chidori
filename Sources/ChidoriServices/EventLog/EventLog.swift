@@ -126,6 +126,11 @@ public actor EventLog {
         try await withStore { try await $0.rows(matching: query, before: id, limit: limit) }
     }
 
+    /// How many entries there are, and the ID of the newest one, or nil if there is none.
+    public func count() async throws -> (entries: Int, newestID: Int64?) {
+        try await withStore { try await $0.count() }
+    }
+
     /// Everything that is saved or removed from now on, until the task that listens is canceled.
     public func news() -> AsyncStream<News> {
         listenerCount += 1

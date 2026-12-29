@@ -1,5 +1,6 @@
 // Covers features/app/find-in-event-log.feature: searching, and entries that come meanwhile.
 import Foundation
+import Synchronization
 import Testing
 import TestSupport
 import ChidoriServices
@@ -171,6 +172,44 @@ private struct SeededRandom: RandomNumberGenerator {
             }
             #expect(counts.allSatisfy { $0 >= 2_401 }, "never only a part")
         }
+    }
+
+    /// Whatever is filtered, and whatever comes or goes meanwhile.
+    @Test func theNumberOfAllEntriesIsKnown() async throws {
+        try await fill()
+        try await whileOpen {
+            await waitUntil { browser.total == 2_500 }
+            browser.filter.search = "Quit"
+            log.record(.quit)
+            log.record(missing(3))
+            await waitUntil { browser.total == 2_502 }
+            _ = try await store.cleanUp(lastBefore: 0, limit: 2_000, target: 2_000)
+            // The next clean-up of the log says that some are gone.
+            await waitUntil { browser.isComplete && browser.events.count == 1 }
+        }
+        await whileOpen { await waitUntil { browser.total == 2_000 } }
+    }
+
+    /// What was today is yesterday then, also for the filter.
+    @Test func midnightChangesTheDays() async throws {
+        let clock = Mutex(Date(timeIntervalSince1970: 1_798_500_000))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let browser = EventLogBrowser(log: log, texts: texts, now: { clock.withLock(\.self) }, calendar: calendar)
+        let today = browser.today
+        _ = try await store.save([EventToSave(StoredEvent(
+            startedAt: 1_798_500_000_000, endedAt: 1_798_500_000_000, lastAt: 1_798_500_000_000, run: 1,
+            kind: "chidori.quit", contents: "{}"))])
+        browser.filter.when = .today
+        let window = Task { await browser.follow() }
+        defer { window.cancel() }
+        await waitUntil { browser.isComplete && browser.events.count == 1 }
+        browser.dayMayHaveChanged()
+        #expect(browser.today == today && browser.events.count == 1)
+        clock.withLock { $0 += 24 * 60 * 60 }
+        browser.dayMayHaveChanged()
+        #expect(browser.today == today + 24 * 60 * 60)
+        await waitUntil { browser.isComplete && browser.events.isEmpty }
     }
 
     @Test func aLogThatCantBeReadSaysSoUntilItCan() async throws {

@@ -10,7 +10,7 @@ struct EventLogText: Equatable, Sendable {
     /// With the user's names for the color labels, as they are now.
     let labels: ColorLabelText
 
-    /// The whole text of an entry, in one line.
+    /// What happened, in one line. The folder isn't in it, because it has a column of its own.
     func text(for entry: EventLogEntry) -> String {
         var parts: [String]
         switch entry.contents {
@@ -24,7 +24,7 @@ struct EventLogText: Equatable, Sendable {
         if let state = Self.stateText(entry.state) { parts.append(state) }
         if let level = Self.unknownLevelText(entry.severity) { parts.append(level) }
         if entry.count > 1 {
-            parts.append("\(entry.count.formatted()) times, last on \(Self.time(entry.lastAt)).")
+            parts.append("\(entry.count.formatted()) times, last on \(Self.time(Self.date(entry.lastAt))).")
         }
         return parts.joined(separator: " ")
     }
@@ -37,7 +37,7 @@ struct EventLogText: Equatable, Sendable {
                 + ", catalog v\(start.catalogNumber)."
                 + (start.updatedFrom.map { " Updated from \($0)." } ?? "")
         case .notQuit(let run):
-            "chidori wasn't quit properly before this start. The last sign of it is from \(Self.time(run.lastHeardOf))."
+            "chidori wasn't quit properly before this start. The last sign of it is from \(Self.time(Self.date(run.lastHeardOf)))."
         case .quit: "Quit chidori."
         case .entriesMissing(let missing):
             switch missing.count {
@@ -46,11 +46,11 @@ struct EventLogText: Equatable, Sendable {
             case let count?: "\(count.formatted()) entries are missing, because they couldn't be saved."
             }
         case .labels(let changed):
-            labelText(changed) + Self.time(for: changed, duration) + Self.place(changed.folder) + "."
+            labelText(changed) + Self.time(for: changed, duration) + "."
         case .ratings(let changed):
-            ratingText(changed) + Self.time(for: changed, duration) + Self.place(changed.folder) + "."
+            ratingText(changed) + Self.time(for: changed, duration) + "."
         case .keywords(let changed):
-            keywordText(changed) + Self.time(for: changed, duration) + Self.place(changed.folder) + "."
+            keywordText(changed) + Self.time(for: changed, duration) + "."
         case .undo(let change): takenBack(change, .undo)
         case .redo(let change): takenBack(change, .redo)
         }
@@ -105,7 +105,7 @@ struct EventLogText: Equatable, Sendable {
         let photos = change.photoCount > 0 ? " for \(Self.photos(change.photoCount))" : ""
         let leftOut = change.leftOutCount > 0
             ? " \(Self.photos(change.leftOutCount)) \(change.leftOutCount == 1 ? "was" : "were") left out." : ""
-        return "\(start) “\(name)”\(keyword)\(photos)\(Self.place(change.folder)).\(leftOut)"
+        return "\(start) “\(name)”\(keyword)\(photos).\(leftOut)"
             .replacing(",.", with: ".")
     }
 
@@ -114,8 +114,6 @@ struct EventLogText: Equatable, Sendable {
     private static func keywords(_ count: Int) -> String {
         count == 1 ? "a keyword" : "\(count.formatted()) keywords"
     }
-    /// The whole path, because many folders can have the same name.
-    private static func place(_ folder: LoggedFolder?) -> String { folder.map { " in \($0.path)" } ?? "" }
 
     /// How long going through photos took. A single change took no time that matters.
     private static func time(for changed: ChangedPhotos, _ milliseconds: Int64) -> String {
@@ -148,8 +146,47 @@ struct EventLogText: Equatable, Sendable {
         }
     }
 
-    static func time(_ milliseconds: Int64) -> String {
-        Date(timeIntervalSince1970: Double(milliseconds) / 1_000).formatted(date: .abbreviated, time: .shortened)
+    static func date(_ milliseconds: Int64) -> Date { Date(timeIntervalSince1970: Double(milliseconds) / 1_000) }
+
+    /// With the day, for where no heading has it.
+    static func time(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
+
+    /// The heading above the entries of a day.
+    ///
+    /// - Parameter today: Any moment of it.
+    static func heading(for day: Date, today: Date, calendar: Calendar) -> String {
+        if calendar.isDate(day, inSameDayAs: today) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: today), calendar.isDate(day, inSameDayAs: yesterday) {
+            return "Yesterday"
+        }
+        let style = Date.FormatStyle(
+            locale: calendar.locale ?? .autoupdatingCurrent, calendar: calendar, timeZone: calendar.timeZone)
+            .weekday(.wide).month(.wide).day()
+        return day.formatted(calendar.isDate(day, equalTo: today, toGranularity: .year) ? style : style.year())
+    }
+
+    /// From when to when it was, with the day.
+    static func span(of event: ShownEvent) -> String {
+        guard let end = event.endedAt else {
+            return "Began \(event.startedAt.formatted(date: .complete, time: .shortened))"
+        }
+        // The clock can have been set back meanwhile.
+        return (event.startedAt..<max(event.startedAt, end)).formatted(date: .complete, time: .shortened)
+    }
+
+    /// What the user can do about a warning or an error, or nil if there is nothing: a start after a crash and
+    /// missing entries need nothing from him.
+    static func advice(for entry: EventLogEntry) -> String? {
+        guard entry.severity > .routine, case .unknown(let kind, _) = entry.contents,
+              EventKind(rawValue: kind) == nil else { return nil }
+        return "A newer version of chidori wrote this. Open the event log there to read what it means."
+    }
+
+    static func text(for problem: LoggedFolderProblem) -> String {
+        switch problem {
+        case .noLibrary: "Can't show the folder, because the library isn't open."
+        case .gone(let name): "“\(name)” is no longer in the library. It may have been renamed or moved."
+        }
     }
 
     static func name(of category: EventCategory) -> String {
@@ -190,7 +227,7 @@ struct EventLogText: Equatable, Sendable {
         case .today: "Today"
         case .last7Days: "Last 7 Days"
         case .last30Days: "Last 30 Days"
-        case .dates: "Date Range"
+        case .dates: "Dates"
         }
     }
 
@@ -203,14 +240,16 @@ struct EventLogText: Equatable, Sendable {
     }
 
     /// - Parameter isComplete: False while older entries are still being looked through.
-    static func count(_ count: Int, isFiltered: Bool, isComplete: Bool) -> String {
-        (isFiltered ? "\(count.formatted()) found" : count == 1 ? "1 entry" : "\(count.formatted()) entries")
-            + (isComplete ? "" : "…")
+    /// - Parameter total: How many the log has, or nil without a filter or if that isn't known.
+    /// - Parameter isShort: Without the word for what is counted.
+    static func count(_ count: Int, of total: Int?, isComplete: Bool, isShort: Bool = false) -> String {
+        "\(count.formatted())" + (total.map { " of \($0.formatted())" } ?? "")
+            + (isShort ? "" : total ?? count == 1 ? " entry" : " entries") + (isComplete ? "" : "…")
     }
 
     static let reset = "Reset"
     static let empty = "There is nothing in the event log yet. It keeps what you change and what chidori does for 180 days."
     static let nothingFound = "No entries found."
     static let unreadable = "Can't read the event log. Your photos, labels and keywords have nothing to do with that."
-    static let nothingSelected = "Select an entry to read all of it."
+    static let nothingSelected = "Select an entry to read all of it. Double-click it to go to its folder."
 }

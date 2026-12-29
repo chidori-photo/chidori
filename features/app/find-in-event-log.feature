@@ -5,18 +5,52 @@ Feature: Read the event log and find an entry
   @ui
   Scenario: Open the log
     When I choose Window > Event Log
-    Then a window has a table with the time, the category and the text of each entry
-    And below it I can read all of the selected entry, however long it is
-    And I can copy the selected entries
+    Then a window has a table with the time, the category, the text and the folder of each entry
+    And below it I can read the whole path of the selected entry's folder, and when it began and ended
+    And I can read all of a text that is cut off in its row
+    And I can copy the selected entries, each with its date and the whole path
+
+  @ui
+  Scenario: A heading for each day
+    Given the log has entries of several days
+    When I read it
+    Then the entries of each day have a heading: "Today", "Yesterday", then "Monday, December 28"
+    And a day of another year has the year too
+    And the heading of the day that I see stays at the top while I scroll
+    And right after midnight, "Today" is the new day
+    But selecting all and copying leave the headings out
+
+  @ui
+  Scenario Outline: Go to the folder of an entry
+    Given an entry about photos of the folder Harbor
+    And <situation>
+    When I double-click the entry, press Return or choose Go to Folder
+    Then <result>
+
+    Examples:
+      | situation                                 | result                                                        |
+      | the library's window is open              | it comes to the front and shows Harbor                        |
+      | the library's window is closed            | it opens and shows Harbor                                     |
+      | another folder is still opening there     | it shows Harbor, and the photos from before stay until then   |
+      | Harbor is open there already              | it comes to the front, and what I selected there stays        |
+      | Harbor was renamed or deleted since       | the log's window says that Harbor is no longer in the library |
+      | chidori couldn't open the library         | the log's window says so                                      |
+
+  @ui
+  Scenario: An entry without a folder
+    Given an entry that says that I quit chidori
+    When I double-click it
+    Then nothing happens, and Go to Folder is gray in its context menu
 
   @ui
   Scenario Outline: Find entries
     When I choose <filter>
-    Then I see only the entries that fit, and how many there are
+    Then I see only the entries that fit, and how many of all there are
 
     Examples:
       | filter                                                                       |
-      | a text, which can be in any part of what an entry shows, in any case         |
+      | a text, which can be in any part of an entry, in any case                    |
+      | any part of a folder's path, or a date                                       |
       | one or more categories                                                       |
       | warnings and errors, or errors only                                          |
       | today, the last 7 days or the last 30 days, today included                   |

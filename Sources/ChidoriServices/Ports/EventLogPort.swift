@@ -83,6 +83,9 @@ public protocol EventLogStore: Sendable {
     /// - Parameter id: Only entries with a lower one, to go on after the last entry of the call before.
     func rows(matching query: EventQuery, before id: Int64?, limit: Int) async throws -> [EventLogRow]
 
+    /// How many entries there are, and the ID of the newest one, or nil if there is none.
+    func count() async throws -> (entries: Int, newestID: Int64?)
+
     /// Removes the entries whose last time is before `time`. If there are more than `limit` then,
     /// it removes more until `target` are left: the least severe first, and of those the oldest.
     ///

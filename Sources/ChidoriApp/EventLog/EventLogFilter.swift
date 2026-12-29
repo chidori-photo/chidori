@@ -14,7 +14,7 @@ struct EventLogFilter: Equatable, Sendable {
         case dates
     }
 
-    /// Any part of what the window shows of an entry.
+    /// Any part of what the window shows of an entry, the whole path of its folder and its date included.
     var search = ""
     /// Any of them, or all if it is empty.
     var categories: Set<EventCategory> = []

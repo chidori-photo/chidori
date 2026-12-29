@@ -74,6 +74,17 @@ private func event(
     }
 
     @Test(arguments: EventLogStoreKind.allCases)
+    func theEntriesAreCounted(kind: EventLogStoreKind) async throws {
+        try await kind.with { store in
+            #expect(try await store.count() == (0, nil))
+            let ids = try await store.save((1...7).map { EventToSave(event($0)) })
+            _ = try await store.save([EventToSave(id: ids[2], event(3, to: 9))])
+            _ = try await store.cleanUp(lastBefore: 3, limit: 9, target: 9)
+            #expect(try await store.count() == (5, ids[6]))
+        }
+    }
+
+    @Test(arguments: EventLogStoreKind.allCases)
     func aLongLogIsReadInParts(kind: EventLogStoreKind) async throws {
         try await kind.with { store in
             _ = try await store.save((1...7).map { EventToSave(event($0)) })

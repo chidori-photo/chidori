@@ -29,7 +29,9 @@
 
 `EventLogTable` shows the event log with AppKit's `NSTableView`, because SwiftUI's `Table` can't keep the place when rows come in at the top:
 
-- **`reloadData`** forgets what was selected and keeps the distance from the top, so everything moves down by a new row. The coordinator therefore notes the entry at the upper edge and how much of it is hidden, and scrolls there again afterwards. With 50,000 rows that is quick, because AppKit only asks for the cells in view, and all rows are equally high.
+- **`reloadData`** forgets what was selected and keeps the distance from the top, so everything moves down by a new row. The coordinator therefore notes the entry at the upper edge and how much of it is hidden, and scrolls there again afterwards. With 50,000 rows that is quick, because AppKit only asks for what is near the rows in view.
 - **`contentInsets`:** the table scrolls under its header, so the first row is at the top when the clip view is at minus the height of the header.
+- **Headings that stay in view:** a row for which `isGroupRow` says yes is drawn over the whole width, and with `floatsGroupRows` it stays at the top until the next one comes. macOS gives it a height and a distance of its own. While it floats, `row(at:)` finds it at the top, whatever row belongs there, and `rows(in:)` finds that one (tried on macOS 27.4). `shouldSelectRow` keeps Select All and the arrow keys away from it. A cell that sets its `textField` gets macOS's small gray text there, so `EventCell` doesn't.
+- **`DayRows`** knows which row is a heading and which entry another one has. It asks the calendar once for each day and only compares dates otherwise, and it finds a row by halving.
 - **Copy and Select All** in the Edit menu look for the view with the keyboard. `NSTableView` already selects all; for Copy, `EventTable` has a function with the name that the menu item sends, `copy(_:)`, and `validateMenuItem` turns it gray without a selection.
 - **`FoundEvents`** puts together two things that come at the same time: the parts of a search, which goes back in time, and news. It is a plain value, so its tests need neither a window nor a log.
