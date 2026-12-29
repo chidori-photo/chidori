@@ -156,7 +156,8 @@ extension AppModel {
         guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else {
             return false
         }
-        switch (event.specialKey, event.charactersIgnoringModifiers) {
+        // With Caps Lock, the letters are capital ones.
+        switch (event.specialKey, event.charactersIgnoringModifiers?.lowercased()) {
         case (_, " "):
             // Holding the key down would go back and forth.
             if !event.isARepeat {

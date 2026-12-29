@@ -27,17 +27,20 @@ private func plainKey(
         return try key.event(modifiers, in: window, isRepeat: isRepeat)
     }
     let code = try #require(keyCodes[key], "\(key) needs its key code")
+    let typed = modifiers.contains(.capsLock) ? key.uppercased() : key
     return try #require(NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
-        windowNumber: window?.windowNumber ?? 0, context: nil, characters: key, charactersIgnoringModifiers: key,
+        windowNumber: window?.windowNumber ?? 0, context: nil, characters: typed, charactersIgnoringModifiers: typed,
         isARepeat: isRepeat, keyCode: code))
 }
 
 @MainActor
 private extension HostedApp {
     /// The window gives it to whatever has the keyboard, without asking a menu.
-    func pressWithoutMenu(_ key: String, isRepeat: Bool = false) async throws {
-        window.sendEvent(try plainKey(key, in: window, isRepeat: isRepeat))
+    func pressWithoutMenu(
+        _ key: String, _ modifiers: NSEvent.ModifierFlags = [], isRepeat: Bool = false
+    ) async throws {
+        window.sendEvent(try plainKey(key, modifiers, in: window, isRepeat: isRepeat))
         await settle()
     }
 }
@@ -51,18 +54,19 @@ private func openApp() async throws -> HostedApp {
 }
 
 extension WindowTests {
-    @Test(arguments: [PhotoPlace.grid, .filmstrip])
-    func eAndGWorkWithoutTheMenu(place: PhotoPlace) async throws {
+    @Test(arguments: [PhotoPlace.grid, .filmstrip], [false, true])
+    func eAndGWorkWithoutTheMenu(place: PhotoPlace, hasCapsLock: Bool) async throws {
+        let modifiers: NSEvent.ModifierFlags = hasCapsLock ? .capsLock : []
         let app = try await openApp()
         defer { app.close() }
         app.model.selectItem(10_003)
         await app.settle()
         try app.focusPhotos(in: place)
-        try await app.pressWithoutMenu("e")
+        try await app.pressWithoutMenu("e", modifiers)
         #expect(app.model.loupe != nil)
         #expect(app.model.selectedItemID == 10_003)
         try app.focusPhotos(in: place == .grid ? .loupe : .filmstrip)
-        try await app.pressWithoutMenu("g")
+        try await app.pressWithoutMenu("g", modifiers)
         #expect(app.model.loupe == nil)
         #expect(app.model.selectedItemID == 10_003)
     }
@@ -100,8 +104,8 @@ extension WindowTests {
         #expect(model.filtering.showsBar != showsBar)
     }
 
-    /// There, typing finds a folder.
-    @Test func inTheFolderTreeTheseKeysAreLetters() async throws {
+    /// They are only for what has the keyboard.
+    @Test func inTheFolderTreeTheseKeysDoNothingToThePhotos() async throws {
         let app = try await openApp()
         defer { app.close() }
         app.model.selectItem(10_003)
