@@ -35,6 +35,10 @@ extension CatalogIndexer {
     /// it reads at most `batchSize` items at once, one file size after the other, and
     /// gives way before each read.
     ///
+    /// In a library that got its first index not long ago, hundreds of thousands of sizes wait for a photo
+    /// without a fingerprint, for weeks. It goes past them (`SizeToMatch`), unless there is a place to look up.
+    /// To find that out, the catalog reads about `batchSize` items at once too.
+    ///
     /// It looks up a few sizes and saves what that shows, and only then the next ones. So if the user
     /// opens a folder meanwhile, that is done. Only what moves a label, rating or keyword waits until
     /// all sizes were looked up: the place of any photo can have a second file like the new one, and
@@ -56,19 +60,38 @@ extension CatalogIndexer {
         let start = rememberedLookups.lastSize
         for (first, end) in [(start, Int64.max), (0, start)] {
             var last = first
-            while let size = try store.nextFileSizeToMatch(after: last), size <= end {
-                last = size
-                sizes.toMatch.insert(size)
-                sizes.itemCounts[size] = try store.countOfItemsToMatch(fileSize: size)
-                present += try await itemsToLookUp(ofSize: size, run: run, rescan: rescan, sizes: &sizes)
-                guard present.count >= lookupsPerStep || sizes.toMatch.count >= batchSize else { continue }
-                rememberedLookups.lastSize = last
-                guard try await lookUpAndMatch(
-                    present, connection: connection, run: run, sizes: &sizes, summary: &summary, rescan: &rescan
-                ) else {
-                    return true
+            while last < end {
+                try await giveWay(run)
+                // A photo that couldn't be read holds up nothing, and the catalog doesn't know of it. So it
+                // stops at such a size, or what it found out about the ones after that would be lost.
+                let failedSize = rescan.failedFiles.nextSize(after: last)
+                let bound = min(end, failedSize ?? end)
+                let next = try store.nextFileSizesToMatch(
+                    after: last, through: bound, limit: batchSize - sizes.toMatch.count, itemLimit: batchSize)
+                if next.isEmpty { last = bound }
+                // Only the last one can be a size that is read. While that happens, a photo of the sizes
+                // after it can get its fingerprint, so the catalog is asked for those only then.
+                for size in next {
+                    last = size.fileSize
+                    sizes.toMatch.insert(last)
+                    if size.hasToWait, last != failedSize {
+                        // Nothing about it is looked up or decided, so nothing is read of it.
+                        sizes.blocked.insert(last)
+                    } else {
+                        sizes.itemCounts[last] = try store.countOfItemsToMatch(fileSize: last)
+                        present += try await itemsToLookUp(ofSize: last, run: run, rescan: rescan, sizes: &sizes)
+                    }
+                    if present.count >= lookupsPerStep || sizes.toMatch.count >= batchSize {
+                        rememberedLookups.lastSize = last
+                        guard try await lookUpAndMatch(
+                            present, connection: connection, run: run, sizes: &sizes, summary: &summary,
+                            rescan: &rescan
+                        ) else {
+                            return true
+                        }
+                        present = []
+                    }
                 }
-                present = []
             }
         }
         // An interrupted round may have finished with the new photos like some places. They still belong

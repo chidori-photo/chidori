@@ -527,6 +527,8 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private var beforeDueReadLookup: (@Sendable () -> Void)?
     private var leftToReadReads = 0
     private var beforeSharedSizesStep: (@Sendable () -> Void)?
+    private var hidesWaitingSizes = false
+    private var toldWaitingSizes: [Int64] = []
     private var sharedSizesSteps: [[Int64]] = []
 
     /// Makes reading the time of the last scheduled rescan fail, or work again.
@@ -704,6 +706,26 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         let next = try base.nextFileSizeToMatch(after: fileSize)
         record(.nextSize(next))
         return next
+    }
+
+    /// Lets matching go through all photos of every size, as if it knew of none that it has to wait.
+    func hideWaitingSizes() {
+        lock.withLock { hidesWaitingSizes = true }
+    }
+
+    /// The sizes that had to wait, each time that matching heard of them.
+    var waitingSizes: [Int64] { lock.withLock { toldWaitingSizes } }
+
+    func nextFileSizesToMatch(
+        after fileSize: Int64, through end: Int64, limit: Int, itemLimit: Int
+    ) throws -> [SizeToMatch] {
+        var sizes = try base.nextFileSizesToMatch(after: fileSize, through: end, limit: limit, itemLimit: itemLimit)
+        if lock.withLock({ hidesWaitingSizes }) {
+            sizes = sizes.prefix(1).map { SizeToMatch(fileSize: $0.fileSize, hasToWait: false) }
+        }
+        lock.withLock { toldWaitingSizes += sizes.filter(\.hasToWait).map(\.fileSize) }
+        record(.nextSize(sizes.last?.fileSize))
+        return sizes
     }
 
     func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem] {

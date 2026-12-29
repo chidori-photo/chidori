@@ -44,16 +44,59 @@ extension CatalogDatabase {
         """
 
     /// A single step in the index, however many items have the same size.
+    private static let nextSizeToMatchSQL =
+        "SELECT file_size \(itemsToMatch) AND file_size > ? ORDER BY file_size LIMIT 1"
+
     public func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64? {
         try readForMatching { db in
-            try Int64.fetchOne(
-                db.cachedStatement(
-                    sql: "SELECT file_size \(Self.itemsToMatch) AND file_size > ? ORDER BY file_size LIMIT 1"
-                ),
-                arguments: [fileSize]
-            )
+            try Int64.fetchOne(db.cachedStatement(sql: Self.nextSizeToMatchSQL), arguments: [fileSize])
         }
     }
+
+    public func nextFileSizesToMatch(
+        after fileSize: Int64, through end: Int64, limit: Int, itemLimit: Int
+    ) throws -> [SizeToMatch] {
+        try readForMatching { db in
+            let next = try db.cachedStatement(sql: Self.nextSizeToMatchSQL)
+            let hasToWait = try db.cachedStatement(sql: Self.hasToWaitSQL)
+            var found: [SizeToMatch] = []
+            var itemCount = 0
+            while found.count < limit, itemCount < itemLimit, found.last?.hasToWait != false,
+                  let size = try Int64.fetchOne(next, arguments: [found.last?.fileSize ?? fileSize]), size <= end,
+                  let row = try Row.fetchOne(hasToWait, arguments: [size, SizeToMatch.mostItems]) {
+                found.append(SizeToMatch(fileSize: size, hasToWait: row["has_to_wait"]))
+                itemCount += row["item_count"]
+            }
+            return found
+        }
+    }
+
+    /// `SizeToMatch.hasToWait` for the size `?1`, and how many items it read for that: one more than the `?2`
+    /// that a size may have at most, and each only once (`MATERIALIZED`). `can_be_matched` is
+    /// `MediaItem.canBeMatched`.
+    ///
+    /// Items with the same fingerprint follow each other in the last part. Two of them are enough if one
+    /// is provisional and one can be matched: if that is the same one, so can the other, unless it is
+    /// provisional too.
+    static let hasToWaitSQL = """
+        WITH item AS MATERIALIZED (
+            SELECT folder_id, is_missing, is_provisional, quick_hash,
+                quick_hash IS NOT NULL AND (is_provisional = 0 OR \(isAnnotatedSQL)) AS can_be_matched
+            FROM media_items INDEXED BY idx_media_items_file_size
+            WHERE file_size = ?1 LIMIT ?2 + 1
+        )
+        SELECT (SELECT count(*) FROM item) AS item_count, (SELECT count(*) FROM item) <= ?2
+            AND EXISTS (
+                SELECT 1 FROM item CROSS JOIN folders ON folders.id = item.folder_id
+                WHERE item.is_missing = 0 AND item.is_provisional = 1 AND item.quick_hash IS NULL
+                    AND (folders.failure IS NULL OR folders.last_checked_at IS NOT NULL)
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM item WHERE is_missing = 0 AND quick_hash IS NOT NULL
+                GROUP BY quick_hash
+                HAVING count(*) > 1 AND max(is_provisional) = 1 AND max(can_be_matched) = 1
+            ) AS has_to_wait
+        """
 
     public func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem] {
         // SQLite compares row values like `(quick_hash, id)` from left to right. One byte

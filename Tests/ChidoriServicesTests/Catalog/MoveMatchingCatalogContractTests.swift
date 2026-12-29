@@ -5,8 +5,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-/// Two folders, and photos whose size, time and capture date follow from their
-/// content: photo "a" is the same file everywhere.
+/// Two folders and a third one that was never read to its end, and photos whose size, time and
+/// capture date follow from their content: photo "a" is the same file everywhere.
 private struct MatchCatalog {
     let catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
     let root: RootFolder
@@ -22,6 +22,7 @@ private struct MatchCatalog {
         for name in ["A", "B"] {
             folders[name] = try catalog.seedFolder(parentID: root.id, path: "Library/\(name)", indexState: .indexed)
         }
+        folders["N"] = try catalog.seedFolder(parentID: root.id, path: "Library/N", indexState: .indexing)
         self.folders = folders
     }
 
@@ -169,6 +170,90 @@ func sizesWithItemsToMatchAreFoundOneAfterTheOther(kind: CatalogKind) throws {
     #expect(try catalog.nextFileSizeToMatch(after: 0) == 500)
     #expect(try catalog.nextFileSizeToMatch(after: 500) == 700)
     #expect(try catalog.nextFileSizeToMatch(after: 700) == nil)
+}
+
+/// What else has the size of a new photo with a fingerprint and an unread new photo.
+private enum OfTheSameSize: CaseIterable {
+    case nothing, ordinaryPhoto, ordinaryCopies, newCopy, missingCopy
+    case unreadInFolderThatFailedLater, unreadInFolderWithoutFailure, asManyPhotosAsAllowed
+    // From here on, the size has something to look up, or the unread photo holds up nothing.
+    case ordinaryCopy, newLabeledCopy, newRatedCopy, tooManyPhotos
+    case unreadIsMissing, unreadIsOrdinary, unreadInFolderThatFailedFirst
+
+    var hasToWait: Bool {
+        switch self {
+        case .nothing, .ordinaryPhoto, .ordinaryCopies, .newCopy, .missingCopy,
+             .unreadInFolderThatFailedLater, .unreadInFolderWithoutFailure, .asManyPhotosAsAllowed: true
+        case .ordinaryCopy, .newLabeledCopy, .newRatedCopy, .tooManyPhotos,
+             .unreadIsMissing, .unreadIsOrdinary, .unreadInFolderThatFailedFirst: false
+        }
+    }
+}
+
+@Test(arguments: CatalogKind.allCases, OfTheSameSize.allCases)
+private func aSizeWithNothingToDecideOrLookUpHasToWait(kind: CatalogKind, others: OfTheSameSize) throws {
+    let test = try MatchCatalog(kind)
+    func save(
+        _ path: String, _ photo: Character, isProvisional: Bool = false, isHashed: Bool = true
+    ) throws -> MediaItem {
+        try test.save(path, photo, isProvisional: isProvisional, isHashed: isHashed, fileSize: 500)
+    }
+    func fail(_ name: String) throws {
+        _ = try test.catalog.recordFolderFailure(folderID: #require(test.folders[name]).id, failure: .unreadable)
+    }
+    _ = try save("A/new.jpg", "a", isProvisional: true)
+    let folder = switch others {
+    case .unreadInFolderThatFailedLater: "B"
+    case .unreadInFolderWithoutFailure, .unreadInFolderThatFailedFirst: "N"
+    default: "A"
+    }
+    let unread = try save(
+        "\(folder)/unread.jpg", "b", isProvisional: others != .unreadIsOrdinary, isHashed: false)
+    switch others {
+    case .nothing, .unreadInFolderWithoutFailure, .unreadIsOrdinary: break
+    case .ordinaryPhoto: _ = try save("B/1.jpg", "c")
+    case .ordinaryCopies: for number in 1...2 { _ = try save("B/\(number).jpg", "c") }
+    case .newCopy: _ = try save("B/1.jpg", "a", isProvisional: true)
+    case .missingCopy: try test.catalog.markMediaItemsMissing(ids: [save("B/1.jpg", "a").id])
+    case .ordinaryCopy: _ = try save("B/1.jpg", "a")
+    case .newLabeledCopy: try test.label(save("B/1.jpg", "a", isProvisional: true), .red)
+    case .newRatedCopy:
+        _ = try test.catalog.setMediaItemRatings([save("B/1.jpg", "a", isProvisional: true)], rating: .rejected)
+    case .asManyPhotosAsAllowed: for number in 3...SizeToMatch.mostItems { _ = try save("B/\(number).jpg", "c") }
+    case .tooManyPhotos: for number in 3...SizeToMatch.mostItems + 1 { _ = try save("B/\(number).jpg", "c") }
+    case .unreadIsMissing: try test.catalog.markMediaItemsMissing(ids: [unread.id])
+    case .unreadInFolderThatFailedLater: try fail("B")
+    case .unreadInFolderThatFailedFirst: try fail("N")
+    }
+    #expect(try test.catalog.nextFileSizesToMatch(after: 0, through: .max, limit: 5, itemLimit: 1_000)
+        == [SizeToMatch(fileSize: 500, hasToWait: others.hasToWait)])
+}
+
+@Test(arguments: CatalogKind.allCases)
+func sizesThatHaveToWaitAreFoundUpToTheFirstOther(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    for size: Int64 in 1...6 {
+        try test.save("A/new \(size).jpg", "a", isProvisional: true, fileSize: size)
+        guard size != 4 else { continue }
+        try test.save("B/unread \(size).jpg", "b", isProvisional: true, isHashed: false, fileSize: size)
+    }
+    // Nothing of this size has a fingerprint.
+    try test.save("B/unread.jpg", "b", isProvisional: true, isHashed: false, fileSize: 7)
+    func read(after size: Int64, through end: Int64 = .max, limit: Int = 10, itemLimit: Int = 100) throws -> [Int64] {
+        let sizes = try test.catalog.nextFileSizesToMatch(
+            after: size, through: end, limit: limit, itemLimit: itemLimit)
+        #expect(sizes.allSatisfy { $0.hasToWait == ($0.fileSize != 4) })
+        return sizes.map(\.fileSize)
+    }
+    #expect(try read(after: 0, limit: 2) == [1, 2])
+    #expect(try read(after: 2) == [3, 4])
+    #expect(try read(after: 4) == [5, 6])
+    #expect(try read(after: 6).isEmpty)
+
+    #expect(try read(after: 0, through: 2) == [1, 2])
+    #expect(try read(after: 2, through: 2).isEmpty)
+    // Two photos have each of these sizes.
+    #expect(try [1, 2, 3, 4, 5].map { try read(after: 0, itemLimit: $0) } == [[1], [1], [1, 2], [1, 2], [1, 2, 3]])
 }
 
 @Test(arguments: CatalogKind.allCases, [1, 2, 3, 10])
