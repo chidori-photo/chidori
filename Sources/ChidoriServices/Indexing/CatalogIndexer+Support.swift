@@ -168,7 +168,7 @@ extension CatalogIndexer {
         let itemsByPath: [String: [MediaItem]]
         /// Direct subfolders by canonical path, missing ones included.
         let subfolders: [String: Folder]
-        /// The missing items with a listed name that have a twin (`CatalogStore.itemIDsWithTwins`).
+        /// The missing items with a listed name that have a twin or a copy (`CatalogStore.itemIDsWithTwins`).
         let missingIDsWithTwins: Set<Int64>
         // Both are sorted by name, so results don't depend on the order in
         // which the filesystem adapter lists them.
@@ -246,8 +246,10 @@ extension CatalogIndexer {
             items: items,
             itemsByPath: itemsByPath,
             subfolders: subfolders,
+            // Copies too: another photo can be in this place since before the user gave the item anything, and
+            // nobody has looked since (#1080).
             missingIDsWithTwins: mayReturn.isEmpty
-                ? [] : try store.itemIDsWithTwins(among: mayReturn.map(\.id), includingCopies: false),
+                ? [] : try store.itemIDsWithTwins(among: mayReturn.map(\.id), includingCopies: true),
             listedFolders: Self.listedEntries(entries, of: .directory, in: folder) {
                 subfolders[$0]?.path
             },

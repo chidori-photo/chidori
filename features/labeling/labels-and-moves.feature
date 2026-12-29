@@ -422,6 +422,21 @@ Feature: Labels and keywords follow photos that I move soon
       | it is moved or deleted on the NAS before it was read |
 
   @services
+  Scenario Outline: I label a missing photo, and its twin is in its place
+    Given twins without a label that swapped their places before chidori had read both
+    And the photo that chidori knows in one of the places is missing
+    When I label it
+    And its twin is found in that place by <discovery>
+    Then the twin doesn't have the label, also after more checks
+    And the label stays with the missing photo
+
+    Examples:
+      | discovery           |
+      | an index job        |
+      | opening the folder  |
+      | a scheduled rescan  |
+
+  @services
   Scenario: I give more to a labeled photo whose twin is in its place unnoticed
     Given a photo with a label that swapped its place with a twin
     When I give another label or keyword to the photo that I see in its old place

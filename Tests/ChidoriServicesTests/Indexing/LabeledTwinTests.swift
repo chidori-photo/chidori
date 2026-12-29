@@ -120,6 +120,35 @@ func severalThingsGivenQuicklyAreAllForThatFile(whileItIsRead: Bool) async throw
     }
 }
 
+/// The two changed places after chidori had read only one of them, so the catalog has the same photo in
+/// both places. What I give to that one while it is missing is for the photo that chidori knows, whose
+/// picture I see. Its twin looked like a copy, and got the label for good (#1080).
+@Test(arguments: ReplacementCheck.allCases)
+func aLabelForAMissingPhotoIsNotForItsTwin(check: ReplacementCheck) async throws {
+    let twins = try await TwinLibrary("ab", labels: [:], areHashed: false)
+    let (library, user) = (twins.library, TwinUser(twins.library))
+    let place = twins.path("a")
+    try await user.label(place, .red)
+    await user.read()
+    try await user.label(place, nil)
+    twins.rearrange("ab ba")
+    try await library.rescanAll()
+    let known = try "ab".map { try library.item(twins.path($0)).contentFingerprint }
+    #expect(try known == Array(repeating: fingerprint("a", size: 200), count: 2))
+
+    library.nas.move(place, to: "Elsewhere")
+    try await library.run(check, in: "Library/a")
+    _ = try await user.changes.setColorLabels([library.item(place)], label: .green)
+    library.nas.move("Elsewhere", to: place)
+    try await library.run(check, in: "Library/a")
+
+    for _ in 1...2 {
+        #expect(try library.marks(ofPhoto: "b").isEmpty)
+        #expect(try library.marksOfMissingPhotos() == ["green"])
+        try await library.rescanAll()
+    }
+}
+
 /// The NAS is gone when the photos should be read. From then on they are ordinary labeled ones, as
 /// after quitting (`AcceptedTwinCase.notReadInTime`).
 @Test func losingTheNASEndsTheWaitForTheRead() async throws {
