@@ -253,7 +253,7 @@ Decided on 2026-12-29 ([#638](https://github.com/chidori-photo/chidori/issues/63
 **Labels.** A label moves by the same rules as before, after the same lookups.
 
 - **All labeled photos with a twin are read once a day,** also in folders that aren't listed, because no folder's time says that twins changed places (`isDaily`). The checks in between read only those in the folders that they list.
-- **A file that is overwritten in place is noticed within a week, or when its folder is opened.** Before, it was within a day. Until then its label is on the new content. Looking up all 850,000 labeled files each day would take about 35 minutes. That isn't done, because the maintainer never edits photo files, and most programs save through a temporary file, which does change the folder's time. This is the one case in which something is noticed later than before.
+- **A file that is overwritten in place is noticed within a week, or when its folder is opened.** Before, it was within a day. Until then its label is on the new content. The outcome is the same as before, only later. The maintainer accepted this for labeled photos, too (2026-12-29), because he never edits photo files, and most programs save through a temporary file, which does change the folder's time. Looking up all 850,000 labeled files each day would take about 35 minutes, so that isn't done. This is the one case in which a change is noticed later than before.
 
 **When:** 30 seconds after launch, and 4 hours after the last one ended. Stop Checking still means a day. One that goes on after quitting leaves out the folders that were listed since the last one ended, unless they have changed since.
 
