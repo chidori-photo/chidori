@@ -237,8 +237,9 @@ let package = Package(
         .testTarget(
             name: "ChidoriAppTests",
             dependencies: [
-                "ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriApp", "CatalogDefaults",
-                "TestSupport",
+                "ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriFileSystem", "ChidoriApp",
+                "CatalogDefaults", "TestSupport",
+                .product(name: "GRDB", package: "GRDB.swift"),
             ]
         ),
     ],
