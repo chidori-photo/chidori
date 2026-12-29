@@ -69,6 +69,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Journal state machine | Legal states and transitions for crash-safe execution and undo | 0.5 |
 | `ConnectionCheck` | Which file a connection check reads next, and what the answers mean (decision [0016](decisions/0016-nas-connection-checks.md)). `ConnectionChecker` in the services runs it | M1 |
 | `FileDecision` | What to read of a listed file, which item it belongs to, and what is saved, for index jobs and checks (decision [0017](decisions/0017-folder-states-and-missing-files.md)). `CatalogIndexer` in the services lists, reads and saves | M1 |
+| `IndexJobWork` | Which folders a running index job has left: which one is next, what follows if it can't be read, when a slow folder is tried again, and how much is done (decision [0017](decisions/0017-folder-states-and-missing-files.md#slow-folders)). `CatalogIndexer` in the services reads them and says how it went | M1 |
 | SplitMix64 | Random numbers from a seed, so that an order can be made again | M3 |
 | Cache eviction policy | High/low threshold LRU decisions for the thumbnail disk cache | M2 |
 | Automatic fixes | Works out the values of Auto White Balance, Auto Levels, Auto Contrast and Auto Colors from a sample of a photo's pixels, within the limits in `AutomaticFixLimits` | 0.7 |

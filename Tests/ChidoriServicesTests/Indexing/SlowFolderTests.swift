@@ -587,7 +587,7 @@ private final class Model: @unchecked Sendable {
             case .outage: expectedEnd = .outage
             case .paused: expectedEnd = .paused
             }
-            if inARow.count == CatalogIndexer.maxFailuresInARow { expectedEnd = .tooManyFailures }
+            if inARow.count == IndexJobWork.maxFailuresInARow { expectedEnd = .tooManyFailures }
             return answer
         }
     }
