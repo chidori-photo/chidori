@@ -205,6 +205,27 @@ extension WindowTests {
         await model.newestChange?.value
         #expect(try model.savedLabels()["beach.jpg"] == .green)
     }
+
+    /// macOS's current event can be from this window, such as the last click in it, while another
+    /// library goes on to its next photo. Two tests that ran at the same time did that to each other.
+    @Test func theNextPhotoFollowsOnlyWhereTheKeyWasPressed() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.select("beach.jpg")
+        try app.focusPhotos()
+        let (other, _) = try makeKeywordModel()
+        for key in [TypedKey.eight, .three] {
+            try other.select(["beach.jpg"])
+            NSApplication.shared.setValue(
+                try app.keywordMouseEvent(.leftMouseUp, at: .zero), forKey: "currentEvent")
+            defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
+            try #require(NSApplication.shared.currentEvent?.window?.firstResponder === (try app.grid()))
+            #expect(other.performPhotoKey(try key.event(.shift)))
+            #expect(other.selectedItem?.displayName == "clip.mkv", "\(key)")
+            #expect(app.model.selectedItem?.displayName == "beach.jpg", "\(key)")
+        }
+        await other.newestChange?.value
+    }
 }
 
 // MARK: - What changes and what doesn't
