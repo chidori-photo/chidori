@@ -462,6 +462,8 @@ func whatACheckFoundInTheOpenFolderIsShownWhileAnIndexJobRuns() async throws {
     let newPath = library.absolute("Library/New")
     library.setFiles([], in: "Library/New")
     library.fileSystem.setBeforeListing { if $0 == newPath { gate.blockUntilOpen() } }
+    // It seems changed, so the check tells what it found only after this folder, too. The job starts before.
+    library.fileSystem.setFolderTime(1_000, at: library.absolute("Library/B"))
     let check = Task { await model.rescanIndexedFolders() }
     await waitUntil { hasher.isBlocked(on: 3) }
 

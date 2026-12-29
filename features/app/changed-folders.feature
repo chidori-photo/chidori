@@ -1,0 +1,105 @@
+Feature: Changed folders
+  A check of all folders asks each one when something in it was last created, deleted, renamed or moved. It
+  lists only those that seem changed, and a part of the others. So what changed outside chidori is found
+  within minutes, and everything else within a week.
+
+  @services
+  Scenario: Only changed folders are listed
+    Given all folders were checked, and nothing changed in most of them
+    When a photo is added to one folder outside chidori and a check runs
+    Then only that folder is listed, and the photo appears
+    And once nothing changes there for five minutes, the next checks leave it out
+
+  @domain @services
+  Scenario Outline: A folder that may have changed is listed
+    Given a folder that <answer>
+    When a check runs
+    Then the folder is listed
+
+    Examples:
+      | answer                                              |
+      | says a later time than when it was listed last      |
+      | says an earlier time than when it was listed last   |
+      | was never listed by a check that kept its time      |
+      | doesn't say its time                                |
+      | can't be asked                                      |
+      | says a time in the future                           |
+      | couldn't be read before                             |
+
+  @domain @services
+  Scenario: Every folder is listed within a week
+    Given nothing seems to change in any folder
+    When checks run for a week
+    Then each lists those folders that were listed longest ago
+    And every folder was listed once
+    But after a long break, a check lists no more than the part of one day
+
+  @services
+  Scenario: A photo that is overwritten in place
+    Given another photo was saved in place of one, and its folder still says the old time
+    When the next check runs
+    Then it doesn't have to notice that
+    But it is noticed within a week, or when I open or check the folder
+
+  @services
+  Scenario Outline: A change isn't lost at a bad moment
+    Given a check that <moment>
+    When a photo is added to a folder just then
+    Then the photo appears after the next check at the latest
+
+    Examples:
+      | moment                                                         |
+      | has just asked the folder for its time                         |
+      | has just listed the folder                                     |
+      | gets an old listing from the Mac's cache, but the new time     |
+      | gets both the old listing and the old time from the Mac's cache |
+
+  @services
+  Scenario: A folder's time never makes anything missing
+    Given folders that can't be asked for their times, or seem to be gone
+    When a check runs
+    Then nothing in them is shown as missing, unless it is gone when chidori looks for it
+
+  @services
+  Scenario: The NAS goes away while the folders are asked
+    When the NAS goes away during that
+    Then the check ends, and no folder or photo is shown as missing or changed
+
+  @services
+  Scenario: Something in a folder couldn't be decided
+    Given a new photo that couldn't be read
+    When the next check runs
+    Then the folder is listed again, although it didn't change
+
+  @services
+  Scenario: Changes appear before the rest is checked
+    Given a labeled photo that I moved to another folder outside chidori
+    When a check has listed the folders that seem changed
+    Then the photo appears in its new folder with its label
+    And the other folders come after that, and photos without a fingerprint last
+
+  @services
+  Scenario: 16 folders are asked at once
+    When a check asks many folders for their times
+    Then it asks 16 at once
+
+  @services
+  Scenario: Labeled twins are read every day
+    Given two labeled photos with the same size and time in folders that say their old times
+    When they change places outside chidori
+    Then their labels are in the right places after the daily check
+    And the checks in between don't read them
+
+  @services
+  Scenario: A folder's time never costs a label
+    Given a library in which photos and folders move, and times that are old, late, wrong or in the future
+    When checks run at any moment
+    Then every label, rating and keyword stays with its photo
+    And after a week of checks, one that lists every folder finds nothing new
+
+  @domain @services
+  Scenario: Moving a folder doesn't need a listing of the whole library
+    Given all other folders were asked during the last two days and didn't change
+    And the folder itself was listed during the last day
+    Then its details can say that it is safe to move
+    But if the folder itself was only asked, Check Now is needed first

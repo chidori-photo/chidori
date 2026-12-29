@@ -229,4 +229,8 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         return try base.lastScheduledRescanAt(volumeID: volumeID)
     }
 
+    func lastCompleteRescanAt(volumeID: Int64) throws -> Int64? {
+        try base.lastCompleteRescanAt(volumeID: volumeID)
+    }
+
 }

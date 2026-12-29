@@ -68,6 +68,6 @@ func indexJobLeavesAFolderThatFailedAlone(isMissing: Bool) throws {
     var folder = missing
     #expect(throws: CatalogError.folderMissing(2)) { try folder.startIndexing() }
     #expect(throws: CatalogError.folderMissing(2)) { try folder.finishIndexing(at: 6) }
-    #expect(throws: CatalogError.folderMissing(2)) { try folder.recordRescan(at: 6) }
+    #expect(throws: CatalogError.folderMissing(2)) { try folder.recordRescan(at: 6, listedModifiedAt: nil) }
     #expect(folder == missing)
 }

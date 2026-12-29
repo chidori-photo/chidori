@@ -62,6 +62,14 @@ public protocol FileSystem: Sendable {
     /// nothing is there. A symlink isn't followed. The default asks only for
     /// the kind, which is enough for callers that don't compare file details.
     func entry(atPath path: String) throws -> FileEntry?
+
+    /// Returns the modification time of the folder itself, in milliseconds since the Unix epoch, or nil if
+    /// it isn't known. A symlink isn't followed.
+    ///
+    /// It changes when something directly in the folder is created, deleted, renamed or moved, but not when
+    /// a file in it is overwritten. Asking for it is much cheaper than a listing, also many times at once.
+    /// Throws if no folder is there.
+    func folderModificationTime(atPath path: String) throws -> Int64?
 }
 
 public extension FileSystem {

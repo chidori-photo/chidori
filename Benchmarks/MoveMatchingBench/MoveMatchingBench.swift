@@ -45,6 +45,7 @@ private struct WrongResult: Error {
 private struct EmptyNAS: FileSystem, ImageDecoder, VolumeConnection, ContentHasher {
     func listDirectory(atPath path: String) throws -> [FileEntry] { [] }
     func entryKind(atPath path: String) throws -> FileEntryKind? { .directory }
+    func folderModificationTime(atPath path: String) throws -> Int64? { nil }
     func photoMetadata(atPath path: String) throws -> PhotoMetadata { throw ImageDecodingError.unreadable }
     func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata { throw ImageDecodingError.unreadable }
     func currentMount(of volume: Volume) -> VolumeMount? { VolumeMount(path: "/Volumes/Bench", sessionID: 1) }
@@ -110,7 +111,7 @@ private func usedMemory() -> Double {
     return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : .nan
 }
 
-private struct Measurement {
+struct Measurement {
     var total = 0.0
     var longestStep = 0.0
     var peakMemory = 0.0
@@ -118,7 +119,7 @@ private struct Measurement {
 
 /// Runs `body` and asks the indexer for nothing again and again meanwhile. An actor answers
 /// only between two steps of its work, so the longest answer is the longest step.
-private func measureSteps(
+func measureSteps(
     of indexer: CatalogIndexer, while body: @escaping @Sendable () async throws -> Void
 ) async throws -> Measurement {
     let clock = ContinuousClock()
@@ -290,6 +291,9 @@ struct MoveMatchingBench {
             .appendingPathComponent("chidori-move-matching-bench-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        if ProcessInfo.processInfo.environment["CHIDORI_CHANGED_FOLDERS"] != nil {
+            return try await measureChangedFolders(in: directory)
+        }
         // The smaller library has as many fingerprints, so it should need as much memory.
         for photoCount in [350_000, 3_500_000] {
             try await measure(directory.appendingPathComponent("\(photoCount).sqlite").path, photoCount)

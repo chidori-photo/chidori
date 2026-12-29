@@ -68,7 +68,7 @@ private struct ReadCase: Sendable, CustomTestStringConvertible {
             ReadCase(testDescription: "labeled, unchanged", items: [try item(1, a, isLabeled: true)],
                      media: (false, false), fingerprint: (.no, .no)),
             ReadCase(testDescription: "labeled, without a fingerprint", items: [try item(isLabeled: true)],
-                     media: (false, false), fingerprint: (.ifLimitAllows, .no)),
+                     media: (false, false), fingerprint: (.no, .no)),
             ReadCase(testDescription: "labeled, nearly the same time",
                      items: [try item(1, a, isLabeled: true)], modifiedAt: 5_400,
                      media: (false, false), fingerprint: (.required, .required)),

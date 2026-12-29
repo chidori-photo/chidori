@@ -14,6 +14,12 @@ public struct Folder: Hashable, Sendable {
     /// When indexing last finished the folder, in milliseconds since the Unix
     /// epoch. Nil means that it was never completely indexed.
     public private(set) var lastCheckedAt: Int64?
+    /// The folder's own modification time on the NAS when a check of all folders last listed it and had
+    /// nothing left to decide there, in milliseconds since the Unix epoch. As long as the folder still
+    /// says the same, such a check needn't list it (`FolderLook`). Nil means that it has to.
+    ///
+    /// Only an `indexed` folder has one, so whatever makes it another one also has it listed.
+    public private(set) var listedModifiedAt: Int64?
     /// Why the last attempt to read the folder failed, or nil if it didn't.
     public private(set) var failure: FolderFailure?
     /// Whether the folder is gone from the NAS. Then everything inside it is
@@ -44,6 +50,7 @@ public struct Folder: Hashable, Sendable {
         indexState: IndexState,
         colorLabel: Label? = nil,
         lastCheckedAt: Int64? = nil,
+        listedModifiedAt: Int64? = nil,
         failure: FolderFailure? = nil,
         isMissing: Bool = false,
         otherName: String? = nil,
@@ -55,6 +62,7 @@ public struct Folder: Hashable, Sendable {
               (parentID == nil) == (id == 1),
               canHaveAProblem || (failure == nil && !isMissing),
               indexState != .indexed || lastCheckedAt != nil,
+              indexState == .indexed || listedModifiedAt == nil,
               !isMissing || parentID != nil,
               Self.isValidOtherName(otherName) else {
             throw CatalogError.invalidFolder
@@ -66,6 +74,7 @@ public struct Folder: Hashable, Sendable {
         self.indexState = indexState
         self.colorLabel = colorLabel
         self.lastCheckedAt = lastCheckedAt
+        self.listedModifiedAt = listedModifiedAt
         self.failure = failure
         self.isMissing = isMissing
         self.otherName = otherName
@@ -138,6 +147,8 @@ public struct Folder: Hashable, Sendable {
             }
             failure = nil
         }
+        // An index job reads no twins, and in other states the folder has to be read anyway.
+        listedModifiedAt = nil
         indexState = next
     }
 
@@ -153,7 +164,9 @@ public struct Folder: Hashable, Sendable {
     /// An indexed folder stays indexed and only its check time moves forward.
     /// A stale folder becomes indexed again. Other states haven't been
     /// completely indexed before and can only be changed by an index job.
-    public mutating func recordRescan(at time: Int64) throws {
+    ///
+    /// - Parameter modifiedAt: The new `listedModifiedAt`.
+    public mutating func recordRescan(at time: Int64, listedModifiedAt modifiedAt: Int64?) throws {
         switch indexState {
         case .indexed:
             lastCheckedAt = time
@@ -163,6 +176,7 @@ public struct Folder: Hashable, Sendable {
         case .notIndexed, .indexing:
             throw CatalogError.invalidIndexTransition(from: indexState, to: .indexed)
         }
+        listedModifiedAt = modifiedAt
     }
 
     /// Applies the stop rule: indexing ended before it finished the folder.

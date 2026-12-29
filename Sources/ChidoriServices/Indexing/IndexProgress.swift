@@ -105,6 +105,9 @@ public struct CheckProgress: Equatable, Sendable {
     /// Only what is known without counting anything in the catalog. So nobody says how many photos
     /// are left to read.
     public enum Amount: Equatable, Sendable {
+        /// Folders that were asked whether they changed. It comes before `folders`, which are then only
+        /// those that it lists.
+        case folderTimes(asked: Int, found: Int)
         case folders(finished: Int, found: Int)
         /// Photos whose fingerprints were read, or that couldn't be read. Labeled ones are those
         /// with a label, a rating or keywords, which come first.

@@ -52,11 +52,24 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     private var connectionChecks = 0
     private var lookupTimeOffset: Int64 = 0
     private var unknownDetails: [String: UnknownDetail] = [:]
+    /// The modification times of the folders and the clock they come from, or nil if the NAS doesn't say them.
+    private var folderTimes: [String: Int64] = [:]
+    private var folderClock: FakeClock?
+    private var rememberedFolderTimes: [String: Int64] = [:]
+    /// What the Mac's cache still has of folders that changed, and until when.
+    private var isCaching = false
+    private var cachedTimes: [String: (time: Int64, until: Int64)] = [:]
+    private var cachedListings: [String: (entries: [FileEntry], until: Int64)] = [:]
+    private var folderTimeErrors: [String: FileSystemError] = [:]
+    private var askedFolders: [String] = []
+    private var beforeFolderTime: (@Sendable (String) -> Void)?
 
     /// Every name looked up so far.
     var lookups: [String] { lock.withLock { lookedUp } }
     /// Every folder listed so far, also if that failed.
     var listings: [String] { lock.withLock { listed } }
+    /// Every folder that was asked for its modification time so far.
+    var foldersAsked: [String] { lock.withLock { askedFolders } }
 
     /// What stands for the bytes of a file, or nil if there is none at this path.
     func content(_ path: String) -> Character? {
@@ -73,13 +86,106 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     func addFolders(_ paths: String...) {
         lock.withLock {
             for path in paths {
+                if nodes[path] == nil { touchFolder(of: path) }
                 nodes[path] = .folder
+                folderTimes[path] = folderClock?.nowMilliseconds()
             }
         }
     }
 
+    // MARK: - The times of folders
+
+    /// From now on, the NAS says when something directly in a folder was last created, deleted, renamed or
+    /// moved, by this clock. Overwriting a file changes no folder's time. All folders are a day old. Nil
+    /// ends that, and then every check lists all folders.
+    func tellFolderTimes(by clock: FakeClock?) {
+        lock.withLock {
+            folderClock = clock
+            guard let clock else { return }
+            for (path, node) in nodes {
+                if case .folder = node { folderTimes[path] = clock.nowMilliseconds() - 24 * 60 * 60 * 1_000 }
+            }
+        }
+    }
+
+    /// Gives a folder this time, as some programs do and a wrong clock.
+    func setFolderTime(_ time: Int64, of path: String) {
+        lock.withLock { folderTimes[path] = time }
+    }
+
+    func folderTime(_ path: String) -> Int64? { lock.withLock { folderTimes[path] } }
+
+    /// Answers with this time, whatever happens on the NAS, as the Mac's cache does for a while. Nil ends that.
+    func rememberFolderTime(_ time: Int64?, of path: String) {
+        lock.withLock { rememberedFolderTimes[path] = time }
+    }
+
+    func forgetRememberedFolderTimes() {
+        lock.withLock { rememberedFolderTimes = [:] }
+    }
+
+    func failFolderTime(of path: String, _ error: FileSystemError?) {
+        lock.withLock { folderTimeErrors[path] = error }
+    }
+
+    func setBeforeFolderTime(_ action: (@Sendable (String) -> Void)?) {
+        lock.withLock { beforeFolderTime = action }
+    }
+
+    /// From now on, a changed folder has its old time for 10 seconds and its old listing for 40, as measured
+    /// on the real NAS (docs/benchmarks/folder-times.md). Overwriting a file changes neither.
+    func cacheFolders(_ isOn: Bool) {
+        lock.withLock {
+            isCaching = isOn
+            (cachedTimes, cachedListings) = ([:], [:])
+        }
+    }
+
+    /// Call it before the change. Only for use while the lock is held.
+    private func touchFolder(of path: String) {
+        guard let folderClock, let slash = path.lastIndex(of: "/") else { return }
+        let folder = String(path[..<slash])
+        let now = folderClock.nowMilliseconds()
+        if isCaching, case .folder = nodes[folder] {
+            if let time = folderTimes[folder], now >= cachedTimes[folder]?.until ?? 0 {
+                cachedTimes[folder] = (time, now + 10_000)
+            }
+            if now >= cachedListings[folder]?.until ?? 0 {
+                cachedListings[folder] = (entries(in: folder), now + 40_000)
+            }
+        }
+        folderTimes[folder] = now
+    }
+
+    /// Only for use while the lock is held.
+    private func timeOfFolder(_ name: String) -> Int64? {
+        guard let folderClock else { return nil }
+        if let time = rememberedFolderTimes[name] { return time }
+        if let cached = cachedTimes[name], folderClock.nowMilliseconds() < cached.until { return cached.time }
+        return folderTimes[name]
+    }
+
+    func folderModificationTime(atPath path: String) throws -> Int64? {
+        let name = relative(path)
+        lock.withLock { beforeFolderTime }?(name)
+        let error = lock.withLock {
+            askedFolders.append(name)
+            return folderTimeErrors[name]
+        }
+        if let error { throw error }
+        switch node(path) {
+        case nil: throw FileSystemError.notFound
+        case .file, .other: throw FileSystemError.notDirectory
+        case .folder:
+            return lock.withLock { timeOfFolder(name) }
+        }
+    }
+
     func addFile(_ path: String, size: Int64 = 100, modified: Int64 = 1_000, content: Character = "a") {
-        lock.withLock { nodes[path] = .file(size: size, modified: modified, content: content) }
+        lock.withLock {
+            if nodes[path] == nil { touchFolder(of: path) }
+            nodes[path] = .file(size: size, modified: modified, content: content)
+        }
     }
 
     /// Adds what is neither a file nor a folder.
@@ -122,6 +228,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     /// Deletes a file, or a folder with everything inside it.
     func remove(_ path: String) {
         lock.withLock {
+            if nodes[path] != nil { touchFolder(of: path) }
             nodes = nodes.filter { $0.key != path && !$0.key.hasPrefix(path + "/") }
         }
     }
@@ -129,9 +236,14 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     /// Renames or moves a file, or a folder with everything inside it.
     func move(_ path: String, to newPath: String) {
         lock.withLock {
+            touchFolder(of: path)
+            touchFolder(of: newPath)
             for (key, node) in nodes where key == path || key.hasPrefix(path + "/") {
                 nodes[key] = nil
                 nodes[newPath + key.dropFirst(path.count)] = node
+                if let time = folderTimes.removeValue(forKey: key) {
+                    folderTimes[newPath + key.dropFirst(path.count)] = time
+                }
                 if unreadable.remove(key) != nil {
                     unreadable.insert(newPath + key.dropFirst(path.count))
                 }
@@ -256,25 +368,33 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
             guard !emptyListings.contains(folder) else {
                 return []
             }
-            return nodes.compactMap { key, node in
-                guard key.hasPrefix(folder + "/") else {
-                    return nil
-                }
-                let name = String(key.dropFirst(folder.count + 1))
-                guard !name.contains("/") else {
-                    return nil
-                }
-                switch node {
-                case .folder:
-                    return FileEntry(name: name, kind: .directory)
-                case .file(let size, let modified, _):
-                    return fileEntry(key, name: name, size: size, modified: modified)
-                case .other(let kind):
-                    return FileEntry(name: name, kind: kind)
-                }
+            if let cached = cachedListings[folder], let now = folderClock?.nowMilliseconds(), now < cached.until {
+                return cached.entries
             }
-            .sorted { $0.name < $1.name }
+            return entries(in: folder)
         }
+    }
+
+    /// Only for use while the lock is held.
+    private func entries(in folder: String) -> [FileEntry] {
+        nodes.compactMap { key, node in
+            guard key.hasPrefix(folder + "/") else {
+                return nil
+            }
+            let name = String(key.dropFirst(folder.count + 1))
+            guard !name.contains("/") else {
+                return nil
+            }
+            switch node {
+            case .folder:
+                return FileEntry(name: name, kind: .directory)
+            case .file(let size, let modified, _):
+                return fileEntry(key, name: name, size: size, modified: modified)
+            case .other(let kind):
+                return FileEntry(name: name, kind: kind)
+            }
+        }
+        .sorted { $0.name < $1.name }
     }
 
     func entryKind(atPath path: String) throws -> FileEntryKind? {

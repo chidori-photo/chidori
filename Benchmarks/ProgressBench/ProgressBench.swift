@@ -115,6 +115,8 @@ final class SyntheticFileSystem: FileSystem, @unchecked Sendable {
     func entryKind(atPath path: String) throws -> FileEntryKind? {
         lock.withLock { listings[path] == nil ? nil : .directory }
     }
+
+    func folderModificationTime(atPath path: String) throws -> Int64? { nil }
 }
 
 struct SyntheticDecoder: ImageDecoder {

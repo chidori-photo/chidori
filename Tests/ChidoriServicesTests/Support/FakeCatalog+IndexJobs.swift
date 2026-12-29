@@ -195,17 +195,18 @@ extension FakeCatalog {
         return folder
     }
 
-    func recordFolderCheck(folderID: Int64, checkedAt: Int64) throws -> Folder {
+    func recordFolderCheck(folderID: Int64, checkedAt: Int64, listedModifiedAt: Int64?) throws -> Folder {
         guard var folder = storedFolders[folderID] else {
             throw CatalogError.folderNotFound(folderID)
         }
-        try folder.recordRescan(at: checkedAt)
+        try folder.recordRescan(at: checkedAt, listedModifiedAt: listedModifiedAt)
         storedFolders[folderID] = folder
         return folder
     }
 
     func recordScheduledRescan(volumeID: Int64, at time: Int64, isComplete: Bool) throws {
         lastRescanAt[volumeID] = time
+        if isComplete { lastCompleteRescanAt[volumeID] = time }
         if isComplete { followedMissingIDs = Set(storedMediaItems.values.filter(\.isMissing).map(\.id)) }
     }
 
@@ -218,6 +219,10 @@ extension FakeCatalog {
 
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
         lastRescanAt[volumeID]
+    }
+
+    func lastCompleteRescanAt(volumeID: Int64) throws -> Int64? {
+        lastCompleteRescanAt[volumeID]
     }
 
     func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64> {

@@ -165,6 +165,7 @@ let package = Package(
                 "ChidoriDomain",
                 "ChidoriServices",
                 "ChidoriPersistence",
+                "LibraryShape",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "Benchmarks/MoveMatchingBench"

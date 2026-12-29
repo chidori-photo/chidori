@@ -173,6 +173,19 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
         }
     }
 
+    /// Never knows the time, so a check lists every folder. `FakeNAS` can know it.
+    func folderModificationTime(atPath path: String) throws -> Int64? {
+        try lock.withLock {
+            if let failure = failures[path] { throw failure }
+            guard entries[path] == nil else { return nil }
+            switch listedEntry(atPath: path)?.kind {
+            case .directory: return nil
+            case nil: throw FileSystemError.notFound
+            default: throw FileSystemError.notDirectory
+            }
+        }
+    }
+
     var listedPaths: [String] {
         lock.lock()
         defer { lock.unlock() }
@@ -307,8 +320,8 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.markFolderIndexed(folderID: folderID, checkedAt: checkedAt)
     }
 
-    func recordFolderCheck(folderID: Int64, checkedAt: Int64) throws -> Folder {
-        try base.recordFolderCheck(folderID: folderID, checkedAt: checkedAt)
+    func recordFolderCheck(folderID: Int64, checkedAt: Int64, listedModifiedAt: Int64?) throws -> Folder {
+        try base.recordFolderCheck(folderID: folderID, checkedAt: checkedAt, listedModifiedAt: listedModifiedAt)
     }
 
     func recordScheduledRescan(volumeID: Int64, at time: Int64, isComplete: Bool) throws {
@@ -526,6 +539,10 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
             throw error
         }
         return try base.lastScheduledRescanAt(volumeID: volumeID)
+    }
+
+    func lastCompleteRescanAt(volumeID: Int64) throws -> Int64? {
+        try base.lastCompleteRescanAt(volumeID: volumeID)
     }
 
     /// Runs `action` before each question which files have to be read once more, while the

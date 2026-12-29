@@ -45,6 +45,15 @@ private func checking(
     #expect(checking(nil).amount == nil && checking(nil).place == nil)
 }
 
+@Test func aCheckSaysHowManyFoldersItHasAsked() {
+    let some = checking(CheckProgress(.folderTimes(asked: 1_200, found: 40_000)))
+    #expect(some.amount == "\(1_200.formatted()) of \(40_000.formatted()) folders")
+    #expect(some.place == .note("Looking for changed folders"))
+    // It takes a while until the first one is listed.
+    #expect(checking(CheckProgress(.folderTimes(asked: 7, found: 7))).place == .note("Looking for changed folders"))
+    #expect(checking(CheckProgress(.folderTimes(asked: 0, found: 0))).amount == nil)
+}
+
 @Test func readingPhotosCountsLabeledOnesAndThenTheOthers() {
     func amount(_ labeled: Int, _ others: Int) -> String? {
         checking(CheckProgress(.photos(labeled: labeled, others: others))).amount

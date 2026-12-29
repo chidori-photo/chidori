@@ -7,33 +7,50 @@ private let hour: Int64 = 60 * 60 * 1_000
 
 private func dueCheck(
     lastRescanAt: Int64?,
+    lastDailyAt: Int64? = now - hour,
     lastEnd: RescanSchedule.LastEnd = .finished
 ) -> RescanSchedule.Check {
-    RescanSchedule(lastRescanAt: lastRescanAt, lastEnd: lastEnd).dueCheck(at: now)
+    RescanSchedule(lastRescanAt: lastRescanAt, lastDailyAt: lastDailyAt, lastEnd: lastEnd).dueCheck(at: now)
 }
 
-@Test func aCheckOfAllFoldersIsDueAfterADayOrIfThereWasNone() {
-    #expect(dueCheck(lastRescanAt: nil) == .allFolders(goingOnSince: nil))
-    #expect(dueCheck(lastRescanAt: now - 24 * hour) == .allFolders(goingOnSince: now))
+@Test func aCheckOfAllFoldersIsDueAfterFourHoursOrIfThereWasNone() {
+    #expect(dueCheck(lastRescanAt: nil) == .allFolders(goingOnSince: nil, isDaily: false))
+    #expect(dueCheck(lastRescanAt: now - 4 * hour) == .allFolders(goingOnSince: now - 4 * hour, isDaily: false))
 }
 
-@Test func withinADayOnlyPhotosWithoutFingerprintsAreRead() {
-    #expect(dueCheck(lastRescanAt: now - 24 * hour + 1) == .fingerprints(until: now + 1))
-    #expect(dueCheck(lastRescanAt: now) == .fingerprints(until: now + 24 * hour))
+@Test func inBetweenOnlyPhotosWithoutFingerprintsAreRead() {
+    #expect(dueCheck(lastRescanAt: now - 4 * hour + 1) == .fingerprints(until: now + 1))
+    #expect(dueCheck(lastRescanAt: now) == .fingerprints(until: now + 4 * hour))
+}
+
+/// However short ago the last one was.
+@Test func aCheckIsDueOnceIOpenChidori() {
+    #expect(dueCheck(lastRescanAt: now - 1, lastEnd: .notYet) == .allFolders(goingOnSince: now - 1, isDaily: false))
+}
+
+/// No two of them are more than a day apart while chidori stays open.
+@Test func onceADayTheCheckReadsAllLabeledTwins() {
+    for (lastDailyAt, isDaily) in [
+        (nil, true), (now - 20 * hour, true), (now - 20 * hour + 1, false), (now, false), (now + 1, true),
+        (Int64.min, true),
+    ] {
+        #expect(dueCheck(lastRescanAt: now - 5 * hour, lastDailyAt: lastDailyAt)
+            == .allFolders(goingOnSince: now - 5 * hour, isDaily: isDaily), "\(lastDailyAt ?? 0)")
+    }
 }
 
 @Test func aCheckThatWasCutShortIsDueSoonAndGoesOn() {
     let start = now - hour
-    #expect(dueCheck(lastRescanAt: now - 2 * hour, lastEnd: .cutShort(startedAt: start)) == .allFolders(goingOnSince: start))
+    #expect(dueCheck(lastRescanAt: now - 2 * hour, lastEnd: .cutShort(startedAt: start))
+        == .allFolders(goingOnSince: start, isDaily: false))
 }
 
-/// Folders that were looked at since the check became due are done, also after quitting. If
-/// they had to be looked at again after a while, it might never finish.
-@Test func theDailyCheckGoesOnHoweverLongItTakes() {
-    #expect(dueCheck(lastRescanAt: now - 30 * hour) == .allFolders(goingOnSince: now - 6 * hour))
-    #expect(dueCheck(lastRescanAt: now - 1_000 * hour) == .allFolders(goingOnSince: now - 976 * hour))
+/// Folders that were listed since the last check ended are done, also after quitting. If
+/// they had to be listed again after a while, it might never finish.
+@Test func aCheckGoesOnHoweverLongItTakes() {
+    #expect(dueCheck(lastRescanAt: now - 1_000 * hour) == .allFolders(goingOnSince: now - 1_000 * hour, isDaily: false))
     #expect(dueCheck(lastRescanAt: now, lastEnd: .cutShort(startedAt: now - 1_000 * hour))
-        == .allFolders(goingOnSince: now - 1_000 * hour))
+        == .allFolders(goingOnSince: now - 1_000 * hour, isDaily: false))
 }
 
 /// Whatever else would make it due.
@@ -53,9 +70,10 @@ func aCheckIStoppedIsDueADayLater(lastRescanAt: Int64?) {
 /// Only a clock that was set back since leaves such times. Waiting until it
 /// catches up could take years.
 @Test func aCheckIsDueIfTheSavedTimeIsInTheFuture() {
-    #expect(dueCheck(lastRescanAt: now + 1) == .allFolders(goingOnSince: nil))
-    #expect(dueCheck(lastRescanAt: .max) == .allFolders(goingOnSince: nil))
-    #expect(dueCheck(lastRescanAt: now, lastEnd: .givenUp(at: now + 1)) == .allFolders(goingOnSince: nil))
-    #expect(dueCheck(lastRescanAt: now, lastEnd: .cutShort(startedAt: now + 1)) == .allFolders(goingOnSince: nil))
-    #expect(dueCheck(lastRescanAt: .min) == .allFolders(goingOnSince: .min + 24 * hour))
+    let anew = RescanSchedule.Check.allFolders(goingOnSince: nil, isDaily: false)
+    #expect(dueCheck(lastRescanAt: now + 1) == anew)
+    #expect(dueCheck(lastRescanAt: .max) == anew)
+    #expect(dueCheck(lastRescanAt: now + 1, lastEnd: .givenUp(at: now + 1)) == anew)
+    #expect(dueCheck(lastRescanAt: now, lastEnd: .cutShort(startedAt: now + 1)) == anew)
+    #expect(dueCheck(lastRescanAt: .min) == .allFolders(goingOnSince: .min, isDaily: false))
 }

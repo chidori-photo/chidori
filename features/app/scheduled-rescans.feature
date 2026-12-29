@@ -45,13 +45,11 @@ Feature: Scheduled rescans
     And the folder is shown as failed as before
 
   @services @ui
-  Scenario: Folders are checked every day, also if I quit chidori daily
+  Scenario: Folders are checked when I open chidori, and every 4 hours
     Given all folders were checked for changes
-    When I open chidori again within a day
-    Then no check starts
-    When I open it more than a day after that check
+    When I open chidori again, however soon
     Then a check starts soon, but after the first photos
-    And the next one starts a day later if chidori stays open
+    And the next one starts 4 hours later if chidori stays open
 
   @services @ui
   Scenario Outline: The saved time decides when a check is due
@@ -64,7 +62,7 @@ Feature: Scheduled rescans
       | a new catalog that was never checked                               | one check starts soon       |
       | a catalog from a backup, whose last check was more than a day ago  | one check starts soon       |
       | a check that ended because I quit chidori                          | one check starts soon       |
-      | a check within the last day, and a NAS that has another mount path | no check starts             |
+      | a check a moment ago, and a NAS that has another mount path        | one check starts soon       |
 
   @ui
   Scenario: A due check waits until indexing is done
@@ -75,7 +73,7 @@ Feature: Scheduled rescans
   Scenario: A due check waits for the NAS
     Given the NAS is away when a check is due, or goes away during a check
     When the NAS is back
-    Then a check starts within minutes, not a day later
+    Then a check starts within minutes, not hours later
 
   @services
   Scenario Outline: A check looks at every folder, however many photos need a fingerprint
@@ -95,7 +93,7 @@ Feature: Scheduled rescans
     Given a check of all folders that ended early because <reason>
     When the next one starts by itself
     Then it looks only at the folders that the first one didn't reach
-    And a day later, all folders are checked again
+    And 4 hours later, all folders are checked again
 
     Examples:
       | reason              |
@@ -108,7 +106,7 @@ Feature: Scheduled rescans
     When all folders were checked for changes
     Then chidori reads those photos a few minutes later, and looks at no folder for that
     And that goes on, up to the hashing limit each time, until every photo has a fingerprint
-    But the daily check of all folders comes first
+    But the next check of all folders comes first
 
   @services
   Scenario Outline: A check reads several photos at once
@@ -201,10 +199,10 @@ Feature: Scheduled rescans
     And after the photos that can be copies, it reads the rest
 
   @services
-  Scenario: The daily check doesn't wait until chidori has looked for copies
+  Scenario: A check of all folders doesn't wait until chidori has looked for copies
     Given chidori looks for photos that can be copies
-    When the daily check is due
-    Then chidori stops looking for them, and the daily check starts
+    When a check of all folders is due
+    Then chidori stops looking for them, and that check starts
 
   @services
   Scenario: A check recognizes a moved photo that I have seen in its new folder
@@ -215,7 +213,7 @@ Feature: Scheduled rescans
 
   @ui
   Scenario: The window says when photos are only read
-    Given new photos without fingerprints, and folders that were checked within the last day
+    Given new photos without fingerprints, and folders that were checked in the last hours
     When chidori reads these photos
     Then the details say so, and not that folders are being checked
     And Stop Reading Photos takes the place of Stop Checking
@@ -223,11 +221,11 @@ Feature: Scheduled rescans
 
   @services
   Scenario: Newly indexed photos get their fingerprints soon
-    Given all folders were checked for changes within the last day
+    Given all folders were checked for changes in the last hours
     When I index more folders
     Then the photos in them are read within minutes, also if I reopen chidori first
     And moved photos in them get their color labels back
-    And all folders are checked again a day after the last time
+    And all folders are checked again 4 hours after the last time
 
   @services
   Scenario Outline: A moved photo gets its label back soon after I open its new folder
@@ -292,7 +290,7 @@ Feature: Scheduled rescans
       | a folder with a new photo, after I chose Stop Reading Photos          |
 
   @services
-  Scenario: Many new photos get their fingerprints without waiting for the next day
+  Scenario: Many new photos get their fingerprints without waiting for the next check
     Given a new folder with more photos than one check may hash
     And some of them can't be read
     When reading them reaches the hashing limit
@@ -303,7 +301,7 @@ Feature: Scheduled rescans
   Scenario Outline: New photos that can't be read don't start checks again and again
     Given <new photos>
     When chidori stays open for a week
-    Then they are tried once soon, and then once after each daily check
+    Then they are tried once soon, and then once after each check of all folders
     And if I reopen chidori, they are tried once more
 
     Examples:
@@ -324,14 +322,14 @@ Feature: Scheduled rescans
       | the NAS goes away              | it goes on minutes after the NAS is back     |
       | an index job starts by itself  | it waits, and then goes on                   |
       | I choose Check for Changes     | that starts at once, and it goes on later    |
-      | the daily check is due         | that starts at once, and it goes on later    |
+      | a check of all folders is due  | that starts at once, and it goes on later    |
 
   @services
-  Scenario: Stopping the reading doesn't put off the daily check
+  Scenario: Stopping the reading doesn't put off a check of all folders
     Given chidori reads fingerprints that are left
     When I choose Stop Reading Photos
     Then no photos are read by themselves until all folders were checked again
-    But the daily check starts when it is due
+    But that check starts when it is due
     And if I reopen chidori, it goes on reading soon
 
   @services
@@ -351,7 +349,7 @@ Feature: Scheduled rescans
     Given all folders were checked for changes
     When the clock of the Mac is set back
     Then one check starts
-    And the next one starts a day later
+    And the next one starts 4 hours later
 
   @services
   Scenario: After Stop Checking, chidori leaves me alone for a day
@@ -403,7 +401,7 @@ Feature: Scheduled rescans
     Then the deleted photo is shown as missing
     And the videos are shown as unsupported files
     And the window says once, at the end of the check, that the tool is missing
-    When the tool is back and the next daily check runs
+    When the tool is back and the next check of all folders runs
     Then the videos are shown with their details
 
     Examples:

@@ -542,6 +542,8 @@ private struct PreviewFileSystem: FileSystem {
     func entryKind(atPath path: String) throws -> FileEntryKind? {
         nil
     }
+
+    func folderModificationTime(atPath path: String) throws -> Int64? { nil }
 }
 
 private struct PreviewContentHasher: ContentHasher {

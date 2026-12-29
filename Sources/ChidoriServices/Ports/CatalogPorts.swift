@@ -73,6 +73,9 @@ public protocol CatalogStore: Sendable {
     /// Returns when the last scheduled rescan finished, or nil if none has yet
     /// (#111, #112).
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64?
+    /// Returns when the last scheduled rescan ended that was complete (`recordScheduledRescan`), or nil if
+    /// none did yet. It is a time by the catalog's own clock.
+    func lastCompleteRescanAt(volumeID: Int64) throws -> Int64?
     /// Returns the IDs of the items directly in these folders that aren't missing and have no
     /// fingerprint.
     func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
@@ -281,7 +284,10 @@ public protocol CatalogWriter: Sendable {
     /// Records that a scheduled rescan finished a folder at `checkedAt`.
     /// An already indexed folder keeps its state; a stale folder becomes
     /// indexed. Other states are refused with `CatalogError.invalidIndexTransition`.
-    func recordFolderCheck(folderID: Int64, checkedAt: Int64) throws -> Folder
+    ///
+    /// `listedModifiedAt` is the folder's own modification time if the next check needn't list the folder
+    /// as long as that stays the same (`Folder.listedModifiedAt`).
+    func recordFolderCheck(folderID: Int64, checkedAt: Int64, listedModifiedAt: Int64?) throws -> Folder
     /// Saves when the last scheduled rescan finished or reached its hashing limit.
     ///
     /// `isComplete` says that it read everything it wanted to. Then nobody has to look for the

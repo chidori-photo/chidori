@@ -24,6 +24,8 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
         lock.withLock { beforeLookup = action }
     }
 
+    private var folderTimes: [String: Int64] = [:]
+
     init(_ listing: [String: [FileEntry]]) {
         self.listing = listing
     }
@@ -91,6 +93,15 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
             }
             return listedEntry(atPath: path)
         }
+    }
+
+    /// Nil unless the test says one (`setFolderTime`). Without it, a check lists the folder.
+    func folderModificationTime(atPath path: String) throws -> Int64? {
+        lock.withLock { folderTimes[path] }
+    }
+
+    func setFolderTime(_ time: Int64, at path: String) {
+        lock.withLock { folderTimes[path] = time }
     }
 
     var listedPaths: [String] {

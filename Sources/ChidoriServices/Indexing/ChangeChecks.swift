@@ -102,7 +102,9 @@ public actor ChangeChecks {
     private let report: @Sendable (Event) async -> Void
 
     /// How the last check of all folders ended.
-    private var lastEnd = RescanSchedule.LastEnd.finished
+    private var lastEnd = RescanSchedule.LastEnd.notYet
+    /// When the last daily check finished. The catalog knows only of those that were complete.
+    private var lastDailyAt: Int64?
     /// Whether the user stopped reading photos, or it failed, since the last check of all folders.
     private var isReadingGivenUp = false
     /// The last check that got through or lost the volume. The next one goes on from there,
@@ -432,8 +434,8 @@ public actor ChangeChecks {
     /// Runs `rescan`, or what is left of it, in a task that `begin` can cancel. That
     /// first tells `event`, so work that starts meanwhile finds the check running.
     ///
-    /// What matching finds at its start is told at once: until it is shown, a label for
-    /// a moved photo is refused, and the rest can take hours.
+    /// What matching finds at its start is told at once, and so is what the folders that seem changed
+    /// show: until it is shown, a label for a moved photo is refused, and the rest can take hours.
     private func runPart(of rescan: inout ScheduledRescan, telling event: Event) async throws {
         // A task can't change a local variable of its creator, so it works on a
         // copy and returns it.
@@ -443,11 +445,9 @@ public actor ChangeChecks {
             await report(event)
             do {
                 try await indexer.matchLeftovers(&rescan)
-                let matched = rescan.takeChanges()
-                if !matched.isEmpty {
-                    // Neither the check nor a folder the user opens waits until it is shown.
-                    Task { await report(.found(matched)) }
-                }
+                tell(rescan.takeChanges())
+                try await indexer.checkChangedFolders(&rescan)
+                tell(rescan.takeChanges())
                 try await indexer.rescanScheduledFolders(&rescan)
             } catch {
                 failure = error
@@ -466,6 +466,11 @@ public actor ChangeChecks {
         if let failure {
             throw failure
         }
+    }
+
+    /// Neither the check nor a folder the user opens waits until it is shown.
+    private func tell(_ found: FoundChanges) {
+        if !found.isEmpty { Task { await report(.found(found)) } }
     }
 
     /// Waits until a check that made way may go on, and meanwhile tells what it has
@@ -598,7 +603,7 @@ public actor ChangeChecks {
         // While the window was asked, the loop may have been canceled, or other work started.
         while let rescan = next, await canStart(), !Task.isCancelled, ongoingWork.isEmpty,
               await run(rescan, isAutomatic: true) != nil {
-            // Reading photos ends when the daily check is due, which then doesn't wait for another look.
+            // Reading photos ends when a check of all folders is due, which then doesn't wait for another look.
             next = rescan.looksForChanges ? nil : try? dueCheckOfAllFolders()
         }
     }
@@ -614,6 +619,7 @@ public actor ChangeChecks {
         isReadingCutShort = !rescan.looksForChanges && start != nil
         if rescan.looksForChanges {
             lastEnd = start.map { .cutShort(startedAt: $0) } ?? .finished
+            if start == nil, rescan.isDaily { lastDailyAt = clock.nowMilliseconds() }
             isReadingGivenUp = false
         }
     }
@@ -633,17 +639,20 @@ public actor ChangeChecks {
         guard let volumeID = try store.rootFolder()?.volumeID else {
             return .none
         }
-        return RescanSchedule(lastRescanAt: try store.lastScheduledRescanAt(volumeID: volumeID), lastEnd: lastEnd)
-            .dueCheck(at: clock.nowMilliseconds())
+        // The one in memory may have left something out. That doesn't make it due any sooner.
+        let lastDailyAt = try lastDailyAt ?? store.lastCompleteRescanAt(volumeID: volumeID)
+        return RescanSchedule(
+            lastRescanAt: try store.lastScheduledRescanAt(volumeID: volumeID), lastDailyAt: lastDailyAt, lastEnd: lastEnd
+        ).dueCheck(at: clock.nowMilliseconds())
     }
 
     private func dueCheckOfAllFolders() throws -> ScheduledRescan? {
-        guard case .allFolders(let start) = try scheduledCheck() else {
+        guard case .allFolders(let start, let isDaily) = try scheduledCheck() else {
             return nil
         }
-        // After a day, everything is tried again.
+        // The next one tries everything again.
         let previous = if case .cutShort = lastEnd { last } else { nil as ScheduledRescan? }
-        return ScheduledRescan(goingOnSince: start, with: previous, hashingLimit: hashingLimit)
+        return ScheduledRescan(goingOnSince: start, with: previous, isDaily: isDaily, hashingLimit: hashingLimit)
     }
 
     /// The check that is due now, or nil if none is: one of all folders, or one that only

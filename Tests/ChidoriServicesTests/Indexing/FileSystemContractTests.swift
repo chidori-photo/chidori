@@ -7,6 +7,7 @@ import Testing
 import ChidoriDomain
 import ChidoriServices
 import ChidoriFileSystem
+import TestSupport
 
 private protocol FileSystemContractFixture {
     var fileSystem: any FileSystem { get }
@@ -151,6 +152,15 @@ private func assertFileSystemContract(_ fixture: any FileSystemContractFixture) 
     #expect(throws: FileSystemError.notDirectory) {
         _ = try fixture.fileSystem.entry(atPath: fixture.rootPath + "/photo.JPG/below")
     }
+    _ = try fixture.fileSystem.folderModificationTime(atPath: fixture.rootPath + "/Album")
+    #expect(throws: FileSystemError.notFound) {
+        _ = try fixture.fileSystem.folderModificationTime(atPath: fixture.rootPath + "/missing")
+    }
+    for name in ["photo.JPG", "linkdir"] {
+        #expect(throws: FileSystemError.notDirectory, "\(name)") {
+            _ = try fixture.fileSystem.folderModificationTime(atPath: fixture.rootPath + "/" + name)
+        }
+    }
     // Nothing can be below a file, but this says nothing about the name itself.
     #expect(throws: FileSystemError.notDirectory) {
         _ = try fixture.fileSystem.entryKind(atPath: fixture.rootPath + "/photo.JPG/below")
@@ -171,6 +181,60 @@ private func assertFileSystemContract(_ fixture: any FileSystemContractFixture) 
     let fixture = try LocalFixture()
     defer { try? fixture.tearDown() }
     try assertFileSystemContract(fixture)
+}
+
+/// What the times of folders on a NAS do (docs/benchmarks/folder-times.md), here with real files and in the
+/// fake, because checks for changes rely on it.
+@Test(arguments: [false, true])
+func aFolderHasANewTimeAfterWhatHappensDirectlyInIt(isFake: Bool) throws {
+    let old: Int64 = 1_600_000_000_000
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("chidori-times-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let nas = FakeNAS()
+    nas.tellFolderTimes(by: FakeClock(1_700_000_000_000))
+    let real = LocalFileSystem()
+    let files = FileManager.default
+    func url(_ path: String) -> URL { root.appendingPathComponent(path) }
+    if isFake {
+        nas.addFolders("Library/A", "Library/A/Inside")
+        nas.addFile("Library/A/a.jpg")
+    } else {
+        try files.createDirectory(at: url("Library/A/Inside"), withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: url("Library/A/a.jpg"))
+    }
+    func change(_ what: String, _ inFake: () -> Void, _ onDisk: () throws -> Void, isSeen: Bool) throws {
+        if isFake {
+            nas.setFolderTime(old, of: "Library/A")
+            inFake()
+            #expect((nas.folderTime("Library/A") != old) == isSeen, "\(what)")
+        } else {
+            try files.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: Double(old) / 1_000)], ofItemAtPath: url("Library/A").path)
+            #expect(try real.folderModificationTime(atPath: url("Library/A").path) == old)
+            try onDisk()
+            #expect((try real.folderModificationTime(atPath: url("Library/A").path) != old) == isSeen, "\(what)")
+        }
+    }
+    try change("a new file", { nas.addFile("Library/A/b.jpg") }, {
+        try Data("b".utf8).write(to: url("Library/A/b.jpg"))
+    }, isSeen: true)
+    try change("a renamed file", { nas.move("Library/A/b.jpg", to: "Library/A/c.jpg") }, {
+        try files.moveItem(at: url("Library/A/b.jpg"), to: url("Library/A/c.jpg"))
+    }, isSeen: true)
+    try change("a deleted file", { nas.remove("Library/A/c.jpg") }, {
+        try files.removeItem(at: url("Library/A/c.jpg"))
+    }, isSeen: true)
+    try change("a new folder", { nas.addFolders("Library/A/New") }, {
+        try files.createDirectory(at: url("Library/A/New"), withIntermediateDirectories: false)
+    }, isSeen: true)
+    try change("a file that is overwritten in place", { nas.addFile("Library/A/a.jpg", content: "c") }, {
+        let handle = try FileHandle(forWritingTo: url("Library/A/a.jpg"))
+        try handle.write(contentsOf: Data("c".utf8))
+        try handle.close()
+    }, isSeen: false)
+    try change("something deeper inside", { nas.addFile("Library/A/Inside/d.jpg") }, {
+        try Data("d".utf8).write(to: url("Library/A/Inside/d.jpg"))
+    }, isSeen: false)
 }
 
 @Test func testFileSystemSatisfiesContract() throws {

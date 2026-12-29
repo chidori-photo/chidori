@@ -59,13 +59,13 @@ func stoppedFolderLooksIndexedOnlyIfItWas(
 
 @Test func scheduledRescanRecordsTheCheckTimeOfIndexedAndStaleFolders() throws {
     var indexed = try folder(.indexed, lastCheckedAt: 1)
-    try indexed.recordRescan(at: 2)
+    try indexed.recordRescan(at: 2, listedModifiedAt: nil)
     #expect(indexed.indexState == .indexed)
     #expect(indexed.lastCheckedAt == 2)
     #expect(indexed.failure == nil)
 
     var stale = try folder(.stale, lastCheckedAt: 1, failure: .unreadable)
-    try stale.recordRescan(at: 3)
+    try stale.recordRescan(at: 3, listedModifiedAt: nil)
     #expect(stale.indexState == .indexed)
     #expect(stale.lastCheckedAt == 3)
     #expect(stale.failure == nil)
@@ -73,7 +73,7 @@ func stoppedFolderLooksIndexedOnlyIfItWas(
     for state in [IndexState.notIndexed, .indexing] {
         var other = try folder(state)
         #expect(throws: CatalogError.invalidIndexTransition(from: state, to: .indexed)) {
-            try other.recordRescan(at: 4)
+            try other.recordRescan(at: 4, listedModifiedAt: nil)
         }
         #expect(other.indexState == state)
         #expect(other.lastCheckedAt == nil)

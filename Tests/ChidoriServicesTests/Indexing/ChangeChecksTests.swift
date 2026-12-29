@@ -23,7 +23,7 @@ func aNewOrRestoredCatalogIsCheckedSoonButOnlyOnce(isRestored: Bool) async throw
     #expect(try await library.runDueCheck(checks)?.folders.contains("A") == true)
     #expect(try library.savedTime == library.clock.nowMilliseconds())
     #expect(await checks.dueCheck() == nil)
-    library.clock.advance(by: 24 * hour - 1)
+    library.clock.advance(by: 4 * hour - 1)
     #expect(await checks.dueCheck() == nil)
     library.clock.advance(by: 1)
     #expect(await checks.dueCheck()?.looksForChanges == true)
@@ -31,18 +31,14 @@ func aNewOrRestoredCatalogIsCheckedSoonButOnlyOnce(isRestored: Bool) async throw
 
 /// The NAS can also have another mount path the next day.
 @Test(.timeLimit(.minutes(1)), arguments: [testMountPath, testMountPath + "-1"])
-func aCheckIsDueEveryDayAlsoIfIQuitDaily(mountPath: String) async throws {
+func aCheckIsDueOnceIOpenChidoriAndEveryFourHours(mountPath: String) async throws {
     let library = try await CheckedLibrary()
     try await library.runDueCheck(library.open())
     library.nas.setMountPath(mountPath)
-    for hours in [Int64(1), 22] {
-        library.clock.advance(by: hours * hour)
-        #expect(await library.open().dueCheck() == nil)
-    }
-    library.clock.advance(by: 2 * hour)
+    library.clock.advance(by: 1)
     let checks = library.open()
     #expect(try await library.runDueCheck(checks)?.folders.contains("A") == true)
-    library.clock.advance(by: 24 * hour - 1)
+    library.clock.advance(by: 4 * hour - 1)
     #expect(await checks.dueCheck() == nil)
     library.clock.advance(by: 1)
     #expect(await checks.dueCheck()?.looksForChanges == true)
@@ -73,7 +69,7 @@ func aCheckAtItsHashingLimitGoesOnUntilEveryPhotoHasAFingerprint(startedByMe: Bo
     #expect(counts == [1, 2, 2, nil])
 }
 
-/// They come first in every pass, and would use up its limit.
+/// They come first whenever photos are read, and would use up the limit.
 @Test(.timeLimit(.minutes(1)))
 func labeledPhotosThatCannotBeReadAreTriedOncePerCheck() async throws {
     let library = try await CheckedLibrary()
@@ -84,22 +80,21 @@ func labeledPhotosThatCannotBeReadAreTriedOncePerCheck() async throws {
     library.nas.addFile("Library/A/new.jpg")
     let checks = library.open(hashingLimit: 2)
 
-    #expect(try await library.runDueCheck(checks)?.hashed == ["u1.jpg", "u2.jpg"])
+    // The files of the folders come before them.
     #expect(try await library.runDueCheck(checks)?.hashed.sorted() == ["a.jpg", "new.jpg"])
-    #expect(await checks.dueCheck() == nil)
-
-    // The next day's check tries them again.
-    library.clock.advance(by: 24 * hour)
     #expect(try await library.runDueCheck(checks)?.hashed == ["u1.jpg", "u2.jpg"])
     #expect(await checks.dueCheck() == nil)
 
-    // So does the one after a check that was given up. The new file is left over when
-    // this one reaches its limit.
-    library.nas.addFile("Library/A/newer.jpg")
+    // They are tried again after the next check.
     library.clock.advance(by: 24 * hour)
+    #expect(try await library.runDueCheck(checks)?.hashed == [])
     #expect(try await library.runDueCheck(checks)?.hashed == ["u1.jpg", "u2.jpg"])
+    #expect(await checks.dueCheck() == nil)
+
+    // Also after one that follows a check that was given up.
     try await library.stopACheck(checks)
     library.clock.advance(by: 24 * hour)
+    #expect(try await library.runDueCheck(checks)?.hashed == [])
     #expect(try await library.runDueCheck(checks)?.hashed == ["u1.jpg", "u2.jpg"])
 }
 
@@ -181,7 +176,7 @@ func aSavedTimeThatCannotBeReadIsReadAgainLater() async throws {
 
 // MARK: - New photos
 
-/// Nor does it count as the daily check, which comes a day after the last one.
+/// Nor does it count as a check of all folders, which comes four hours after the last one.
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])
 func photosOfANewFolderAreReadSoonWithoutLookingAtAnyFolder(reopening: Bool) async throws {
     let library = try await CheckedLibrary()
@@ -194,16 +189,19 @@ func photosOfANewFolderAreReadSoonWithoutLookingAtAnyFolder(reopening: Bool) asy
     try await library.index("New", ["new.jpg"])
     if reopening {
         checks = library.open()
+        // That one leaves out the new folder, because the index job has just listed it.
+        let first = try #require(try await library.runDueCheck(checks))
+        #expect(first.folders.count == 21 && !first.folders.contains("New") && first.hashed == [])
     }
 
     let check = try await library.runDueCheck(checks)
     #expect(check == FinishedCheck(folders: [], hashed: ["new.jpg"]))
-    #expect(try library.savedTime == startTime)
+    #expect(try library.savedTime == startTime + (reopening ? hour : 0))
     #expect(await checks.dueCheck() == nil)
 
-    library.clock.advance(by: 23 * hour)
+    library.clock.advance(by: (reopening ? 4 : 3) * hour)
     let daily = try #require(try await library.runDueCheck(checks))
-    #expect(daily.folders.count >= 22)
+    #expect(daily.folders.count >= 21)
 }
 
 @Test(.timeLimit(.minutes(1)))
@@ -268,7 +266,7 @@ func aNewPhotoThatCannotBeReadIsTriedOnceEachTimeIOpenChidori() async throws {
 }
 
 @Test(.timeLimit(.minutes(1)))
-func aNewPhotoThatCannotBeReadIsTriedOnceAndThenOnceAfterEachDailyCheck() async throws {
+func aNewPhotoThatCannotBeReadIsTriedOnceAndThenOnceAfterEachCheck() async throws {
     let library = try await CheckedLibrary()
     let checks = library.open()
     try await library.runDueCheck(checks)
@@ -277,17 +275,16 @@ func aNewPhotoThatCannotBeReadIsTriedOnceAndThenOnceAfterEachDailyCheck() async 
     try await library.index("New", ["bad.jpg"])
 
     var attempts = 0
-    var dailyChecks = 0
+    var checksOfFolders = 0
     for _ in 1...(3 * 12) {
         if let check = try await library.runDueCheck(checks) {
             attempts += check.hashed.count { $0 == "bad.jpg" }
-            dailyChecks += check.folders.count { $0 == "A" }
+            checksOfFolders += check.folders.count { $0 == "A" }
         }
         library.clock.advance(by: 2 * hour)
     }
-    // The third day isn't over yet.
-    #expect(dailyChecks == 2)
-    #expect(attempts == 1 + dailyChecks)
+    #expect(checksOfFolders > 10)
+    #expect(attempts == 1 + checksOfFolders)
 }
 
 /// Also if more photos than the limit can't be read, and come first each time.
@@ -311,9 +308,9 @@ func manyNewPhotosGetFingerprintsWithoutWaitingForTheNextDay() async throws {
     #expect(try library.savedTime == startTime)
 }
 
-/// The daily check comes before the rest, and starts afresh.
+/// The next check comes before the rest, and starts afresh.
 @Test(.timeLimit(.minutes(1)))
-func photosThatCouldNotBeReadAreTriedAgainAfterTheDailyCheck() async throws {
+func photosThatCouldNotBeReadAreTriedAgainAfterTheNextCheck() async throws {
     let library = try await CheckedLibrary()
     let checks = library.open(hashingLimit: 2)
     try await library.runDueCheck(checks)
@@ -322,15 +319,15 @@ func photosThatCouldNotBeReadAreTriedAgainAfterTheDailyCheck() async throws {
     try await library.index("New", ["1.jpg", "2.jpg", "3.jpg"])
     #expect(try await library.runDueCheck(checks)?.hashed == ["1.jpg", "2.jpg"])
 
-    library.clock.advance(by: 23 * hour)
-    let daily = try await library.runDueCheck(checks)
-    #expect(daily?.folders.contains("New") == true && daily?.hashed == [])
+    library.clock.advance(by: 3 * hour)
+    let next = try await library.runDueCheck(checks)
+    #expect(next?.folders.contains("A") == true && next?.hashed == [])
     #expect(try await library.runDueCheck(checks)?.hashed == ["1.jpg", "2.jpg"])
     #expect(try await library.runDueCheck(checks)?.hashed == ["3.jpg"])
 }
 
 @Test(.timeLimit(.minutes(1)))
-func aNewFolderThatCannotBeReadAnymoreWaitsForTheDailyCheck() async throws {
+func aNewFolderThatCannotBeReadAnymoreWaitsForTheNextCheck() async throws {
     let library = try await CheckedLibrary()
     let checks = library.open()
     try await library.runDueCheck(checks)
@@ -343,9 +340,12 @@ func aNewFolderThatCannotBeReadAnymoreWaitsForTheDailyCheck() async throws {
 
     library.nas.failListing(of: "Library/New", nil)
     library.files.setUnreadable([])
-    library.clock.advance(by: 23 * hour)
-    #expect(try await library.runDueCheck(checks)?.folders.contains("New") == true)
+    library.clock.advance(by: 3 * hour)
+    // An index job has listed the folder since the last check, but its photo is read again.
+    #expect(try await library.runDueCheck(checks)?.folders.contains("New") == false)
     #expect(try await library.runDueCheck(checks)?.hashed == ["new.jpg"])
+    library.clock.advance(by: 4 * hour)
+    #expect(try await library.runDueCheck(checks)?.folders.contains("New") == true)
 }
 
 /// That takes about a second in a large library, every five minutes.

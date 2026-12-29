@@ -61,7 +61,7 @@ enum MoveReadinessText {
         let date = Date(timeIntervalSince1970: Double(time) / 1_000)
         let words = CatalogBackupText.relativeDate(date, now: now)
             ?? date.formatted(date: .abbreviated, time: .shortened)
-        return ["Last checked for changes: \(words)"]
+        return ["Last read completely: \(words)"]
     }
 
     /// Only what lasts, because nothing else matters then, or else what can change.
@@ -104,8 +104,8 @@ enum MoveReadinessText {
         folders(.neverIndexed, "folder isn't completely indexed", "folders aren't completely indexed")
         folders(.indexing, "folder still has to be indexed", "folders still have to be indexed")
         folders(.unreadable, "folder couldn't be read", "folders couldn't be read")
-        folders(.unchecked, "folder wasn't checked for changes for a day",
-                "folders weren't checked for changes for a day")
+        folders(.unchecked, "folder wasn't read completely for a day",
+                "folders weren't read completely for a day")
         folders(.otherUnchecked, "other folder wasn't checked for two days, so a copy could be there",
                 "other folders weren't checked for two days, so copies could be there")
         folders(.otherUnreadable, "other folder couldn't be read, so a copy could be there",

@@ -1,11 +1,13 @@
 // Covers "Labels, ratings and keywords never move to a photo I didn't give them to" in
 // features/indexing/folder-rescan.feature, twins in features/labeling/labels-and-moves.feature,
 // features/labeling/undo.feature, features/labeling/edit-keywords.feature
-// and "A rating stays with its photo" in features/labeling/ratings.feature.
+// "A rating stays with its photo" in features/labeling/ratings.feature, and "A folder's time never costs a label"
+// in features/app/changed-folders.feature.
 import Foundation
 import GRDB
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -30,6 +32,10 @@ import ChidoriDomain
 /// A label, rating or keyword moves only if its photo isn't in the old place anymore, also if nothing
 /// has looked there since the photo went missing, and not in the place of a twin (`expectGone`). And a
 /// missing photo with any of them comes back only if it is really the one in its place (`expectReturned`).
+///
+/// In most libraries, the NAS says when folders changed, so checks list only some of them. In some,
+/// those times and listings come late from the Mac's cache. Some times stay old although something changed, and some are in the
+/// future. After a week of checks, one that lists every folder must find nothing new (`expectNothingLeft`).
 ///
 /// What the user gives to a twin is for the photo that they see in its place, whatever the
 /// catalog has there. Until its file was read, nobody knows which one that is (`Pending`). Then the
@@ -229,6 +235,14 @@ private final class RandomLibrary: @unchecked Sendable {
     private var folderRandom: SplitMix64
     /// The same for folders that are renamed or moved.
     private var levelRandom: SplitMix64
+    /// The same for the times of folders.
+    private var timeRandom: SplitMix64
+    /// Whether the NAS says them.
+    private let tellsFolderTimes: Bool
+    /// Whether their times and listings come late from the Mac's cache.
+    private let cachesFolders: Bool
+    /// The places of the folders whose times were ever wrong.
+    private var foldersWithWrongTimes: Set<String> = []
     /// The item that got a label, rating or keyword last.
     private var markedID: Int64?
     /// How many photos got a fingerprint right after they got a label, rating or keyword.
@@ -426,6 +440,12 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many missing photos with a label, rating or keywords came back to their old places, where one
     /// with the same size and time could have been.
     private(set) var returned = 0
+    /// How many folders a check asked for their times and didn't list, and how many changes happened right
+    /// before or after a folder was asked or listed.
+    private(set) var foldersLeftOut = 0
+    private(set) var changesWhileListing = 0
+    /// How many folders kept their old time after a change, or got one in the future.
+    private(set) var wrongFolderTimes = 0
     /// How many items took the photo that was in their place, when that was read.
     private(set) var takenPhotos = 0
     /// How many labels, ratings and keywords ended on another photo than the user saw.
@@ -449,8 +469,19 @@ private final class RandomLibrary: @unchecked Sendable {
         // repeated, and `reads` could note a photo that was put there right after the read.
         // `readingSeveralPhotosAtOnceHasTheResultOfOneAfterTheOther` compares 8 at once with this.
         batchSize = [200, 1, 2, 3][Int(seed % 4)]
-        library = try MoveLibrary(batchSize: batchSize, reader: NASReader(maxReads: 1))
+        timeRandom = SplitMix64(seed: seed &+ 12_000_000)
+        tellsFolderTimes = seed / 4 % 4 != 0
+        // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
+        // many of the cases that this test is about wouldn't happen.
+        cachesFolders = seed / 4 % 8 == 1
+        // Long after the times of all photos, so that none looks as if it was still being written.
+        let clock = tellsFolderTimes ? FakeClock(1_800_000_000_000) : FakeClock()
+        library = try MoveLibrary(clock: clock, batchSize: batchSize, reader: NASReader(maxReads: 1))
         for folder in allFolders { library.nas.addFolders(spelled(folder)) }
+        if tellsFolderTimes {
+            library.nas.tellFolderTimes(by: clock)
+            library.nas.cacheFolders(cachesFolders)
+        }
     }
 
     func run(stepCount: Int) async throws {
@@ -462,7 +493,7 @@ private final class RandomLibrary: @unchecked Sendable {
             if check == nil, checkStart == nil, Int.random(in: 0..<20, using: &checkRandom) == 0 {
                 checkStart = library.clock.nowMilliseconds()
             }
-            library.clock.advance(by: 1)
+            letTimePass()
             try await step()
             look()
             if Int.random(in: 0..<8, using: &checkRandom) == 0 { try await checkInParts() }
@@ -483,8 +514,131 @@ private final class RandomLibrary: @unchecked Sendable {
             if Int.random(in: 0..<3, using: &random) == 0 { window = known }
         }
         look()
+        // Before the rest is settled, because these checks still read what is due.
+        if tellsFolderTimes, problem == nil { try await expectNothingLeft() }
         for id in pending.keys.sorted() where problem == nil { settle(id, .notRead) }
         look()
+    }
+
+    // MARK: - The times of folders
+
+    /// Sometimes a moment, sometimes until the Mac's cache is up to date, a folder's time is old enough to be
+    /// kept, or the next check is due.
+    private func letTimePass() {
+        library.clock.advance(by: 1)
+        guard tellsFolderTimes else { return }
+        let second: Int64 = 1_000
+        library.clock.advance(by: [0, second, 20 * second, 60 * second, 400 * second, 20_000 * second]
+            .randomElement(using: &timeRandom)!)
+        let folder = spelled(allFolders.randomElement(using: &timeRandom)!)
+        switch Int.random(in: 0..<24, using: &timeRandom) {
+        case 0:
+            // Another program copies the time of a folder, or a clock was wrong.
+            library.nas.setFolderTime(library.clock.nowMilliseconds() + 100_000 * second, of: folder)
+            foldersWithWrongTimes.insert(folder.lowercased())
+            wrongFolderTimes += 1
+        case 1...2:
+            // It keeps its old time, whatever changes, until this step comes again.
+            guard let time = library.nas.folderTime(folder) else { break }
+            library.nas.forgetRememberedFolderTimes()
+            library.nas.rememberFolderTime(time, of: folder)
+            foldersWithWrongTimes.insert(folder.lowercased())
+            wrongFolderTimes += 1
+        case 3:
+            library.nas.failFolderTime(of: folder, [.notFound, .permissionDenied].randomElement(using: &timeRandom)!)
+        case 4...6:
+            library.nas.failFolderTime(of: folder, nil)
+        default:
+            break
+        }
+    }
+
+    /// Right after a folder was listed, or right before it says its time.
+    private func changeWhileListed() {
+        lock.withLock {
+            guard tellsFolderTimes, Int.random(in: 0..<40, using: &timeRandom) == 0 else { return }
+            changesWhileListing += 1
+            if Bool.random(using: &timeRandom) { transfer(isCopy: false) } else { swapNames() }
+        }
+    }
+
+    /// A week later, checks have noticed everything, so one that lists all folders changes nothing. Nobody
+    /// does anything meanwhile.
+    private func expectNothingLeft() async throws {
+        let nas = library.nas
+        nas.forgetRememberedFolderTimes()
+        for folder in allFolders { nas.failFolderTime(of: spelled(folder), nil) }
+        nas.setAfterReading { [self] name in
+            lock.withLock {
+                if let file = files[name.lowercased()] { reads[name.lowercased(), default: []].append(file.content) }
+            }
+        }
+        // As in `watch`: a match can remove an item that this very check has just changed.
+        library.catalog.writer.setBeforeMatch { [self] in look() }
+        nas.setBeforeMetadata { [self] _ in look() }
+        nas.setBeforeHash { [self] _ in look() }
+        defer {
+            nas.setAfterReading(nil)
+            library.catalog.writer.setBeforeMatch(nil)
+            nas.setBeforeMetadata(nil)
+            nas.setBeforeHash(nil)
+        }
+        /// Returns whether it got through.
+        func check(isDaily: Bool) async throws -> Bool {
+            reads = [:]
+            for attempt in 1...100 {
+                do {
+                    var check = ScheduledRescan(isDaily: isDaily)
+                    try await library.indexer.rescanScheduledFolders(&check)
+                    var reading = ScheduledRescan(readingWhatIsLeftAfter: check)
+                    try await library.indexer.rescanScheduledFolders(&reading)
+                    break
+                } catch IndexingError.volumeDisconnected {
+                    // With so few files, some that were moved can look like an outage, because it tries only three
+                    // of those that it knows. chidori tries again soon. But without any that is still there, that
+                    // is all it can say.
+                    look()
+                    let isAnyThere = try library.allItems().contains {
+                        !$0.isMissing && library.nas.content($0.path.displayPath) != nil
+                    }
+                    guard isAnyThere else { return false }
+                    if attempt == 100 {
+                        problem = "a hundred checks in a row took something for an outage"
+                        return false
+                    }
+                }
+            }
+            look()
+            return true
+        }
+        /// Everything but what the user added, which `look` compares.
+        func places() -> [String] {
+            known.values.sorted { $0.id < $1.id }.map {
+                "\($0.id) \(place($0)) \($0.fileSize) \($0.modifiedAt) \($0.isMissing)"
+            }
+        }
+        steps.append("a week of checks")
+        // They stay, so that a check always finds a file that shows that the NAS answers.
+        for size: Int64 in 100_001...100_020 { nas.addFile("Library/Other/\(size).jpg", size: size) }
+        library.clock.advance(by: 60_000)
+        let other = try #require(try library.catalog.database.folders().first { $0.path.displayPath == "Library/Other" })
+        // It isn't opened if it waits for an index job. Then the checks find these files.
+        _ = try? await library.indexer.rescanFolder(other.id, policy: .folderOpen)
+        for day in 0..<7 {
+            library.clock.advance(by: 24 * 60 * 60 * 1_000)
+            guard try await check(isDaily: day == 6) else { return }
+        }
+        guard problem == nil else { return }
+        let before = places()
+        // Without times, it lists every folder.
+        nas.tellFolderTimes(by: nil)
+        steps.append("a check that lists every folder")
+        guard try await check(isDaily: true), problem == nil else { return }
+        let after = places()
+        if before != after {
+            problem = "a week of checks left something: \(after.filter { !before.contains($0) }), "
+                + "before \(before.filter { !after.contains($0) })"
+        }
     }
 
     private func step() async throws {
@@ -900,6 +1054,10 @@ private final class RandomLibrary: @unchecked Sendable {
             guard problem == nil, let item = known[id], isMarked(item), !item.isMissing else { continue }
             // What the user does while the check reads a photo is left to the read right after that.
             guard lastSteps[id, default: 0] <= stepBefore else { continue }
+            // Another file than a twin is only noticed with its folder, which the Mac's cache can hide, or whose
+            // time was wrong. `expectNothingLeft` is about those. In all other folders, this check has to notice it.
+            if files[place(item)]?.time != item.modifiedAt / 1_000,
+               cachesFolders || foldersWithWrongTimes.contains(where: { place(item).hasPrefix($0 + "/") }) { continue }
             twinsInPlace += 1
             if files[place(item)]?.content != version(of: item)?.content {
                 problem = "item \(id) is still at \(place(item)), where another photo is"
@@ -1972,12 +2130,12 @@ private final class RandomLibrary: @unchecked Sendable {
         if isNew || limit != 50_000 { startCheck(limit: limit) }
         look()
         // A folder that waits for an index job isn't checked.
-        let isWhole = try isNew && looksEverywhere && limit == 50_000
+        let isWhole = try isNew && looksEverywhere && limit == 50_000 && check?.isDaily == true
             && library.catalog.database.activeIndexJob() == nil
         let marked = !isWhole ? [] : known.values.filter { item in
             isMarked(item) && item.contentFingerprint != nil && hasTwin(item)
         }
-        let changes = replacements + twinChanges + folderChanges
+        let changes = replacements + twinChanges + folderChanges + changesWhileListing
         let stepBefore = stepCount
         let isDone = await goOnWithCheck(interrupted: interrupted, atListing: listing)
         // Matching decides nothing about a size while a new photo of it has no fingerprint. Such a
@@ -1987,7 +2145,7 @@ private final class RandomLibrary: @unchecked Sendable {
             $0.isProvisional && !$0.isMissing && $0.contentFingerprint == nil
         }.map(\.fileSize))
         let waiting = marked.filter { waitingSizes.contains($0.fileSize) }.map(\.id)
-        if isDone, changes == replacements + twinChanges + folderChanges {
+        if isDone, changes == replacements + twinChanges + folderChanges + changesWhileListing {
             if isWhole { countUnnoticed(stepBefore: stepBefore) }
             expectInPlace(Set(marked.map(\.id)).subtracting(waiting), stepBefore: stepBefore)
         }
@@ -2003,7 +2161,7 @@ private final class RandomLibrary: @unchecked Sendable {
         check = ScheduledRescan(readingWhatIsLeftAfter: finished, hashingLimit: limit)
         look()
         let isRead = await goOnWithCheck(interrupted: interrupted)
-        if isDone, isRead, changes == replacements + twinChanges + folderChanges {
+        if isDone, isRead, changes == replacements + twinChanges + folderChanges + changesWhileListing {
             expectInPlace(Set(waiting), stepBefore: stepBefore)
         }
         if isOver { check = nil }
@@ -2017,7 +2175,8 @@ private final class RandomLibrary: @unchecked Sendable {
             steps.append("  since \(checkStart ?? 0)")
             checksGoneOn[lostCheck == nil ? "quitting" : "an outage", default: 0] += 1
         }
-        check = ScheduledRescan(goingOnSince: checkStart, with: lostCheck, hashingLimit: limit)
+        let isDaily = !tellsFolderTimes || Int.random(in: 0..<3, using: &timeRandom) > 0
+        check = ScheduledRescan(goingOnSince: checkStart, with: lostCheck, isDaily: isDaily, hashingLimit: limit)
         if lostCheck == nil {
             changesAtCheckStart = fileChanges
             unknownPaths = []
@@ -2032,6 +2191,13 @@ private final class RandomLibrary: @unchecked Sendable {
         let isDone = await watch(interrupted: interrupted, atListing: listing) { [self] in
             var check = lock.withLock { self.check } ?? ScheduledRescan()
             defer { lock.withLock { self.check = check } }
+            let (asked, listed) = (library.nas.foldersAsked.count, library.nas.listings.count)
+            defer {
+                let count = Set(library.nas.foldersAsked[asked...]).subtracting(library.nas.listings[listed...]).count
+                lock.withLock { foldersLeftOut += count }
+            }
+            // As in the app, which shows what this found before the rest.
+            try await library.indexer.checkChangedFolders(&check)
             try await library.indexer.rescanScheduledFolders(&check)
         }
         guard let last = check else { return isDone }
@@ -2159,9 +2325,12 @@ private final class RandomLibrary: @unchecked Sendable {
             case .failedWrite, nil: break
             }
         }
+        library.nas.setBeforeFolderTime { [self] _ in changeWhileListed() }
+        library.nas.setAfterListing { [self] _ in changeWhileListed() }
         if let ending, let listing {
             listingsUntilEnding = listing
             library.nas.setAfterListing { [self] name in
+                changeWhileListed()
                 lock.withLock {
                     listingsUntilEnding -= 1
                     guard listingsUntilEnding == 0 else { return }
@@ -2190,6 +2359,7 @@ private final class RandomLibrary: @unchecked Sendable {
             if !interrupted { steps.append("  ended with \(error)") }
         }
         library.nas.setAfterListing(nil)
+        library.nas.setBeforeFolderTime(nil)
         library.nas.setConnected(true)
         library.catalog.writer.setBeforeMatch(nil)
         library.catalog.writer.setMediaFailure(nil)
@@ -2419,7 +2589,9 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.markedAtMatch)) photos got something right before a match, \(total(\.returned)) came back.",
           "Folders were renamed or moved \(total(\.folderChanges)) times, \(total(\.outerFolderChanges)) of them with",
           "folders inside, in which \(total(\.markedInInnerFolders)) photos had a label, rating or keywords.",
-          "\(total(\.movesWithFolders)) photos moved into or out of a folder right before.")
+          "\(total(\.movesWithFolders)) photos moved into or out of a folder right before.",
+          "Checks left out \(total(\.foldersLeftOut)) folders, \(total(\.changesWhileListing)) changes happened while",
+          "one was asked or listed, and \(total(\.wrongFolderTimes)) got a wrong time.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
     print("Checks went on after:", goneOn)
     let byLevel = results.reduce(into: [:]) { $0.merge($1.folderChangesByLevel, uniquingKeysWith: +) }
@@ -2476,6 +2648,9 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.outerFolderChanges) > 100)
     #expect(total(\.markedInInnerFolders) > 200)
     #expect(total(\.movesWithFolders) > 50)
+    #expect(total(\.foldersLeftOut) > 1_000)
+    #expect(total(\.changesWhileListing) > 100)
+    #expect(total(\.wrongFolderTimes) > 100)
     for level in 1...3 {
         #expect(byLevel["renamed at level \(level)", default: 0] > 30, "\(level)")
         #expect(byLevel["moved at level \(level)", default: 0] > 30, "\(level)")

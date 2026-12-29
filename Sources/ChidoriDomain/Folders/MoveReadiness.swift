@@ -32,7 +32,7 @@ public struct MoveReadiness: Equatable, Sendable {
         /// An index job is working on it, or will soon. A check leaves it to that.
         case indexing
         case unreadable
-        /// It wasn't checked for changes for a day, or has to be checked again.
+        /// It wasn't listed for a day, or has to be listed again.
         case unchecked
         /// It, or a file directly in it, has a name in two spellings. Which of the two chidori shows
         /// can change with a move.
@@ -92,7 +92,12 @@ public struct MoveReadinessCount {
         let id: Int64
         let parentID: Int64?
         let indexState: IndexState
+        /// When it was last listed.
         let lastCheckedAt: Int64?
+        /// When a check of all folders last found that nothing directly in it was created, deleted, renamed or
+        /// moved since it was listed, or nil if that isn't known. A file that was overwritten in place doesn't
+        /// show (`FolderLook`).
+        let unchangedAt: Int64?
         let hasFailed: Bool
         let isMissing: Bool
         let subfoldersKnown: Bool
@@ -101,13 +106,14 @@ public struct MoveReadinessCount {
         let isChosen: Bool
 
         public init(
-            id: Int64, parentID: Int64?, indexState: IndexState, lastCheckedAt: Int64?, hasFailed: Bool,
+            id: Int64, parentID: Int64?, indexState: IndexState, lastCheckedAt: Int64?, unchangedAt: Int64?, hasFailed: Bool,
             isMissing: Bool, isChosen: Bool, subfoldersKnown: Bool, hasOtherName: Bool, hasLabel: Bool
         ) {
             self.id = id
             self.parentID = parentID
             self.indexState = indexState
             self.lastCheckedAt = lastCheckedAt
+            self.unchangedAt = unchangedAt
             self.hasFailed = hasFailed
             self.isMissing = isMissing
             self.subfoldersKnown = subfoldersKnown
@@ -116,10 +122,12 @@ public struct MoveReadinessCount {
             self.isChosen = isChosen
         }
 
-        public init(_ folder: Folder) {
+        /// - Parameter lastLookAt: When the last check of all folders ended.
+        public init(_ folder: Folder, lastLookAt: Int64?) {
             self.init(
                 id: folder.id, parentID: folder.parentID, indexState: folder.indexState,
-                lastCheckedAt: folder.lastCheckedAt, hasFailed: folder.failure != nil, isMissing: folder.isMissing,
+                lastCheckedAt: folder.lastCheckedAt,
+                unchangedAt: folder.listedModifiedAt == nil ? nil : lastLookAt, hasFailed: folder.failure != nil, isMissing: folder.isMissing,
                 isChosen: folder.isChosen, subfoldersKnown: folder.subfoldersKnown, hasOtherName: folder.otherName != nil,
                 hasLabel: folder.colorLabel != nil)
         }
@@ -152,10 +160,12 @@ public struct MoveReadinessCount {
         }
     }
 
-    /// The folder is the one that the user works on, and checking it takes little time.
+    /// The folder is the one that the user works on, and checking it takes little time. So only a listing
+    /// counts, which also shows a photo that was overwritten in place.
     private static let daysInside: Int64 = 1
-    /// A check of all folders begins a day after the last one and takes hours. With one day, the answer
-    /// would be no for hours each day.
+    /// Here it also counts if a check only saw that the folder hasn't changed, because this is about new and
+    /// missing copies. All folders are listed only once a week. Two days, so that the answer isn't no after
+    /// each day without chidori.
     private static let daysElsewhere: Int64 = 2
 
     /// The folders whose photos no check reads (`CatalogIndexer.foldersToRead`).
@@ -192,10 +202,11 @@ public struct MoveReadinessCount {
                 || folder.isChosen && !wasIndexed)
             if isLeftToJob || hasFailed && !wasIndexed { unread.insert(folder.id) }
             if !wasIndexed { readiness.isLibraryIndexed = false }
-            func wasSeen(inDays days: Int64) -> Bool {
-                folder.subfoldersKnown
-                    && folder.lastCheckedAt.map { RescanSchedule.isWithin(days: days, since: $0, at: now) } ?? false
+            func wasSeen(_ time: Int64?, inDays days: Int64) -> Bool {
+                folder.subfoldersKnown && time.map { RescanSchedule.isWithin(days: days, since: $0, at: now) } ?? false
             }
+            let wasSeenLately = wasSeen(folder.lastCheckedAt, inDays: Self.daysElsewhere)
+                || wasSeen(folder.unchangedAt, inDays: Self.daysElsewhere)
             guard folder.id == folderID || folder.parentID.map(inside.contains) == true else {
                 if isLeftToJob {
                     readiness.folders[.otherIndexing, default: 0] += 1
@@ -204,8 +215,8 @@ public struct MoveReadinessCount {
                     // by itself.
                 } else if hasFailed {
                     // One failure doesn't make old what a check saw yesterday.
-                    if !wasSeen(inDays: Self.daysElsewhere) { readiness.folders[.otherUnreadable, default: 0] += 1 }
-                } else if folder.indexState != .indexed || !wasSeen(inDays: Self.daysElsewhere) {
+                    if !wasSeenLately { readiness.folders[.otherUnreadable, default: 0] += 1 }
+                } else if folder.indexState != .indexed || !wasSeenLately {
                     readiness.folders[.otherUnchecked, default: 0] += 1
                     readiness.otherFolderIDsToCheck.insert(folder.id)
                     readiness.canCheckHelp = true
@@ -220,7 +231,7 @@ public struct MoveReadinessCount {
                 if hasFailed { .unreadable }
                 else if isLeftToJob { .indexing }
                 else if !wasIndexed { .neverIndexed }
-                else if folder.indexState != .indexed || !wasSeen(inDays: Self.daysInside) { .unchecked }
+                else if folder.indexState != .indexed || !wasSeen(folder.lastCheckedAt, inDays: Self.daysInside) { .unchecked }
                 else { nil }
             if let obstacle { readiness.folders[obstacle, default: 0] += 1 }
             // A check looks into no folder that was never completely indexed.

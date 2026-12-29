@@ -6,7 +6,9 @@ extension FakeCatalog: MoveReadinessCatalog {
         ofFolder folderID: Int64, at now: Int64, failures: ReadFailures
     ) async throws -> MoveReadiness {
         var count = MoveReadinessCount(
-            of: folderID, among: storedFolders.values.sorted { $0.id < $1.id }.map { .init($0) },
+            of: folderID, among: storedFolders.values.sorted { $0.id < $1.id }.map {
+                .init($0, lastLookAt: lastRescanAt[$0.volumeID])
+            },
             waiting: try foldersWaitingForActiveJob(), at: now, failures: failures)
         let rootPath = storedFolders.values.first(where: \.isRoot)?.path.canonicalKey ?? ""
         let path = (storedFolders[folderID]?.path.canonicalKey ?? "").dropFirst(rootPath.count)
