@@ -153,6 +153,35 @@ extension WindowTests {
         await waitUntil { loadedCount() == 12 }
     }
 
+    /// macOS can lose track of what a list has in view, and then stays so however far the list is
+    /// scrolled (#1096). Here it is no longer told that the list was scrolled.
+    @Test(arguments: [ThumbnailGridViewLayout.filmstrip, .grid], [false, true])
+    func aListThatMacOSLostTrackOfHasItsPhotosAgain(layout: ThumbnailGridViewLayout, byScrolling: Bool) async throws {
+        let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), size: NSSize(width: 1_200, height: 850))
+        defer { app.closeForGood() }
+        try await app.showNumberedPhotos(200)
+        let list = try layout == .grid ? app.grid() : #require(app.filmstrip)
+        let scrollView = try #require(list.enclosingScrollView)
+        let clip = scrollView.contentView
+        func hasPhotos() -> Bool {
+            list.visibleItems().contains { !$0.view.isHidden && $0.view.frame.intersects(clip.bounds) }
+        }
+        func scroll(to place: CGFloat) {
+            clip.scroll(to: layout == .grid ? NSPoint(x: 0, y: place) : NSPoint(x: place, y: 0))
+            scrollView.reflectScrolledClipView(clip)
+        }
+        NotificationCenter.default.removeObserver(list, name: NSView.boundsDidChangeNotification, object: clip)
+        clip.postsBoundsChangedNotifications = byScrolling
+        scroll(to: 2_000)
+        await waitUntilMainThreadIsIdle()
+        try #require(!hasPhotos())
+
+        if !byScrolling {
+            NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: app.window)
+        }
+        await waitUntil { hasPhotos() }
+    }
+
     @Test(arguments: [false, true])
     func thePhotosAreWhereILeftThem(hasNewMessage: Bool) async throws {
         let model = try makeLoupeModel(NumberedPhotoLoader())
