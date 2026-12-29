@@ -4,6 +4,7 @@ import Synchronization
 import ChidoriDomain
 import ChidoriServices
 import ChidoriPersistence
+import LibraryShape
 
 // Benchmark of ordering sessions, shuffled (decision 0019) and sorted (decision
 // 0022): how long does it take from the
@@ -14,7 +15,8 @@ import ChidoriPersistence
 // memory use of a whole process, so every measurement runs in a process of its
 // own: this program starts itself again with the measurement as arguments.
 //
-// Set CHIDORI_SHUFFLE_COUNTS to other numbers of photos, separated by commas.
+// Set CHIDORI_SHUFFLE_COUNTS to other numbers of photos, separated by commas, and
+// CHIDORI_LIBRARY to another shape of the library (`LibraryShape`).
 
 let configurations: [(name: String, configuration: ShuffleConfiguration)] = {
     guard let half = ShuffleStrength(0.5), let two = ShuffleRunLimit(2) else { return [] }
@@ -37,10 +39,6 @@ let sortOrders: [(name: String, order: StoredSortOrder)] = [
     ("sorted by capture date", .captureDate),
     ("sorted by date added", .dateAdded),
 ]
-
-/// The folders that are opened together with their subfolders: the whole library and
-/// a part of it. The number of photos in each row tells them apart.
-let openFolderIDs: [Int64] = [1, SyntheticCatalog.middleFolderID]
 
 /// What a process of its own measures.
 enum Measurement: String {
@@ -289,13 +287,17 @@ enum ShuffleSessionBench {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("catalog.sqlite").path
-        try autoreleasepool {
+        let middleFolderID = try autoreleasepool {
             let catalog = try SyntheticCatalog(path: path)
-            try catalog.fill(photoCount: photoCount)
+            let middleFolderID = try catalog.fill(photoCount: photoCount)
             let sizes = try catalog.sizes()
-            print("\n\(photoCount) photos in \(SyntheticCatalog.folderCount) folders. "
+            print("\n\(photoCount) photos in \(LibraryShape.ofThisRun). "
                 + "Catalog \(sizes.catalog) MB, of which the shuffle index \(sizes.index) MB.")
+            return middleFolderID
         }
+        // The folders that are opened together with their subfolders: the whole library and
+        // a part of it. The number of photos in each row tells them apart.
+        let openFolderIDs = [1, middleFolderID]
 
         if measuresCatalogCheck {
             return try runAgain([Measurement.catalogCheck.rawValue, path])
@@ -314,7 +316,7 @@ enum ShuffleSessionBench {
             try runAgain([Measurement.start.rawValue, path, "\(index)", "1"])
         }
         for index in [0, 1] {
-            try runAgain([Measurement.start.rawValue, path, "\(index)", "\(SyntheticCatalog.middleFolderID)"])
+            try runAgain([Measurement.start.rawValue, path, "\(index)", "\(middleFolderID)"])
         }
         for folderID in openFolderIDs {
             for index in sortOrders.indices {

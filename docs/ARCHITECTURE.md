@@ -154,7 +154,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 | `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `Collections/`, `Filter/`, `Keywords/`, `LargePhotos/`, `Loupe/`, `Ratings/`, `Thumbnails/`, `Outline/`, `Undo/`, `PreviewSupport/` |
 | `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Sources/CatalogNumber/` | Executable for `just release` that prints the catalog number |
-| `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`. `CatalogDefaults/` is a module for tests and benchmarks: simple answers for small catalog stores; `TestSupport/` has the one fake of a port that the tests of several modules share; test names carry the BDD scenario tags |
+| `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`. `CatalogDefaults/` is a module for tests and benchmarks: simple answers for small catalog stores; `LibraryShape/` is one too and decides what made-up libraries look like; `TestSupport/` has the one fake of a port that the tests of several modules share; test names carry the BDD scenario tags |
 
 `features/` stays organized by user-facing area in Given/When/Then form. New code goes in the folder of the bounded context or adapter capability that owns the rule; create a new subfolder only when it represents a real context or capability boundary.
 

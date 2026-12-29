@@ -2,7 +2,7 @@
 
 How long it takes to find the photos of a smart collection ([decision 0023](../decisions/0023-smart-collections.md#6-finding-the-items)). Measured on 2026-12-24 with `just bench-smart-collections`: release build, the production catalog and query, 3,500,000 made-up photos in 3,900 folders, 2,000 keywords and about 5,800,000 links in a temporary folder, which is removed afterwards. Apple M5 Pro, macOS 27.4. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle.
 
-The goal was 2 seconds for each. All meet it, so no index is needed.
+The goal was 2 seconds for each. All met it, so no index is needed. **That library was too tidy:** in [the shape of a real library](#with-the-shape-of-a-real-library), two of the slowest miss the goal, and opening a large collection in a sorted order takes three to four times as long. All tables but the ones there are for 3,900 folders directly in the root folder with short names, and 2% of the photos without a date.
 
 | 3,500,000 photos | Found | Median | Longest |
 |---|---:|---:|---:|
@@ -28,6 +28,91 @@ The goal was 2 seconds for each. All meet it, so no index is needed.
 - **The order of the rules makes no difference** any more: with the slow rule first or last, it takes the same time.
 - **10 shared collections in a row** take 1.6 seconds, and 5 take 0.9. So the limit of 10 layers (`CatalogDatabase.maxLayers`) stays.
 - The benchmark needs all three build slots, and indexing must not run.
+
+## With the shape of a real library
+
+Measured on 2026-12-29 for [#1101](https://github.com/chidori-photo/chidori/issues/1101) with `just bench-smart-collections`, which now has [the shape of a real library](../../Tests/LibraryShape/LibraryShape.swift): 40,000 folders 6 to 10 levels below the root folder with long names, some in Japanese or Chinese, 80% of the photos without a date, and 10% copies. Apple M5 Pro, macOS 27.4, release build, one run of each shape one after the other. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle: with the old shape, many times are longer than in the older tables below. So compare the two columns only with each other. The old shape is `CHIDORI_LIBRARY="undated=2 levels=2 names=short copies=0 folders=3900"`: two levels instead of one, so that a folder has subfolders.
+
+Finding the photos, median of 5:
+
+| 3,500,000 photos | Found, old | Found, real | Old shape | Real shape |
+|---|---:|---:|---:|---:|
+| Label | 83,333 | 83,333 | 0.21 s | 0.23 s |
+| No label | 3,333,334 | 3,333,334 | 0.39 s | 0.44 s |
+| Capture date, one year | 171,861 | 35,093 | 0.24 s | 0.23 s |
+| Folder with its subfolders | 75,409 | 90,129 | 0.20 s | 0.23 s |
+| Keyword with few photos | 2,917 | 2,917 | 0.00 s | 0.00 s |
+| Keyword with 1,000 nested ones | 1,166,666 | 1,166,666 | 0.79 s | 0.87 s |
+| Not that keyword | 2,333,334 | 2,333,334 | 1.16 s | 1.28 s |
+| No keyword | 2,333,334 | 2,333,334 | 0.90 s | 1.03 s |
+| Number of keywords is 5 | 1,166,666 | 1,166,666 | 1.00 s | 1.16 s |
+| Number of keywords is not 5 | 2,333,334 | 2,333,334 | 1.06 s | 1.20 s |
+| Number of keywords is at least 2 | 1,166,666 | 1,166,666 | 1.03 s | 1.10 s |
+| Number of keywords is less than 2 | 2,333,334 | 2,333,334 | 1.03 s | 1.22 s |
+| **Any of four rules: the number of keywords is 2, 3, 4 or 5** | 1,166,666 | 1,166,666 | 2.40 s | **3.03 s** |
+| That keyword, one year and red, the keyword first | 4,097 | 814 | 0.76 s | 0.94 s |
+| The same, the keyword last | 4,097 | 814 | 0.76 s | 0.96 s |
+| Any of 10 keywords | 1,166,666 | 1,166,666 | 0.80 s | 0.99 s |
+| Any of 100 keywords | 1,166,666 | 1,166,666 | 1.25 s | 1.61 s |
+| Path contains a whole folder name | 897 | 87 | 0.19 s | 0.31 s |
+| Path contains a part of folder names | 1,403,362 | 1,828,748 | 0.42 s | 0.73 s |
+| Path contains a part of filenames | 1,111 | 1,111 | 0.32 s | 0.51 s |
+| Path contains a folder name and the start of a filename | 897 | 68 | 0.24 s | 0.42 s |
+| Path contains a text that no path has | 0 | 0 | 0.31 s | 0.42 s |
+| Path doesn't contain that text | 3,500,000 | 3,500,000 | 0.47 s | 0.61 s |
+| Path doesn't contain a part of filenames | 3,498,889 | 3,498,889 | 0.50 s | 0.63 s |
+| Path contains any of 10 texts that no path has | 0 | 0 | 1.02 s | 1.47 s |
+| In another collection, and a part of filenames in the path | 342 | 342 | 0.79 s | 0.94 s |
+| A part of filenames in the path, but not in another collection | 769 | 769 | 0.77 s | 0.93 s |
+| In another collection, and one year | 53,226 | 10,864 | 0.76 s | 0.87 s |
+| One year, but not in another collection | 118,635 | 24,229 | 0.70 s | 0.75 s |
+| Two collections that share a third one | 3,425,000 | 3,425,000 | 1.76 s | 1.89 s |
+| 3 shared collections in a row | 241,667 | 241,667 | 0.70 s | 0.80 s |
+| 5 shared collections in a row | 241,667 | 241,667 | 1.08 s | 1.17 s |
+| **10 shared collections in a row** | 83,333 | 83,333 | 1.85 s | **2.06 s** |
+
+- **Two miss the goal of 2 seconds.** The one with 10 shared collections took 2.36 at the longest. The one with four numbers of keywords missed it before too.
+- **Rules for a path** take up to 1.8 times as long, and stay far below the goal.
+
+Opening a collection, until its order is there, median of 5:
+
+| 3,500,000 photos | Order | Found | Old shape | Real shape |
+|---|---|---:|---:|---:|
+| Label | Filename | 83,333 | 0.26 s | 0.42 s |
+| Label | Capture date | 83,333 | 0.28 s | 0.63 s |
+| Label | Random | 83,333 | 0.27 s | 0.35 s |
+| Label | Random, balanced by folder | 83,333 | 0.26 s | 0.35 s |
+| Keyword with 1,000 nested ones | Filename | 1,166,666 | 1.13 s | 3.69 s |
+| Keyword with 1,000 nested ones | Capture date | 1,166,666 | 1.29 s | 3.59 s |
+| Keyword with 1,000 nested ones | Random | 1,166,666 | 0.93 s | 1.99 s |
+| Keyword with 1,000 nested ones | Random, balanced by folder | 1,166,666 | 1.02 s | 1.94 s |
+| Number of keywords is at least 2 | Filename | 1,166,666 | 1.31 s | 3.80 s |
+| Number of keywords is at least 2 | Capture date | 1,166,666 | 1.47 s | 4.06 s |
+| Number of keywords is at least 2 | Random | 1,166,666 | 1.11 s | 2.50 s |
+| Number of keywords is at least 2 | Random, balanced by folder | 1,166,666 | 1.17 s | 1.91 s |
+| Number of keywords is less than 2 | Filename | 2,333,334 | 1.70 s | 5.35 s |
+| Number of keywords is less than 2 | Capture date | 2,333,334 | 2.32 s | 5.22 s |
+| Number of keywords is less than 2 | Random | 2,333,334 | 1.48 s | 2.27 s |
+| Number of keywords is less than 2 | Random, balanced by folder | 2,333,334 | 1.41 s | 2.52 s |
+| No label | Filename | 3,333,334 | 1.12 s | 4.73 s |
+| No label | Capture date | 3,333,334 | 1.69 s | 5.07 s |
+| No label | Random | 3,333,334 | 0.48 s | 1.32 s |
+| No label | Random, balanced by folder | 3,333,334 | 0.66 s | 1.51 s |
+
+- **Mostly the long names of the folders.** "No label" by filename takes 1.41 seconds with the old shape and 40,000 folders, 1.79 with the real shape and short names, and 4.73 with the real shape. It is [the same with folders](shuffle.md#with-the-shape-of-a-real-library).
+- **This benchmark may exaggerate it.** Two photos with neighboring IDs are always in different folders here, so SQLite looks up another folder for each photo. After indexing, most photos of a folder come one after the other, as in the benchmark for folders. There, random orders take no longer in the real shape, but sorted ones do.
+
+| 3,500,000 photos, 98 collections | Old shape | Real shape |
+|---|---:|---:|
+| Counting all, one after the other, the first time | 32.79 s | 36.38 s |
+| Counting all again | 32.92 s | 35.59 s |
+| The median of one | 0.24 s | 0.25 s |
+| The slowest | 2.29 s | 2.32 s |
+| Counting 3,500,000 photos that are shown | 0.13 s | 0.13 s |
+| Until a canceled count has ended, the longest of 20 | 2.5 ms | 2.0 ms |
+| Labeling a photo, the longest of 50 | 0.8 ms | 2.2 ms |
+
+How many are counted again after a change is the same with both.
 
 ## Text in the path
 
