@@ -29,7 +29,8 @@ This never relaxes the invariants or the protection of originals.
 | [Up next, issue #243](https://github.com/chidori-photo/chidori/issues/243) | Before starting work: what is in progress and what comes next |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | For milestones, their status and the decision log. New ideas go to "Later" |
 | [PRODUCT.md](PRODUCT.md) | Before changing what chidori does: purpose, boundaries, what is readable and quick, tone |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, glossary, invariants S1–S9 and D1–D20 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, invariants S1–S9 and D1–D20 |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Before naming anything in code, scenarios or the app |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Before writing Swift: the table of contents, then the topics that your task touches |
 | [DESIGN.md](DESIGN.md) | Before UI work. If a rule stands against something that other photo apps do well, propose the feature and the change of the rule together, and say which rule changes |
 | [features/README.md](features/README.md) | Before writing scenarios: tags and which tests cover them |
@@ -87,7 +88,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 
 In the data lane:
 
-1. **Scenario first.** A user-visible behavior starts as Given/When/Then in `features/<area>/*.feature`, in the glossary's words. Say what the user sees ("my selection stays"), not how the code does it. New terms go into the glossary first.
+1. **Scenario first.** A user-visible behavior starts as Given/When/Then in `features/<area>/*.feature`, in the [glossary](docs/GLOSSARY.md)'s words. Say what the user sees ("my selection stays"), not how the code does it. New terms go into the glossary first.
 2. **Failing test next.** No behavior without a test that requires it; a bug fix starts with a test that reproduces the bug.
 3. **Then the code,** in the module and folder that [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#swiftpm-module-map) names.
 
