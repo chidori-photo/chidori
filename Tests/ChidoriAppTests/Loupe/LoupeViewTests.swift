@@ -421,6 +421,29 @@ extension WindowTests {
         #expect(app.activeNumber == 5)
     }
 
+    /// Inside a view of AppKit's, SwiftUI can build the large photo again for a change of the model
+    /// before it gets the new order from the views around it.
+    @Test func theNeighborsFollowAnOrderThatArrivesAfterItsRevision() async throws {
+        let model = try makeLoupeModel(NumberedPhotoLoader())
+        let before = try #require(model.folderContents)
+        let ids = before.snapshot.itemIDs
+        try #require(ids.count > 3)
+        model.selectItem(ids[1])
+        let search = LoupeNeighborSearch()
+        #expect(search.neighbors(in: before, of: model) == (ids[2], ids[0]))
+
+        let folder = try #require(before.folder)
+        let after = OpenFolderContents(
+            folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: ids.reversed()),
+            loadedItems: before.loadedItems)
+        model.folderContents = after
+        model.folderSnapshotRevision += 1
+        #expect(search.neighbors(in: before, of: model) == (ids[2], ids[0]))
+        #expect(search.neighbors(in: after, of: model) == (ids[0], ids[2]))
+        #expect(search.neighbors(in: after, of: model) == (ids[0], ids[2]))
+        #expect(search.count == 2, "each order is searched once")
+    }
+
     @Test func goingToAnotherPhotoEndsTheReadAtOnce() async throws {
         let loader = NumberedPhotoLoader()
         let gate = AppTestGate()

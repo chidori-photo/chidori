@@ -67,7 +67,10 @@ If no photo fits, the photos' place says so and has the same button.
 
 ## Grid toolbar
 
-**Grid toolbar:** one piece of glass over the lower edge of the grid with the switch Show Photos in Subfolders, sort order, the active photo's rating and color label, and thumbnail size.
+**Grid toolbar:** a bar over the lower edge of the grid with the switch Show Photos in Subfolders, sort order, the active photo's rating and color label, and thumbnail size.
+It is 44 points high and as wide as the photos, from the sidebar to the right panel, and stands above the filmstrip, in Loupe view too.
+Photos scroll beneath it, and macOS's own strong scroll edge effect blurs and dims them there, so that every text and symbol has a contrast of at least 4.5:1 over white, black and colorful photos ([#677](https://github.com/chidori-photo/chidori/issues/677)).
+No click on it reaches a photo.
 In random order, a menu named after the shuffle strategy in use and the button Reshuffle follow right after the sort order.
 The menu has the five strategies, each with its explanation from the shuffle settings as tooltip, then Balance by with what counts as a group, and Shuffle Settings….
 Balance by is gray for Uniform and Hierarchical, which leave no choice, and its tooltip says why.

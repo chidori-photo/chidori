@@ -120,8 +120,6 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.contentView = ThumbnailClipView()
         scrollView.drawsBackground = false
         scrollView.documentView = collectionView
-        // The scroll view makes room for the window's toolbar by itself, but
-        // doesn't know about SwiftUI's bars. With this it treats both alike.
         // `updateNSView`, which follows, adds what changes at the upper edge.
         scrollView.additionalSafeAreaInsets.bottom = coveredAtBottom
         context.coordinator.collectionView = collectionView

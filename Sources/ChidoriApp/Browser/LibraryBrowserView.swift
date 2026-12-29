@@ -100,17 +100,18 @@ struct FolderContentsView: View {
                 // The messages and the filter row have the rest of the height. This is known
                 // in the same pass of the layout, so a folder that opens with a message
                 // starts below it.
-                gridOrEmptyText(
-                    contents, coveredAtTop: height - space.size.height,
-                    gainedAtBottom: filmstripHeight(in: height) - filmstripHeight(in: space.size.height))
-                    // Otherwise the grid may stay behind Loupe view, where it gets the keyboard,
-                    // and be shown again later, when it doesn't take it.
-                    .transition(.identity)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // Like a toolbar, it floats above what scrolls under it.
-                    .safeAreaBar(edge: .bottom, spacing: 0) {
-                        GridToolbar(model: model)
-                    }
+                let coveredAtTop = height - space.size.height
+                PhotosAboveToolbar(
+                    photos: gridOrEmptyText(
+                        contents, coveredAtTop: coveredAtTop,
+                        gainedAtBottom: filmstripHeight(in: height) - filmstripHeight(in: space.size.height))
+                        // Otherwise the grid may stay behind Loupe view, where it gets the keyboard,
+                        // and be shown again later, when it doesn't take it.
+                        .transition(.identity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity),
+                    toolbar: GridToolbar(model: model))
+                    // Under the messages and the filter row, so that no photo moves for them.
+                    .padding(.top, -coveredAtTop)
                 if !contents.snapshot.isEmpty, Self.showsItems(of: contents),
                    let largestSide = largestFilmstripSide(in: space.size.height) {
                     FilmstripPane(
@@ -140,29 +141,35 @@ struct FolderContentsView: View {
     private func gridOrEmptyText(
         _ contents: OpenFolderContents, coveredAtTop: CGFloat, gainedAtBottom: CGFloat
     ) -> some View {
-        if !Self.showsItems(of: contents) {
-            // The message above says why there are no photos, until the user dismisses it.
-            if model.shownFolderNotice == nil, let notice = model.openFolderNotice {
-                DismissedFolderNotice(model: model, notice: notice)
-            } else {
-                Color.clear
-            }
-        } else if contents.snapshot.isEmpty, !contents.filter.isEmpty, !contents.allItems.isEmpty {
-            NothingFoundView(model: model)
-        } else if contents.snapshot.isEmpty {
-            EmptyFolderText(model: model, contents: contents)
-        } else if model.loupe != nil {
-            // Between the toolbars, so that nothing covers the photo.
-            LoupeView(model: model, contents: contents)
-        } else {
+        if model.loupe == nil, !contents.snapshot.isEmpty, Self.showsItems(of: contents) {
             grid(contents, coveredAtTop: coveredAtTop, gainedAtBottom: gainedAtBottom)
-                // Under the messages and the filter row, so that no photo moves for them.
-                .padding(.top, -coveredAtTop)
-                // Below the messages, because it begins where the padding ends.
-                .overlay(alignment: .top) { NewPhotosButton(model: model) }
+                .overlay(alignment: .top) {
+                    NewPhotosButton(model: model)
+                        .padding(.top, coveredAtTop)
+                }
                 // Photos scroll under the grid's own toolbar, but not under the window's:
                 // its title has no background and would be hard to read over them.
                 .ignoresSafeArea(edges: .bottom)
+        } else {
+            Group {
+                if !Self.showsItems(of: contents) {
+                    // The message above says why there are no photos, until the user dismisses it.
+                    if model.shownFolderNotice == nil, let notice = model.openFolderNotice {
+                        DismissedFolderNotice(model: model, notice: notice)
+                    } else {
+                        Color.clear
+                    }
+                } else if contents.snapshot.isEmpty, !contents.filter.isEmpty, !contents.allItems.isEmpty {
+                    NothingFoundView(model: model)
+                } else if contents.snapshot.isEmpty {
+                    EmptyFolderText(model: model, contents: contents)
+                } else {
+                    LoupeView(model: model, contents: contents)
+                }
+            }
+            // Between the messages and the toolbar, so that nothing covers them.
+            .padding(.top, coveredAtTop)
+            .transition(.identity)
         }
     }
 

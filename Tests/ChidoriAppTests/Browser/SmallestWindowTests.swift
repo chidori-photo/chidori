@@ -77,8 +77,7 @@ extension WindowTests {
             let area = try app.uncoveredGridFrame()
             highest = max(highest, cell.height)
             #expect(try app.showsFullRow(), "\(cell.height) in \(area.height) points, \(width) wide, \(sidebar) sidebar")
-            // Also not under the edge of the toolbar, which is a little higher than
-            // its glass.
+            // The grid itself knows it too.
             let grid = try app.grid()
             let uncovered = PlaceKeeper.uncoveredRect(of: try #require(grid.enclosingScrollView))
             #expect(uncovered.maxY >= grid.convert(cell, from: nil).maxY, "\(width) wide, \(sidebar) sidebar")

@@ -6,8 +6,8 @@ import ChidoriServices
 /// subfolders are shown, or in a smart collection Update, how the photos are sorted and shuffled, how many are selected, the rating
 /// and the color label of the active one, and the thumbnail size.
 ///
-/// It is one floating piece of glass, so the menus inside it have none of their
-/// own. Everything is there without a selection too, and nothing moves when that
+/// It has no background of its own: `PhotosAboveToolbar` makes it a bar of macOS's, so the menus
+/// inside it have no glass either. Everything is there without a selection too, and nothing moves when that
 /// changes: only the text in the middle does, and it takes the space that is left.
 struct GridToolbar: View {
     let model: AppModel
@@ -87,10 +87,7 @@ struct GridToolbar: View {
         .buttonStyle(.borderless)
         // Borderless titles are gray, which is hard to read over some photos.
         .foregroundStyle(.primary)
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .gridToolbarGlass()
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 20)
         .frame(height: ThumbnailGridMetrics.gridToolbarHeight)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Photo toolbar")
@@ -257,16 +254,6 @@ private struct RoomyIconLabelStyle: LabelStyle {
         configuration.icon
             .padding(Self.room)
             .contentShape(.rect)
-    }
-}
-
-extension View {
-    /// macOS has no toolbar for the lower edge, so this is the one piece of glass that
-    /// doesn't come with a standard component. The system's bars dim what scrolls under
-    /// them; here the background color does it. Without it, white text would be hard to
-    /// read over a white photo.
-    func gridToolbarGlass() -> some View {
-        glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.5)))
     }
 }
 

@@ -154,7 +154,7 @@ Below 72, the words for a state no longer fit under them (Unsupported needs 71),
 144 is twice that and less than the 160 that the grid's have at first: larger ones would compete with the grid.
 In a window of 1440 by 848 points, the grid still shows two whole rows then and nearly all of the photos in a third.
 The thumbnails also have enough pixels for it on a Retina display.
-The edge is the hairline with 3 points above it and 4 below, where neither the grid's toolbar nor a photo is.
+The edge is the hairline with 3 points above it and 4 below, where neither a control of the grid's toolbar nor a photo is.
 Dragging it keeps the active photo in view, or the one in the middle if the user has scrolled away from it.
 
 ## The One Column Rule

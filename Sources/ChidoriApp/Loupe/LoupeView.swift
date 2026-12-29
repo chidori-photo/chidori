@@ -13,7 +13,7 @@ import ChidoriServices
 final class LoupeNeighborSearch {
     /// How often it went through the order, for the tests.
     private(set) var count = 0
-    private var found: (selectionRevision: Int, orderRevision: Int, next: Int64?, previous: Int64?)?
+    private var found: (selectionRevision: Int, order: [Int64], next: Int64?, previous: Int64?)?
 
     /// - Parameter contents: The open folder, as the view shows it.
     func neighbors(in contents: OpenFolderContents, of model: AppModel) -> (next: Int64?, previous: Int64?) {
@@ -21,15 +21,21 @@ final class LoupeNeighborSearch {
         // `selection` but not `selectionRevision`, so this reads both every time.
         let selection = model.selection
         let selectionRevision = model.selectionRevision
-        let orderRevision = model.folderSnapshotRevision
-        if let found, found.selectionRevision == selectionRevision, found.orderRevision == orderRevision {
+        // Not `folderSnapshotRevision`: inside a view of AppKit's, SwiftUI can build this one again for
+        // the new revision before it gets the new `contents`. What was found in the old order would
+        // stay then. Comparing takes no time while both are the same array in memory.
+        let order = contents.snapshot.itemIDs
+        if let found, found.selectionRevision == selectionRevision, found.order == order {
+            // A refresh often brings the same order as a new array. Keeping that one makes the next
+            // comparison quick again, and lets go of the old one.
+            self.found?.order = order
             return (found.next, found.previous)
         }
         count += 1
         let (next, previous) = selection.neighbors(
-            in: contents.snapshot.itemIDs, withinSelection: selection.count > 1
+            in: order, withinSelection: selection.count > 1
         )
-        found = (selectionRevision, orderRevision, next, previous)
+        found = (selectionRevision, order, next, previous)
         return (next, previous)
     }
 }

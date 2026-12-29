@@ -41,6 +41,17 @@ Feature: Large photos
       | chidori learns more about the photos before and after it      |
       | I select other photos too, so that the arrow keys go to those  |
 
+  @ui
+  Scenario Outline: The photos that the arrow keys go to are loaded ahead
+    Given a photo is shown and its neighbors were loaded ahead
+    When <change>
+    Then its new neighbors are loaded ahead
+
+    Examples:
+      | change                                        |
+      | the photos of the folder are in another order |
+      | I select another photo too                    |
+
   @services
   Scenario: Holding an arrow key doesn't pile up reads
     Given the NAS doesn't answer
