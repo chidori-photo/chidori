@@ -75,6 +75,8 @@ public struct ScheduledRescan: Sendable {
     var folderLook = FolderLook()
     /// Whether photos may have moved in folders that seemed changed and were listed since it last matched.
     var hasChangesToMatch = false
+    /// Whether `checkChangedFolders` got to its end.
+    var hasCheckedChangedFolders = false
     /// The folder that a check of the whole library begins with, or nil if it doesn't matter.
     let firstFolder: FirstFolder?
     /// How many files it may hash, counting failed attempts (decision 0017).
@@ -157,8 +159,8 @@ public struct ScheduledRescan: Sendable {
     /// A rescan that looks for changes.
     ///
     /// If `start` isn't nil, it goes on with a check that began then: it leaves out the folders
-    /// that were listed since and haven't changed after that. `previous` is what is still known about that one. What it
-    /// couldn't hash isn't tried again, and twins that it couldn't read still hold up matches. But it
+    /// that were listed since and haven't changed after that. `previous` is what is still known about
+    /// that one. What it couldn't hash isn't tried again, and twins that it couldn't read still hold up matches. But it
     /// looks for twins again: a photo that went missing since can be in the place of one that was read
     /// before. It begins with `firstFolder`.
     public init(

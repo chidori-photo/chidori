@@ -275,6 +275,29 @@ func aFolderThatCannotBeAskedIsListedAndNothingIsMissing(error: FileSystemError)
     #expect(folders.nas.listings.count - before == 2 + 3)
 }
 
+/// That is the longest step of a check in a big library, and an opened folder waits for it. While I open
+/// one folder after the other, a check goes on many times.
+@Test func aCheckThatGoesOnReadsAllFoldersFromTheCatalogOnlyOnce() async throws {
+    let folders = try await ManyFolders()
+    let library = folders.library
+    let store = CountingStore(base: library.catalog.database)
+    let indexer = makeIndexer(
+        catalog: library.catalog, store: store, fileSystem: folders.nas, decoder: folders.nas.decoder,
+        connection: folders.nas, contentHasher: folders.nas, clock: folders.clock)
+    folders.clock.advance(by: day)
+    var check = ScheduledRescan()
+    try await indexer.checkChangedFolders(&check)
+    let (reads, asked) = (store.foldersCallCount, folders.nas.foldersAsked.count)
+    #expect(reads > 0)
+
+    // As `ChangeChecks` goes on with it.
+    try await indexer.checkChangedFolders(&check)
+    #expect(store.foldersCallCount == reads)
+    try await indexer.rescanScheduledFolders(&check)
+    #expect(store.foldersCallCount == reads + 1)
+    #expect(folders.nas.foldersAsked.count == asked)
+}
+
 /// Before, up to 50,000 of them were read before the first folder was listed.
 @Test func labeledPhotosWithoutAFingerprintDoNotHoldUpTheFolders() async throws {
     let folders = try await ManyFolders()

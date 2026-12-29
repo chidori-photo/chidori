@@ -207,12 +207,13 @@ extension CatalogIndexer {
     }
 
     /// Runs only the first part of a check of all folders, so that the caller can show what it found before
-    /// the long rest: after `matchLeftovers`, it asks all folders for their modification times, lists those that seem changed,
-    /// looks for missing ones, and matches. Calling `rescanScheduledFolders` next with the same `rescan`
+    /// the long rest: after `matchLeftovers`, it asks all folders for their
+    /// modification times, lists those that seem changed, looks for missing ones, and matches. Calling `rescanScheduledFolders` next with the same `rescan`
     /// doesn't repeat it. It ends early in the same ways, and does nothing for another check.
     public func checkChangedFolders(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
-        guard rescan.looksForChanges, rescan.folderIDs == nil else { return }
+        // Each part of the check that comes after it reads all folders from the catalog anyway.
+        guard rescan.looksForChanges, rescan.folderIDs == nil, !rescan.hasCheckedChangedFolders else { return }
         let run = try beginRescan()
         defer { endRun(run) }
         try await noticingLostVolume {
@@ -221,6 +222,7 @@ extension CatalogIndexer {
             let connection = try await connectToRoot()
             try await matchLeftovers(connection: connection, run: run, rescan: &rescan)
             try await checkChangedFolders(of: folders, connection: connection, run: run, rescan: &rescan)
+            rescan.hasCheckedChangedFolders = true
         }
     }
 
