@@ -23,11 +23,14 @@ struct Chidori: App {
         // anything else.
         _ = LibraryApplication.shared
         // `@State` keeps the model in a wrapper, whose name starts with an underscore.
-        let model = AppModel()
+        let eventLog = AppEventLog()
+        let model = AppModel(eventLog: eventLog)
         _model = State(initialValue: model)
         // No test covers this line, because that would mean starting the app. Without it,
         // quitting loses the changes that wait, and the place in the library.
         delegate.model = model
+        // Without this one, the log doesn't say that chidori was opened and quit.
+        delegate.eventLog = eventLog
     }
 
     var body: some Scene {

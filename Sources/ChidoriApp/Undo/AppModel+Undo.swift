@@ -54,7 +54,8 @@ extension AppModel {
         undoReport = nil
         keywordNotice = nil
         do {
-            let result = try await environment.undoableChanges.make(after: folderLabelsBeforeChange, change)
+            let result = try await environment.undoableChanges.make(
+                after: folderLabelsBeforeChange, in: folderContents?.source, change)
             undoState = await environment.undoableChanges.state
             collections.counts.annotationsChanged(await environment.undoableChanges.takeChanged())
             if isNew, undoState.isAfterEmptyChange {

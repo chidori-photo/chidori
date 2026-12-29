@@ -56,6 +56,9 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Implied keyword | A parent of a keyword that a photo has. It isn't stored with the photo, but a search for it finds the photo. |
 | Number of keywords | (v0.2) How many keywords a photo was given, which a rule can ask for. Implied keywords don't count, so "Places > Rome" is one (decision [0023](decisions/0023-smart-collections.md#number-of-keywords)). |
 | Annotated | Has something that the user added: a color label, a rating or keywords. An annotated item stands for one photo for good. It goes missing when another photo takes its place, and its fingerprint is read before those of others (decision [0017](decisions/0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo)). |
+| Event log | What chidori did, in entries that stay for 180 days, in a small file of its own beside the catalog. It only watches: nothing chidori does or decides depends on it (S10, decision [0030](decisions/0030-event-log.md)). Never a *journal*, which is the record that moving files will need. |
+| Event | One thing that the event log tells, such as a change of labels or that chidori was opened. Facts, not a sentence: the app makes the text from them. |
+| Entry | One row of the event log, with an event, its time and how much it matters. It can grow: while I go through photos and rate them one by one, all of that is one entry. |
 | Undo history | The changes to labels, ratings and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. A change that changed nothing is none. |
 | Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label, rating or keyword since. `UndoRule` decides it. Also said of an unsupported file in a selection that gets a keyword or rating. |
 | Collection | (0.2) A saved set of items. |

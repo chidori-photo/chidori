@@ -749,7 +749,7 @@ func aSavedFilterFindsWhatTheFilterShows(kind: CatalogKind, includesSubfolders: 
             twins.collectionIDs.append(try #require(created).id)
         }
         let undoable = [twins.fake as any Catalog, twins.real].map {
-            UndoableChanges(keywords: $0, writer: $0, newlyAnnotated: { _ in })
+            UndoableChanges(keywords: $0, writer: $0, eventLog: nil, newlyAnnotated: { _ in })
         }
         var before = try await twins.photoCounts()
         for _ in 0..<12 {

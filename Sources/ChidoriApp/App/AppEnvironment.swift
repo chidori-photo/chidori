@@ -89,6 +89,11 @@ enum AppCatalogLocation {
         }
         return databaseURL(in: applicationSupport, build: build)
     }
+
+    /// The folder with the event log, which is the one with the catalog. So each build has its own.
+    static func defaultEventLogDirectoryURL(build: AppBuild, fileManager: FileManager) throws -> URL {
+        try defaultDatabaseURL(build: build, fileManager: fileManager).deletingLastPathComponent()
+    }
 }
 
 /// Location rules for the disposable thumbnail cache.
@@ -232,6 +237,7 @@ struct AppEnvironment: Sendable {
         mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
         backsUpCatalog: Bool = false,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
+        eventLog: EventLog? = nil,
         fileManager: FileManager = .default,
         willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
@@ -330,7 +336,7 @@ struct AppEnvironment: Sendable {
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             labelNames: ColorLabelNames(catalog: database, writer: database),
             undoableChanges: UndoableChanges(
-                keywords: database, writer: database,
+                keywords: database, writer: database, eventLog: eventLog,
                 // Only with a fingerprint do labels and keywords follow a photo that moves. A
                 // task of its own, so that no change waits for the indexer.
                 newlyAnnotated: { itemIDs in
@@ -479,6 +485,7 @@ struct AppEnvironment: Sendable {
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
+        eventLog: EventLog? = nil,
         fileManager: FileManager,
         willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
@@ -492,6 +499,7 @@ struct AppEnvironment: Sendable {
             thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
             backsUpCatalog: build.backsUpCatalog,
             catalogBackupSettings: catalogBackupSettings,
+            eventLog: eventLog,
             fileManager: fileManager,
             willUpgradeCatalog: willUpgradeCatalog
         )

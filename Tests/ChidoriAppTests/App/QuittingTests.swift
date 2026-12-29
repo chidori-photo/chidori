@@ -1,11 +1,12 @@
 #if DEBUG
-// Scenarios: features/app/quitting.feature (@ui)
+// Scenarios: features/app/quitting.feature (@ui), and quitting in features/app/event-log.feature
 import AppKit
 import SQLite3
 import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// Asks the app to quit as macOS does, but the test process goes on.
@@ -22,9 +23,10 @@ private final class Quitting {
 
     /// - Parameter atTheEnd: Called at the moment when the app would be gone. Whatever isn't
     ///   in the catalog by then is lost.
-    init(_ model: AppModel?, atTheEnd: @escaping () -> Void = {}) {
+    init(_ model: AppModel?, eventLog: AppEventLog? = nil, atTheEnd: @escaping () -> Void = {}) {
         self.atTheEnd = atTheEnd
         delegate.model = model
+        delegate.eventLog = eventLog
         delegate.reply = { [weak self] mayQuit in
             if mayQuit { self?.quit() } else { self?.refusalCount += 1 }
         }
@@ -118,6 +120,46 @@ private extension ShuffledBrowser {
 
 @MainActor
 @Suite struct QuittingTests {
+    @Test func theLogSaysLastThatChidoriWasQuit() async throws {
+        let store = FakeEventLogStore()
+        // Longer than any test may take: it has to be saved, and not be given up.
+        let log = AppEventLog(
+            log: EventLog(clock: FakeClock(), failed: { _ in }, openStore: { _ in store }), longestWait: .seconds(600))
+        log.didOpen(version: "0.3.0")
+        var kinds: [String] = []
+        let quitting = Quitting(nil, eventLog: log) { kinds = store.events.map(\.kind) }
+        #expect(quitting.ask() == .terminateNow)
+        #expect(kinds == ["chidori.opened", "chidori.quit"])
+        #expect(store.events.first?.contents == #"{"catalog":\#(AppEnvironment.catalogNumber),"version":"0.3.0"}"#)
+    }
+
+    /// If quitting waited for it, the log would go on after a while, so that this test fails and doesn't hang.
+    @Test func aLogThatHangsDoesNotKeepTheAppNorAChange() async throws {
+        let (browser, photos) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let store = FakeEventLogStore()
+        store.hang()
+        let helper = Task.detached {
+            try? await Task.sleep(for: .seconds(20))
+            store.goOn()
+        }
+        defer { helper.cancel() }
+        let log = AppEventLog(
+            log: EventLog(clock: FakeClock(), failed: { _ in }, openStore: { _ in store }),
+            longestWait: .milliseconds(10))
+        log.didOpen(version: nil)
+        let gate = AppTestGate()
+        defer { gate.open() }
+        try browser.labelLate(photos[0], after: gate)
+        var labels: [ChidoriDomain.Label?] = []
+        let quitting = Quitting(browser.model, eventLog: log) { labels = browser.savedLabels([photos[0]]) }
+        #expect(quitting.ask() == .terminateLater)
+        gate.open()
+        await quitting.waitUntilItQuits()
+        #expect(labels == [.purple])
+        #expect(store.events.isEmpty)
+    }
+
     @Test func labelsAndKeywordsThatWaitAreSavedBeforeTheAppQuits() async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }

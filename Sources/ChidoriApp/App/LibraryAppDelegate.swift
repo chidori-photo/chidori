@@ -7,6 +7,8 @@ import AppKit
 public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
     /// `Chidori.init` sets it before macOS can ask anything.
     public var model: AppModel?
+    /// The same goes for this one. Nil in tests that aren't about it.
+    public var eventLog: AppEventLog?
     /// What chidori does for as long as it is open, with or without a window.
     private(set) var work: Task<Void, Never>?
     /// Tells macOS whether chidori quits after all. A variable, because in a test that would end

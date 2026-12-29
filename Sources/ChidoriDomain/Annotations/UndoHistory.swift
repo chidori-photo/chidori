@@ -48,6 +48,10 @@ public struct UndoHistory: Sendable {
         /// What was undone or done again.
         public let action: Action
         public let undone: UndoneChange
+        /// The change that it was about (`record`).
+        public let changeID: Int
+        /// Where the photos of that change were when the user made it.
+        public let folder: CommonFolder?
     }
 
     private struct Step {
@@ -55,6 +59,9 @@ public struct UndoHistory: Sendable {
         let action: Action
         let change: AnnotationChange
         let folderLabelsBefore: Int
+        /// Unlike `number`, it stays the same when the step is undone and done again.
+        let changeID: Int
+        let folder: CommonFolder?
     }
 
     private let maxSteps: Int
@@ -91,16 +98,24 @@ public struct UndoHistory: Sendable {
     ///
     /// - Parameter folderLabels: How many labels the user had chosen for folders before
     ///   (`State`). A step keeps it when it is undone or done again.
-    public mutating func record(_ action: Action, _ change: AnnotationChange, after folderLabels: Int = 0) {
+    /// - Parameter folder: Where the photos are. Only for telling the user later.
+    /// - Returns: The ID of the change, or nil if it did nothing. No other one has it until chidori quits.
+    @discardableResult
+    public mutating func record(
+        _ action: Action, _ change: AnnotationChange, after folderLabels: Int = 0, in folder: CommonFolder? = nil
+    ) -> Int? {
         isAfterEmptyChange = change.isEmpty
-        guard !change.isEmpty else { return }
+        guard !change.isEmpty else { return nil }
         redoSteps = []
         stepCount += 1
-        undoSteps.append(Step(number: stepCount, action: action, change: change, folderLabelsBefore: folderLabels))
+        undoSteps.append(Step(
+            number: stepCount, action: action, change: change, folderLabelsBefore: folderLabels,
+            changeID: stepCount, folder: folder))
         var photoCount = undoSteps.reduce(0) { $0 + $1.change.photoCount }
         while undoSteps.count > 1, undoSteps.count > maxSteps || photoCount > maxPhotos {
             photoCount -= undoSteps.removeFirst().change.photoCount
         }
+        return stepCount
     }
 
     /// Undoes the newest change, or returns nil if there is none.
@@ -134,8 +149,9 @@ public struct UndoHistory: Sendable {
         if !undone.change.isEmpty {
             stepCount += 1
             others.append(Step(
-                number: stepCount, action: step.action, change: undone.change, folderLabelsBefore: step.folderLabelsBefore))
+                number: stepCount, action: step.action, change: undone.change, folderLabelsBefore: step.folderLabelsBefore,
+                changeID: step.changeID, folder: step.folder))
         }
-        return Result(action: step.action, undone: undone)
+        return Result(action: step.action, undone: undone, changeID: step.changeID, folder: step.folder)
     }
 }

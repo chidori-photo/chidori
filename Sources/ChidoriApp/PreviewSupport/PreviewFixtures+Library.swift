@@ -254,7 +254,7 @@ extension PreviewFixtures {
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             labelNames: ColorLabelNames(catalog: database, writer: database),
             undoableChanges: UndoableChanges(
-                keywords: database, writer: database, newlyAnnotated: { _ in }),
+                keywords: database, writer: database, eventLog: nil, newlyAnnotated: { _ in }),
             photoKeywords: PhotoKeywords(catalog: database, writer: database),
             filterMediaItems: FilterMediaItems(catalog: database),
             shuffle: ShuffleServices(

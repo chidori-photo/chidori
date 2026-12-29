@@ -14,21 +14,26 @@ import ChidoriDomain
 public actor UndoableChanges {
     private let keywords: PhotoKeywords
     private let writer: any CatalogWriter
+    private let eventLog: EventLog?
     private let newlyAnnotated: @Sendable (_ itemIDs: [Int64]) -> Void
     private var history = UndoHistory()
     private var folderLabels = 0
+    private var view: PhotoSource?
     private var changed = ChangedAnnotations()
 
+    /// - Parameter eventLog: Hears of each change, undo and redo once the catalog has it. Nothing here
+    ///   waits for it or depends on it (system invariant S10).
     /// - Parameter newlyAnnotated: Called after each change, undo and redo that gave photos a
     ///   label, rating or keyword, with those photos. They need a fingerprint now, so that it follows
     ///   them when they are moved (decision 0017, section 8). It is called in this actor, so
     ///   it has to return at once.
     public init(
-        keywords: any KeywordCatalog, writer: any CatalogWriter,
+        keywords: any KeywordCatalog, writer: any CatalogWriter, eventLog: EventLog?,
         newlyAnnotated: @escaping @Sendable (_ itemIDs: [Int64]) -> Void
     ) {
         self.keywords = PhotoKeywords(catalog: keywords, writer: writer)
         self.writer = writer
+        self.eventLog = eventLog
         self.newlyAnnotated = newlyAnnotated
     }
 
@@ -49,10 +54,13 @@ public actor UndoableChanges {
     ///
     /// - Parameter folderLabels: How many labels the user had chosen for folders before asking for
     ///   it (`UndoHistory.State`).
+    /// - Parameter view: What the user has open. For the event log, where going through the photos of
+    ///   one view is one entry.
     public func make<Result: Sendable>(
-        after folderLabels: Int, _ change: @Sendable (isolated UndoableChanges) throws -> Result
+        after folderLabels: Int, in view: PhotoSource? = nil, _ change: @Sendable (isolated UndoableChanges) throws -> Result
     ) rethrows -> Result {
         self.folderLabels = folderLabels
+        self.view = view
         return try change(self)
     }
 
@@ -60,7 +68,7 @@ public actor UndoableChanges {
     /// (`CatalogWriter.setMediaItemColorLabels`). `shown` are the photos as the user saw them.
     public func setColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
         let (items, change) = try writer.setMediaItemColorLabels(shown, label: label)
-        record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change))
+        record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change), of: shown)
         return items
     }
 
@@ -72,7 +80,7 @@ public actor UndoableChanges {
         _ shown: [MediaItem], rating: Rating
     ) throws -> (items: [MediaItem], change: RatingChange) {
         let result = try writer.setMediaItemRatings(shown, rating: rating)
-        record(.rate(rating), .ratings(result.change))
+        record(.rate(rating), .ratings(result.change), of: shown)
         return result
     }
 
@@ -84,14 +92,14 @@ public actor UndoableChanges {
         let count = Set(change.photos.lazy.flatMap(\.keywordIDs)).count
         record(
             change.moves.isEmpty ? .addKeywords(count: count) : .moveKeywords(count: change.moves.count),
-            .keywords(change))
+            .keywords(change), of: shown)
         return change
     }
 
     /// Takes a keyword away like `PhotoKeywords.remove`.
     public func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
         let change = try keywords.remove(keywordID, from: shown)
-        record(.removeKeyword, .keywords(change))
+        record(.removeKeyword, .keywords(change), of: shown)
         return change
     }
 
@@ -122,19 +130,25 @@ public actor UndoableChanges {
     /// Afterwards, read `itemIDs` of the change that it returns again to show them.
     public func undo() throws -> UndoHistory.Result? {
         let result = try history.undo(writer.undo)
-        result.map { note($0.undone.change) }
+        if let result {
+            note(result.undone.change)
+        }
         return result
     }
 
     /// Does the change again that was undone last, in the same way.
     public func redo() throws -> UndoHistory.Result? {
         let result = try history.redo(writer.undo)
-        result.map { note($0.undone.change) }
+        if let result {
+            note(result.undone.change)
+        }
         return result
     }
 
     /// Every new change ends here, once the catalog has it.
-    private func record(_ action: UndoHistory.Action, _ change: AnnotationChange) {
+    ///
+    /// - Parameter shown: The photos that it was for. The event log says where they are.
+    private func record(_ action: UndoHistory.Action, _ change: AnnotationChange, of shown: [MediaItem] = []) {
         history.record(action, change, after: folderLabels)
         note(change)
     }

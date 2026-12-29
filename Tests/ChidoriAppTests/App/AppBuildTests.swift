@@ -169,6 +169,39 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     ])
 }
 
+/// Covers "Each build has a log of its own" in features/app/event-log.feature, and that the app connects
+/// the log with the changes to photos.
+@MainActor
+@Test func theEventLogIsBesideTheCatalogAndHearsOfMyChanges() async throws {
+    // As above.
+    try #require(AppBuild.current == .development)
+    let library = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let log = AppEventLog(directory: {
+        try AppCatalogLocation.defaultEventLogDirectoryURL(
+            build: .current, fileManager: TemporaryLibraryFileManager(library: library))
+    })
+    #expect(try files(below: library).isEmpty, "nothing is opened before the first event")
+    let model = AppModel(eventLog: log, makeFileManager: { TemporaryLibraryFileManager(library: library) })
+    await model.start()
+    let environment = try #require(model.environment)
+    let root = try environment.addRootFolder.execute(AddRootFolderCommand(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+        rootPath: try RelativePath("Harbor")))
+    let catalog = try #require(environment.catalogStore as? any CatalogStore & CatalogWriter)
+    try catalog.upsertMediaItems([MediaItemDraft(
+        volumeID: root.volumeID, folderID: root.id, kind: .photo, path: RelativePath("Harbor/a.jpg"),
+        metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1)])
+    let photo = try catalog.mediaItems(inFolder: root.id)
+    _ = try await model.changePhotos(using: environment) { try $0.setColorLabels(photo, label: .red) }
+
+    await log.log.waitUntilSaved()
+    #expect(try await log.log.entries(limit: 10).map(\.event) == [.labels(ChangedPhotos(
+        action: LoggedAction(.setLabel(.red)), photoCount: 1, folder: LoggedFolder(path: "Harbor", id: root.id),
+        firstChange: 1, lastChange: 1))])
+    #expect(try files(below: library).keys.contains("Application Support/Chidori Dev/event-log.sqlite"))
+}
+
 /// Up to version 0.1.27, chidori kept its seed in the settings.
 @MainActor
 @Test func eachLaunchHasASeedOfItsOwnAndSavesNone() async throws {
