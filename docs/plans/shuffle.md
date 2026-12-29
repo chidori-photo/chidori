@@ -18,7 +18,7 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 - [x] Read the browsing, sorting and paging code
 - [x] Decision record with semantics, guarantees and limits
 - [x] Independent review of the design
-- [x] Glossary terms in `docs/ARCHITECTURE.md`
+- [x] Glossary terms in `docs/GLOSSARY.md`
 - [x] Scenarios in `features/browsing/shuffle.feature`
 
 ## Phase 2: Uniform shuffle (`ChidoriDomain`)

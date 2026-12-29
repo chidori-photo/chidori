@@ -171,7 +171,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - Moves and renames limited to the same volume.
 - No offline browsing.
 - After the roadmap review of 2026-12-22: the library holds phone photos for personal use, so there is no RAW support, keyword import, export of catalog data, or editing beyond rotate, flip and crop.
-- Grid and Loupe view as in Lightroom Classic, without Compare and Survey. The keys are Lightroom's too, and Loupe view replaces Quick Look ([DESIGN.md](../DESIGN.md#keyboard)).
+- Grid and Loupe view as in Lightroom Classic, without Compare and Survey. The keys are Lightroom's too, and Loupe view replaces Quick Look ([keyboard](design/keyboard.md)).
 - Media types, supported formats and unsupported-file behavior: [decision 0001](decisions/0001-media-handling.md).
 - Video metadata and poster frames: ffprobe/ffmpeg ([decision 0002](decisions/0002-video-metadata-backend.md)).
 - Single root folder: [decision 0003](decisions/0003-single-root-folder.md).

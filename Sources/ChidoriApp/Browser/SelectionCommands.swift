@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The Edit menu's items for the selection, with the keys of Lightroom Classic
-/// (DESIGN.md, "Keyboard"). Select All is there already, and
+/// (docs/design/keyboard.md). Select All is there already, and
 /// `LibraryApplication` sends it to the photos.
 public struct SelectionCommands: Commands {
     let model: AppModel

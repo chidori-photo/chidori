@@ -1,0 +1,129 @@
+# Messages and details
+
+Part of [DESIGN.md](../../DESIGN.md#layout).
+
+## Messages
+
+**Messages:** what is about the open folder, the result of what the user just did and the progress of an order share one matte area below the window's toolbar.
+**It lies over the upper edge of the grid**, together with the filter bar, so no photo moves (The Still Photos Rule).
+At the very top of a folder, a new message covers a part of the first row until the user scrolls up; a folder that opens with one starts below it.
+No click goes through to a photo.
+A message and the filter bar slide out from under the window's toolbar within 180 ms, go back within 120 ms, also if another one comes at that moment, and only fade with Reduce Motion.
+In Loupe view they stand above the photo and come and go at once, because nothing covers the large photo.
+Where a folder has no photos to show, the text that says so stands below them.
+It says if they are in the subfolders or if those aren't indexed yet, with the button that helps: Show Photos in Subfolders or Index Folder.
+When a button that had the keyboard goes away with them, the photos take it.
+An order that takes a while says whether the photos are being shuffled or sorted.
+When a folder opens, the photos of the one from before stay until the new ones are there.
+After half a second, the progress takes their place instead of a line here.
+The controls in view that are about those photos are disabled from then on, not before, so they don't flicker when a folder is ready at once.
+Either way it fades in.
+Each has a line of its own with its buttons and Dismiss (The Dismiss Rule), and a symbol for its kind (The Message Kind Rule).
+Together they take at most 40 percent of the height and scroll beyond that.
+In a low window they take less, so that a full row of photos of the default size stays in view at every width.
+Without any, the area is gone.
+Selecting a photo never adds or removes one.
+After undo or redo there is one only if none of the changed photos is in view, or if some were left out; VoiceOver says what was undone each time.
+A change of keywords gets one while the panel that shows them is hidden.
+Adding keywords gets one with the panel too if it reached 100 photos or more, or some that weren't in view: it takes the place of a question, so it stays when another folder opens ([decision 0021](../decisions/0021-keywords-in-the-catalog.md)), so the number of photos comes first, and then how many of them weren't in view.
+It has Undo, for that change only, stays when another folder opens, and is gone with the next one.
+Labels, ratings and taking a keyword away overwrite something, so they ask before that many photos.
+
+## The Message Kind Rule
+
+Every message says what kind it is, with a symbol in the color of the text.
+The window lists the kinds in this order, and messages of one kind in a fixed one:
+
+| Kind | Symbol | Means |
+|---|---|---|
+| Danger | `exclamationmark.octagon` | Labels could be lost. So far only: the catalog is damaged |
+| Volume away | `externaldrive.badge.xmark` | The volume isn't mounted |
+| Problem | `exclamationmark.triangle` | Something didn't work, or only partly, such as when files were left out |
+| Waiting | `clock`, or a spinner for an order | It goes on by itself |
+| Note | `info.circle` | Nothing is wrong, also when nothing changed |
+| Done | `checkmark.circle` | Something the user asked for is finished |
+
+A danger is in view as soon as it arrives, even if the user has scrolled in the messages, and has no Dismiss while it lasts.
+Its symbol is larger and bolder than the others, because a small octagon looks like the circle of a note.
+The settings show it first in its section, with the same words and buttons.
+So does the window if there is no library, because the catalog is too damaged to be opened or read.
+A message that arrives never takes the keyboard from a button of another one.
+VoiceOver says a danger before other news and begins with "Urgent".
+Before a problem or a note it always says "Problem" or "Note", once and whatever the text is, because names in a text can have any words.
+The other kinds have no word of their own, so their texts have to say what is going on, what is done, or that the volume is away.
+Of a message that changes, it says only what is new.
+
+## The Details First Rule
+
+Above the photos stands only what matters there: what is about the open folder or smart collection, and the result of what the user just did.
+What is wrong with the library as a whole, such as folders that couldn't be read, names in two spellings or a missing backup, is in the details, which begin with it.
+It has no Dismiss there and goes once it is solved.
+The arrow keys go through the folders as soon as the details open, `Return` opens the highlighted one, and `Esc` closes the details before it dismisses a message.
+Two are above the photos all the same: a danger, and the volume that is away.
+There is no second place for problems, no history and no marks for what was read.
+If a backup that the user asked for fails, the details open and say why, until the next backup or attempt in that folder.
+Otherwise a NAS that is only away is no problem before a backup is overdue.
+
+## The Dismiss Rule
+
+Every message has Dismiss.
+Two have none, because the user has to act on them for as long as they are true: a danger, and the volume that is away.
+The progress of an order has Cancel instead.
+A result of what the user just did is gone for good, and only there does `Esc` press Dismiss.
+A message about a folder leaves `Esc` to the selection, the text fields and Loupe view, because nearly every folder of a library that is partly indexed has one.
+Without the mouse it goes with Dismiss Message about This Folder in the Library menu, or with `Tab` and `Space` if Keyboard Navigation is on in System Settings.
+It stays away, also in other folders and after a relaunch, until the same happens to that folder again; then it comes back once.
+chidori remembers which folder it was, what was wrong and when it failed, never the text, because that changes while indexing runs.
+After a new start or a restored backup, it remembers none of that, because the catalog is another one.
+That a filter can't find everything yet is about the filter: it stays away in that folder until the filter changes or chidori quits.
+A folder without photos then says it in their place instead, so that it never looks empty.
+
+## The One Line Rule
+
+One problem has one line: what is wrong, and what can be done now.
+While something can't be done, its button isn't there and the line says when it can.
+A second line that explains a gray button is wrong.
+
+## The Status First Rule
+
+The part of the settings about backups begins with one message about whether the catalog is backed up, in every place that is on: when that was, or what is wrong.
+A copy in iCloud Drive counts only once macOS has uploaded it.
+The message has the kinds and symbols from above, and what it says about a place isn't repeated below.
+Each place shows its new backup, or what went wrong, as soon as that is known, also while the other one isn't done yet, and a finished upload shows by itself.
+VoiceOver says the result once, when both are done.
+Then come the buttons, below them the progress of a backup that is being made (The Progress Rule), and a group for the folder on the volume and one for iCloud Drive.
+Each begins with its switch.
+What chidori remembers of a place that is off stays below it, but such a place never causes a message; only if both are off, the first message says that the catalog isn't backed up.
+Explanations stand below their group, not in rows.
+The last seven days have words instead of dates there (today, yesterday, 3 days ago), with the full date in the tooltip, and so has the line about the last backup in the details of the library.
+The problems there have full dates, because VoiceOver would say one again each time the words change.
+
+## The Progress Rule
+
+A bar shows how far something is that can take minutes, and one line below it says what chidori does now and about how long it still takes: “Sending to the NAS · About 3 minutes left”.
+So far, only a backup has one, the same in the settings and in the details.
+The bar is the system's, in its blue, and covers all of the work.
+It never goes back, is never full before the end, and goes from one percent to the next without motion, as in the Dock.
+Its row is there from the beginning of the work to its end, so nothing below it jumps.
+While nobody can say how far the work is, as at first or after a problem, the system's bar moves without a number, and the line only says what is being made.
+The time is rounded, never in seconds, and changes rarely.
+There is none until the speed is steady, while nothing gets done, and where nobody can know it, as for what macOS uploads.
+A button beside the bar that started the work is gray and never has a spinner.
+Number and time go at once when the work doesn't work out or isn't wanted anymore.
+VoiceOver reads the line, with the percentage, when its user goes there, and never by itself.
+
+## The What Goes On Rule
+
+After the problems, the details say what chidori is doing, each kind of work in a part of its own, a backup first ([#1047](https://github.com/chidori-photo/chidori/issues/1047)).
+Work on the library has one line for each of these, in this order: what it is and, if that isn't clear, what it is good for; how far it is; the folder it is in.
+Then come the button that stops it and how much is indexed, and always last when the catalog was last backed up, unless a problem above says so.
+
+- **Only numbers that chidori knows:** folders for an index job or a check, and photos while it reads those, without a total.
+  A count that is 0 isn't there, nor is a volume that is mounted.
+- **The folder, never the photo,** because several photos are read at once.
+  It changes at most once a second.
+  A path that is too long loses its middle, but not the name of the folder.
+- **While it waits, the line of the folder says for what:** thumbnails, the NAS or the open folder.
+- **Both lines have their place from the beginning,** also while there is nothing to say, so that nothing jumps.
+- **The window's subtitle** says none of this, except how far an index job is that the user started.
+  The symbol of the details turns for all of it, also for a backup.

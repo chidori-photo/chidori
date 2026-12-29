@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Says over the upper edge of the grid how many new photos are above, and goes to its start.
-/// Without any, there is nothing. It moves no photo (DESIGN.md, The Still Photos Rule).
+/// Without any, there is nothing. It moves no photo (The Still Photos Rule in
+/// docs/design/grid.md).
 ///
 /// A view of its own, so that SwiftUI updates only this one while the number grows.
 struct NewPhotosButton: View {

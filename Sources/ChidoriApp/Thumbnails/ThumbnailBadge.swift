@@ -1,7 +1,7 @@
 import AppKit
 
 /// A badge over the lower right corner of a photo: a white symbol on a dark square (The Badge
-/// Rule in DESIGN.md).
+/// Rule in docs/design/grid.md).
 ///
 /// It leaves clicks to the collection view behind it, as the rest of the cell does. All badges
 /// with the same symbol share one picture, so nothing is drawn while scrolling.
