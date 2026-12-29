@@ -26,6 +26,9 @@ final class LoupeNeighborSearch {
         // stay then. Comparing takes no time while both are the same array in memory.
         let order = contents.snapshot.itemIDs
         if let found, found.selectionRevision == selectionRevision, found.order == order {
+            // A refresh often brings the same order as a new array. Keeping that one makes the next
+            // comparison quick again, and lets go of the old one.
+            self.found?.order = order
             return (found.next, found.previous)
         }
         count += 1
