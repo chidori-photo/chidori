@@ -21,11 +21,6 @@ public struct GridCommands: Commands {
 struct GridMenuItems: View {
     let model: AppModel
 
-    /// AppKit has a character for each function key (`NSF6FunctionKey`).
-    private static let f6 = KeyEquivalent("\u{F709}")
-    private static let f7 = KeyEquivalent("\u{F70A}")
-    private static let f8 = KeyEquivalent("\u{F70B}")
-
     var body: some View {
         items.disabled(model.isWindowClosed)
     }
@@ -75,18 +70,18 @@ struct GridMenuItems: View {
         Button(model.isSidebarHidden == true ? "Show Sidebar" : "Hide Sidebar") {
             SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleSidebar() }
         }
-        .keyboardShortcut(Self.f7, modifiers: [])
+        .keyboardShortcut(.f7, modifiers: [])
         .disabled(model.isSidebarHidden == nil)
         SidebarDivisionMenuItems(division: model.sidebar, isShown: model.isSidebarHidden == false)
         Button(model.showsFilmstrip ? "Hide Filmstrip" : "Show Filmstrip") {
             SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleFilmstrip() }
         }
-        .keyboardShortcut(Self.f6, modifiers: [])
+        .keyboardShortcut(.f6, modifiers: [])
         FilmstripSizeMenuItems(size: model.filmstripSize)
         Button(model.rightPanelTitle) {
             SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleRightPanel() }
         }
-        .keyboardShortcut(Self.f8, modifiers: [])
+        .keyboardShortcut(.f8, modifiers: [])
         .disabled(!model.hasLibrary)
         // macOS adds Enter Full Screen below.
         Divider()

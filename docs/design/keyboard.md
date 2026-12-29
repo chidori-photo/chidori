@@ -12,9 +12,12 @@ Each arrives with its feature.
 | `Space`, `Z` in Loupe view | Zoom between fit and the level used last | [#207](https://github.com/chidori-photo/chidori/issues/207), [#770](https://github.com/chidori-photo/chidori/issues/770) |
 | `=`, `-` in Loupe view | Zoom in, out by one level | [#770](https://github.com/chidori-photo/chidori/issues/770) |
 | `←` `→` | Previous, next photo, in both views | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `↑` `↓` in the grid | The photo above, below | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `⇧` with an arrow key in the grid | Select more or fewer photos | [#247](https://github.com/chidori-photo/chidori/issues/247) |
 | `Home` `End` | First, last photo | [#247](https://github.com/chidori-photo/chidori/issues/247) |
 | `Page Up` `Page Down` | Scroll the grid by what is in view, less one row. The selection stays | [#629](https://github.com/chidori-photo/chidori/issues/629) |
 | `⌘A`, `⌘D` | Select all photos, none, from anywhere in the window. While text is typed, `⌘A` selects the text | [#247](https://github.com/chidori-photo/chidori/issues/247), [#429](https://github.com/chidori-photo/chidori/issues/429) |
+| `Esc` in the grid | Select no photos | [#247](https://github.com/chidori-photo/chidori/issues/247) |
 | `⇧⌘D` | Keep only the active photo selected | [#247](https://github.com/chidori-photo/chidori/issues/247) |
 | `/` | Take the active photo out of the selection | [#247](https://github.com/chidori-photo/chidori/issues/247) |
 | `⌘K` | Go to the field for adding keywords | [#248](https://github.com/chidori-photo/chidori/issues/248) |
@@ -31,7 +34,32 @@ Each arrives with its feature.
 | `F6`, `F7` | Show or hide the filmstrip, the sidebar | [#276](https://github.com/chidori-photo/chidori/issues/276) |
 | `⌘N` | New smart collection | [#300](https://github.com/chidori-photo/chidori/issues/300) |
 | `⌘R` | Reveal the active photo in Finder | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `⇧⌘O` | Open the video in the external player | [#207](https://github.com/chidori-photo/chidori/issues/207) |
 | `=`, `-` in the grid | Larger, smaller thumbnails: one column fewer, one more | [#276](https://github.com/chidori-photo/chidori/issues/276) |
+| `⌘I`, `⇧⌘I` | Index or reindex the selected folders, choose folders to index | [#121](https://github.com/chidori-photo/chidori/issues/121) |
+| `⌃⌘P`, `⌘.`, `⇧⌘⌫` | Pause or resume indexing, stop checking, abandon indexing | [#121](https://github.com/chidori-photo/chidori/issues/121) |
+| `⌥⌘R` | Check for changes | [#121](https://github.com/chidori-photo/chidori/issues/121) |
+| `⌃⌘I` | Index details | [#121](https://github.com/chidori-photo/chidori/issues/121) |
+| `⌘/` | Show the list of all keys | [#892](https://github.com/chidori-photo/chidori/issues/892) |
+
+The keys for the rules of a smart collection are in [sidebar.md](sidebar.md#keys-and-dragging-in-the-editor).
+
+## The list of all keys
+
+Help > Keyboard Shortcuts, or `⌘/` as in Lightroom Classic, opens a small window with all of these keys in groups, also those that no menu shows.
+It can stay open beside the main window, and changes nothing there.
+`⌘/` works wherever the keyboard is, also while text is typed.
+A row says what a key does in the words of its menu item, and keys that do the same stand together: “E, Return or Space”, “1 – 5”.
+The color labels have their dots and the user's own names.
+A line under a group says what goes for all of it.
+What works in every Mac app, such as `⌘C` and `⌘W`, isn't there.
+The search field has the keyboard when the window opens, `⌘F` goes back to it, and `Esc` empties it.
+It finds the words of a row, and a key by its sign or name: “⌘K” and “command k” find the same.
+Groups without a match go, and without any match the window says “No shortcuts found.”
+Keys can't be changed there.
+A new key also goes into `KeyList`; a test fails if a menu item has a key that isn't there.
+
+## Rules
 
 - **Keys without ⌘ do nothing while text is typed:** a G in the keyword field is a G.
 - **In the keyword field,** `↓` and `↑` go through the suggestions, `Return` adds the chosen one or else the text as typed and empties the field at once (a refused text comes back unless the user has gone on), and `Esc` gives the keyboard back to the photos.

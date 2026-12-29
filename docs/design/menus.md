@@ -62,7 +62,8 @@ The View menu starts with Grid and Loupe, and the one that is shown has a check 
 After these come going to another photo, which photos are shown and how, the filter, and the panels, each a group of its own.
 Beside macOS's own items, the Edit menu has only what changes the selection.
 The Library menu ends with the items for the highlighted smart collection, which name the collection folder instead while one is highlighted, and, below a line, Back Up Now, available exactly when the button in the settings is.
-The Help menu has only what macOS puts there, such as the field for searching the menus, because chidori has no help book.
+The Help menu has Keyboard Shortcuts, which opens the [list of all keys](keyboard.md#the-list-of-all-keys), and macOS's field for searching the menus.
+chidori has no help book.
 
 ## Items for folders
 
