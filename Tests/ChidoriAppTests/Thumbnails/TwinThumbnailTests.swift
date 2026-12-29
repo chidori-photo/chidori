@@ -107,7 +107,8 @@ func openWindowShowsTheThumbnailsOfTwinsInTheirNewPlaces(labeled: [String]) asyn
 }
 
 /// While the main thread is busy, the window can show the photo that was found before it hears that the
-/// change is done. What the change says about the photo is older then.
+/// change is done. What the change says about the photo is older then. And what the window knew of it can
+/// be from before chidori had read the photo, so that nothing there tells the two apart.
 @MainActor
 @Test(arguments: ["label", "rating", "keyword"])
 func anOlderAnswerDoesNotReplaceTheTwinThatWasFound(given: String) async throws {
@@ -132,6 +133,10 @@ func anOlderAnswerDoesNotReplaceTheTwinThatWasFound(given: String) async throws 
     try await folder.refresh(.scheduled)
     try await folder.scrollThroughFolder()
     let item = try #require(folder.item(named: "b.jpg"))
+    let other = try #require(folder.item(named: "e.jpg"))
+    try #require(item.contentFingerprint == nil)
+    let pictures = [folder.thumbnail(of: item.id), folder.thumbnail(of: other.id)]
+    #expect(pictures[0] != pictures[1])
     files.swap("b.jpg", "e.jpg")
 
     // Without the other twin, so that the folder is refreshed only once.
@@ -159,6 +164,12 @@ func anOlderAnswerDoesNotReplaceTheTwinThatWasFound(given: String) async throws 
     try #require(shown.contentFingerprint?.sha256.first == "e")
     #expect(shown.isAnnotated)
     #expect(folder.model.selection.itemIDs == Set(selected))
+    // The catalog had the two in each other's places, so both pictures were wrong. The cells ask for what
+    // is missing.
+    try #require(folder.thumbnail(of: item.id) != pictures[0])
+    try #require(folder.thumbnail(of: other.id) != pictures[1])
+    for item in [shown, other] { folder.model.requestThumbnail(for: item) }
+    await waitUntil { [item, other].map { folder.thumbnail(of: $0.id) } == [pictures[1], pictures[0]] }
     // Showing the twin read only the first two photos of the folder again, and this is the third.
     let last = try #require(folder.item(named: "d.jpg"))
     #expect(last.isAnnotated)

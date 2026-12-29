@@ -522,6 +522,7 @@ Feature: Labels and keywords follow photos that I move soon
     When I give the photo in its old place <something>
     And the window shows the twin before it hears that this is saved
     Then it goes on showing the twin, with what I gave it
+    And the thumbnails in both places show the photos that are really there
 
     Examples:
       | something |
