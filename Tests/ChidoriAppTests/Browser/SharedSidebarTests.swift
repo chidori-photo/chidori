@@ -371,8 +371,9 @@ extension WindowTests {
         if selected == [12] {
             #expect(try app.frame(ofRow: 12, in: tree).minY == app.line())
         } else {
-            // There is no room for the last one with the first one.
-            #expect(app.frame(ofRow: 3, in: tree) == before)
+            // There is no room for the last one with the first one. The rows get wider where a
+            // scroll bar that is always visible goes away.
+            #expect(app.frame(ofRow: 3, in: tree).minY == before.minY)
         }
     }
 
@@ -433,7 +434,8 @@ extension WindowTests {
         await app.settle()
         #expect(try app.line() == line - 4 * 24)
         let after = try app.frame(ofRow: 1, in: app.folderTree())
-        #expect(after == folder, "\(after) \(folder)")
+        // The width changes with a scroll bar that is always visible.
+        #expect(after.minY == folder.minY, "\(after) \(folder)")
     }
 
     /// The line can be dragged from a little above it. If it went away before the press, that would open
