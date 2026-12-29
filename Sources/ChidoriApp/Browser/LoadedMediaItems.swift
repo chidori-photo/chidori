@@ -116,6 +116,13 @@ final class LoadedMediaItems {
         refresh += 1
     }
 
+    /// The same for a few items.
+    func markOutdated(_ ids: [Int64]) {
+        for id in ids {
+            entries[id]?.refresh = refresh - 1
+        }
+    }
+
     /// Remembers items that were read but don't belong to the view. They can come back.
     func noteElsewhere(_ ids: Set<Int64>) {
         elsewhere.formUnion(ids)

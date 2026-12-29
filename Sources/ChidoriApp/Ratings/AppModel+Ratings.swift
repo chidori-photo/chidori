@@ -168,6 +168,7 @@ extension AppModel {
             return
         }
         let items = await photos.items()
+        let generation = itemLoadGeneration
         do {
             let (rated, change) = try await changePhotos(using: environment) {
                 // In here, so that it counts as a change that failed.
@@ -179,8 +180,7 @@ extension AppModel {
             for item in rated {
                 ratingsSetDuringLoad[item.id] = item.rating
             }
-            // A read that is still running has the old rating. It doesn't replace what is shown here.
-            showReadItems(rated.filter { isLoadedOrLoading($0.id) })
+            await showChanged(rated, since: generation, using: environment)
             await filterAfterChange(.ratings)
             report(RatingText.changed(rating, change, of: photos.count), change)
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
