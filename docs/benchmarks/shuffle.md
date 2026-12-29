@@ -1,6 +1,6 @@
 # Ordering session benchmark record
 
-**The tables from 2026-12-24 are for a library that was too tidy.** In [the shape of a real library](#with-the-shape-of-a-real-library), sorting takes more than twice as long.
+**The tables from 2026-12-24 are for a library that was too tidy.** In [the shape of a real library](#with-the-shape-of-a-real-library), sorting took more than twice as long, until [the folders got numbers](#a-number-for-each-folder).
 
 How long random and sorted orders take when photos of subfolders are included ([decision 0019](../decisions/0019-shuffle-strategies.md), [decision 0022](../decisions/0022-photos-in-subfolders.md)). Measured on 2026-12-24 with `just bench-shuffle-sessions`: release build, the production catalog and `OrderingSessions`, synthetic photos on the Mac's own disk. Apple M5 Pro, macOS 27.4. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle.
 
@@ -51,8 +51,51 @@ Measured on 2026-12-29 for [#1101](https://github.com/chidori-photo/chidori/issu
 | With 5 levels (`levels=5`) | 1251 | 1293 | 1077 |
 | With 3% without a date (`undated=3`) | 1644 | 1708 | 1567 |
 
-- **Why, probably:** the order ends with the folder's path (`orderAcrossFoldersSQL`), so SQLite carries it along for every photo, and the paths have hundreds of bytes here. That wasn't tested by changing the query.
+- **Why:** SQLite carried the folder's path along for every photo. [The next section](#a-number-for-each-folder) shows that, and what replaced it.
 - **The copies** weren't looked at alone.
+
+## A number for each folder
+
+Measured on 2026-12-29 for [#1127](https://github.com/chidori-photo/chidori/issues/1127), in the real shape: before at `0f551042`, after with the order below, each one run of `just bench-shuffle-sessions` with all build slots held. Other apps were running, with a load of about 4 of 18 cores. So the times before are longer than in the section above.
+
+Until the order is there, in ms (median of 5):
+
+| Photos | Order | Before | After | Nothing cached, before | After |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3,500,000 | sorted by filename | 4787 | **1478** | 10244 | 5655 |
+| 3,500,000 | sorted by capture date | 5842 | **1894** | 11276 | 7025 |
+| 3,500,000 | sorted by date added | 4673 | **1465** | 10524 | 6828 |
+| 1,000,000 | sorted by filename | 1868 | 577 | 3508 | 2300 |
+| 1,000,000 | sorted by capture date | 1917 | 715 | 3205 | 2476 |
+| 1,000,000 | sorted by date added | 1422 | 564 | 3042 | 2477 |
+| 137,738 | sorted by filename | 137 | 31 | 743 | 489 |
+| 137,738 | sorted by capture date | 199 | 66 | 759 | 621 |
+| 137,738 | sorted by date added | 169 | 50 | 794 | 632 |
+
+| 3,500,000 photos | Before | After |
+| --- | ---: | ---: |
+| Canceling a sorting, longest of 20 for each order | 118 ms | 32 ms |
+| Sorting by filename again after the pause while indexing | 4.4 s | 1.6 s |
+| Peak memory, sorted by filename | 88 MB | 100 MB |
+
+Sorting by date modified isn't in the benchmark. It is the same query with another column.
+
+**The cause:** SQLite puts everything that it sorts by into each sorted entry, and writes the entries to temporary files when they don't fit into its cache of 8 MB. The path of a photo's folder has 396 bytes on average here, the filename 30. These are single queries on the catalog of the benchmark, in a small C program with the SQLite of macOS (3.54), by filename, median of 5:
+
+| 3,500,000 photos, by filename | Time | Temporary files | SQLite's memory |
+| --- | ---: | ---: | ---: |
+| Only reading, without sorting | 0.6 s | none | 10 MB |
+| Before: name, path, ID | 4.8–4.9 s | 3.3 GB | 21 MB |
+| Without the folder, so equal names are in another order | 1.6 s | 0.3 GB | 20 MB |
+| **Now: name, the folder's number, ID** | 1.5–1.6 s | 0.3 GB | 28 MB |
+| Before, with a cache of 256 MB | 4.1 s | 1.8 GB | 744 MB |
+| Now, with a cache of 256 MB | 1.2 s | none | 846 MB |
+| Now, with 4 threads for sorting | 1.8 s | 0.5 GB | 83 MB |
+| The number, and a new index on name and folder | 1.1 s | none | 11 MB |
+
+- **Working out the numbers** takes 0.1 to 0.2 seconds for 40,000 folders, and 3 ms for 1,579. It is part of the time above.
+- **Leaving the folder out and putting equal names in order afterwards** could save nothing: sorting without the folder takes as long as with the number.
+- **A new index** would save 0.4 seconds for the whole library by filename, and takes 141 MB for this one order. The four orders would need one each, and every write would have to update them. So there is none.
 
 ## 1,000,000 photos in 50,000 folders
 

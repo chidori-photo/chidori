@@ -2,7 +2,7 @@
 
 How long it takes to find the photos of a smart collection ([decision 0023](../decisions/0023-smart-collections.md#6-finding-the-items)). Measured on 2026-12-24 with `just bench-smart-collections`: release build, the production catalog and query, 3,500,000 made-up photos in 3,900 folders, 2,000 keywords and about 5,800,000 links in a temporary folder, which is removed afterwards. Apple M5 Pro, macOS 27.4. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle.
 
-The goal was 2 seconds for each. All met it, so no index is needed. **That library was too tidy:** in [the shape of a real library](#with-the-shape-of-a-real-library), two of the slowest miss the goal, and opening a large collection in a sorted order takes three to four times as long. All tables but the ones there are for 3,900 folders directly in the root folder with short names, and 2% of the photos without a date.
+The goal was 2 seconds for each. All met it, so no index is needed. **That library was too tidy:** in [the shape of a real library](#with-the-shape-of-a-real-library), two of the slowest miss the goal, and opening a large collection in a sorted order took three to four times as long, until [the folders got numbers](#sorted-with-a-number-for-each-folder). All tables but the ones there are for 3,900 folders directly in the root folder with short names, and 2% of the photos without a date.
 
 | 3,500,000 photos | Found | Median | Longest |
 |---|---:|---:|---:|
@@ -101,6 +101,29 @@ Opening a collection, until its order is there, median of 5:
 
 - **Mostly the long names of the folders.** "No label" by filename takes 1.41 seconds with the old shape and 40,000 folders, 1.79 with the real shape and short names, and 4.73 with the real shape. It is [the same with folders](shuffle.md#with-the-shape-of-a-real-library).
 - **This benchmark may exaggerate it.** Two photos with neighboring IDs are always in different folders here, so SQLite looks up another folder for each photo. After indexing, most photos of a folder come one after the other, as in the benchmark for folders. There, random orders take no longer in the real shape, but sorted ones do.
+
+### Sorted, with a number for each folder
+
+Measured on 2026-12-29 for [#1127](https://github.com/chidori-photo/chidori/issues/1127): both versions right after each other, with all build slots held, in the real shape. SQLite now compares a number for each folder instead of its path ([why](shuffle.md#a-number-for-each-folder)). Median of 5:
+
+| 3,500,000 photos | Order | Found | Before | After |
+|---|---|---:|---:|---:|
+| Label | Filename | 83,333 | 0.59 s | 0.31 s |
+| Label | Capture date | 83,333 | 0.66 s | 0.41 s |
+| Keyword with 1,000 nested ones | Filename | 1,166,666 | 3.23 s | 1.54 s |
+| Keyword with 1,000 nested ones | Capture date | 1,166,666 | 3.40 s | 1.72 s |
+| Number of keywords is at least 2 | Filename | 1,166,666 | 3.37 s | 1.74 s |
+| Number of keywords is at least 2 | Capture date | 1,166,666 | 3.75 s | 1.90 s |
+| Number of keywords is less than 2 | Filename | 2,333,334 | 5.25 s | 2.19 s |
+| Number of keywords is less than 2 | Capture date | 2,333,334 | 5.48 s | 2.57 s |
+| No label | Filename | 3,333,334 | 5.42 s | 1.75 s |
+| No label | Capture date | 3,333,334 | 6.09 s | 2.44 s |
+
+- **Three stay above 2 seconds.** Finding the photos is part of that, and looking up the folder's number for each photo.
+- **A collection with few photos** takes about 40 ms longer, because all 40,000 folders get a number whatever it finds. One that finds 99 photos at once took less than 1 ms before.
+- **Random orders** are unchanged. The largest collections now take as long in random order as sorted, or longer.
+
+### Counting
 
 | 3,500,000 photos, 98 collections | Old shape | Real shape |
 |---|---:|---:|

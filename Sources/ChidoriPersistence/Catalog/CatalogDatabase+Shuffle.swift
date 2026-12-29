@@ -188,7 +188,7 @@ extension CatalogDatabase: ShuffleCatalog {
                 query = try Self.query(db, forSmartCollection: id).statement(
                     selecting: "items.id",
                     columns: Set(["canonical_name", "folder_id", Self.dateColumn(of: order)].compactMap { $0 }),
-                    joining: Self.itemFolderJoin, orderedBy: Self.orderAcrossFoldersSQL(order))
+                    joining: Self.itemPlaceJoin, orderedBy: Self.orderAcrossFoldersSQL(order))
             }
             let ids = try Int64.fetchCursor(db, sql: query.sql, arguments: query.arguments)
             var itemIDs: [Int64] = []
@@ -244,6 +244,19 @@ extension CatalogDatabase: ShuffleCatalog {
     /// The folder of each item that a smart collection finds.
     private static let itemFolderJoin = "CROSS JOIN folders ON folders.id = items.folder_id"
 
+    /// The place of each item's folder, for `orderAcrossFoldersSQL`.
+    ///
+    /// Nobody knows yet in which folders the items are, so this numbers all of them. The order
+    /// also begins with the volume because an index has the paths like that, which saves
+    /// sorting them. It changes nothing: all folders are on the volume of the root folder.
+    private static let itemPlaceJoin = """
+        CROSS JOIN (
+            SELECT folders.id AS folder_id,
+                row_number() OVER (ORDER BY folders.volume_id, folders.canonical_key) AS place
+            FROM folders
+        ) AS places ON places.folder_id = items.folder_id
+        """
+
     static let allItemIDsSQL = """
         \(insideSQL)
         SELECT items.id
@@ -265,19 +278,26 @@ extension CatalogDatabase: ShuffleCatalog {
         let sql = """
             \(insideSQL)
             SELECT items.id
-            FROM inside
-            CROSS JOIN folders ON folders.id = inside.folder_id
-            CROSS JOIN media_items AS items ON items.folder_id = inside.folder_id
+            FROM (
+                SELECT folders.id AS folder_id, row_number() OVER (ORDER BY folders.canonical_key) AS place
+                FROM inside CROSS JOIN folders ON folders.id = inside.folder_id
+            ) AS places
+            CROSS JOIN media_items AS items ON items.folder_id = places.folder_id
             ORDER BY \(orderAcrossFoldersSQL(order))
             """
         return (sql, [folderID, true])
     }
 
     /// `FolderSort`, also for a smart collection.
+    ///
+    /// `places` has a number for each folder: its place when all are sorted by their paths, which
+    /// no two share. Comparing the numbers gives the same order as comparing the paths. But
+    /// SQLite writes what it sorts by into temporary files, once for each photo, and with long
+    /// folder names the paths were more than nine tenths of that (#1127).
     private static func orderAcrossFoldersSQL(_ order: StoredSortOrder) -> String {
         // SQLite puts NULL below every number, so last if the highest is first.
         let date = dateColumn(of: order).map { "items.\($0) DESC, " } ?? ""
-        return "\(date)items.canonical_name, folders.canonical_key, items.id"
+        return "\(date)items.canonical_name, places.place, items.id"
     }
 
     /// The column that an order compares before the names.
