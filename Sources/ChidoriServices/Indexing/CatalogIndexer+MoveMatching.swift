@@ -656,8 +656,8 @@ extension CatalogIndexer {
         }
     }
 
-    /// Reads the twins that a check of all folders had to leave out at its limit, where their
-    /// folders weren't listed anymore. Returns false once it has to end. What turns out
+    /// Reads the twins that a check of all folders hasn't read with their folders: because it listed those
+    /// before it knew of them or not at all, or at its limit. Returns false once it has to end. What turns out
     /// to be in their places is matched at the end of the rescan.
     func readLeftOutTwins(
         connection: RunConnection, run: RunToken, rescan: inout ScheduledRescan
@@ -674,17 +674,26 @@ extension CatalogIndexer {
                     break
                 }
                 if let item = try store.mediaItems(ids: [id]).first, !item.isMissing {
-                    return try place(of: item, readsFingerprint: true)
+                    let place = try place(of: item, readsFingerprint: true)
+                    // The folder couldn't be listed. A check of folders leaves the twin to the next one then.
+                    if rescan.looksForChanges, place.folder.indexState != .indexed { continue }
+                    return place
                 }
                 rescan.recordRead(ofTwin: id)
             }
             return nil
         } use: { place, content in
             var sizes = MatchingSizes()
-            if case .changed = try await decide(
+            switch try await decide(
                 about: place, content, connection: connection, run: run, rescan: &rescan, sizes: &sizes
             ) {
+            case .changed:
                 rescan.changes.itemFolderIDs.insert(place.item.folderID)
+            case .gone:
+                // During an outage, everything seems to be gone, and then nobody has read the twin.
+                try await requireConnection(connection, after: place.folder, absence: Absence(items: [place.item]))
+            case .unchanged, .unknown:
+                break
             }
             rescan.recordRead(ofTwin: place.item.id)
         }

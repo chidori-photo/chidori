@@ -78,8 +78,18 @@ extension CatalogDatabase {
         }
     }
 
-    /// Only a stub so far.
-    public func lastCompleteRescanAt(volumeID: Int64) throws -> Int64? { nil }
+    /// Returns when the last scheduled rescan ended that had read everything it wanted to, or nil if none
+    /// did yet.
+    public func lastCompleteRescanAt(volumeID: Int64) throws -> Int64? {
+        do {
+            return try dbQueue.read { db in
+                try Int64.fetchOne(
+                    db, sql: "SELECT last_full_rescan_at FROM volumes WHERE id = ?", arguments: [volumeID])
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
 
     /// Saves when the last scheduled rescan finished or reached its hashing limit.
     ///

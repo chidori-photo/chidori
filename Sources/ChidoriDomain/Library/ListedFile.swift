@@ -45,6 +45,14 @@ public struct FileReading: Sendable {
     /// Whether something was read that only a photo or video has.
     var isMediaRead: Bool { media.map { $0.kind != .unsupported } ?? false }
 
+    /// Whether the details of a photo or video were tried to read in vain.
+    public func failedToReadMedia(of file: ListedFile) -> Bool {
+        media?.kind == .unsupported && EntryClassifier.mediaKind(forFileName: file.path.lastComponent) != .unsupported
+    }
+
+    /// Whether the file isn't the listed one anymore, if its fingerprint was to be read.
+    public var showsOtherFile: Bool { fingerprint == nil && !needsConnectionCheck }
+
     /// Whether a later connection check can use the file: only one that could be read
     /// and isn't empty shows whether the NAS still answers.
     public func showsThatNASAnswers(_ file: ListedFile) -> Bool {

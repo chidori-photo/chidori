@@ -197,7 +197,7 @@ extension CatalogDatabase {
     /// The columns `decodeFolder` needs, for the `SELECT` of every folder query.
     static let folderColumns = """
         id, volume_id, parent_id, display_name, display_path, canonical_key,
-        index_state, color_label, last_checked_at, failure, is_missing, other_name,
+        index_state, color_label, last_checked_at, listed_modified_at, failure, is_missing, other_name,
         is_chosen, subfolders_known
         """
 
@@ -222,13 +222,14 @@ extension CatalogDatabase {
         try db.execute(
             sql: """
                 UPDATE folders
-                SET index_state = ?, last_checked_at = ?, failure = ?, is_missing = ?,
+                SET index_state = ?, last_checked_at = ?, listed_modified_at = ?, failure = ?, is_missing = ?,
                     is_chosen = ?, subfolders_known = ?
                 WHERE id = ?
                 """,
             arguments: [
                 folder.indexState.rawValue,
                 folder.lastCheckedAt,
+                folder.listedModifiedAt,
                 folder.failure?.rawValue,
                 folder.isMissing,
                 folder.isChosen,
@@ -301,6 +302,7 @@ extension CatalogDatabase {
         let stateRaw: String = row["index_state"]
         let colorLabelRaw: String? = row["color_label"]
         let lastCheckedAt: Int64? = row["last_checked_at"]
+        var listedModifiedAt: Int64? = row["listed_modified_at"]
         let failureRaw: String? = row["failure"]
         let isMissing: Bool = row["is_missing"]
         let otherName: String? = row["other_name"]
@@ -344,6 +346,7 @@ extension CatalogDatabase {
         // stays readable.
         if indexState == .indexed, lastCheckedAt == nil, failure == nil, !isMissing {
             indexState = .stale
+            listedModifiedAt = nil
         }
         do {
             return try Folder(
@@ -354,6 +357,7 @@ extension CatalogDatabase {
                 indexState: indexState,
                 colorLabel: colorLabel,
                 lastCheckedAt: lastCheckedAt,
+                listedModifiedAt: listedModifiedAt,
                 failure: failure,
                 isMissing: isMissing,
                 otherName: otherName,

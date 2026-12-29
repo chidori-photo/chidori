@@ -211,3 +211,8 @@ bench-smart-collections:
 [group('Benchmarks')]
 bench-move-matching:
     @{{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench
+
+# Time a check of 40,000 folders of which ten changed, on a made-up NAS that answers at once (release; synthetic).
+[group('Benchmarks')]
+bench-changed-folders:
+    @CHIDORI_CHANGED_FOLDERS=1 {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench

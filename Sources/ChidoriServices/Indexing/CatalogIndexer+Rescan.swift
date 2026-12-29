@@ -70,12 +70,17 @@ extension CatalogIndexer {
                     in: [folder.id], connection: connection, run: run, rescan: &rescan
                 )
             }
-            if policy == .scheduled || folder.indexState == .stale, !result.isMissing {
+            // A check of all folders may leave this one out only as long as nothing is left to do in it. If
+            // opening it found a change, one more may be there that only such a check sees.
+            let isSettled = result.isSettled && (policy == .scheduled || !result.report.itemsChanged)
+            let isLeftOut = isSettled ? folder.listedModifiedAt : nil
+            if policy == .scheduled || folder.indexState == .stale || isLeftOut != folder.listedModifiedAt,
+               !result.isMissing {
                 _ = try currentWriter(for: run).recordFolderCheck(
                     folderID: folder.id,
                     // Opening a folder doesn't count as a complete check.
                     checkedAt: policy == .scheduled ? clock.nowMilliseconds() : lastCheckedAt,
-                    listedModifiedAt: nil
+                    listedModifiedAt: isLeftOut
                 )
             }
         } catch {
@@ -112,7 +117,9 @@ extension CatalogIndexer {
     }
 
     /// Rescans the library: looks for the missing folders on the NAS again, and
-    /// then checks every indexed or `stale` folder, oldest check first.
+    /// then checks the indexed and `stale` folders, oldest check first. If it is about the whole library,
+    /// it lists only those that seem changed, which come first (`checkChangedFolders`), and a part of the
+    /// others (`FolderLook`). In chosen folders, it lists all.
     ///
     /// Folders inside a missing one are left out. If a missing folder is there
     /// again, it is no longer missing, it is rescanned if it was completely
@@ -121,9 +128,9 @@ extension CatalogIndexer {
     /// Folders that wait for a queued or paused index job are left to it. While an index job
     /// runs, this throws `CatalogError.indexJobAlreadyActive`.
     ///
-    /// Photos with a label or keywords get their fingerprints first (`fingerprintAnnotatedItems`).
-    /// Those with a twin are read again with their folder (`findTwins`). The hashing limit ends
-    /// only the reading. Every folder is looked at all the same.
+    /// Photos with a label or keywords and a twin are read again (`findTwins`). Those without a fingerprint
+    /// are left to reading what is left, which begins with them, except in chosen folders. The hashing
+    /// limit ends only the reading. Every folder is looked at all the same.
     ///
     /// Whole-library matching (`matchAcrossLibrary`) runs at the start, for what
     /// earlier rescans left over, and once everything else is done.
@@ -158,10 +165,13 @@ extension CatalogIndexer {
         rescan.findFolders(among: folders)
         let connection = try await connectToRoot()
         try await matchLeftovers(connection: connection, run: run, rescan: &rescan)
-        if rescan.looksForChanges {
-            try await lookForChanges(
+        if rescan.folderIDs != nil {
+            try await checkChosenFolders(
                 in: foldersToRescan(among: folders), of: folders, connection: connection, run: run, rescan: &rescan
             )
+        } else if rescan.looksForChanges {
+            try await checkChangedFolders(of: folders, connection: connection, run: run, rescan: &rescan)
+            try await checkOtherFolders(of: folders, connection: connection, run: run, rescan: &rescan)
         } else {
             try await fingerprintWhatIsLeft(of: folders, connection: connection, run: run, rescan: &rescan)
         }
@@ -173,11 +183,11 @@ extension CatalogIndexer {
         // A check of chosen folders says nothing about the others. So missing photos are still
         // looked for, and the next check of all folders is due when it was.
         if rescan.looksForChanges, rescan.folderIDs == nil {
-            let isComplete = try await isComplete(rescan, run: run)
+            let hasReadAll = try await isComplete(rescan, run: run)
             try currentWriter(for: run).recordScheduledRescan(
                 volumeID: connection.volume.id,
                 at: clock.nowMilliseconds(),
-                isComplete: isComplete
+                isComplete: rescan.isDaily && hasReadAll
             )
         }
         try requireFFprobe(for: rescan)
@@ -196,9 +206,88 @@ extension CatalogIndexer {
         }
     }
 
+    /// Runs only the first part of a check of all folders, so that the caller can show what it found before
+    /// the long rest: after `matchLeftovers`, it asks all folders for their modification times, lists those that seem changed,
+    /// looks for missing ones, and matches. Calling `rescanScheduledFolders` next with the same `rescan`
+    /// doesn't repeat it. It ends early in the same ways, and does nothing for another check.
+    public func checkChangedFolders(_ rescan: inout ScheduledRescan) async throws {
+        try Task.checkCancellation()
+        guard rescan.looksForChanges, rescan.folderIDs == nil else { return }
+        let run = try beginRescan()
+        defer { endRun(run) }
+        try await noticingLostVolume {
+            let folders = try store.folders()
+            rescan.findFolders(among: folders)
+            let connection = try await connectToRoot()
+            try await matchLeftovers(connection: connection, run: run, rescan: &rescan)
+            try await checkChangedFolders(of: folders, connection: connection, run: run, rescan: &rescan)
+        }
+    }
+
+    /// The same as part of `rescanScheduledFolders`. `folders` are all of the library.
+    private func checkChangedFolders(
+        of folders: [Folder], connection: RunConnection, run: RunToken, rescan: inout ScheduledRescan
+    ) async throws {
+        let known = try foldersToRescan(among: folders)
+        try await askForTimes(of: known, connection: connection, run: run, rescan: &rescan)
+        rescan.folderLook.choosePart(
+            of: known, lastCheckAt: try store.lastScheduledRescanAt(volumeID: connection.volume.id),
+            goingOnSince: rescan.goingOnSince, at: clock.nowMilliseconds()
+        )
+        let toCheck = known.filter(rescan.hasToList)
+        let now = clock.nowMilliseconds()
+        try await findTwins(
+            in: !rescan.isDaily ? toCheck : known.filter { rescan.hasToList($0) || !rescan.isDone(with: $0, at: now) },
+            missingIn: folders.map(\.id), run: run, rescan: &rescan
+        )
+        let returned = try await findAgain(
+            missingToLookUp(among: folders, rescan: rescan), connection: connection, run: run, rescan: &rescan)
+        let changed = toCheck.filter { rescan.folderLook.seemsChanged($0.id) || rescan.firstFolder?.id == $0.id }
+        if changed.contains(where: { rescan.folderLook.seemsChanged($0.id) }) { rescan.hasChangesToMatch = true }
+        let laterCount = toCheck.count - changed.count
+        if !changed.isEmpty || !returned.isEmpty {
+            try await bringUpToDate(
+                changed + returned, finishedBefore: rescan.checkedFolderIDs.count, laterCount: laterCount,
+                connection: connection, policy: .scheduled, run: run, rescan: &rescan
+            )
+        }
+        // Without other folders, that comes right after this anyway.
+        guard rescan.hasChangesToMatch, laterCount > 0 else { return }
+        try await fingerprintPossibleMoves(of: folders, connection: connection, run: run, rescan: &rescan)
+        _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
+        rescan.hasChangesToMatch = false
+    }
+
+    /// The rest of a check of all folders: lists those that only have to be listed because nobody knows
+    /// their time or because it is their turn, and reads the twins that are left.
+    private func checkOtherFolders(
+        of folders: [Folder], connection: RunConnection, run: RunToken, rescan: inout ScheduledRescan
+    ) async throws {
+        let toCheck = try foldersToRescan(among: folders).filter(rescan.hasToList)
+        if !toCheck.isEmpty {
+            try await bringUpToDate(
+                toCheck, finishedBefore: rescan.checkedFolderIDs.count, connection: connection,
+                policy: .scheduled, run: run, rescan: &rescan
+            )
+        }
+        // Those in folders that it didn't list, or had listed before their photos went missing.
+        _ = try await readLeftOutTwins(connection: connection, run: run, rescan: &rescan)
+        try await fingerprintPossibleMoves(of: folders, connection: connection, run: run, rescan: &rescan)
+    }
+
+    /// The missing folders that this check has still to look up. Those inside another one come after it.
+    private func missingToLookUp(among folders: [Folder], rescan: ScheduledRescan) -> [Folder] {
+        let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
+        return folders.filter { folder in
+            folder.isMissing && !folder.isInside(missingIDs) && rescan.covers(folder.id)
+                && !rescan.lookedUpFolderIDs.contains(folder.id)
+        }
+    }
+
     /// Looks at the folders among `readable` that the check is about and isn't done with, and for
-    /// missing ones. `folders` are all of the library.
-    private func lookForChanges(
+    /// missing ones. It lists all of them, because the user may know of a change that no folder's time
+    /// shows. `folders` are all of the library.
+    private func checkChosenFolders(
         in readable: [Folder],
         of folders: [Folder],
         connection: RunConnection,
@@ -206,16 +295,10 @@ extension CatalogIndexer {
         rescan: inout ScheduledRescan
     ) async throws {
         let known = readable.filter { rescan.covers($0.id) }
-        let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
-        let missing = folders.filter { folder in
-            folder.isMissing && !folder.isInside(missingIDs) && rescan.covers(folder.id)
-                && !rescan.lookedUpFolderIDs.contains(folder.id)
-        }
-        if rescan.folderIDs != nil {
-            // The catalog's answer leaves out those that count as being indexed already.
-            rescan.recordWaiting(try store.foldersWaitingForActiveJob()
-                .union(folders.filter { $0.indexState == .indexing }.map(\.id)))
-        }
+        let missing = missingToLookUp(among: folders, rescan: rescan)
+        // The catalog's answer leaves out those that count as being indexed already.
+        rescan.recordWaiting(try store.foldersWaitingForActiveJob()
+            .union(folders.filter { $0.indexState == .indexing }.map(\.id)))
         let now = clock.nowMilliseconds()
         var toCheck = known.filter { !rescan.isDone(with: $0, at: now) }
         if !toCheck.isEmpty {
@@ -246,13 +329,9 @@ extension CatalogIndexer {
             toCheck + returned, finishedBefore: known.count - toCheck.count, connection: connection,
             policy: .scheduled, run: run, rescan: &rescan
         )
-        if rescan.folderIDs == nil {
-            try await fingerprintPossibleMoves(of: folders, connection: connection, run: run, rescan: &rescan)
-        } else {
-            try await fingerprintPossibleMovesOfChosenFolders(
-                among: folders, connection: connection, run: run, rescan: &rescan
-            )
-        }
+        try await fingerprintPossibleMovesOfChosenFolders(
+            among: folders, connection: connection, run: run, rescan: &rescan
+        )
     }
 
     /// Reads what matching needs to know about the other folders after a check of chosen ones, which
@@ -330,9 +409,6 @@ extension CatalogIndexer {
             try await matchLeftovers(connection: connectToRoot(), run: run, rescan: &rescan)
         }
     }
-
-    /// The first part of a check of all folders: those that seem changed. Only a stub so far.
-    public func checkChangedFolders(_ rescan: inout ScheduledRescan) async throws {}
 
     /// How many unread photos may have the size of a new one to be read first. Only those that this
     /// check may read count (`foldersToRead`), because others take no time. Reading them takes a
@@ -422,9 +498,11 @@ extension CatalogIndexer {
     ///
     /// - Parameter finishedBefore: How many folders the check was done with before these. Nil if
     ///   they aren't what the check is about, so that nothing is reported.
+    /// - Parameter laterCount: How many the check will list after these.
     func bringUpToDate(
         _ folders: [Folder],
         finishedBefore: Int? = nil,
+        laterCount: Int = 0,
         connection: RunConnection,
         policy: RescanPolicy,
         run: RunToken,
@@ -449,7 +527,8 @@ extension CatalogIndexer {
         /// Costs no time, because the numbers are known already.
         func report(in folder: RelativePath?) {
             if finishedBefore != nil {
-                reportCheck(.folders(finished: finished, found: finished + worklist.count), in: folder, run: run)
+                let found = finished + worklist.count + laterCount
+                reportCheck(.folders(finished: finished, found: found), in: folder, run: run)
             }
         }
         while let next = worklist.last {
@@ -497,13 +576,16 @@ extension CatalogIndexer {
             )
             try checkCanContinue(run)
             if !result.isMissing {
+                // Opening a folder doesn't count as a complete check. Nor does it if twins
+                // are left, so the next check begins with them, also after quitting.
+                let isComplete = policy == .scheduled && !result.hasUnreadTwins
+                // A check of chosen folders asks for no times, but the known one stays good.
+                let modifiedAt = rescan.folderIDs == nil
+                    ? rescan.folderLook.timeToKeep(folder.id) : folder.listedModifiedAt
                 _ = try currentWriter(for: run).recordFolderCheck(
                     folderID: folder.id,
-                    // Opening a folder doesn't count as a complete check. Nor does it if twins
-                    // are left, so the next check begins with them, also after quitting.
-                    checkedAt: policy == .scheduled && !result.hasUnreadTwins
-                        ? clock.nowMilliseconds() : lastCheckedAt,
-                    listedModifiedAt: nil
+                    checkedAt: isComplete ? clock.nowMilliseconds() : lastCheckedAt,
+                    listedModifiedAt: isComplete && result.isSettled ? modifiedAt : nil
                 )
             }
             readFailures.note(folderID: folder.id, hasFailed: false)
@@ -569,6 +651,9 @@ extension CatalogIndexer {
         var adoptedCount = 0
         /// Whether a twin is left that has to be read again, for example because of the hashing limit.
         var hasUnreadTwins = false
+        /// Whether everything in the folder is decided, and nothing in it is being written. Otherwise the
+        /// next check has to list it again, whatever its time says.
+        var isSettled = true
 
         var report: RescanReport {
             RescanReport(
@@ -710,6 +795,11 @@ extension CatalogIndexer {
             rescan.changes.hasFolderChanges = true
             rescan.record(.missingFolder(subfolder.id), in: folder.id)
         }
+        if gone.isUndecided || !comparison.unreadableFiles.isEmpty { result.isSettled = false }
+        let now = clock.nowMilliseconds()
+        if comparison.listedFiles.contains(where: { FolderLook.mayStillChange(fileModifiedAt: $0.modifiedAt, at: now) }) {
+            result.isSettled = false
+        }
         result.missingSubfolderCount = gone.folders.count
         result.newlyMissingIDs = Set(gone.items.map(\.id))
 
@@ -762,9 +852,13 @@ extension CatalogIndexer {
             } use: { read, firstReading in
                 let (file, decision) = (read.listed, read.context)
                 var reading = firstReading
-                if reading.lacksFFprobe { rescan.lacksFFprobe = true }
+                if reading.lacksFFprobe {
+                    rescan.lacksFFprobe = true
+                    result.isSettled = false
+                }
                 if read.readsFingerprint, reading.fingerprint == nil {
                     rescan.recordHashFailure(of: file)
+                    result.isSettled = false
                 }
                 if let replaced = decision.itemReplacedUnnoticed(by: reading) {
                     // The details have to be of the same file, so the fingerprint is read once more
@@ -790,6 +884,11 @@ extension CatalogIndexer {
                     }
                     unsaved.note(outcome, of: file)
                     result.add(outcome, at: file.path.canonicalKey)
+                    // One more try, because that may have been the NAS. Those that stay damaged are only
+                    // read again when it is the folder's turn.
+                    if outcome.isNewFile, reading.failedToReadMedia(of: file) { result.isSettled = false }
+                } else {
+                    result.isSettled = false
                 }
                 if let id = decision.doneTwinID(readsFingerprint: read.readsFingerprint) {
                     if isHashing { unsaved.readTwinIDs.append(id) }

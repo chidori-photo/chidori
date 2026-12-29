@@ -98,6 +98,7 @@ extension CatalogIndexer {
             ListedFile(of: item), in: folder, connection: connection, readsMedia: false, readsFingerprint: true
         )
         readFailures.note(reading, of: item.id)
+        if reading.showsOtherFile { try listAgain(folder.id, using: writerWithoutRun) }
         return reading.fingerprint
     }
 
@@ -366,6 +367,7 @@ extension CatalogIndexer {
                     _ = try currentWriter(for: run).saveFingerprint(fingerprint, of: file.context)
                 } else {
                     rescan.recordHashFailure(of: file.context)
+                    if reading.showsOtherFile { try listAgain(file.folder.id, using: currentWriter(for: run)) }
                 }
                 reportCheck(rescan.countPhoto(isLabeled: areLabeled), in: file.folder.path, run: run)
             }

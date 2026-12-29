@@ -91,9 +91,11 @@ public struct FileDecision: Sendable {
         if needsFingerprint { return hasFailed ? .no : .required }
         guard isHashing else { return .no }
         if isUnchanged, let known, twinIDsToRead.contains(known.id) { return .ifLimitAllows }
-        // Of the files that didn't change, only labeled photos. The others are read afterwards
-        // (`CatalogIndexer.fingerprintWhatIsLeft`), so that they don't hold up the check.
-        let isUrgent = !isUnchanged || known?.isAnnotated == true
+        // Those that didn't change are read afterwards, labeled ones first
+        // (`CatalogIndexer.fingerprintWhatIsLeft`), so that they don't hold up the check. But if the time of a
+        // labeled one is a little different, its item takes that over with the fingerprint. Without this,
+        // it would have to be read once more after that.
+        let isUrgent = !isUnchanged || known.map { $0.isAnnotated && $0.modifiedAt != file.modifiedAt } ?? false
         let lacksFingerprint = !isKnownFile || known?.contentFingerprint == nil
         return isUrgent && lacksFingerprint && !hasFailed ? .ifLimitAllows : .no
     }

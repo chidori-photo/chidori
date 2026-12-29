@@ -38,14 +38,16 @@ extension CatalogDatabase: MoveReadinessCatalog {
     private static func folderFacts(_ db: Database) throws -> [MoveReadinessCount.FolderFacts] {
         let rows = try Row.fetchCursor(db, sql: """
             SELECT id, parent_id, index_state, last_checked_at, failure IS NOT NULL, is_missing, subfolders_known,
-                other_name IS NOT NULL, color_label IS NOT NULL, is_chosen
+                other_name IS NOT NULL, color_label IS NOT NULL, is_chosen,
+                CASE WHEN listed_modified_at IS NOT NULL THEN
+                    (SELECT last_rescan_at FROM volumes WHERE volumes.id = folders.volume_id) END
             FROM folders ORDER BY id
             """)
         var folders: [MoveReadinessCount.FolderFacts] = []
         while let row = try rows.next() {
             guard let state = IndexState(rawValue: row[2]) else { throw CatalogError.invalidStoredData }
             folders.append(MoveReadinessCount.FolderFacts(
-                id: row[0], parentID: row[1], indexState: state, lastCheckedAt: row[3], unchangedAt: nil, hasFailed: row[4],
+                id: row[0], parentID: row[1], indexState: state, lastCheckedAt: row[3], unchangedAt: row[10], hasFailed: row[4],
                 isMissing: row[5], isChosen: row[9], subfoldersKnown: row[6], hasOtherName: row[7], hasLabel: row[8]))
         }
         return folders

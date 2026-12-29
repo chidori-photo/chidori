@@ -361,6 +361,17 @@ extension CatalogDatabase {
                 ) STRICT, WITHOUT ROWID
                 """)
         }
+        migrator.registerMigration("v15_folder_times", foreignKeyChecks: .immediate) { db in
+            // The folder's own modification time when a check last listed it (#638, decision 0017). It
+            // starts as NULL, so no row is written, and the first check lists all folders once more.
+            //
+            // Whatever makes a folder another one than `indexed` has to forget it, or a check could
+            // leave out a folder that has to be read.
+            try db.execute(sql: """
+                ALTER TABLE folders ADD COLUMN listed_modified_at INTEGER
+                    CHECK (listed_modified_at IS NULL OR index_state = 'indexed')
+                """)
+        }
         return migrator
     }
 

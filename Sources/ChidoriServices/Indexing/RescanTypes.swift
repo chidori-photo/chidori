@@ -40,9 +40,10 @@ public struct FoundChanges: Equatable, Sendable {
 /// There are two kinds, so that many photos without a fingerprint never keep a change from
 /// being noticed (issue #633):
 ///
-/// - One **looks for changes** in every folder. It reads the fingerprints only of labeled
-///   photos and of files that are new, changed or as large as a missing one. At its limit it
-///   goes on without them.
+/// - One **looks for changes** in every folder. It asks them for their modification times and lists
+///   those that changed, and a part of the others (`FolderLook`). It reads the fingerprints only of
+///   files that are new, changed or as large as a missing one, and of labeled photos with a twin.
+///   At its limit it goes on without them.
 /// - The other one **reads what is left**. It takes photos without a fingerprint from the
 ///   catalog, looks at no folder, and doesn't count as a rescan of the library.
 ///
@@ -66,8 +67,14 @@ public struct ScheduledRescan: Sendable {
     /// nobody knows. It reads no photo for them that isn't needed for the chosen folder. What it finds
     /// there isn't part of its report, because the user chose the other one.
     private var otherFolderIDs: Set<Int64>
-    /// Whether it reads all labeled photos with a twin again. Only a stub so far.
-    var isDaily: Bool { true }
+    /// Whether it reads all labeled photos with a twin again, also in folders that it doesn't list.
+    /// Otherwise only those in the folders that it lists.
+    let isDaily: Bool
+    /// What the folders said about their modification times. Kept while the check makes way, so that
+    /// each folder is asked only once.
+    var folderLook = FolderLook()
+    /// Whether photos may have moved in folders that seemed changed and were listed since it last matched.
+    var hasChangesToMatch = false
     /// The folder that a check of the whole library begins with, or nil if it doesn't matter.
     let firstFolder: FirstFolder?
     /// How many files it may hash, counting failed attempts (decision 0017).
@@ -150,7 +157,7 @@ public struct ScheduledRescan: Sendable {
     /// A rescan that looks for changes.
     ///
     /// If `start` isn't nil, it goes on with a check that began then: it leaves out the folders
-    /// that were checked since. `previous` is what is still known about that one. What it
+    /// that were listed since and haven't changed after that. `previous` is what is still known about that one. What it
     /// couldn't hash isn't tried again, and twins that it couldn't read still hold up matches. But it
     /// looks for twins again: a photo that went missing since can be in the place of one that was read
     /// before. It begins with `firstFolder`.
@@ -165,6 +172,7 @@ public struct ScheduledRescan: Sendable {
         folderIDs = nil
         readiesMove = false
         otherFolderIDs = []
+        self.isDaily = isDaily
         self.firstFolder = firstFolder
         self.hashingLimit = hashingLimit
         goingOnSince = start
@@ -180,6 +188,7 @@ public struct ScheduledRescan: Sendable {
         self.folderIDs = folderIDs
         readiesMove = false
         otherFolderIDs = []
+        isDaily = true
         firstFolder = nil
         self.hashingLimit = hashingLimit
         goingOnSince = nil
@@ -195,6 +204,7 @@ public struct ScheduledRescan: Sendable {
         folderIDs = [folderID]
         readiesMove = true
         otherFolderIDs = others
+        isDaily = true
         firstFolder = nil
         hashingLimit = .max
         goingOnSince = nil
@@ -214,6 +224,7 @@ public struct ScheduledRescan: Sendable {
         folderIDs = nil
         readiesMove = false
         otherFolderIDs = []
+        isDaily = false
         firstFolder = nil
         self.hashingLimit = hashingLimit
         goingOnSince = nil
@@ -231,6 +242,12 @@ public struct ScheduledRescan: Sendable {
             return false
         }
         return time > goingOnSince && time <= now
+    }
+
+    /// Whether a check of all folders has still to list this one.
+    func hasToList(_ folder: Folder) -> Bool {
+        !checkedFolderIDs.contains(folder.id)
+            && (folderLook.hasToList(folder.id) || firstFolder?.id == folder.id)
     }
 
     /// Counts a photo that was read only for its fingerprint, and returns how many there are now.

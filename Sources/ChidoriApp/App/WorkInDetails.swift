@@ -38,8 +38,12 @@ struct WorkLines: Equatable {
         checking progress: CheckProgress?, isRunning: Bool, isFolderOpening: Bool, wait: NASWait?, root: RelativePath?
     ) {
         switch progress?.amount {
-        case .folderTimes, .folders(_, found: 0), .photos(labeled: 0, others: 0), nil:
+        case .folderTimes(_, found: 0), .folders(_, found: 0), .photos(labeled: 0, others: 0), nil:
             break
+        case .folderTimes(let asked, let found):
+            amount = Self.folders(asked, of: found)
+            // Without any changed folder, moved photos are what is left.
+            place = .note(asked == found ? "Looking for moved photos" : "Looking for changed folders")
         case .folders(let finished, let found):
             amount = Self.folders(finished, of: found)
             // Only this is left to do then, and it can take a while.

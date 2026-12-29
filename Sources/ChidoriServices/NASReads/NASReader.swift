@@ -134,6 +134,9 @@ public final class NASReader: @unchecked Sendable {
     /// user waits for something, it is one. Otherwise 8 would line up, make way for two seconds
     /// together, and then go ahead one right after the other.
     var maxReadsOfACheck: Int { isMakingWay ? 1 : min(8, maxReads) }
+    /// The same for asking folders for their modification times. More than 16 at once are hardly faster
+    /// (docs/benchmarks/folder-times.md).
+    var maxFolderTimesOfACheck: Int { isMakingWay ? 1 : maxReads }
 
     /// Runs blocking `work` on a thread of its own and waits for its result.
     ///
