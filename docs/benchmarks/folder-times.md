@@ -42,3 +42,18 @@ Measured on 2026-12-29, release build:
 - **The changes are there after about 2 s,** besides the time that the NAS needs.
 - **The first check after the update lists every folder once,** because no time is stored yet. On the NAS that takes hours, as every check did before.
 - **The longest step is one read of all folders from the catalog.** While it runs, an opened folder waits for its check. Checks have done that before, too, but they come more often now.
+
+## Whole checks on the NAS
+
+Measured on 2026-12-29 with the code of [#638](https://github.com/chidori-photo/chidori/issues/638) before it was merged, in a release build, with a copy of the real catalog (48,422 folders, 3.5 million files) and the real folders, which were only read. Reading fingerprints was off. The Mac also ran tests, and chidori was closed during the first check. Each folder's current time was stored before, as if all had just been listed.
+
+| Part of a check in between | First | Second |
+|---|---:|---:|
+| Matching before it | 341 s | about 6 min |
+| Asking 48,412 folders for their times, 16 at once | 92 s | about 100 s |
+| Listing 1,396 folders whose turn it was | 7.5 min | not recorded |
+
+- **One answer** took 30 ms in the median and 41 ms at most in 95 of 100. The very first look, before the NAS had them in memory, took 209 s, with 43 and 213 ms.
+- **Nothing was taken for changed** by mistake: no folder except 10 that weren't there any more.
+- **So a changed folder is found about 7 minutes after a check starts.** Listing all of them would take 1.6 hours at the pace of the third part.
+- **Matching is what holds it up.** It looks at 358,464 file sizes, and in all but 2 of them, a photo that still has no fingerprint keeps it from deciding anything: [#1166](https://github.com/nledford/chidori/issues/1166).
