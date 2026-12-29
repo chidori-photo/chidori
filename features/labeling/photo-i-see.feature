@@ -83,6 +83,19 @@ Feature: What I give to a photo goes to the photo that I see
     Then it has the label
 
   @ui
+  Scenario: Yet another photo is saved while chidori checks the folder
+    Given chidori has listed the folder and is still reading its photos
+    When another photo is saved, and I see it before the check is over
+    Then a label for it is refused, and doesn't go to the photo that the check found
+    And the next check finds the one that I saw
+
+  @ui
+  Scenario: The window is refreshed while it reads the new photo
+    Given I see a new photo that chidori doesn't know yet, and it is selected
+    When a refresh brings it while the window still reads what was there before
+    Then it stays selected, and I can label it
+
+  @ui
   Scenario: The new photo is in another folder than the open one
     Given I see a new photo in a smart collection or in a subfolder
     When chidori checks its folder

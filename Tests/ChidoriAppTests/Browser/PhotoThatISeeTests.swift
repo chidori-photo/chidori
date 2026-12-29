@@ -880,6 +880,32 @@ extension WindowTests {
         await waitUntil { app.sharpNumber == 9 && model.seenPhotos.large?.source == .knownFile }
     }
 
+    /// SwiftUI can close the Loupe view from before late. What it showed isn't what I see in the new one.
+    @Test func theLargePhotoOfAnEarlierLoupeViewDoesNotCount() async throws {
+        let loader = NumberedPhotoLoader()
+        var scene = try await SeenFolder(loader: loader)
+        defer { scene.remove() }
+        let model = scene.model
+        await scene.seeThumbnails()
+        let old = try scene.first
+        let gate = AppTestGate()
+        defer { gate.open() }
+        loader.block(with: gate)
+        scene.holdChecks()
+        scene.replaceFirst()
+        model.noteLargePicture(.init(
+            item: old, source: .anotherFile(.init(size: 9, modifiedAt: 90_000)), viewID: UUID()))
+        model.selectItem(old.id)
+        model.openLoupe()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        try #require(app.largePhoto != nil && app.sharpNumber == nil && scene.seen(old.id) == 1)
+        scene.checks.open()
+        await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(old.id) }
+        try #require(try scene.first.fileSize == 9)
+        #expect(!model.selection.contains(old.id))
+    }
+
     /// The large photo of the new file must not come back with the earlier one.
     @Test func theLargePhotoIsReadAgainOnceTheEarlierPhotoIsBack() async throws {
         let loader = NumberedPhotoLoader()

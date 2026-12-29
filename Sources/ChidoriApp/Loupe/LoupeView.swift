@@ -164,6 +164,11 @@ struct LoupeView: View {
             model.visibleItemIDsByView[ownerID] = { [weak model = model] in
                 [model?.selectedItemID].compactMap { $0 }
             }
+            // A Loupe view from before can still be there: SwiftUI may close it late. Its photo isn't on the
+            // screen anymore, so it doesn't say what the user sees.
+            if model.seenPhotos.large?.viewID != ownerID {
+                model.seenPhotos.large = nil
+            }
         }
         .onDisappear(perform: close)
     }
