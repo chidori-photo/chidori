@@ -15,7 +15,7 @@ private func lines(_ readiness: MoveReadiness, isRoot: Bool = false) -> [String]
 
 @Test func theAnswerSaysHowManyPhotosItIsAbout() {
     let now = Date.now
-    let checked = "Last checked for changes: \(CatalogBackupText.relativeDate(now, now: now) ?? "")"
+    let checked = "Last read completely: \(CatalogBackupText.relativeDate(now, now: now) ?? "")"
     #expect(lines(PreviewFixtures.moveReadiness(safe: 212, checked: now)) == [
         "Safe to move or rename within the library: chidori recognizes all 212 labeled photos again", checked])
     #expect(lines(PreviewFixtures.moveReadiness(safe: 1, checked: now, hasFolderLabel: true, isEverythingIndexed: false)) == [
@@ -71,7 +71,7 @@ private func lines(_ readiness: MoveReadiness, isRoot: Bool = false) -> [String]
         "3 labeled photos may have copies that still have to be read",
         "2 labeled photos have new copies that still have to be compared",
         "1 folder isn't completely indexed",
-        "1 folder wasn't checked for changes for a day",
+        "1 folder wasn't read completely for a day",
         "2 other folders weren't checked for two days, so copies could be there",
     ])
 }

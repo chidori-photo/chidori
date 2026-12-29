@@ -7,7 +7,7 @@ Feature: Moving or renaming a folder outside chidori
   Scenario Outline: A folder that is safe to move
     Given an open folder with labeled photos, also in its subfolders
     And all of them were read
-    And its folders were checked during the last day, and all other indexed ones during the last two
+    And its folders were read completely during the last day, and all other indexed ones during the last two
     # For the others it is enough that a check asked them and they hadn't changed (changed-folders.feature).
     When I open the details
     Then they say that the folder is safe to move or rename, and how many labeled photos it has
@@ -65,7 +65,7 @@ Feature: Moving or renaming a folder outside chidori
       | another photo of the library with the same size wasn't read yet              |
       | a copy of one is new in another folder, and wasn't compared yet              |
       | another folder of the library wasn't checked for two days, so a copy of one may be there, or a known one gone |
-      | one of its subfolders wasn't checked for a day, so photos may have changed   |
+      | one of its subfolders wasn't read completely for a day, so photos may have changed |
 
   # A copy there would get the label as soon as chidori can look, or both would be new at once.
   @domain @services @ui

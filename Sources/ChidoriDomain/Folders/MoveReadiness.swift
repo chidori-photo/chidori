@@ -32,7 +32,7 @@ public struct MoveReadiness: Equatable, Sendable {
         /// An index job is working on it, or will soon. A check leaves it to that.
         case indexing
         case unreadable
-        /// It wasn't checked for changes for a day, or has to be checked again.
+        /// It wasn't listed for a day, or has to be listed again.
         case unchecked
         /// It, or a file directly in it, has a name in two spellings. Which of the two chidori shows
         /// can change with a move.
