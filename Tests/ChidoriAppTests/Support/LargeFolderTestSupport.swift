@@ -86,6 +86,8 @@ struct LargeFolder {
         thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
         thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
         maxDecodes: Int = 4,
+        largePhotoLoader: any LargePhotoLoader = NumberedPhotoLoader(),
+        clock: any CatalogClock = FakeClock(1_234),
         thumbnailMountResolver: (any VolumeMountResolver)? = nil,
         memoryPressure: FakeMemoryPressure = FakeMemoryPressure(),
         userWaits: UserWaits? = nil,
@@ -106,7 +108,9 @@ struct LargeFolder {
             decoder: FakeDecoder(before: { if $0.hasSuffix("new.jpg") { gate.blockUntilOpen() } }),
             hasher: hasher ?? NameHasher(),
             userWaits: userWaits,
-            thumbnailGenerator: thumbnailGenerator
+            clock: clock,
+            thumbnailGenerator: thumbnailGenerator,
+            largePhotoLoader: largePhotoLoader
         )
         try addLibraryRoot(to: base)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -143,6 +147,7 @@ struct LargeFolder {
             resolveMediaItemAction: base.resolveMediaItemAction,
             mediaItemActionPerformer: base.mediaItemActionPerformer,
             indexer: base.indexer,
+            clock: base.clock,
             thumbnailService: base.thumbnailService,
             // One of its own, so that it doesn't know the mount path yet, as after a launch.
             thumbnailRequestBuilder: thumbnailMountResolver.map {

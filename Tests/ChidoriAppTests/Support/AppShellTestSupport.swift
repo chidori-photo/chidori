@@ -385,6 +385,7 @@ func makeTestEnvironment(
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
     thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
     thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
+    largePhotoLoader: any LargePhotoLoader = NumberedPhotoLoader(),
     // Whether this Mac runs short of memory must not change what a test sees.
     observeMemoryPressure: @escaping @Sendable (@escaping @Sendable () -> Void) -> any Sendable = { _ in 0 },
     thumbnailCacheDirectoryURL: URL? = nil,
@@ -430,6 +431,7 @@ func makeTestEnvironment(
         thumbnailBudget: thumbnailBudget,
         thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
         shuffleSeed: shuffleSeed,
+        largePhotoLoader: largePhotoLoader,
         observeMemoryPressure: observeMemoryPressure,
         folderPageSize: folderPageSize,
         mediaItemFileProbe: mediaItemFileProbe,
