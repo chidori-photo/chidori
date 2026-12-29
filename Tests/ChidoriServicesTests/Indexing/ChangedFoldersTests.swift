@@ -282,8 +282,8 @@ func aFolderThatCannotBeAskedIsListedAndNothingIsMissing(error: FileSystemError)
     let library = folders.library
     let store = CountingStore(base: library.catalog.database)
     let indexer = makeIndexer(
-        catalog: library.catalog, store: store, fileSystem: folders.nas, decoder: folders.nas.decoder,
-        connection: folders.nas, contentHasher: folders.nas, clock: folders.clock)
+        catalog: library.catalog, fileSystem: folders.nas, decoder: folders.nas.decoder,
+        connection: folders.nas, contentHasher: folders.nas, clock: folders.clock, store: store)
     folders.clock.advance(by: day)
     var check = ScheduledRescan()
     try await indexer.checkChangedFolders(&check)
