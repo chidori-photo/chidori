@@ -100,6 +100,8 @@ struct LargeFolder {
         thumbnailMountResolver: (any VolumeMountResolver)? = nil,
         memoryPressure: FakeMemoryPressure = FakeMemoryPressure(),
         userWaits: UserWaits? = nil,
+        // Runs inside each change that gave photos something, in place of what the app does then.
+        newlyAnnotated: (@Sendable (CatalogIndexer, [Int64]) -> Void)? = nil,
         loadedItemLimit: Int = 5_000,
         labelLimit: Int = AppModel.labelLimit,
         thumbnailLimit: Int = 4_096,
@@ -133,6 +135,13 @@ struct LargeFolder {
         photos = try #require(folders.first { $0.path.displayPath == "Library/Photos" })
         travel = try #require(folders.first { $0.path.displayPath == "Library/Travel" })
 
+        var undoableChanges = base.undoableChanges
+        if let newlyAnnotated {
+            let database = try #require(base.catalogStore as? any CatalogWriter & KeywordCatalog)
+            undoableChanges = UndoableChanges(keywords: database, writer: database) { [indexer = base.indexer] in
+                newlyAnnotated(indexer, $0)
+            }
+        }
         let probe = BrowserReadProbe(base: base.catalogStore)
         let pageProbe = BrowserReadProbe(base: base.catalogStore)
         let environment = AppEnvironment(
@@ -150,7 +159,7 @@ struct LargeFolder {
             getFolderContentsPage: GetFolderContentsPage(store: pageProbe, pageSize: 2),
             getMediaItems: GetMediaItems(store: probe),
             setFolderColorLabel: base.setFolderColorLabel,
-            undoableChanges: base.undoableChanges,
+            undoableChanges: undoableChanges,
             photoKeywords: base.photoKeywords,
             filterMediaItems: base.filterMediaItems,
             shuffle: base.shuffle,

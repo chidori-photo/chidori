@@ -75,6 +75,10 @@ Once all that was tested together is merged and `main` has exactly the tested fi
 
 `just release` compares it with its own commit and tools, and runs the check if anything differs or can't be read. The commit itself isn't compared, because squashing makes a new one, and the `Merge check` status isn't used, because anyone with write access can post one. A merge without a note leaves the one before, which is still true for its own files. The note may be lost at any time, for example at a restart: then the check runs. It has no date of expiry: a note counts, however old it is, as long as the files and these tools are the same. What else could change the result [isn't compared](RELEASING.md#when-the-check-is-left-out).
 
+## CodeRabbit
+
+CodeRabbit, an outside service, reviews a pull request when a comment says `@coderabbitai review`, set up in [`.coderabbit.yaml`](../.coderabbit.yaml). It is a second pair of eyes and can't stop or start anything: it posts no status, because `just merge` would wait for it, and it doesn't touch descriptions, labels or branches. It never starts by itself, because only one review an hour is free, and nothing waits for it. `coderabbit review --agent --committed --base origin/main` does the same before anything is pushed, up to three times an hour. `--use-credits` costs money: never use it.
+
 ## Build slots
 
 The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots:

@@ -23,9 +23,11 @@ struct SystemWorkActivity: WorkActivity {
 
         init(_ process: ProcessInfo) {
             self.process = process
-            // `.userInitiated` alone would also keep the Mac awake.
+            // `.userInitiated` alone would also keep the Mac awake. Without `.latencyCritical`, macOS
+            // still slows all files and threads down 30 seconds after the last part of the window
+            // is covered, whatever priority they have (decision 0026).
             token = process.beginActivity(
-                options: .userInitiatedAllowingIdleSystemSleep,
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
                 reason: "Indexing, checking for changes or backing up the catalog")
         }
 

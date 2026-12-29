@@ -158,6 +158,7 @@ extension AppModel {
             return
         }
         let items = await photos.items()
+        let generation = itemLoadGeneration
         do {
             let updated = try await changePhotos(using: environment) {
                 // In here, so that it counts as a change that failed.
@@ -169,9 +170,7 @@ extension AppModel {
             for item in updated {
                 labelsSetDuringLoad.updateValue(item.colorLabel, forKey: item.id)
             }
-            // A read that is still running has the old label. It doesn't replace
-            // what is shown here.
-            showReadItems(updated.filter { isLoadedOrLoading($0.id) })
+            await showChanged(updated, since: generation, using: environment)
             await filterAfterChange(.labels)
             if undoState.isAfterEmptyChange {
                 reportEmptyChange(UndoText.alreadyLabeled(label, photos.count, labels: labelText))

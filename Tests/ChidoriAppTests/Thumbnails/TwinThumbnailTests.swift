@@ -5,8 +5,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-// Steps for "Thumbnails of twins that changed places" in
-// features/labeling/labels-and-moves.feature.
+// Steps for "The grid shows the twin that I labeled", "The window learns of the twin before my change
+// is done" and "Thumbnails of twins that changed places" in features/labeling/labels-and-moves.feature.
 
 /// Files whose contents change places. All have the same size and modification time, so the
 /// listing of their folder never changes.
@@ -104,4 +104,65 @@ func openWindowShowsTheThumbnailsOfTwinsInTheirNewPlaces(labeled: [String]) asyn
     await waitUntil { folder.thumbnail(of: item.id) == pictures[1] }
     #expect(folder.model.selection.contains(item.id))
     #expect(folder.item(named: "b.jpg")?.colorLabel == .red)
+}
+
+/// While the main thread is busy, the window can show the photo that was found before it hears that the
+/// change is done. What the change says about the photo is older then.
+@MainActor
+@Test(arguments: ["label", "rating", "keyword"])
+func anOlderAnswerDoesNotReplaceTheTwinThatWasFound(given: String) async throws {
+    let names = ["b.jpg", "c.jpg", "d.jpg", "e.jpg"]
+    let files = SwappingFiles(Dictionary(uniqueKeysWithValues: zip(names, "bcde")))
+    let (hasAnswer, mayAnswer) = (AppTestGate(), AppTestGate())
+    defer { [hasAnswer, mayAnswer].forEach { $0.open() } }
+    let folder = try await LargeFolder(
+        names: names, hasher: files, thumbnailGenerator: files,
+        newlyAnnotated: { indexer, itemIDs in
+            Task {
+                await hasAnswer.wait()
+                await indexer.readFingerprints(ofItems: itemIDs)
+            }
+            // A label or rating returns the photos as they are now. For a keyword, they are read next.
+            if given != "keyword" {
+                hasAnswer.open()
+                mayAnswer.blockUntilOpen()
+            }
+        })
+    defer { folder.remove() }
+    try await folder.refresh(.scheduled)
+    try await folder.scrollThroughFolder()
+    let item = try #require(folder.item(named: "b.jpg"))
+    files.swap("b.jpg", "e.jpg")
+
+    // Without the other twin, so that the folder is refreshed only once.
+    let selected = folder.items.filter { $0.displayName != "e.jpg" }.map(\.id)
+    folder.model.selection = MediaSelection(Set(selected), activeID: item.id)
+    let change = Task {
+        switch given {
+        case "label": await folder.model.setSelectedItemLabel(.red)
+        case "rating":
+            folder.model.rateSelectedPhotos(.stars(.three))
+            await folder.model.newestChange?.value
+        default:
+            folder.probe.afterNextItemsRead {
+                hasAnswer.open()
+                mayAnswer.blockUntilOpen()
+            }
+            await folder.model.addKeywords("Rome")
+        }
+    }
+    await waitUntil { folder.item(item.id)?.contentFingerprint?.sha256.first == "e" }
+    mayAnswer.open()
+    await change.value
+
+    let shown = try #require(folder.item(item.id))
+    try #require(shown.contentFingerprint?.sha256.first == "e")
+    #expect(shown.isAnnotated)
+    #expect(folder.model.selection.itemIDs == Set(selected))
+    // Showing the twin read only the first two photos of the folder again, and this is the third.
+    let last = try #require(folder.item(named: "d.jpg"))
+    #expect(last.isAnnotated)
+    if given == "keyword" {
+        #expect(folder.model.folderContents?.loadedItems.needsReading(last.id) == true, "read before the refresh")
+    }
 }
