@@ -404,7 +404,8 @@ public actor CatalogIndexer {
 
         // Only a job that never ran is still queued.
         let isResumed = active.status != .queued
-        // The next folder is the last one, because removing that moves no others.
+        // The next folder is the last one, because removing that moves no others. It stays until
+        // the job is done with it or sets it aside.
         var worklist: [Folder] = []
         var finishedFolders = 0
         // How much of the run the finished folders are (`IndexProgress.finishedShare`), and
@@ -441,15 +442,36 @@ public actor CatalogIndexer {
                 parentIDs[folder.id] = folder.parentID
             }
 
-            /// Leaves `folder` and everything inside it for the end of the job.
-            func setAside(_ folder: Folder) {
-                var group = [folder]
-                // What is inside it would have come next, so it is at the end.
-                while let inside = worklist.last, inside.path.isInside(folder.path) {
-                    group.append(inside)
+            /// Takes what is inside `folder` off the worklist. It would come next, so it is at the end.
+            func takeFolders(inside folder: Folder) -> [Folder] {
+                var inside: [Folder] = []
+                while let last = worklist.last, last.path.isInside(folder.path) {
+                    inside.append(last)
                     worklist.removeLast()
                 }
-                slowFolders.append(group.reversed())
+                return inside
+            }
+
+            /// Leaves the next folder and everything inside it for the end of the job.
+            func setAside(_ next: Folder) {
+                worklist.removeLast()
+                slowFolders.append(([next] + takeFolders(inside: next)).reversed())
+            }
+
+            /// The job is done with the next folder. Those found in it share its part of the run.
+            func finish(_ next: Folder, finding found: [Folder] = []) {
+                worklist.removeLast()
+                finishedFolders += 1
+                let share = shares.removeValue(forKey: next.id) ?? knownFolderShare
+                guard !found.isEmpty else {
+                    finishedShare += share
+                    return
+                }
+                for folder in found {
+                    shares[folder.id] = share / Double(found.count)
+                }
+                let nowNext = found + takeFolders(inside: next)
+                worklist += nowNext.sorted { $1.path.isBeforeInTree($0.path) }
             }
 
             while true {
@@ -462,7 +484,6 @@ public actor CatalogIndexer {
                 }
                 if slowFolderIDs.contains(next.id), next.id != folderTriedAgainID {
                     // It was too slow before the job was interrupted.
-                    worklist.removeLast()
                     setAside(next)
                     continue
                 }
@@ -478,11 +499,8 @@ public actor CatalogIndexer {
                     run: run
                 )
                 let folderID = next.id
-                worklist.removeLast()
-                finishedFolders += 1
-                let share = shares.removeValue(forKey: folderID) ?? knownFolderShare
-                finishedShare += share
                 guard !skippedFolderIDs.contains(folderID) else {
+                    finish(next)
                     continue
                 }
                 // Read the folder again: listing one above it may have changed
@@ -515,15 +533,13 @@ public actor CatalogIndexer {
                         skippedFolderIDs.formUnion(
                             try currentWriter(for: run).markFolderMissing(folderID: folder.id)
                         )
+                        finish(next)
                         continue
                     }
                     if failure == .timedOut, slowFolderIDs.insert(folderID).inserted {
-                        // Not a failure yet. It isn't done either, and gets its share back.
+                        // Not a failure yet, and it isn't done either.
                         slowFolderStore.save(SlowFolders(jobID: job.id, folderIDs: slowFolderIDs))
                         setAside(next)
-                        finishedFolders -= 1
-                        finishedShare -= share
-                        shares[folderID] = share
                     } else {
                         let writer = try currentWriter(for: run)
                         // First, so that whoever reads the failure from the catalog finds its time.
@@ -537,6 +553,7 @@ public actor CatalogIndexer {
                                 failure: failure
                             )
                         )
+                        finish(next)
                     }
                     failedInARow.insert(folderID)
                     guard failedInARow.count < Self.maxFailuresInARow else {
@@ -560,18 +577,7 @@ public actor CatalogIndexer {
                         found.append(discovered)
                     }
                 }
-                if !found.isEmpty {
-                    finishedShare -= share
-                    for folder in found {
-                        shares[folder.id] = share / Double(found.count)
-                    }
-                    // What was known inside this folder comes next, so it is at the end.
-                    while let known = worklist.last, known.path.isInside(folder.path) {
-                        found.append(known)
-                        worklist.removeLast()
-                    }
-                    worklist += found.sorted { $1.path.isBeforeInTree($0.path) }
-                }
+                finish(next, finding: found)
             }
             try Task.checkCancellation()
             guard let completed = try currentWriter(for: run).completeActiveIndexJob() else {

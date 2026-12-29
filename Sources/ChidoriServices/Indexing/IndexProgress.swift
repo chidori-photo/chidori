@@ -45,7 +45,7 @@ public struct IndexProgress: Equatable, Sendable {
     public let foundFolderCount: Int
     /// How much of the run is done, from 0 to 1. The subfolders that turn up in a folder share
     /// its part, so it waits while there are more and more folders. Because floating-point
-    /// numbers are rounded, its last digit can go down then, or end just beside 1.
+    /// numbers are rounded, it can end just beside 1.
     /// `finishedFolderCount` by `foundFolderCount` would be nearly 1 whenever the run is through
     /// with one large folder, even if many like it follow.
     public let finishedShare: Double
