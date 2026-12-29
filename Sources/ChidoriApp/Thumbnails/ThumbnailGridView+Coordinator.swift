@@ -370,6 +370,7 @@ extension ThumbnailGridView {
         }
 
         @objc private func clipViewBoundsDidChange(_ notification: Notification) {
+            (collectionView as? ThumbnailCollectionView)?.cellsInView.checkSoon()
             // While the sidebar comes, AppKit scrolls the grid sideways and back. The user can't do that.
             let height = scrollView?.contentView.bounds.minY
             let isSideways = layout == .grid && height == lastScrollHeight

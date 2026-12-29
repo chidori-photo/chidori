@@ -60,6 +60,19 @@ Feature: chidori works without its window
     And I can still undo my last change
 
   @ui
+  Scenario Outline: The filmstrip and the grid are never empty while there are photos
+    Given macOS lost track of which ones the <view> has in view
+    When <this happens>
+    Then I see the photos in the <view> at the place where it is
+
+    Examples:
+      | view      | this happens                                   |
+      | filmstrip | the window comes back after I minimized it     |
+      | filmstrip | I choose another photo                         |
+      | grid      | the window comes back after I minimized it     |
+      | grid      | I scroll                                       |
+
+  @ui
   Scenario: Thumbnails wait for the window
     Given some thumbnails are there, and others are still loading
     When I close the window

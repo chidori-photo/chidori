@@ -22,12 +22,24 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     private var pressedBadge: Int64?
     /// A click on a badge, which can become a double-click.
     let badgeClick = WaitingClick()
+    private(set) lazy var cellsInView = CellsInView(of: self)
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // Such as after the window was minimized or closed.
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowCameOrWent),
+                name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
         if takesKeyboard {
             window?.makeFirstResponder(self)
         }
+    }
+
+    @objc private func windowCameOrWent() {
+        cellsInView.checkSoon()
     }
 
     // The selection is blue only where the keys go.
