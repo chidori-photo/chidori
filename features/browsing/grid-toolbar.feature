@@ -7,8 +7,8 @@ Feature: The toolbar below the photos
     @ui
     Scenario Outline: Photos beneath the toolbar
       Given I scrolled until <photos> photos are beneath the toolbar
-      When I look at it in light or in dark mode, in a window of any width
-      Then every text and symbol in it has a contrast of at least 4.5 to 1
+      When I look at it in light or in dark mode, in the smallest window and in a large one
+      Then text and symbols have a contrast of at least 4.5 to 1 at every place in it
 
       Examples:
         | photos   |

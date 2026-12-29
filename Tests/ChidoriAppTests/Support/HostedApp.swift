@@ -501,12 +501,11 @@ final class HostedApp {
     /// The part of the grid that neither a message, the filter row nor a toolbar covers, in
     /// the window. It comes from where those are and not from what the grid believes.
     func uncoveredGridFrame() throws -> NSRect {
-        var frame = try gridFrame()
+        let frame = try gridFrame()
         let top = try min(frame.maxY, barsEnd())
         // The grid goes on beneath its toolbar, to the lower edge of that.
-        frame.origin.y += ThumbnailGridMetrics.gridToolbarHeight
-        frame.size.height = top - frame.minY
-        return frame
+        let bottom = try #require(strongBars(over: grid()).map(\.maxY).max())
+        return NSRect(x: frame.minX, y: bottom, width: frame.width, height: top - bottom)
     }
 
     /// The lower edge of the messages and the filter row, or of the window's toolbar without
