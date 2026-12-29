@@ -167,7 +167,7 @@ expect 0 "just check passed" "$check;$tests;$lint" "the classifier comes from ma
 commit lower docs/a.md
 expect 0 "just check passed" "$check" "docs stacked on unmerged code"
 
-# Only the affected app tests run, unless those are half of them or more.
+# Only the affected app tests run, unless those are a quarter of them or more.
 git checkout --quiet -B with-tests main
 for area in Undo Loupe Browser; do
   mkdir -p "Tests/ChidoriAppTests/$area"
@@ -195,6 +195,8 @@ expect 0 "just check passed" "$check" "an area with half of the app's tests"
 commit with-tests Sources/ChidoriApp/Undo/A.swift "Sources/ChidoriApp/Größe 2/A.swift" Tests/ChidoriAppTests/Loupe/LoupeTests.swift=@Test \
   Tests/ChidoriAppTests/Support/New.swift
 expect 0 "just check passed" "$check" "four areas with half of them together, two only by their tests"
+commit with-tests Sources/ChidoriApp/Undo/A.swift Tests/ChidoriAppTests/Loupe/LoupeTests.swift=@Test
+expect 0 "just check passed" "$check" "two areas with a quarter of them together"
 commit with-tests Tests/ChidoriAppTests/Support/New.swift
 expect 0 "just check-affected passed" "$affected" "a new helper for tests"
 commit with-tests "Sources/ChidoriApp/Größe 2/A.swift"
