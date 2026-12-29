@@ -187,6 +187,85 @@ func itemsToMatchAreCountedBySize(kind: CatalogKind) throws {
     #expect(try [500, 600, 650, 700].map { try catalog.countOfItemsToMatch(fileSize: $0) } == [3, 0, 0, 1])
 }
 
+// MARK: - Compared items
+
+@Test(arguments: CatalogKind.allCases)
+func comparedItemsBecomeOrdinaryAndNothingElseChanges(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let first = try test.save("A/1.jpg", "a", isProvisional: true)
+    let copy = try test.save("B/2.jpg", "a", isProvisional: true)
+    let other = try test.save("A/3.jpg", "b", isProvisional: true)
+    // The user gives it a label meanwhile, and its name has another spelling by now.
+    try test.label(first, .red)
+    try test.save("A/1.JPG", "a", isProvisional: true)
+    let before = try #require(try test.item(first.id))
+
+    try test.catalog.markCompared([])
+    #expect(try test.all().allSatisfy(\.isProvisional))
+    try test.catalog.markCompared([first, copy])
+
+    let after = try #require(try test.item(first.id))
+    #expect(after == (try before.withFingerprint(before.contentFingerprint, isProvisional: false)))
+    #expect(after.colorLabel == .red && after.displayName == "1.JPG")
+    #expect(try test.item(copy.id)?.isProvisional == false)
+    #expect(try test.item(other.id) == other)
+}
+
+enum SinceCompared: CaseIterable {
+    case otherSize, otherTime, otherFingerprint, noFingerprint, otherName, otherFolder, missing, gone
+}
+
+/// What is there now wasn't compared, so it stays as it is. The others of the same call were.
+@Test(arguments: CatalogKind.allCases, SinceCompared.allCases)
+func whatChangedSinceItWasComparedStaysNew(kind: CatalogKind, change: SinceCompared) throws {
+    let test = try MatchCatalog(kind)
+    // The names order the folders and items, so that neither ends up first by accident.
+    let isHashed = change != .noFingerprint
+    var compared = try test.save("A/IMG.jpg", "a", isProvisional: true, isHashed: isHashed)
+    let others = try ["A/first.jpg", "B/last.jpg"].map { try test.save($0, "b", isProvisional: true) }
+    switch change {
+    case .otherSize: try test.save("A/IMG.jpg", "a", isProvisional: true, fileSize: 500)
+    case .otherTime: try test.save("A/IMG.jpg", "a", isProvisional: true, modifiedAt: 1)
+    case .otherFingerprint:
+        compared = try compared.withFingerprint(
+            ContentFingerprint(fileSize: compared.fileSize, sha256: String(repeating: "c", count: 64)))
+    case .noFingerprint: break
+    case .otherName: compared = try compared.copy(path: RelativePath("Library/A/other.jpg"))
+    case .otherFolder:
+        compared = try MediaItem(
+            id: compared.id, volumeID: compared.volumeID, folderID: #require(test.folders["B"]).id,
+            kind: compared.kind, path: RelativePath("Library/B/IMG.jpg"), metadata: compared.metadata,
+            fileSize: compared.fileSize, modifiedAt: compared.modifiedAt, dateAdded: compared.dateAdded,
+            contentFingerprint: compared.contentFingerprint, isProvisional: true)
+    case .missing: try test.catalog.markMediaItemsMissing(ids: [compared.id])
+    case .gone:
+        // Another photo with the same size and time gets an item of its own.
+        try test.save("A/IMG.jpg", "c", isProvisional: true, modifiedAt: compared.modifiedAt, fileSize: compared.fileSize)
+        #expect(try test.item(compared.id) == nil)
+    }
+    let ids = Set(others.map(\.id))
+    let before = try test.all().filter { !ids.contains($0.id) }
+
+    try test.catalog.markCompared([others[0], compared, others[1]])
+
+    #expect(try test.all().filter { !ids.contains($0.id) } == before)
+    #expect(before.count == 1 && before[0].isProvisional)
+    #expect(try others.allSatisfy { try test.item($0.id)?.isProvisional == false })
+}
+
+/// An index job has read the item before it became new again.
+@Test(arguments: CatalogKind.allCases)
+func savingAFileNeverMakesItsItemOrdinary(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let item = try test.save("A/IMG.jpg", "a", isProvisional: true)
+    #expect(try test.save("A/IMG.jpg", "a") == item)
+    try test.catalog.markCompared([item])
+    #expect(try test.save("A/IMG.jpg", "a").isProvisional == false)
+    // An empty file is never compared.
+    try test.save("A/new.jpg", "b", isProvisional: true, isHashed: false)
+    #expect(try test.save("A/new.jpg", "b", isHashed: false, fileSize: 0).isProvisional == false)
+}
+
 // MARK: - A file that another one replaced
 
 /// Whatever the new file is, unless its fingerprint says that it is the same photo.

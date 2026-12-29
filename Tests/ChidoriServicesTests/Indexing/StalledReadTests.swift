@@ -487,7 +487,7 @@ struct StalledReadTests {
         fileSystem.set(absolute("Library"), [file("a.jpg"), file("new.jpg")])
         _ = try queueEverything(catalog)
         _ = try await makeIndexer(decoder: FakeDecoder()).runNextJob()
-        func draft(path: String, isProvisional: Bool) throws -> MediaItemDraft {
+        func draft(path: String) throws -> MediaItemDraft {
             try MediaItemDraft(
                 volumeID: catalog.root.volumeID,
                 folderID: catalog.root.id,
@@ -498,13 +498,17 @@ struct StalledReadTests {
                 modifiedAt: 1_000,
                 dateAdded: 5_000,
                 contentFingerprint: fp,
-                isProvisional: isProvisional
+                isProvisional: true
             )
         }
         try catalog.database.upsertMediaItems([
-            try draft(path: "Library/a.jpg", isProvisional: false),
-            try draft(path: "Library/new.jpg", isProvisional: true),
+            try draft(path: "Library/a.jpg"),
+            try draft(path: "Library/new.jpg"),
         ])
+        // Only the second one is still new.
+        try catalog.database.markCompared(catalog.database.mediaItems(inFolder: catalog.root.id).filter {
+            $0.displayName == "a.jpg"
+        })
         let stall = StalledReads()
         defer { stall.open() }
         fileSystem.setBeforeEntry { path in

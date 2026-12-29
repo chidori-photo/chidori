@@ -359,6 +359,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.upsertMediaItems(drafts)
     }
 
+    func markCompared(_ compared: [MediaItem]) throws {
+        if let failure = lock.withLock({ mediaFailure }) {
+            throw failure
+        }
+        try countWrite()
+        try base.markCompared(compared)
+    }
+
     func markMediaItemsMissing(ids: [Int64]) throws {
         try countWrite()
         try base.markMediaItemsMissing(ids: ids)
