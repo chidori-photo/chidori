@@ -437,6 +437,23 @@ Feature: Labels and keywords follow photos that I move soon
       | a scheduled rescan  |
 
   @services
+  Scenario: I label a photo that replaced another one while a check compared them
+    Given two labeled photos with the same size and modification time that I moved to another folder
+    When another file replaces one of them while a check reads it once more, and can't be read yet
+    And I label the photo that I see there
+    And two more scheduled rescans run
+    Then that photo has the label
+    And the label of the replaced one stays with the missing photo
+
+  @services
+  Scenario: I give a photo a keyword while its folder is indexed again
+    Given a labeled photo that took the place of a twin without a label, unnoticed
+    When I give the photo in that place a keyword while an index job reads the folder
+    And a scheduled rescan runs
+    Then the photo has its label and the keyword there
+    And no photo is missing
+
+  @services
   Scenario: I give more to a labeled photo whose twin is in its place unnoticed
     Given a photo with a label that swapped its place with a twin
     When I give another label or keyword to the photo that I see in its old place
