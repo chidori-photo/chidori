@@ -370,14 +370,14 @@ extension AppModel {
             refresh.insert(.folderList)
         }
         let openFolderChanged = dependsOnOtherFolders
-            ? !changes.isEmpty
+            ? changes.hasCatalogChanges
             : selectedFolderID.map(changes.itemFolderIDs.contains) ?? false
         if openFolderChanged {
             refresh.insert(.contents)
         } else {
             // The NAS was just reached, so thumbnails that failed may load now.
             clearUnavailableThumbnailStates()
-            if !changes.isEmpty {
+            if changes.hasCatalogChanges {
                 // The load below only notices what is about the open view.
                 collections.counts.photosChanged()
             }
