@@ -59,8 +59,8 @@ struct LoupeView: View {
     /// Names this view among those that ask for thumbnails.
     @State private var ownerID = UUID()
 
+    /// `SeenPhotos.large` knows which item it is of.
     private struct LoadedPhoto {
-        let item: MediaItem
         let photo: LargePhoto
         let image: CGImage?
     }
@@ -167,6 +167,9 @@ struct LoupeView: View {
         if let itemID = model.selectedItemID {
             model.thumbnails.cancelRequest(for: itemID, owner: ownerID)
         }
+        if model.seenPhotos.large?.viewID == ownerID {
+            model.seenPhotos.large = nil
+        }
         let photos = model.environment?.largePhotos
         Task { await photos?.freeMemory() }
     }
@@ -223,7 +226,8 @@ struct LoupeView: View {
         }
         // Worked out from the room right here. The one that `loupeZoom` has is from before.
         let chosen = model.loupe?.level ?? .fit
-        let full = model.loupeZoom.size(of: item)
+        // After a check found the file that is shown already, that is known only from the photo.
+        let full = loaded?.photo.fullSize ?? model.loupeZoom.size(of: item)
         let levels = full.map {
             ZoomLevels(full: $0, area: area, scale: displayScale, enlarges: model.loupeZoom.enlargesSmallPhotos)
         } ?? ZoomLevels()
@@ -254,7 +258,13 @@ struct LoupeView: View {
 
     /// The photo in memory, unless it belongs to another file.
     private func loadedPhoto(of item: MediaItem) -> LoadedPhoto? {
-        loaded.flatMap { $0.item.id == item.id && $0.item.isSameFile(as: item) ? $0 : nil }
+        // `loaded` comes first: SwiftUI only builds the view again for a `@State` that was read before, and it
+        // doesn't watch `seenPhotos`.
+        guard let loaded, model.seenPhotos.large?.viewID == ownerID,
+              model.seenPhotos.showsLargePhoto(of: item) else {
+            return nil
+        }
+        return loaded
     }
 
     /// Below the photo and not over it.
@@ -366,6 +376,9 @@ struct LoupeView: View {
             }
             if problem?.error == .disconnected {
                 await model.lookAtVolume()
+            } else if problem?.error == .missing, !item.isMissing {
+                // The NAS answers, so the catalog should know that the file is gone.
+                model.checkFolderOfPhoto(item.folderID)
             }
         }
     }
@@ -374,7 +387,8 @@ struct LoupeView: View {
         guard !Task.isCancelled else {
             return
         }
-        loaded = LoadedPhoto(item: item, photo: photo, image: photo.makeCGImage())
+        model.noteLargePicture(.init(item: item, source: photo.source, viewID: ownerID))
+        loaded = LoadedPhoto(photo: photo, image: photo.makeCGImage())
         model.loupeZoom.photoWasLoaded(item, size: photo.fullSize)
         problem = nil
         // Every change of `loupe` updates all views that read it.

@@ -42,7 +42,7 @@ extension AppModel {
             case .nothingSelected:
                 return KeywordText.selectFirst
             case .itemMoved:
-                return "That photo or video has moved or changed. Select it again and set its color label once more."
+                return "That photo or video has moved or changed. Check it and set its color label once more."
             case .itemsMoved:
                 return "Some of the selected photos and videos have moved or changed, so none got the color label. Check the selection and set it once more."
             case .tooManyItems(let count):
@@ -221,7 +221,7 @@ extension AppModel {
             setLabelError(.nothingSelected)
             return
         }
-        guard photos.count <= Self.labelLimit else {
+        guard photos.count <= labelLimit else {
             setLabelError(.tooManyItems(photos.count))
             return
         }

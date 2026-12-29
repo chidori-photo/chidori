@@ -24,7 +24,8 @@ extension AppModel {
             isRescanning: isRescanning,
             progress: indexProgress,
             selection: selectionIndexAction,
-            check: folderCheck
+            check: folderCheck,
+            rescannedFolder: rescannedFolderName
         )
     }
 

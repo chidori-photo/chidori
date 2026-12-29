@@ -48,7 +48,8 @@ public final class AppModel {
     /// starts another one.
     var finishedIndexing: IndexingReport?
     var isChoosingIndexFolders = false
-    /// Whether a folder that the user opened is being checked for changes.
+    /// Whether a folder that the user opened is being checked for changes, or the folder of a photo whose
+    /// picture showed another file.
     var isRescanning = false {
         didSet { updateWorkActivity() }
     }
@@ -164,6 +165,7 @@ public final class AppModel {
         didSet {
             // Without `oldValue`, which would copy up to a million IDs for each change.
             selectionRevision += 1
+            seenPhotos.follow(selection) { folderContents?.loadedItems[$0] }
             if !keepsSelectedItems {
                 readUnseenSelectedItems()
             }
@@ -460,8 +462,8 @@ public final class AppModel {
     var spokenText: SpokenText?
     /// What `sayProblem` was called with last about each topic.
     var spokenProblems: [ProblemTopic: SpokenText] = [:]
-    /// What the photos were that the user selected without seeing them.
-    @ObservationIgnored var unseenSelection = UnseenSelection()
+    /// What the user saw of photos, where the loaded details don't tell it.
+    @ObservationIgnored var seenPhotos = SeenPhotos()
     /// What the filmstrip showed when it was hidden.
     @ObservationIgnored var hiddenFilmstrip: HiddenFilmstrip?
     /// Whether the sidebar is hidden, or nil while the window has none.
@@ -592,8 +594,8 @@ public final class AppModel {
     /// it can be older than `currentSnapshot`.
     @ObservationIgnored var folderListSnapshot: LibrarySnapshot?
     @ObservationIgnored var folderListReadAt = ContinuousClock.now
-    /// The newest check of an opened folder that waits for the one that runs.
-    @ObservationIgnored var pendingOpenedFolderCheck: OpenedFolderCheck?
+    /// The checks of single folders that wait for the one that runs.
+    @ObservationIgnored var waitingFolderChecks = WaitingFolderChecks()
     /// Waits a moment before a check that made way looks whether it can go on.
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
     /// Waits before `ChangeChecks` looks whether a check is due.
@@ -655,10 +657,18 @@ public final class AppModel {
     /// for a folder.
     @ObservationIgnored var mediaActionItem: MediaItem?
     var hasStarted = false
-    /// How many photos and videos keep their details in memory, about 2 KB each.
-    /// It must be well above what is on screen, and above the number of
-    /// thumbnails in memory, because releasing the details releases those too.
-    let loadedItemLimit: Int
+    /// Only tests choose others.
+    struct Limits {
+        /// How many photos and videos keep their details in memory, about 2 KB each.
+        /// It must be well above what is on screen, and above the number of
+        /// thumbnails in memory, because releasing the details releases those too.
+        let loadedItems: Int
+        /// See `AppModel.labelLimit`.
+        let labels: Int
+    }
+    private let limits: Limits
+    var loadedItemLimit: Int { limits.loadedItems }
+    var labelLimit: Int { limits.labels }
 
     /// Creates the production app model backed by the default local catalog.
     public convenience init() {
@@ -708,6 +718,7 @@ public final class AppModel {
         thumbnailMemoryByteLimit: Int64 = 512 << 20,
         thumbnailMemoryCountLimit: Int = 4096,
         loadedItemLimit: Int = 5_000,
+        labelLimit: Int = AppModel.labelLimit,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
         sortPreferenceStore: FolderSortPreferenceStore = .ephemeral(),
         shuffleSettingsStore: ShuffleSettingsStore = .ephemeral(),
@@ -800,7 +811,7 @@ public final class AppModel {
         }
         self.thumbnails = ThumbnailsInMemory(
             byteLimit: thumbnailMemoryByteLimit, countLimit: thumbnailMemoryCountLimit)
-        self.loadedItemLimit = loadedItemLimit
+        self.limits = Limits(loadedItems: loadedItemLimit, labels: labelLimit)
         connectThumbnails()
         // The list of collections can be hidden from the start.
         updateCollectionCounting()

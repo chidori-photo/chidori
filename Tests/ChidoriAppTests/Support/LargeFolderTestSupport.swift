@@ -15,6 +15,15 @@ extension OpenFolderContents {
     var items: [MediaItem] { snapshot.itemIDs.compactMap { loadedItems[$0] } }
 }
 
+@MainActor
+extension AppModel {
+    /// Whether a folder waits to be checked, or is being checked.
+    var isAboutToCheck: Bool {
+        var waiting = waitingFolderChecks
+        return isRescanning || waiting.takeNext() != nil
+    }
+}
+
 /// The ways an open folder is refreshed.
 enum Refresh: CaseIterable {
     case folderOpen
@@ -92,6 +101,7 @@ struct LargeFolder {
         memoryPressure: FakeMemoryPressure = FakeMemoryPressure(),
         userWaits: UserWaits? = nil,
         loadedItemLimit: Int = 5_000,
+        labelLimit: Int = AppModel.labelLimit,
         thumbnailLimit: Int = 4_096,
         thumbnailByteLimit: Int64 = 1 << 30
     ) async throws {
@@ -165,7 +175,8 @@ struct LargeFolder {
             pollInterval: .milliseconds(5),
             thumbnailMemoryByteLimit: thumbnailByteLimit,
             thumbnailMemoryCountLimit: thumbnailLimit,
-            loadedItemLimit: loadedItemLimit
+            loadedItemLimit: loadedItemLimit,
+            labelLimit: labelLimit
         )
         await model.start()
         await model.selectFolder(photos.id)
@@ -198,7 +209,9 @@ struct LargeFolder {
             await model.selectFolder(photos.id)
         case .manual:
             // A manual refresh reads the catalog again but not the disk, so
-            // the change has to reach the catalog first.
+            // the change has to reach the catalog first. A check that began because
+            // a thumbnail showed another file would be ended by this one.
+            await waitUntil { !model.isAboutToCheck }
             _ = try await environment.indexer.rescanFolder(photos.id, policy: .folderOpen)
             await model.refreshLibrary()
         case .scheduled:

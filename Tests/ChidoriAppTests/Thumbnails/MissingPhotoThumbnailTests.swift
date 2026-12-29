@@ -334,7 +334,8 @@ private final class AppTestFlag: @unchecked Sendable {
     let files = [LargeFolder.file("a.jpg", modifiedAt: 90_000), LargeFolder.file("b.jpg")]
     folder.fileSystem.setListing(files, at: LargeFolder.photosPath)
     folder.model.requestThumbnail(for: old)
-    await waitUntil { folder.thumbnail(of: old.id) != nil }
+    // It shows the other photo, so the folder is checked right away. By then it can be gone again.
+    await waitUntil { folder.thumbnail(of: old.id) != nil || folder.item(old.id)?.isMissing == true }
 
     try await test.change(to: files)
     #expect(folder.item(old.id)?.isMissing == true)

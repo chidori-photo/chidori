@@ -163,9 +163,13 @@ public struct MediaItem: Hashable, Sendable {
     /// another photo. Everything else may differ, such as the spelling of the
     /// name, so that a change to an unchanged photo is never refused.
     public func isStillInPlace(_ shown: MediaItem) -> Bool {
-        folderID == shown.folderID
-            && path.canonicalName == shown.path.canonicalName
+        isInSamePlace(as: shown)
             && KnownFile(self).isSameFile(size: shown.fileSize, modifiedAt: shown.modifiedAt)
+    }
+
+    /// Whether both have the same name in the same folder, whichever files they stand for.
+    public func isInSamePlace(as other: MediaItem) -> Bool {
+        folderID == other.folderID && path.canonicalName == other.path.canonicalName
     }
 
     /// This missing item once it has taken over the place and the file of `newItem`,

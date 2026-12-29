@@ -66,11 +66,14 @@ public struct ThumbnailResult: Equatable, Sendable {
     public let data: Data
     public let key: ThumbnailKey
     public let cacheHit: Bool
+    /// Whether it shows the photo that the catalog knows.
+    public let source: PictureSource
 
-    public init(data: Data, key: ThumbnailKey, cacheHit: Bool) {
+    public init(data: Data, key: ThumbnailKey, cacheHit: Bool, source: PictureSource = .knownFile) {
         self.data = data
         self.key = key
         self.cacheHit = cacheHit
+        self.source = source
     }
 }
 

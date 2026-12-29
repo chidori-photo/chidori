@@ -250,7 +250,7 @@ public actor ThumbnailService {
             Task { await self.cancelWaiter(jobID: job.id, waiterID: waiterID) }
         }
         try Task.checkCancellation()
-        return ThumbnailResult(data: result.data, key: result.key, cacheHit: false)
+        return ThumbnailResult(data: result.data, key: result.key, cacheHit: false, source: result.source)
     }
 
     /// The same for a request whose priority never changes.
@@ -433,16 +433,16 @@ public actor ThumbnailService {
             }
         }
         let spec = self.spec
-        let (data, isOfItem) = try await generate(request, key: key, spec: spec, waiters: waiters)
+        let (data, source) = try await generate(request, key: key, spec: spec, waiters: waiters)
         try Task.checkCancellation()
         guard Self.isCompleteJPEG(data) else {
             throw ThumbnailServiceError.invalidThumbnailData
         }
 
-        if isOfItem {
+        if source == .knownFile {
             cache(data, for: request, key: key, spec: spec)
         }
-        return ThumbnailResult(data: data, key: key, cacheHit: false)
+        return ThumbnailResult(data: data, key: key, cacheHit: false, source: source)
     }
 
     /// Generates a thumbnail on a thread of its own. When the request is canceled
@@ -452,22 +452,22 @@ public actor ThumbnailService {
     /// Another photo may have taken the file's name since the last check of the folder. Its
     /// thumbnail is shown until the next check, as the file is what the user would open. But it
     /// isn't kept, or the item would still show that photo once it is missing itself.
-    ///
-    /// - Returns: The thumbnail, and whether the file is the one that the catalog knows.
     private func generate(
         _ request: ThumbnailRequest, key: ThumbnailKey, spec: ThumbnailSpec, waiters: Waiters
-    ) async throws -> (data: Data, isOfItem: Bool) {
+    ) async throws -> (data: Data, source: PictureSource) {
         let cancellation = ReadCancellation()
         do {
             return try await reader.read(wantedSince: { waiters.visibleSince }) { [generator, fileSystem] in
-                let data = try generator.thumbnailJPEG(
-                    atPath: request.absolutePath,
-                    kind: request.kind,
-                    spec: spec,
-                    cancellation: cancellation
-                )
-                // Afterwards, so that a file replaced while it was read is noticed too.
-                return (data, Self.isUnchanged(request, key: key, in: fileSystem))
+                try PictureSource.reading {
+                    try generator.thumbnailJPEG(
+                        atPath: request.absolutePath,
+                        kind: request.kind,
+                        spec: spec,
+                        cancellation: cancellation
+                    )
+                } lookUp: {
+                    Self.source(of: request, key: key, in: fileSystem)
+                }
             }
         } catch {
             cancellation.cancel()
@@ -475,20 +475,13 @@ public actor ThumbnailService {
         }
     }
 
-    /// Whether the file still has the size and time that the catalog knows. Without an answer from
-    /// the NAS, nobody knows, so the photo is read again the next time it is shown.
-    private static func isUnchanged(
-        _ request: ThumbnailRequest, key: ThumbnailKey, in fileSystem: (any FileSystem)?
-    ) -> Bool {
-        guard let fileSystem else {
-            return true
-        }
+    /// Without an answer from the NAS, nobody knows, so the photo is read again the next time it is shown.
+    private static func source(
+        of request: ThumbnailRequest, key: ThumbnailKey, in fileSystem: (any FileSystem)?
+    ) -> PictureSource {
         do {
-            guard let file = try fileSystem.entry(atPath: request.absolutePath),
-                  let modifiedAt = file.modifiedAt else {
-                return false
-            }
-            return file.fileSize == request.fileSize && KnownFile.isSameTime(modifiedAt, request.modifiedAt)
+            return try .of(
+                request.absolutePath, fileSize: request.fileSize, modifiedAt: request.modifiedAt, in: fileSystem)
         } catch {
             // An error of another kind could contain the path.
             let reason = (error as? FileSystemError).map { "\($0)" } ?? "unknown error"
@@ -496,7 +489,7 @@ public actor ThumbnailService {
                 Didn't keep thumbnail \(key.hex, privacy: .public), because looking up its file failed: \
                 \(reason, privacy: .public)
                 """)
-            return false
+            return .unclear
         }
     }
 

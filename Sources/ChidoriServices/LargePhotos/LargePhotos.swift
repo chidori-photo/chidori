@@ -77,6 +77,7 @@ public actor LargePhotos {
     private let connection: any VolumeConnection
     private let connectionChecker: ConnectionChecker
     private let loader: any LargePhotoLoader
+    private let fileSystem: (any FileSystem)?
     private let reader: NASReader
     private let decodingThreads: NASReader
     private let userWaits: UserWaits?
@@ -100,6 +101,8 @@ public actor LargePhotos {
     private var cache: [(key: Key, photo: LargePhoto)] = []
 
     /// - Parameters:
+    ///   - fileSystem: Tells whether a file is still the one that the catalog knows. Without it,
+    ///     as in previews, that isn't checked.
     ///   - reader: Reads one photo at a time, for this service only.
     ///   - decodingThreads: Gives decoding threads of its own too. Decoding can't
     ///     be stopped, so a photo that isn't needed anymore may still be decoded
@@ -114,6 +117,7 @@ public actor LargePhotos {
         store: any CatalogStore,
         connection: any VolumeConnection,
         loader: any LargePhotoLoader,
+        fileSystem: (any FileSystem)? = nil,
         reader: NASReader,
         decodingThreads: NASReader = NASReader(maxReads: 1, maxThreads: 2),
         userWaits: UserWaits? = nil,
@@ -123,6 +127,7 @@ public actor LargePhotos {
         self.store = store
         self.connection = connection
         self.loader = loader
+        self.fileSystem = fileSystem
         self.reader = reader
         self.decodingThreads = decodingThreads
         self.userWaits = userWaits
@@ -135,6 +140,9 @@ public actor LargePhotos {
 
     /// Returns a photo as large as fits into `box`, then loads `next` and
     /// `previous` ahead. Whatever else was being loaded is dropped.
+    ///
+    /// Another photo may be in the file by now (`LargePhoto.source`). It is returned, because that is
+    /// what the user would open, but not kept, so it is read again the next time.
     ///
     /// - Throws: `LargePhotoError`; `CancellationError` if the calling task was
     ///   canceled or a newer call replaced this one; or an error of the catalog.
@@ -310,7 +318,9 @@ public actor LargePhotos {
         running = nil
         switch result {
         case .success(let photo):
-            keep(photo, for: wanted.key)
+            if photo.source == .knownFile {
+                keep(photo, for: wanted.key)
+            }
         case .failure(LargePhotoError.disconnected), .failure(LargePhotoError.tooSlow):
             // The others would only block more threads.
             waitingAhead = []
@@ -327,8 +337,10 @@ public actor LargePhotos {
         }
         let mount = try await currentMount(of: volume)
         let file: Data
+        let source: PictureSource
         do {
-            file = try await readFile(
+            (file, source) = try await readFile(
+                of: wanted.item,
                 atPath: VolumeMountPath.absolutePath(mountPath: mount.path, relative: wanted.item.path)
             )
         } catch {
@@ -336,7 +348,9 @@ public actor LargePhotos {
         }
         do {
             return try await decodingThreads.read { [loader] in
-                try loader.decode(file, at: wanted.key.size)
+                var photo = try loader.decode(file, at: wanted.key.size)
+                photo.source = source
+                return photo
             }
         } catch NASReadError.timedOut {
             throw LargePhotoError.damaged
@@ -355,13 +369,19 @@ public actor LargePhotos {
         }
     }
 
-    private func readFile(atPath path: String) async throws -> Data {
+    private func readFile(of item: MediaItem, atPath path: String) async throws -> (Data, PictureSource) {
         // `reader` stops waiting for a read, but can't end it. This does, at the
         // next part of the file, however this function ends.
         let cancellation = ReadCancellation()
         defer { cancellation.cancel() }
-        return try await reader.read { [loader] in
-            try loader.readFile(atPath: path) { cancellation.isCanceled }
+        return try await reader.read { [loader, fileSystem] in
+            try PictureSource.reading {
+                try loader.readFile(atPath: path) { cancellation.isCanceled }
+            } lookUp: {
+                let source = try? PictureSource.of(
+                    path, fileSize: item.fileSize, modifiedAt: item.modifiedAt, in: fileSystem)
+                return source ?? .unclear
+            }
         }
     }
 

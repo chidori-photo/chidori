@@ -282,6 +282,7 @@ struct AppEnvironment: Sendable {
             store: database,
             connection: connection,
             loader: largePhotoLoader,
+            fileSystem: fileSystem,
             reader: largePhotoReader,
             userWaits: userWaits,
             randomSeed: randomSeed

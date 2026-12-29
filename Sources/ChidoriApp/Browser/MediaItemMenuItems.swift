@@ -138,7 +138,7 @@ extension AppModel {
     /// background.
     func photosInMenu(_ selection: MediaSelection, areSelected: Bool, clicked: MediaItem?) -> PhotosInMenu {
         // More can get neither a label nor keywords. Choosing one says so.
-        guard selection.count <= Self.labelLimit, let loaded = folderContents?.loadedItems else {
+        guard selection.count <= labelLimit, let loaded = folderContents?.loadedItems else {
             return PhotosInMenu(selection, areSelected: areSelected, clicked: clicked, summary: nil)
         }
         var keywordCount: Int?

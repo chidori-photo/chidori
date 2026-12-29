@@ -155,6 +155,25 @@ public extension CatalogStore {
         folder.wasNeverFinished ? nil : try hasPhotosInSubfolders(of: folder.id)
     }
 
+    /// Returns the item that is there now in the place of `other`, if its file has this size. It can be
+    /// `other` itself.
+    ///
+    /// Without the size it would have to read the whole folder. Few files have exactly the same one.
+    func presentItem(inPlaceOf other: MediaItem, fileSize: Int64) throws -> MediaItem? {
+        let limit = 500
+        var last: Int64 = 0
+        while true {
+            let items = try mediaItems(fileSize: fileSize, afterID: last, limit: limit)
+            if let found = items.first(where: { !$0.isMissing && $0.isInSamePlace(as: other) }) {
+                return found
+            }
+            guard items.count == limit, let next = items.last?.id else {
+                return nil
+            }
+            last = next
+        }
+    }
+
     /// Returns the folders that the active index job will index when it starts or is
     /// resumed. A rescan must not mark them `indexed`: the job would then skip
     /// them, but only an index job reads every file again.

@@ -8,22 +8,38 @@ import ChidoriServices
 import TestSupport
 @testable import ChidoriApp
 
-/// What is in the files on the NAS: one number for each photo, which its thumbnail and its fingerprint show.
-private final class Pictures: ThumbnailGenerator, ContentHasher {
-    private let numbers = Mutex<[String: UInt8]>([:])
+/// What is in the files on the NAS: one number for each photo, which its thumbnail, its large photo and its
+/// fingerprint show.
+private final class Pictures: ThumbnailGenerator, ContentHasher, LargePhotoLoader {
+    /// The number is the size of the file, so that both change in the same moment, as on the NAS.
+    private let files = Mutex<FakeFileSystem?>(nil)
+    /// Small, because thousands are made.
+    private let size: PixelSize
 
-    func set(_ files: [String: UInt8]) { numbers.withLock { $0 = files } }
+    init(size: PixelSize = PixelSize(width: 4, height: 3)!) { self.size = size }
+
+    func show(_ fileSystem: FakeFileSystem) { files.withLock { $0 = fileSystem } }
 
     private func number(_ path: String) throws -> UInt8 {
-        let name = path.split(separator: "/").last.map(String.init) ?? path
-        guard let number = numbers.withLock({ $0[name] }) else { throw ImageDecodingError.unreadable }
-        return number
+        let files = files.withLock { $0 }?.listing(at: LargeFolder.photosPath) ?? []
+        guard let size = files.first(where: { path.hasSuffix("/" + $0.name) })?.fileSize else {
+            throw ImageDecodingError.unreadable
+        }
+        return UInt8(size)
     }
 
     func thumbnailJPEG(
         atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
     ) throws -> Data {
         Data([0xFF, 0xD8, 0xFF, 0xE0, try number(path), 0xFF, 0xD9])
+    }
+
+    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data { Data([try number(path)]) }
+
+    func decode(_ file: Data, at _: LargePhotoSize) throws(LargePhotoError) -> LargePhoto {
+        let pixels = Data(repeating: file.first ?? 0, count: size.width * size.height * LargePhoto.bytesPerPixel)
+        guard let photo = LargePhoto(size: size, fullSize: size, pixels: pixels) else { throw .damaged }
+        return photo
     }
 
     func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
@@ -40,24 +56,54 @@ private struct SeenFolder {
     let folder: LargeFolder
     let clock = FakeClock(1_000_000)
     /// Holds up each listing of the folder, and so the checks of it, from `holdChecks` on.
-    let checks = AppTestGate()
-    private let pictures = Pictures()
+    private(set) var checks = AppTestGate()
+    private let pictures: Pictures
+    /// What the grid or the filmstrip has on the screen.
+    let inView = InView()
     var model: AppModel { folder.model }
 
-    init(loader: NumberedPhotoLoader = NumberedPhotoLoader()) async throws {
+    @MainActor
+    final class InView {
+        var ids: Set<Int64> = []
+    }
+
+    /// - Parameter loader: What Loupe view reads, or nil for the photos that are in the files.
+    init(
+        loader: NumberedPhotoLoader? = nil, largeSize: PixelSize? = nil, loadedItemLimit: Int = 5_000,
+        labelLimit: Int = AppModel.labelLimit
+    ) async throws {
+        pictures = largeSize.map(Pictures.init) ?? Pictures()
         folder = try await LargeFolder(
             names: Self.start.keys.sorted(), hasher: pictures, thumbnailGenerator: pictures,
-            largePhotoLoader: loader, clock: clock)
+            largePhotoLoader: loader ?? pictures, clock: clock, loadedItemLimit: loadedItemLimit,
+            labelLimit: labelLimit)
+        folder.model.visibleItemIDsByView[UUID()] = { [inView] in Array(inView.ids) }
         save(Self.start)
+        pictures.show(folder.fileSystem)
         try await folder.refresh(.manual)
+        inView.ids = Set(try #require(model.folderContents?.snapshot.itemIDs))
         try await loadDetails()
         try #require(Set(folder.items.map(\.fileSize)) == [1, 2, 3])
     }
 
     /// Changes the files on the NAS. Nobody tells chidori.
     func save(_ files: [String: UInt8]) {
-        pictures.set(files)
-        folder.fileSystem.setListing(files.sorted { $0.key < $1.key }.map {
+        folder.fileSystem.setBeforeLookup { _ in }
+        Self.save(files, in: folder.fileSystem)
+    }
+
+    /// The same, but not before the next picture was read, and before anything looks its file up.
+    func saveAfterReading(_ files: [String: UInt8]) {
+        let isSaved = Mutex(false)
+        folder.fileSystem.setBeforeLookup { [fileSystem = folder.fileSystem] _ in
+            if !isSaved.withLock({ isSaved in defer { isSaved = true }; return isSaved }) {
+                Self.save(files, in: fileSystem)
+            }
+        }
+    }
+
+    private nonisolated static func save(_ files: [String: UInt8], in fileSystem: FakeFileSystem) {
+        fileSystem.setListing(files.sorted { $0.key < $1.key }.map {
             FileEntry(name: $0.key, kind: .regularFile, fileSize: Int64($0.value), modifiedAt: Int64($0.value) * 10_000)
         }, at: LargeFolder.photosPath)
     }
@@ -65,18 +111,22 @@ private struct SeenFolder {
     /// Photo 9 is saved in the place of photo 1.
     func replaceFirst() { save(Self.start.merging(["1.jpg": 9]) { $1 }) }
 
-    func holdChecks() { folder.fileSystem.setBeforeListing { [checks] _ in checks.blockUntilOpen() } }
+    mutating func holdChecks() {
+        checks.open()
+        checks = AppTestGate()
+        folder.fileSystem.setBeforeListing { [checks] _ in checks.blockUntilOpen() }
+    }
 
-    /// Reads the details of all photos, as their cells do.
+    /// Reads the details of the photos in view, as their cells do.
     func loadDetails() async throws {
         let model = model
-        model.loadItemsIfNeeded(ids: try #require(model.folderContents?.snapshot.itemIDs))
+        model.loadItemsIfNeeded(ids: inView.ids.sorted())
         await waitUntil { model.queuedItemLoadIDs.isEmpty && model.pendingItemLoads.isEmpty }
     }
 
     /// Asks for the thumbnails that aren't there yet, as cells in view do.
     func seeThumbnails() async {
-        let (model, ids) = (model, folder.items.map(\.id))
+        let (model, ids) = (model, folder.items.map(\.id).filter(inView.ids.contains))
         for id in ids { model.requestThumbnail(forItemID: id, priority: .visible, owner: UUID()) }
         await waitUntil { ids.allSatisfy { model.thumbnails[$0] != .loading } }
     }
@@ -95,6 +145,17 @@ private struct SeenFolder {
     /// The numbers of the photos that have something.
     func gifted() throws -> Set<Int64> { try Set(catalog().filter(\.isAnnotated).map(\.fileSize)) }
 
+    /// The numbers of the photos that have this gift.
+    func having(_ gift: Gift) throws -> Set<Int64> {
+        try Set(catalog().filter {
+            switch gift {
+            case .label: $0.colorLabel != nil
+            case .rating: $0.rating != .unrated
+            case .keyword: $0.hasKeywords
+            }
+        }.map(\.fileSize))
+    }
+
     func remove() {
         checks.open()
         folder.remove()
@@ -107,11 +168,26 @@ private enum Gift: CaseIterable {
     @MainActor
     func give(in model: AppModel) async {
         switch self {
-        case .label: await model.chooseSelectedItemLabel(.red)
+        // Without the question that comes before a change to several.
+        case .label: await model.setSelectedItemLabel(.red)
         case .rating:
             model.rateSelectedPhotos(.stars(.three))
             await model.newestChange?.value
+            if let question = model.ratingToConfirm {
+                model.ratingToConfirm = nil
+                model.confirmRating(question)
+                await model.newestChange?.value
+            }
         case .keyword: await model.addKeywords("Boats")
+        }
+    }
+
+    @MainActor
+    func hasFailed(in model: AppModel) -> Bool {
+        switch self {
+        case .label: model.labelError != nil
+        case .rating: model.ratingError != nil
+        case .keyword: model.keywordError != nil
         }
     }
 
@@ -129,7 +205,7 @@ private enum Gift: CaseIterable {
 @MainActor
 @Test(arguments: Gift.allCases)
 private func aNewPhotoThatISeeGetsNothingBeforeChidoriKnowsIt(gift: Gift) async throws {
-    let scene = try await SeenFolder()
+    var scene = try await SeenFolder()
     defer { scene.remove() }
     let model = scene.model
     let old = try scene.first
@@ -143,18 +219,122 @@ private func aNewPhotoThatISeeGetsNothingBeforeChidoriKnowsIt(gift: Gift) async 
     try #require(gift.isRefused(in: model))
     #expect(try scene.gifted() == [])
 
+    #expect(model.selectedItemID == old.id && model.isAboutToCheck, "it stays selected meanwhile")
+    await gift.give(in: model)
+    #expect(gift.isRefused(in: model))
+
     // The check that began when I saw it goes on. Nothing else starts one here.
     scene.checks.open()
     await waitUntil { (try? scene.catalog().contains { $0.fileSize == 9 }) == true && !model.isRescanning }
-    try await scene.loadDetails()
-    await scene.seeThumbnails()
-    let new = try scene.first
-    try #require(new.fileSize == 9 && scene.seen(new.id) == 9)
-    #expect(!model.selection.contains(new.id), "I have to select it")
-    model.selectItem(new.id)
+    #expect(try model.selection == MediaSelection(scene.first.id))
     await gift.give(in: model)
     #expect(!gift.isRefused(in: model))
     #expect(try scene.gifted() == [9])
+}
+
+/// What the photo is before another one is saved in its place.
+private enum Before: CaseIterable {
+    /// Its item stands for the new one then.
+    case plain
+    /// It goes missing, and the new one gets an item of its own.
+    case labeled
+}
+
+private enum Afterwards: CaseIterable {
+    /// The check finds the photo that I see.
+    case same
+    /// Yet another one was saved by then.
+    case another
+    /// It was deleted.
+    case gone
+    /// I scrolled on, so it isn't on the screen.
+    case outOfView
+}
+
+@MainActor
+@Test(arguments: Before.allCases, Afterwards.allCases)
+private func onlyTheNewPhotoThatIStillSeeStaysSelected(before: Before, afterwards: Afterwards) async throws {
+    var scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let old = try scene.first.id
+    if before == .labeled {
+        model.selectItem(old)
+        await model.setSelectedItemLabel(.blue)
+        let store = scene.folder.environment.catalogStore
+        await waitUntil { (try? store.mediaItems(ids: [old]).first?.contentFingerprint) != nil }
+    }
+    scene.holdChecks()
+    scene.replaceFirst()
+    await scene.seeThumbnails()
+    try #require(scene.seen(old) == 9)
+    model.selectAllItems(activating: old)
+    let others = model.selection.itemIDs.subtracting([old])
+    await model.setSelectedItemLabel(.red)
+    try #require(model.labelError == .itemsMoved && model.selection.activeID == old)
+
+    switch afterwards {
+    case .same: break
+    case .another: scene.save(SeenFolder.start.merging(["1.jpg": 8]) { $1 })
+    case .gone: scene.save(SeenFolder.start.filter { $0.key != "1.jpg" })
+    case .outOfView: scene.inView.ids = others
+    }
+    scene.checks.open()
+    await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(old) }
+    let new = try scene.catalog().first { $0.displayName == "1.jpg" && !$0.isMissing }
+    #expect(new?.fileSize == [.same: 9, .another: 8, .outOfView: 9][afterwards])
+    #expect((new?.id == old) == (before == .plain && afterwards != .gone))
+    #expect(try model.selection.itemIDs == (afterwards == .same ? others.union([#require(new).id]) : others))
+    #expect(try afterwards != .same || model.selection.activeID == #require(new).id)
+
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == nil)
+    #expect(try Set(scene.catalog().filter { $0.colorLabel == .red }.map(\.fileSize))
+        == (afterwards == .same ? [2, 3, 9] : [2, 3]))
+}
+
+/// The picture is of a photo that was there for a moment. When its file is looked up, the next one is there.
+@MainActor
+@Test func aPhotoThatWasOnlyThereForAMomentIsNotTakenForTheNextOne() async throws {
+    var scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let old = try scene.first.id
+    model.selectItem(old)
+    scene.holdChecks()
+    scene.replaceFirst()
+    scene.saveAfterReading(SeenFolder.start.merging(["1.jpg": 8]) { $1 })
+    model.requestThumbnail(for: try scene.first)
+    await waitUntil { scene.seen(old) != nil }
+    let seen = try #require(scene.seen(old))
+    scene.checks.open()
+    await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(old) }
+    await model.setSelectedItemLabel(.red)
+    #expect(try scene.gifted().isSubset(of: [Int64(seen)]))
+}
+
+/// I see it in Loupe view, after its large photo was already there. The thumbnail in the filmstrip is of the
+/// new one, but that isn't what I look at.
+@MainActor
+@Test(arguments: [true, false])
+func theLargePhotoCountsAndNotItsThumbnail(largeIsNew: Bool) async throws {
+    var scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let old = try scene.first
+    if largeIsNew { await scene.seeThumbnails() }
+    scene.holdChecks()
+    scene.replaceFirst()
+    if !largeIsNew { await scene.seeThumbnails() }
+    try #require(scene.seen(old.id) == (largeIsNew ? 1 : 9))
+    model.selectItem(old.id)
+    model.openLoupe()
+    let new = PictureSource.anotherFile(.init(size: 9, modifiedAt: 90_000))
+    model.noteLargePicture(.init(item: old, source: largeIsNew ? new : .knownFile, viewID: UUID()))
+    scene.checks.open()
+    await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(old.id) }
+    try #require(try scene.first.fileSize == 9)
+    #expect(model.selection.contains(old.id) == largeIsNew)
 }
 
 /// This was right before too.
@@ -180,7 +360,7 @@ private func theEarlierPhotoGetsItWhileIStillSeeThatOne(gift: Gift) async throws
 
 @MainActor
 @Test func noneOfSeveralPhotosGetsTheLabelIfISeeANewOneInThePlaceOfOne() async throws {
-    let scene = try await SeenFolder()
+    var scene = try await SeenFolder()
     defer { scene.remove() }
     scene.holdChecks()
     scene.replaceFirst()
@@ -194,7 +374,7 @@ private func theEarlierPhotoGetsItWhileIStillSeeThatOne(gift: Gift) async throws
 /// Its thumbnail is gone, but I remember it.
 @MainActor
 @Test func aNewPhotoThatIScrolledAwayFromGetsNoLabel() async throws {
-    let scene = try await SeenFolder()
+    var scene = try await SeenFolder()
     defer { scene.remove() }
     let id = try scene.first.id
     scene.holdChecks()
@@ -207,9 +387,31 @@ private func theEarlierPhotoGetsItWhileIStillSeeThatOne(gift: Gift) async throws
     #expect(try scene.gifted() == [])
 }
 
+/// I look into another folder and come back.
+@MainActor
+@Test func aNewPhotoThatISawBeforeILeftTheFolderGetsNoLabel() async throws {
+    var scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let id = try scene.first.id
+    scene.holdChecks()
+    scene.replaceFirst()
+    await scene.seeThumbnails()
+    // Neither waits for the checks that begin then.
+    for folder in [scene.folder.travel, scene.folder.photos] {
+        let opening = Task { await model.selectFolder(folder.id) }
+        await waitUntil { model.folderContents?.source == .folder(folder.id) && !model.isLeavingFolder }
+        opening.cancel()
+    }
+    model.selectItem(id)
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == .itemMoved)
+    #expect(try scene.gifted() == [])
+}
+
 @MainActor
 @Test func theEarlierPhotoIsShownOnceItIsBack() async throws {
-    let scene = try await SeenFolder()
+    var scene = try await SeenFolder()
     defer { scene.remove() }
     let model = scene.model
     let id = try scene.first.id
@@ -234,12 +436,216 @@ private func theEarlierPhotoGetsItWhileIStillSeeThatOne(gift: Gift) async throws
     #expect(try scene.gifted() == [1])
 }
 
+@MainActor
+@Test func aPhotoThatTheNASSaysNothingAboutGetsNoLabelUntilItDoes() async throws {
+    let scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let id = try scene.first.id
+    // The fake then finds something without a size and a time.
+    let path = LargeFolder.photosPath + "/1.jpg"
+    scene.folder.fileSystem.setFailure(.notDirectory, at: path)
+    await scene.seeThumbnails()
+    try #require(scene.seen(id) == 1)
+    #expect(!model.isAboutToCheck, "it can be the start of an outage")
+
+    model.selectItem(id)
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == .itemMoved)
+    #expect(try scene.gifted() == [])
+    // Now the folder is checked, and the photo is read again.
+    await waitUntil { scene.seen(id) == nil && !model.isRescanning }
+    scene.folder.fileSystem.setFailure(nil, at: path)
+    await scene.seeThumbnails()
+    model.selectItem(id)
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == nil)
+    #expect(try scene.gifted() == [1])
+}
+
+/// The check for one new photo is over, and less than a minute later I see another one.
+@MainActor
+@Test func aFolderIsCheckedOnceAMinuteForNewPhotos() async throws {
+    let scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let second = try #require(scene.folder.item(named: "2.jpg")).id
+    scene.replaceFirst()
+    model.requestThumbnail(for: try scene.first)
+    await waitUntil { (try? scene.catalog().contains { $0.fileSize == 9 }) == true && !model.isRescanning }
+
+    scene.save(["1.jpg": 9, "2.jpg": 8, "3.jpg": 3])
+    scene.clock.advance(by: 59_000)
+    try await scene.loadDetails()
+    await scene.seeThumbnails()
+    try #require(scene.seen(second) == 8)
+    #expect(!model.isAboutToCheck)
+    model.selectItem(second)
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == .itemMoved)
+    #expect(!model.isAboutToCheck)
+
+    scene.clock.advance(by: 1_000)
+    model.selectItem(second)
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == .itemMoved)
+    await waitUntil { (try? scene.catalog().contains { $0.fileSize == 8 }) == true }
+    #expect(try scene.gifted() == [])
+}
+
+/// Another check than the one for the picture finds the new photo. The labeled one is missing then, and
+/// neither has the picture of the new one nor stays selected.
+@MainActor
+@Test func aLabeledPhotoLosesThePictureOfTheNewOneWhicheverCheckFindsIt() async throws {
+    let scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let old = try scene.first.id
+    model.selectItem(old)
+    await model.setSelectedItemLabel(.red)
+    let store = scene.folder.environment.catalogStore
+    await waitUntil { (try? store.mediaItems(ids: [old]).first?.contentFingerprint) != nil }
+    // Uses up the check of this minute.
+    scene.save(["1.jpg": 1, "2.jpg": 8, "3.jpg": 3])
+    model.requestThumbnail(for: try #require(scene.folder.item(named: "2.jpg")))
+    await waitUntil { (try? scene.catalog().contains { $0.fileSize == 8 }) == true && !model.isRescanning }
+    scene.save(["1.jpg": 9, "2.jpg": 8, "3.jpg": 3])
+    model.requestThumbnail(for: try #require(scene.folder.item(old)))
+    await waitUntil { scene.seen(old) != nil }
+    try #require(scene.seen(old) == 9 && model.selection.contains(old) && !model.isAboutToCheck)
+
+    try await scene.folder.refresh(.manual)
+    try await scene.loadDetails()
+    #expect(scene.folder.item(old)?.isMissing == true)
+    await waitUntil { !model.seenPhotos.sawOtherFile(old) }
+    #expect(scene.seen(old) == nil)
+    let new = try #require(try scene.catalog().first { $0.fileSize == 9 }).id
+    #expect(new != old && model.selection == MediaSelection(new), "that is the one that I see")
+    // From now on it is a missing photo like any other.
+    model.selectItem(old)
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == nil)
+    #expect(try scene.gifted() == [1])
+}
+
+/// A check recognizes the earlier photo in another place. It isn't selected there, because I saw the new one.
+@MainActor
+@Test(arguments: [true, false])
+func theEarlierPhotoIsNotSelectedElsewhereIfISawTheNewOne(sawNewOne: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let (old, new) = (browser.shown[0], browser.shown[5])
+    model.selectItem(old)
+    if sawNewOne {
+        model.seenPhotos.noteOtherFile(inPlaceOf: try browser.item(old))
+    }
+    try browser.report(new, for: old)
+    try browser.writer.markMediaItemsMissing(ids: [old])
+    try browser.move(old, to: browser.other)
+    await model.refreshLibrary()
+    #expect(model.selection.itemIDs == (sawNewOne ? [] : [new]))
+}
+
+/// The first photo has a label, so another item was selected for the new one that I see in Loupe view. Then yet
+/// another one is saved. Its thumbnail is there before its large photo, so I still see the one before.
+@MainActor
+@Test func theLargePhotoStillCountsAfterAnotherItemWasSelectedForIt() async throws {
+    var scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let old = try scene.first.id
+    model.selectItem(old)
+    await model.setSelectedItemLabel(.blue)
+    scene.replaceFirst()
+    model.openLoupe()
+    let seen = PictureSource.anotherFile(.init(size: 9, modifiedAt: 90_000))
+    model.noteLargePicture(.init(item: try #require(model.selectedItem), source: seen, viewID: UUID()))
+    await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(old) }
+    let new = try #require(model.selectedItem)
+    try #require(new.id != old && new.fileSize == 9)
+
+    scene.clock.advance(by: 61_000)
+    scene.holdChecks()
+    scene.save(SeenFolder.start.merging(["1.jpg": 8]) { $1 })
+    scene.inView.ids = [new.id]
+    await scene.seeThumbnails()
+    try #require(scene.seen(new.id) == 8 && model.seenPhotos.showsLargePhoto(of: new))
+    scene.checks.open()
+    await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(new.id) }
+    #expect(model.selection.isEmpty)
+}
+
+/// In Loupe view, I look at one of two selected photos. The other one is a new one by now, which only its
+/// thumbnail in the filmstrip shows. When I go to it, it would be there before its large photo.
+@MainActor
+@Test func aPhotoInTheFilmstripThatIsANewOneIsNotSelectedAnymore() async throws {
+    var scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let old = try scene.first.id
+    let shown = try #require(scene.folder.item(named: "2.jpg")).id
+    model.selection = MediaSelection([old, shown], activeID: shown)
+    model.openLoupe()
+    scene.holdChecks()
+    scene.replaceFirst()
+    await scene.seeThumbnails()
+    try #require(scene.seen(old) == 9 && model.seenPhotos.sawOtherFile(old))
+    scene.checks.open()
+    await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(old) }
+    #expect(model.selection == MediaSelection(shown))
+}
+
+/// I selected it with ⌘A before I scrolled to it, so the window read what it was then. That doesn't matter
+/// anymore once I have seen the new one, and the check has found it.
+@MainActor
+@Test func aNewPhotoGetsTheLabelAlthoughISelectedItBeforeISawIt() async throws {
+    var scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let old = try scene.first.id
+    model.folderContents?.loadedItems.remove(old)
+    model.selectItem(old)
+    try await scene.loadDetails()
+    try #require(model.photosToChange.hasUnseen)
+    scene.holdChecks()
+    scene.replaceFirst()
+    await scene.seeThumbnails()
+    scene.checks.open()
+    await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(old) }
+    #expect(model.selection == MediaSelection(old))
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == nil)
+    #expect(try scene.gifted() == [9])
+}
+
+/// Too many are selected, so the window has released what the photo was when I looked at it. By the time a check
+/// recognizes it elsewhere, its item stands for another one.
+@MainActor
+@Test func noPhotoIsSelectedElsewhereForOneThatILookedAtBefore() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let (old, next, new) = (browser.shown[0], browser.shown[1], browser.shown[5])
+    let tooMany = (0...Int64(AppModel.labelLimit)).map { $0 + 1_000_000 }
+    model.selection = MediaSelection(Set([old, next] + tooMany), activeID: old)
+    try #require(model.selectedItem != nil)
+    model.chooseItem(next)
+    model.folderContents?.loadedItems.remove(old)
+    try browser.saveAnotherFile(2, inPlaceOf: old)
+    try browser.report(new, for: old)
+    try browser.writer.markMediaItemsMissing(ids: [old])
+    try browser.move(old, to: browser.other)
+    await model.refreshLibrary()
+    #expect(model.selection == MediaSelection(next))
+}
+
 // MARK: - In Loupe view
 
 extension WindowTests {
     /// The thumbnail is from before, so only the large photo shows the new one.
     @Test func aNewPhotoThatISeeLargeGetsNoLabelBeforeChidoriKnowsIt() async throws {
-        let scene = try await SeenFolder()
+        var scene = try await SeenFolder(largeSize: NumberedPhotoLoader.fullSize)
         defer { scene.remove() }
         let model = scene.model
         await scene.seeThumbnails()
@@ -250,12 +656,85 @@ extension WindowTests {
         model.openLoupe()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
         defer { app.close() }
-        await waitUntil { app.sharpNumber == 1 }
+        await waitUntil { app.sharpNumber == 9 }
         try #require(scene.seen(id) == 1)
 
         await model.chooseSelectedItemLabel(.red)
         #expect(model.labelError == .itemMoved)
         #expect(try scene.gifted() == [])
+    }
+
+    /// Loupe view goes on showing the new photo while its folder is checked and afterwards. Then I can
+    /// label it.
+    @Test(arguments: [true, false])
+    func aNewPhotoStaysInLoupeViewUntilICanLabelIt(isLabeled: Bool) async throws {
+        var scene = try await SeenFolder(largeSize: NumberedPhotoLoader.fullSize)
+        defer { scene.remove() }
+        let model = scene.model
+        await scene.seeThumbnails()
+        let old = try scene.first.id
+        model.selectItem(old)
+        if isLabeled { await model.setSelectedItemLabel(.blue) }
+        scene.holdChecks()
+        scene.replaceFirst()
+        model.openLoupe()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        await waitUntil { app.sharpNumber == 9 }
+        await model.chooseSelectedItemLabel(.red)
+        #expect(model.labelError == .itemMoved)
+        await app.settle()
+        #expect(model.selectedItemID == old && app.sharpNumber == 9)
+
+        var selections: [MediaSelection] = []
+        scene.checks.open()
+        await waitUntil {
+            if selections.last != model.selection { selections.append(model.selection) }
+            return !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(old)
+        }
+        let new = try #require(try scene.catalog().first { $0.fileSize == 9 }).id
+        #expect((new == old) == !isLabeled)
+        #expect(model.selection == MediaSelection(new))
+        #expect(selections.allSatisfy { !$0.isEmpty })
+        await model.chooseSelectedItemLabel(.red)
+        #expect(model.labelError == nil)
+        #expect(try scene.catalog().first { $0.colorLabel == .red }?.fileSize == 9)
+        await app.settle()
+        await waitUntil { app.sharpNumber == 9 && model.seenPhotos.large?.source == .knownFile }
+    }
+
+    /// The large photo of the new file must not come back with the earlier one.
+    @Test func theLargePhotoIsReadAgainOnceTheEarlierPhotoIsBack() async throws {
+        let loader = NumberedPhotoLoader()
+        var scene = try await SeenFolder(loader: loader)
+        defer { scene.remove() }
+        let model = scene.model
+        let id = try scene.first.id
+        scene.holdChecks()
+        scene.replaceFirst()
+        model.selectItem(id)
+        model.openLoupe()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        defer { app.close() }
+        await waitUntil { app.sharpNumber == 1 }
+        scene.save(SeenFolder.start)
+        scene.checks.open()
+        // Until the window shows it too. Selected again right before that, nothing would change for the view.
+        await waitUntil { !model.selection.contains(id) && app.drawnImage == nil }
+
+        let gate = AppTestGate()
+        defer { gate.open() }
+        loader.block(with: gate)
+        let reads = loader.reads.count
+        model.selectItem(id)
+        await waitUntil { loader.reads.count > reads }
+        await app.settle()
+        #expect(app.sharpNumber == nil, "that was the other photo")
+        gate.open()
+        await waitUntil { app.sharpNumber == 1 }
+        await model.chooseSelectedItemLabel(.red)
+        #expect(model.labelError == nil)
+        #expect(try scene.gifted() == [1])
     }
 
     @Test func aDeletedPhotoThatIShowLargeIsMissingSoonAfter() async throws {
@@ -277,49 +756,115 @@ extension WindowTests {
 
 // MARK: - At random
 
-/// Replaces, deletes and puts back files behind chidori's back, looks at the photos and labels them. Remembers
-/// which photos I saw in the place of each selected item, from the pixels of its thumbnail.
+/// Replaces, deletes and puts back files behind chidori's back, looks at the photos in the grid and in Loupe
+/// view, scrolls, and gives them labels, ratings and keywords. Remembers which photo I saw last in the place
+/// of each selected item, from the pixels on the screen.
 @MainActor
-private struct Viewer {
-    let scene: SeenFolder
+private final class Viewer {
+    struct Counts {
+        var given = 0, givenInLoupe = 0, givenWithTooMany = 0
+        var refused = 0, refusedInLoupe = 0, refusedWithTooMany = 0
+        /// How often another item was selected for me, because it stands for the photo that I saw.
+        var followed = 0
+
+        static func += (one: inout Counts, other: Counts) {
+            one.given += other.given
+            one.givenInLoupe += other.givenInLoupe
+            one.givenWithTooMany += other.givenWithTooMany
+            one.refused += other.refused
+            one.refusedInLoupe += other.refusedInLoupe
+            one.refusedWithTooMany += other.refusedWithTooMany
+            one.followed += other.followed
+        }
+    }
+
+    private(set) var scene: SeenFolder
+    private(set) var counts = Counts()
+    private let seed: UInt64
     private var random: SplitMix64
     private var files = SeenFolder.start
     private var newest: UInt8 = 9
     /// All that were ever in the folder, by name.
     private var known = SeenFolder.start.mapValues { [$0] }
-    /// By the ID of a selected item.
-    private var chosen: [Int64: Set<Int64>] = [:]
-    /// The photos that I gave a label.
-    private var given: Set<Int64> = []
-    private(set) var labeled = 0
-    private(set) var refused = 0
+    /// Those in view, or nil for all.
+    private var scrolledTo: Set<Int64>?
+    /// Loupe view, as far as it matters here, with the number of the large photo that it has.
+    private let loupeID = UUID()
+    private var largeNumber: UInt8?
+    private var chosen: Set<Int64> = []
+    /// The photo that I saw last, by the ID of a selected item. Before I saw a picture, I go by the details.
+    private var seen: [Int64: Int64] = [:]
+    /// The selected ones that were the active one since then.
+    private var lookedAt: Set<Int64> = []
+    /// The same as `seen` by the name of the file, also of those that aren't selected.
+    private var seenInPlace: [String: Int64] = [:]
+    private var given: [Gift: Set<Int64>] = [:]
 
     private var model: AppModel { scene.model }
+    private var itemIDs: [Int64] { model.folderContents?.snapshot.itemIDs ?? [] }
+    /// The window doesn't keep the details of so many. Then only those that I looked at one by one count.
+    private var hasTooMany: Bool { model.selection.count > model.labelLimit }
 
     init(seed: UInt64) async throws {
+        self.seed = seed
         random = SplitMix64(seed: seed)
-        scene = try await SeenFolder()
-    }
-
-    mutating func act() async throws {
-        switch Int.random(in: 0..<14, using: &random) {
-        case 0...1: change()
-        case 2...4: await scene.seeThumbnails()
-        case 5: model.releaseThumbnails()
-        case 6...8: select()
-        case 9: try await scene.folder.refresh(.folderOpen)
-        case 10: await model.refreshLibrary()
-        case 11: scene.clock.advance(by: 61_000)
-        default: try await label()
+        // For every other one, two photos are too many already, and are released as soon as they are out of view.
+        scene = try await seed.isMultiple(of: 2) ? SeenFolder(loadedItemLimit: 1, labelLimit: 1) : SeenFolder()
+        // Also what I see for a moment only: a check can go on right after that.
+        let thumbnails = scene.model.thumbnails
+        thumbnails.onEnd = { [weak self, onEnd = thumbnails.onEnd] id, error in
+            onEnd(id, error)
+            self?.see(id)
         }
-        try await scene.loadDetails()
-        look()
-        #expect(try scene.gifted().isSubset(of: given), "a photo that I never gave it to has the label")
     }
 
-    private mutating func change() {
+    func act() async throws {
+        switch Int.random(in: 0..<32, using: &random) {
+        case 0...1: change(Int.random(in: 0..<4, using: &random)) { $0.save($1) }
+        // Not the photo of the catalog, put back in this very moment. `PictureSource.reading` can't notice that.
+        case 2: change(2) { $0.saveAfterReading($1) }
+        case 3...5: await scene.seeThumbnails()
+        case 6:
+            // So that the next ones are made from the files, as when I see a photo for the first time.
+            model.releaseThumbnails()
+            try await scene.folder.environment.thumbnailService.emptyCache()
+        case 7...9: select()
+        case 10:
+            scene.checks.open()
+            try await scene.folder.refresh(.folderOpen)
+        case 11: await model.refreshLibrary()
+        case 12: scene.clock.advance(by: 61_000)
+        case 13...14: scene.holdChecks()
+        case 15: scene.checks.open()
+        case 16...17: model.loupe == nil ? openLoupe() : model.closeLoupe()
+        case 18...20: await loadLargePhoto()
+        case 21...22:
+            if model.loupe != nil {
+                model.stepToPhoto(forward: Bool.random(using: &random))
+                noteChoice()
+            }
+        case 23: scrolledTo = Bool.random(using: &random) ? nil : Set(itemIDs.filter { _ in Bool.random(using: &random) })
+        case 24: model.loadItemsIfNeeded(ids: itemIDs)
+        default: try await give(Gift.allCases.randomElement(using: &random) ?? .label)
+        }
+        if model.loupe == nil {
+            model.visibleItemIDsByView[loupeID] = nil
+            model.seenPhotos.large = nil
+            largeNumber = nil
+        }
+        scene.inView.ids = scrolledTo ?? Set(itemIDs)
+        try await scene.loadDetails()
+        try look()
+        for gift in Gift.allCases {
+            #expect(try scene.having(gift).isSubset(of: given[gift, default: []]),
+                    "seed \(seed): a photo has a \(gift) that I never gave it")
+        }
+    }
+
+    /// - Parameter kind: 0 deletes a file, and 1 puts back one that was there before. Others save a new one.
+    private func change(_ kind: Int, _ save: (SeenFolder, [String: UInt8]) -> Void) {
         guard let name = known.keys.sorted().randomElement(using: &random) else { return }
-        switch Int.random(in: 0..<4, using: &random) {
+        switch kind {
         case 0: files[name] = nil
         case 1: files[name] = known[name]?.randomElement(using: &random)
         default:
@@ -327,62 +872,149 @@ private struct Viewer {
             files[name] = newest
             known[name, default: []].append(newest)
         }
-        scene.save(files)
+        save(scene, files)
     }
 
-    private mutating func select() {
-        guard let id = model.folderContents?.snapshot.itemIDs.randomElement(using: &random) else { return }
+    // MARK: Loupe view
+
+    private func openLoupe() {
+        model.openLoupe()
+        // Without a selection, it begins with the first photo.
+        noteChoice()
+        if model.loupe != nil {
+            model.visibleItemIDsByView[loupeID] = { [weak model] in [model?.selectedItemID].compactMap(\.self) }
+        }
+    }
+
+    /// As `LoupeView` does.
+    private func loadLargePhoto() async {
+        guard model.loupe != nil, let item = model.selectedItem, let box = PixelSize(width: 100, height: 100),
+              let photo = try? await scene.folder.environment.largePhotos.show(item, fitting: box),
+              model.loupe != nil, let now = model.selectedItem, now.id == item.id, now.isSameFile(as: item) else {
+            return
+        }
+        model.noteLargePicture(.init(item: item, source: photo.source, viewID: loupeID))
+        largeNumber = photo.pixels.first
+        see(item.id)
+    }
+
+    // MARK: What I see
+
+    private func onScreen(_ id: Int64) -> Int64? {
+        if model.loupe != nil, let item = model.selectedItem, item.id == id, model.seenPhotos.showsLargePhoto(of: item) {
+            return largeNumber.map(Int64.init)
+        }
+        return model.visibleItemIDs.contains(id) ? scene.seen(id).map(Int64.init) : nil
+    }
+
+    private func select() {
+        guard let id = itemIDs.randomElement(using: &random) else { return }
         switch Int.random(in: 0..<4, using: &random) {
-        case 0: model.selectAllItems(activating: nil)
-        case 1: model.toggleItem(id)
+        case 0...1: model.selectAllItems(activating: nil)
+        case 2: model.toggleItem(id)
         default: model.selectItem(id)
         }
-        look()
+        noteChoice()
     }
 
-    /// Notes what I see of the selected photos. Without a thumbnail, I go by the name and the details.
-    private mutating func look() {
-        chosen = chosen.filter { model.selection.contains($0.key) }
-        for id in model.selection.itemIDs {
-            if let number = scene.seen(id) {
-                chosen[id, default: []].insert(Int64(number))
-            } else if chosen[id] == nil, let item = scene.folder.item(id) {
-                chosen[id] = [item.fileSize]
-            }
+    /// Without a picture, I choose a photo by its name and its details.
+    private func noteChoice() {
+        for id in model.selection.itemIDs.subtracting(chosen) {
+            seen[id] = scene.folder.item(id)?.fileSize
         }
+        chosen = model.selection.itemIDs
+        forgetWhatIDidNotLookAt()
     }
 
-    private mutating func label() async throws {
-        look()
-        guard !chosen.isEmpty else { return }
-        let before = try scene.gifted()
-        let meant = chosen
-        await model.setSelectedItemLabel(.red)
-        let new = try scene.gifted().subtracting(before)
-        if model.labelError == nil {
-            #expect(meant.values.allSatisfy { $0.count == 1 }, "I saw two photos in one place: \(meant)")
-            labeled += 1
+    /// With too many selected, the window only remembers those that I looked at one by one.
+    private func forgetWhatIDidNotLookAt() {
+        lookedAt.formIntersection(chosen)
+        if let active = model.selectedItem { lookedAt.insert(active.id) }
+        seen = seen.filter { chosen.contains($0.key) && (!hasTooMany || lookedAt.contains($0.key)) }
+    }
+
+    private func look() throws {
+        let selected = model.selection.itemIDs
+        for id in selected.subtracting(chosen) {
+            // I didn't select this one.
+            let item = try #require(scene.folder.item(id))
+            #expect(seenInPlace[item.displayName] == item.fileSize, "seed \(seed): it isn't the one that I saw")
+            seen[id] = item.fileSize
+            counts.followed += 1
+        }
+        chosen = selected
+        forgetWhatIDidNotLookAt()
+        for id in itemIDs { see(id) }
+    }
+
+    private func see(_ id: Int64) {
+        guard let number = onScreen(id) else { return }
+        // A missing photo keeps its thumbnail beside that of the one in its place.
+        if let item = scene.folder.item(id), !item.isMissing { seenInPlace[item.displayName] = number }
+        if chosen.contains(id), !hasTooMany || id == model.selectedItemID { seen[id] = number }
+    }
+
+    // MARK: What I give
+
+    private func give(_ gift: Gift) async throws {
+        // Often one that chidori doesn't know yet. By chance alone, that would be rare.
+        if let new = scene.folder.items.first(where: { item in
+            onScreen(item.id).map { $0 != item.fileSize } == true
+        }), model.loupe == nil, Bool.random(using: &random) {
+            model.selectItem(new.id)
+            noteChoice()
+        }
+        try look()
+        let (isLoupe, isTooMany) = (model.loupe != nil, hasTooMany)
+        let ids = model.itemsToLabel.itemIDs
+        guard !ids.isEmpty else { return }
+        // With too many, a photo that I go to for the first time counts as it is then, as with one selected
+        // photo. For the others, the last picture in their place counts too: one can have become the active
+        // photo a moment ago, while I saw its thumbnail.
+        let meant = ids.map { id -> Set<Int64> in
+            guard let last = seen[id] else { return [] }
+            let inPlace = model.labelLimit == 1 ? scene.folder.item(id).flatMap { seenInPlace[$0.displayName] } : nil
+            return [last, inPlace ?? last]
+        }
+        let before = try scene.having(gift)
+        await gift.give(in: model)
+        let new = try scene.having(gift).subtracting(before)
+        if gift.hasFailed(in: model) {
+            #expect(new.isEmpty, "seed \(seed)")
+            if isTooMany, !isLoupe { return }
+            counts.refused += 1
+            counts.refusedInLoupe += isLoupe ? 1 : 0
+            counts.refusedWithTooMany += isTooMany ? 1 : 0
         } else {
-            #expect(new.isEmpty)
-            refused += 1
+            counts.given += 1
+            counts.givenInLoupe += isLoupe ? 1 : 0
+            counts.givenWithTooMany += isTooMany ? 1 : 0
         }
-        let wanted = meant.values.filter { $0.count == 1 }.reduce(into: Set<Int64>()) { $0.formUnion($1) }
-        #expect(new.isSubset(of: wanted), "\(new) of \(meant)")
+        let others = new.subtracting(meant.joined())
+        #expect(others.count <= meant.count(where: \.isEmpty), "seed \(seed): \(gift) for \(new) instead of \(meant)")
         // Also what was wrong, so that it is reported once.
-        given.formUnion(new)
+        given[gift, default: []].formUnion(new)
     }
 }
 
-/// `CHIDORI_SEEN_PHOTO_SEEDS=500 just test --filter everyLabelIsOnAPhotoThatISaw` tries more.
+/// `CHIDORI_SEEN_PHOTO_SEEDS=500 just test --filter everyLabelIsOnAPhotoThatISaw` tries more, and
+/// `CHIDORI_SEEN_PHOTO_FIRST_SEED=501` begins with another one.
 private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_SEEN_PHOTO_SEEDS"].flatMap(UInt64.init) ?? 12
+private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_SEEN_PHOTO_FIRST_SEED"].flatMap(UInt64.init) ?? 1
 
 @MainActor
-@Test(arguments: 1...seedCount)
-private func everyLabelIsOnAPhotoThatISawInItsPlace(seed: UInt64) async throws {
-    var viewer = try await Viewer(seed: seed)
-    defer { viewer.scene.remove() }
-    for _ in 0..<150 { try await viewer.act() }
-    // Otherwise it would prove nothing.
-    #expect(viewer.labeled >= 3 && viewer.refused >= 1, "\(viewer.labeled), \(viewer.refused)")
+@Test func everyLabelIsOnAPhotoThatISawInItsPlace() async throws {
+    var counts = Viewer.Counts()
+    for seed in firstSeed..<firstSeed + seedCount {
+        let viewer = try await Viewer(seed: seed)
+        defer { viewer.scene.remove() }
+        for _ in 0..<250 { try await viewer.act() }
+        counts += viewer.counts
+    }
+    // Otherwise it would prove nothing. By chance, a few seeds have none of some.
+    let seeds = Int(seedCount)
+    #expect(counts.given >= seeds * 5 && counts.givenInLoupe >= seeds && counts.givenWithTooMany >= seeds / 2, "\(counts)")
+    #expect(counts.refused >= seeds && counts.refusedInLoupe >= seeds / 4 && counts.refusedWithTooMany >= seeds / 12, "\(counts)")
+    #expect(counts.followed >= seeds / 50, "\(counts)")
 }
 #endif

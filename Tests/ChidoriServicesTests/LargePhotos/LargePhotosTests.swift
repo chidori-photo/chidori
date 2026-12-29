@@ -1,5 +1,5 @@
-// Covers features/browsing/large-photos.feature, and Loupe view in
-// features/indexing/making-way.feature.
+// Covers features/browsing/large-photos.feature, Loupe view in
+// features/indexing/making-way.feature, and features/labeling/photo-i-see.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -31,11 +31,14 @@ struct LargePhotosTests {
         _ = try addItem("other.jpg", folderID: other.id, folder: "Library/Other")
     }
 
-    private func makePhotos(memoryLimit: Int = 1 << 20, userWaits: UserWaits? = nil) -> LargePhotos {
+    private func makePhotos(
+        memoryLimit: Int = 1 << 20, userWaits: UserWaits? = nil, fileSystem: TestFileSystem? = nil
+    ) -> LargePhotos {
         LargePhotos(
             store: catalog.database,
             connection: connection,
             loader: loader,
+            fileSystem: fileSystem,
             reader: makeReader(maxThreads: 4),
             userWaits: userWaits,
             memoryLimit: memoryLimit,
@@ -117,6 +120,79 @@ struct LargePhotosTests {
         _ = try await photos.fullSize(of: old)
         _ = try await photos.fullSize(of: new)
         #expect(loader.reads.count == 4)
+    }
+
+    // MARK: - Files that chidori doesn't know yet
+
+    /// A photo that shows another file is read again each time, so the earlier one is shown once it is back.
+    @Test func aPhotoSaysWhetherItsFileIsTheOneInTheCatalogAndIsOnlyKeptThen() async throws {
+        let items = try addPhotos(2)
+        let files = TestFileSystem()
+        let lookups = TestCounter()
+        files.setBeforeEntry { _ in _ = lookups.increment() }
+        func save(modifiedAt: Int64?) {
+            files.set(absolute("Library"), items.map {
+                FileEntry(name: $0.displayName, kind: .regularFile, fileSize: 100, modifiedAt: modifiedAt)
+            })
+        }
+        let photos = makePhotos(fileSystem: files)
+        var reads = 0
+        for (modifiedAt, source) in [
+            (9_000, .anotherFile(.init(size: 100, modifiedAt: 9_000))), (nil, .unclear),
+        ] as [(Int64?, PictureSource)] {
+            save(modifiedAt: modifiedAt)
+            // The next one is loaded ahead, and isn't kept either.
+            let photo = try await photos.show(items[0], fitting: Self.box, next: items[1])
+            #expect(photo.source == source)
+            try await waitUntilIdle(photos)
+            // Another file is read twice (`PictureSource.reading`).
+            reads += source == .unclear ? 2 : 4
+            #expect(loader.reads.count == reads)
+            #expect(await photos.cachedBytes == 0)
+        }
+        files.set(absolute("Library"), [])
+        #expect(try await photos.show(items[0], fitting: Self.box).source == .anotherFile(nil))
+
+        // Only whole seconds count.
+        save(modifiedAt: 1_900)
+        reads = loader.reads.count
+        for _ in 1...2 {
+            #expect(try await photos.show(items[0], fitting: Self.box).source == .knownFile)
+        }
+        #expect(loader.reads.count == reads + 1)
+        #expect(lookups.value == loader.reads.count, "one for each time a photo is read")
+    }
+
+    /// The files that are there one after the other, by their sizes. The catalog knows the one with 100 bytes.
+    /// After the last one, nothing changes anymore.
+    @Test(arguments: [
+        ([100], 100, .knownFile),
+        ([200], 200, .anotherFile(.init(size: 200, modifiedAt: 1_000))),
+        // Replaced once more, before its file was looked up and then after that.
+        ([200, 300], 300, .anotherFile(.init(size: 300, modifiedAt: 1_000))),
+        ([200, 200, 300], 200, .unclear),
+        // The earlier one is back.
+        ([200, 200, 100], 200, .unclear),
+    ] as [([Int64], Int64, PictureSource)])
+    func aPictureIsOnlyTakenForAFileThatWasThereBeforeAndAfterIt(
+        sizes: [Int64], seen: Int64, source: PictureSource
+    ) {
+        // Each reading and each lookup is a step.
+        var step = 0
+        var isRead = false
+        func size() -> Int64 { sizes[min(step, sizes.count - 1)] }
+        let result = PictureSource.reading {
+            let picture = size()
+            // Replaced in the moment after it was read.
+            step += 1
+            isRead = true
+            return picture
+        } lookUp: {
+            #expect(isRead)
+            let size = size()
+            return size == 100 ? .knownFile : .anotherFile(.init(size: size, modifiedAt: 1_000))
+        }
+        #expect(result.picture == seen && result.source == source)
     }
 
     // MARK: - Order

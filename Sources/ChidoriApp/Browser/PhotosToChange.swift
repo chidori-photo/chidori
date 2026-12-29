@@ -58,7 +58,7 @@ struct UnseenSelection: Sendable {
         batches.append(Batch(ids: newIDs, read: read))
     }
 
-    fileprivate mutating func forget(_ oldIDs: Set<Int64>) {
+    mutating func forget(_ oldIDs: Set<Int64>) {
         keep(ids.subtracting(oldIDs))
     }
 }
@@ -91,26 +91,41 @@ struct PhotosToChange: Sendable {
     let inView: Set<Int64>
     private let seen: [MediaItem]
     private let unseen: [UnseenSelection.Batch]
+    /// Those whose picture may have shown another file (`SeenPhotos`). Nobody knows which of the two
+    /// photos is meant.
+    fileprivate let unclear: Set<Int64>
+    /// What some of `unseen` were when the user looked at them before.
+    private let seenBefore: [Int64: MediaItem]
 
     var count: Int { itemIDs.count }
     var hasUnseen: Bool { !unseen.isEmpty }
 
     fileprivate init(
-        itemIDs: Set<Int64>, inView: Set<Int64>, seen: [MediaItem], unseen: [UnseenSelection.Batch]
+        itemIDs: Set<Int64>, inView: Set<Int64>, seen: [MediaItem], unseen: [UnseenSelection.Batch],
+        unclear: Set<Int64>, seenBefore: [Int64: MediaItem]
     ) {
         self.itemIDs = itemIDs
         self.inView = inView
         self.seen = seen
         self.unseen = unseen
+        self.unclear = unclear
+        self.seenBefore = seenBefore
     }
 
     /// Their details, once those of the last ones are read. One that couldn't be found
-    /// when it was selected is missing, and then none of them may be changed.
+    /// when it was selected is missing, and so is one that isn't, or may not be, the photo that the user
+    /// saw. Then none of them may be changed.
     @concurrent func items() async -> [MediaItem] {
         var items = seen
         for batch in unseen {
             let details = await batch.read.details
-            items += batch.ids.compactMap { details[$0] }
+            for case let item? in batch.ids.lazy.map({ details[$0] })
+            where seenBefore[item.id].map(item.isAnotherPhoto) != true {
+                items.append(item)
+            }
+        }
+        if !unclear.isEmpty {
+            items.removeAll { unclear.contains($0.id) }
         }
         return items
     }
@@ -130,21 +145,21 @@ extension AppModel {
     /// be changed anyway. Only the one in Loupe view can, and `photosToChange` reads it.
     func readUnseenSelectedItems() {
         guard let environment, let contents = folderContents else {
-            unseenSelection = UnseenSelection()
+            seenPhotos.unseen = UnseenSelection()
             return
         }
         // Of too many as well: what a photo was still counts if it is shown in Loupe view.
-        unseenSelection.keep(selection.itemIDs)
-        guard selection.count <= Self.labelLimit else {
+        seenPhotos.unseen.keep(selection.itemIDs)
+        guard selection.count <= labelLimit else {
             return
         }
         let missing = selection.itemIDs.filter {
-            contents.loadedItems[$0] == nil && !unseenSelection.contains($0)
+            contents.loadedItems[$0] == nil && !seenPhotos.unseen.contains($0)
         }
         guard !missing.isEmpty else {
             return
         }
-        unseenSelection.add(missing, readDetails(of: missing, in: contents, using: environment))
+        seenPhotos.unseen.add(missing, readDetails(of: missing, in: contents, using: environment))
     }
 
     /// Keeps what the window knows of selected photos whose details are about to go, because the
@@ -152,18 +167,18 @@ extension AppModel {
     /// an item can be back and stand for another photo.
     func rememberChosenPhotos(among itemIDs: Set<Int64>) {
         var details: [Int64: MediaItem] = [:]
-        for id in itemIDs where selection.contains(id) && !unseenSelection.contains(id) {
+        for id in itemIDs where selection.contains(id) && !seenPhotos.unseen.contains(id) {
             details[id] = folderContents?.loadedItems[id]
         }
         guard !details.isEmpty else {
             return
         }
-        unseenSelection.add(Set(details.keys), UnseenSelection.Read(Task { [details] in details }))
+        seenPhotos.unseen.add(Set(details.keys), UnseenSelection.Read(Task { [details] in details }))
     }
 
     /// The items that take the place of those that are gone, but none that the window knows to be
     /// another photo than the user chose. Another file can be saved in any place, before the check
-    /// as well as after it.
+    /// as well as after it. Nor any for a photo whose picture was that of such a file already.
     func withoutOtherPhotos(_ replacements: [Int64: MediaItem]) -> [Int64: MediaItem] {
         guard !replacements.isEmpty, let loadedItems = folderContents?.loadedItems else {
             return [:]
@@ -171,7 +186,10 @@ extension AppModel {
         return replacements.filter { itemID, other in
             // What it hasn't loaded, `selectInstead` finds out about.
             let now = loadedItems.needsReading(other.id) ? nil : loadedItems[other.id]
-            return loadedItems[itemID].map(other.isAnotherPhoto) != true
+            // Its details may have been released since the user saw it.
+            let chosen = loadedItems[itemID] ?? seenPhotos.whatWasActive(itemID)
+            return !seenPhotos.sawOtherFile(itemID)
+                && chosen.map(other.isAnotherPhoto) != true
                 && now?.isAnotherPhoto(than: other) != true
         }
     }
@@ -183,7 +201,7 @@ extension AppModel {
     func selectInstead<Result>(_ others: [Int64: MediaItem], _ change: () -> Result) -> Result {
         // If the user has selected the other one instead, it counts as it was then.
         let replaced = others.filter { selection.contains($0.key) }
-        let batches = unseenSelection.batches.filter { !$0.ids.isDisjoint(with: replaced.keys) }
+        let batches = seenPhotos.unseen.batches.filter { !$0.ids.isDisjoint(with: replaced.keys) }
         let result = change()
         let new = replaced.filter { selection.contains($0.value.id) }
         guard !new.isEmpty else {
@@ -195,7 +213,7 @@ extension AppModel {
             folderContents?.loadedItems.remove(other.id)
             thumbnails.remove(other.id)
         }
-        unseenSelection.add(Set(new.values.map(\.id)), UnseenSelection.Read(Task {
+        seenPhotos.unseen.add(Set(new.values.map(\.id)), UnseenSelection.Read(Task {
             // Two checks can find the same item in the places of two photos.
             var details = Dictionary(new.values.map { ($0.id, $0) }) { first, _ in first }
             for batch in batches {
@@ -246,9 +264,8 @@ extension AppModel {
     /// all, and one that isn't selected and whose menu opened while it was loading. The window
     /// never showed what they were, so they are read now.
     ///
-    /// The first one may have been shown before and released since. If it became another photo
-    /// meanwhile, the label goes to that one, which Loupe view shows a moment later. Remembering
-    /// each photo shown would refuse labels for photos that were only moved.
+    /// The first one may have been shown before and released since. `SeenPhotos` remembers what it was, and
+    /// if it became another photo meanwhile, it can't be changed. One that was only moved can.
     func photosToChange(_ photos: PhotosMeant) -> PhotosToChange? {
         guard areStillMeant(photos) else {
             return nil
@@ -257,21 +274,22 @@ extension AppModel {
         // What was read when a photo was selected counts, even if it is loaded by now: its item can
         // stand for another photo since, and nobody saw the first one.
         let seen = photos.clicked.map { [$0] }
-            ?? itemIDs.compactMap { unseenSelection.contains($0) ? nil : folderContents?.loadedItems[$0] }
+            ?? itemIDs.compactMap { seenPhotos.unseen.contains($0) ? nil : folderContents?.loadedItems[$0] }
         let others = itemIDs.subtracting(seen.map(\.id))
-        var unseen = unseenSelection.batches.compactMap { batch in
+        var unseen = seenPhotos.unseen.batches.compactMap { batch in
             let ids = batch.ids.intersection(others)
             return ids.isEmpty ? nil : UnseenSelection.Batch(ids: ids, read: batch.read)
         }
         // So many can't be changed anyway.
-        if itemIDs.count <= Self.labelLimit, let environment, let contents = folderContents {
-            let unknown = others.filter { !unseenSelection.contains($0) }
+        if itemIDs.count <= labelLimit, let environment, let contents = folderContents {
+            let unknown = others.filter { !seenPhotos.unseen.contains($0) }
             if !unknown.isEmpty {
                 unseen.append(.init(ids: unknown, read: readDetails(of: unknown, in: contents, using: environment)))
             }
         }
         return PhotosToChange(
-            itemIDs: itemIDs, inView: visibleItemIDs.intersection(itemIDs), seen: seen, unseen: unseen)
+            itemIDs: itemIDs, inView: visibleItemIDs.intersection(itemIDs), seen: seen, unseen: unseen,
+            unclear: seenPhotos.others(among: itemIDs), seenBefore: seenPhotos.whatWasActive(among: others))
     }
 
     /// Reads the photos again after a change to them was refused, and shows them. Those
@@ -283,14 +301,21 @@ extension AppModel {
     /// because that doesn't wait for this while chidori wants to quit (`unlessQuitting`). Then
     /// several can run at once, so they are counted.
     ///
+    /// If a picture showed another file, reading the catalog doesn't help, so the folder is checked too,
+    /// without waiting for that. The photo stays selected meanwhile, so that Loupe view goes on showing it.
+    /// It can't be changed until the check has decided (`decideAboutOtherFiles`).
+    ///
     /// - Parameter known: What they were when the user chose them, as far as it is known.
     func readRefusedItems(
         _ refused: PhotosToChange, known: [MediaItem], using environment: AppEnvironment
     ) async {
         refusedReadCount += 1
         defer { refusedReadCount -= 1 }
+        for folderID in seenPhotos.folderIDs(ofOthersAmong: refused.itemIDs) {
+            checkFolderOfPhoto(folderID)
+        }
         let before = Dictionary(uniqueKeysWithValues: known.map { ($0.id, $0) })
-        // Until they are compared, `unseenSelection` keeps the details from before. So a
+        // Until they are compared, `seenPhotos` keeps the details from before. So a
         // change that the user makes meanwhile is refused as well.
         await loadLibrary(using: environment, refreshing: .everything)
         await readSelectedItems(using: environment)
@@ -305,7 +330,7 @@ extension AppModel {
         let read = readDetails(of: unseen, in: contents, using: environment)
         let details = await read.details
         let gone = await Task.detached(priority: .userInitiated) {
-            var gone = refused.itemIDs.subtracting(before.keys)
+            var gone = refused.itemIDs.subtracting(before.keys).subtracting(refused.unclear)
             for item in shown + Array(details.values) {
                 if let old = before[item.id], item.isAnotherPhoto(than: old) {
                     gone.insert(item.id)
@@ -315,8 +340,8 @@ extension AppModel {
         }.value
         // One that couldn't be read stays as it was, so the next change is refused too. So does
         // one that has left the folder during the comparison.
-        unseenSelection.forget(contents.loadedItems.loadedIDs(among: Set(shown.map(\.id))))
-        unseenSelection.add(Set(details.keys).intersection(selection.itemIDs), read)
+        seenPhotos.unseen.forget(contents.loadedItems.loadedIDs(among: Set(shown.map(\.id))))
+        seenPhotos.unseen.add(Set(details.keys).intersection(selection.itemIDs), read)
         deselectItems(gone)
     }
 }

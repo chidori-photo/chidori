@@ -19,6 +19,8 @@ private enum Event: CaseIterable {
     case refresh
     /// A check found out that one of the chosen photos is gone. The others stay selected.
     case deselected
+    /// The picture of a chosen photo shows another file, which the catalog doesn't know yet.
+    case newPicture
 }
 
 /// Which photos a command is for.
@@ -138,6 +140,10 @@ private final class Scene {
             try #require(loaded.isSuperset(of: [77, 78]))
         case .deselected:
             model.deselectItems([chosen[2]])
+        case .newPicture:
+            // The check that follows a refusal would find other files here than these photos have.
+            browser.fileSystem.setBeforeListing { [gate = browser.lateGate] _ in gate.blockUntilOpen() }
+            model.seenPhotos.noteOtherFile(inPlaceOf: try browser.item(replacedPhoto(target)))
         }
         await readKeywords()
     }
@@ -460,6 +466,9 @@ private func expectedChanges(_ command: PhotoCommand, _ event: Event) -> Set<Int
     let keepsItem = command.target == .undone || command.given == .allHaveIt && command.target != .gotBack
     let reached: Set<Int64> = switch (event, command.target) {
     case (.newOrder, _): targets
+    // Undo is about what the earlier photo got, and an answer about the photos as they were when asked.
+    case (.newPicture, .undone), (.newPicture, .gotBack): targets
+    case (.newPicture, _): command.asks || command.testDescription.contains("after a question") ? targets : []
     case (.fileReplaced, _) where keepsItem, (.refresh, _) where keepsItem: targets
     case (.refresh, .selected) where command.isInLoupe: [1_005] // It shows the next one by then.
     case (.deselected, _) where command.isInLoupe: targets // That was another one.
@@ -493,7 +502,7 @@ private func aCommandChangesOnlyThePhotosThatIChose(command: PhotoCommand, event
         command.testDescription == "keywords of the active photo" && event == .newOrder
     }
     if expected.isEmpty {
-        let othersAreSelected = command.target == .named && event != .fileReplaced
+        let othersAreSelected = command.target == .named && ![.fileReplaced, .newPicture].contains(event)
         #expect(scene.refusal == (othersAreSelected ? command.ifOthersAreSelected : .moved))
     }
     if command.target == .undone || command.target == .gotBack {

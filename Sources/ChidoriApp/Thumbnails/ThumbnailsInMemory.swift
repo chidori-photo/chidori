@@ -47,6 +47,8 @@ final class ThumbnailsInMemory {
     @ObservationIgnored var visibleItemIDs: () -> Set<Int64> = { [] }
     /// Nil until the catalog is open. Nothing is loaded before.
     @ObservationIgnored var source: ThumbnailSource?
+    /// Runs right before one is shown, with the item that it was asked for.
+    @ObservationIgnored var onPicture: (MediaItem, PictureSource) -> Void = { _, _ in }
     /// Runs whenever loading one ended, with the error if it failed. Not if it was canceled.
     @ObservationIgnored var onEnd: (_ itemID: Int64, _ error: (any Error)?) -> Void = { _, _ in }
 
@@ -233,6 +235,7 @@ extension ThumbnailsInMemory {
                 guard let thumbnail = DecodedThumbnail(photo) else {
                     throw LargePhotoError.noMemory
                 }
+                self.onPicture(item, photo.source)
                 self.store(thumbnail, for: itemID)
                 self.requests.finish(itemID)
                 self.onEnd(itemID, nil)

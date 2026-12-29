@@ -94,7 +94,7 @@ extension AppModel {
             setRatingError(.nothingSelected)
             return
         }
-        guard photos.count <= Self.labelLimit else {
+        guard photos.count <= labelLimit else {
             setRatingError(.tooManyItems(photos.count))
             return
         }

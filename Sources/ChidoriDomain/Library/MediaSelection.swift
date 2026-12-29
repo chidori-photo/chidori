@@ -222,6 +222,20 @@ public struct MediaSelection: Equatable, Sendable {
         }
     }
 
+    /// Selects `new` instead of `old`, which stays in the view but no longer stands for the photo that
+    /// the user means. If `old` was the active one, `new` is.
+    public mutating func replace(_ old: Int64, with new: Int64) {
+        guard itemIDs.remove(old) != nil else {
+            return
+        }
+        itemIDs.insert(new)
+        if activeID == old {
+            activeID = new
+        }
+        // Side by side in the order, or not: the next range starts anew.
+        rangeEndID = nil
+    }
+
     /// The next selected item after this one, or else the last one before it.
     private func nearest(to itemID: Int64, in order: [Int64]) -> Int64? {
         guard !isEmpty, let index = order.firstIndex(of: itemID) else {

@@ -83,6 +83,12 @@ Feature: What I give to a photo goes to the photo that I see
     Then it has the label
 
   @ui
+  Scenario: The new photo is in another folder than the open one
+    Given I see a new photo in a smart collection or in a subfolder
+    When chidori checks its folder
+    Then the window names that folder, and doesn't say that it checks the open one
+
+  @ui
   Scenario: Many new photos in one folder
     Given I see new photos in a folder that chidori checked for this reason less than a minute ago
     Then chidori doesn't check it again for each of them
@@ -104,10 +110,10 @@ Feature: What I give to a photo goes to the photo that I see
     Then the photo in that place doesn't get the label, because it isn't selected anymore
 
     Examples:
-      | chidori reads them again                             |
-      | it is next to the photo in Loupe view                |
-      | chidori refreshes the folder after a check           |
-      | I choose a filter                                    |
+      | chidori reads them again                   |
+      | it is next to the photo in Loupe view      |
+      | chidori refreshes the folder after a check |
+      | I choose a filter                          |
 
   @ui
   Scenario: Files are replaced and put back in any order
