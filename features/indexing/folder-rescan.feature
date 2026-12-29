@@ -399,6 +399,7 @@ Feature: Folder rescan for external changes
     And ratings and keywords that I give them and take away again
     And a window that sometimes shows an older state than the catalog
     And photos that are replaced while a check reads them
+    And folders at three levels that are renamed and moved with everything inside them
     And checks that are stopped or reach their limit at any point
     Then every label, rating and keyword is still there
     And each is on exactly the content that I gave it to
