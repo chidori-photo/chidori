@@ -298,10 +298,10 @@ func cancelingANewOneLeavesNothingBehind(title: String) async throws {
 @MainActor
 private extension HostedApp {
     /// Through the window, because SwiftUI looks at a key there before the text does.
-    func tab(in sheet: NSWindow) async throws {
+    func tab(in sheet: NSWindow, withCapsLock: Bool = false) async throws {
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
-            context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+            with: .keyDown, location: .zero, modifierFlags: withCapsLock ? .capsLock : [], timestamp: 0,
+            windowNumber: sheet.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
         sheet.sendEvent(event)
         await settle()
     }
@@ -338,7 +338,8 @@ extension WindowTests {
         let sheet = try #require(app.window.attachedSheet)
         try #require(sheet.firstResponder is NSText, "the name")
 
-        try await app.tab(in: sheet)
+        // Caps Lock makes no difference.
+        try await app.tab(in: sheet, withCapsLock: title == likeThis)
         guard goesToPath else {
             #expect(app.focused(in: sheet) == "In")
             return

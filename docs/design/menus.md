@@ -70,7 +70,7 @@ A context menu has Index Folder only while something in the folder is left to in
 Reindex Folder is in the Library menu, where it is about the folders selected in the tree.
 The items for folders say so there, because the Photo menu has the same for photos: Folder Color Label, or Color Label for 3 Folders, and Reveal Folder in Finder.
 
-New Smart Collection for This Folder… is last in the context menu and in the Library menu.
+New Smart Collection for This Folder… is last in the context menu, and follows New Smart Collection… in the Library menu.
 With several folders it is gray, and its tooltip says why.
 It isn't left out there as Reveal in Finder is, because the user would look for it.
 
