@@ -110,6 +110,11 @@ public actor CatalogIndexer {
     /// Kept here and not in the report of the rescan, because that can fail after it has saved
     /// some files. After quitting, they are photos without a fingerprint like any other.
     var openedFileSizes: Set<Int64> = []
+    /// What matching has looked up before it was interrupted. It isn't kept for long (`RememberedLookups`).
+    var rememberedLookups = RememberedLookups()
+    /// The twins that couldn't be read and have held up a match because of that. Each does so only
+    /// in one check. After quitting, it can do it once more.
+    var failedTwinIDs: Set<Int64> = []
     /// IDs of items whose fingerprints wait to be read, and those being read.
     var itemsToFingerprint: Set<Int64> = []
     /// Reads them one after another. Nil if none wait.
@@ -394,6 +399,8 @@ public actor CatalogIndexer {
         guard let job = try currentWriter(for: run).startNextIndexJob() else {
             return nil
         }
+        // It can find out that photos have left many places, and takes long anyway.
+        rememberedLookups.forget()
 
         // Only a job that never ran is still queued.
         let isResumed = active.status != .queued

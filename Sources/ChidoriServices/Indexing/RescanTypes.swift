@@ -91,6 +91,11 @@ public struct ScheduledRescan: Sendable {
     public private(set) var hasReachedLimit = false
     /// Whether matching found more twins of photos that went missing than it may read at once.
     var hasLeftOutTwins = false
+    /// The twins that couldn't be read for the first time in this check, and hold up matches until its
+    /// end (`CatalogIndexer.failedTwinIDs`).
+    var failedTwinIDs: Set<Int64> = []
+    /// Whether it has begun to match, so that what is remembered of lookups is its own.
+    var hasBegunMatching = false
     /// Whether it has matched what earlier rescans left over.
     var hasMatchedLeftovers = false
     /// How far looking for photos that can be copies has got.
@@ -131,8 +136,9 @@ public struct ScheduledRescan: Sendable {
     ///
     /// If `start` isn't nil, it goes on with a check that began then: it leaves out the folders
     /// that were checked since. `previous` is what is still known about that one. What it
-    /// couldn't hash isn't tried again. But it looks for twins again: a photo that went missing
-    /// since can be in the place of one that was read before. It begins with `firstFolder`.
+    /// couldn't hash isn't tried again, and twins that it couldn't read still hold up matches. But it
+    /// looks for twins again: a photo that went missing since can be in the place of one that was read
+    /// before. It begins with `firstFolder`.
     public init(
         goingOnSince start: Int64? = nil,
         with previous: ScheduledRescan? = nil,
@@ -146,6 +152,7 @@ public struct ScheduledRescan: Sendable {
         goingOnSince = start
         readsUntil = nil
         failedFiles = previous?.failedFiles ?? []
+        failedTwinIDs = previous?.failedTwinIDs ?? []
     }
 
     /// One that looks for changes in these folders and everything inside them. It goes first, so it

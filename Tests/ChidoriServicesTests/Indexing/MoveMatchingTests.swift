@@ -230,7 +230,7 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
 
     nas.move("Library/Src/a.jpg", to: "Library/Dst/a.jpg")
     _ = try await library.rescan("Library/Src")
-    nas.addFile("Library/Third/other.jpg", size: 100, content: "z")
+    nas.addFile("Library/Third/other.jpg", size: 100, content: "e")
     _ = try await library.rescan("Library/Third", policy: .folderOpen)
     _ = try await library.rescan("Library/Dst", policy: .scheduled)
 

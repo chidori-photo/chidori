@@ -32,12 +32,17 @@ extension CatalogIndexer {
     /// mistake. The connection must work before and after the lookups, since
     /// during an outage macOS can also say that a file isn't there. One check
     /// before and one after cover all of them.
+    ///
+    /// With `itemsPerStep`, there is a check after so many files, and `save` gets those that are gone
+    /// right after it. Then a check that makes way hasn't lost them.
     /// - Throws: `IndexingError.volumeDisconnected` if a check fails.
     func confirm(
         _ absence: Absence,
         in folder: Folder,
         connection: RunConnection,
-        run: RunToken
+        run: RunToken,
+        itemsPerStep: Int = .max,
+        save: ([MediaItem]) throws -> Void = { _ in }
     ) async throws -> ConfirmedAbsence {
         guard !absence.isEmpty else {
             return ConfirmedAbsence()
@@ -63,24 +68,37 @@ extension CatalogIndexer {
         }
 
         var confirmed = ConfirmedAbsence()
+        var isUndecided = false
+        var goneFolders: [Folder] = []
         for missing in absence.folders {
             switch try await isGone(missing.path, .directory) {
-            case true?: confirmed.folders.append(missing)
+            case true?: goneFolders.append(missing)
             case false?: break
-            case nil: confirmed.isUndecided = true
+            case nil: isUndecided = true
             }
         }
-        for item in absence.items {
-            switch try await isGone(item.path, .regularFile) {
-            case true?: confirmed.items.append(item)
-            case false?: break
-            case nil: confirmed.isUndecided = true
+        var rest = absence.items[...]
+        // At least once, for the folders.
+        repeat {
+            var gone: [MediaItem] = []
+            for item in rest.prefix(itemsPerStep) {
+                switch try await isGone(item.path, .regularFile) {
+                case true?: gone.append(item)
+                case false?: break
+                case nil: isUndecided = true
+                }
             }
-        }
-        guard try await requireConnection(connection, after: folder, absence: absence) else {
-            return ConfirmedAbsence(isUndecided: true)
-        }
-        try checkCanContinue(run)
+            rest = rest.dropFirst(itemsPerStep)
+            guard try await requireConnection(connection, after: folder, absence: absence) else {
+                confirmed.isUndecided = true
+                return confirmed
+            }
+            try checkCanContinue(run)
+            confirmed.folders = goneFolders
+            confirmed.items += gone
+            try save(gone)
+        } while !rest.isEmpty
+        confirmed.isUndecided = isUndecided
         return confirmed
     }
 

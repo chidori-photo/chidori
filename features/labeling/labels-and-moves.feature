@@ -124,11 +124,103 @@ Feature: Labels and keywords follow photos that I move soon
     And the label stays with the missing photo
 
   @services
-  Scenario: Matching goes on where it was although I keep opening folders
+  Scenario Outline: A large move is recognized although I keep opening folders
     Given many labeled photos that I moved to another folder
-    And chidori has found out that they are gone from the old one
+    And copies of other labeled photos in that folder, whose originals are still in their places
+    And <what chidori knows>
+    When I open a folder again and again, or quit, while chidori recognizes them
+    Then some more of them have their labels in the new place, or are known to be gone, each time
+    And in the end all of them have their labels, and no copy has one
+
+    Examples:
+      | what chidori knows                                        |
+      | chidori has found out that they are gone from the old one |
+      | nothing has looked at the old folder since                |
+
+  @services
+  Scenario Outline: A copy gets no label if its photo is in the place of another one
+    Given a labeled photo that I moved to the place of another photo, which I moved too
+    And a new copy of the labeled one, and many other new copies
+    When chidori recognizes them, <how>
+    Then no photo gets the label, whichever of the two photos is larger
+    And the label stays with the missing photo
+
+    Examples:
+      | how                                   |
+      | without an interruption               |
+      | while I open a folder again and again |
+
+  @services
+  Scenario: A large move of photos that I have twice
+    Given many labeled photos that I moved, and an old copy of each in another folder
     When I open a folder again and again while chidori recognizes them
-    Then some more of them have their labels in the new place each time
+    Then all of them have their labels in the new place, and no old copy has one
+
+  @services
+  Scenario Outline: A photo moves on while chidori is interrupted
+    Given a new copy of a labeled photo that isn't in its old place
+    And chidori has looked at some places before I opened a folder
+    When the labeled photo gets to one of these places, <from where>
+    And chidori goes on
+    Then the copy gets no label, and the label stays with the missing photo
+
+    Examples:
+      | from where                                              |
+      | from a place where chidori hasn't looked yet            |
+      | from a folder that I open, expand or remove after that  |
+      | from outside the library, at the same time as the copy  |
+
+  @services
+  Scenario Outline: A photo comes from outside the library while chidori is interrupted
+    Given a labeled photo that I moved out of the library, and a new copy of it
+    And chidori has looked at some places before I opened a folder
+    When the labeled photo replaces another one in one of these places
+    And <what happens next>
+    Then <result>
+
+    Examples:
+      | what happens next                                      | result                                 |
+      | the same check goes on                                 | the copy can get the label             |
+      | a new check of all folders begins                      | the label stays with the missing photo |
+      | the NAS goes away and is back before the check goes on | the label stays with the missing photo |
+
+  @services
+  Scenario Outline: Photos that take long to recognize don't keep the others from their labels
+    Given <a slow photo>, and other labeled photos that I moved
+    When I open a folder again and again, always before chidori can be done with that one at once
+    Then the others have their labels in the new place after a while
+
+    Examples:
+      | a slow photo                                  |
+      | a new copy of a photo that I have very often  |
+      | a labeled photo that I moved, with many twins |
+
+  @services
+  Scenario: Many twins of one photo take nothing from the others
+    Given a missing labeled photo with more twins than chidori reads for one photo
+    And another one that is in the place of its twin, with a new copy in another folder
+    When chidori recognizes the first one
+    Then the copy of the other one gets no label
+
+  @services
+  Scenario Outline: A twin that can't be read holds up only its photo, and only once
+    Given a labeled photo that is missing, a twin of it, and a new photo with the same content
+    When the twin can't be read while a check compares them
+    Then the new photo gets no label in this check, and other photos get theirs
+    When <what happens> in the next check
+    Then <result>
+
+    Examples:
+      | what happens                              | result                               |
+      | the missing photo is in the twin's place  | the label stays with the missing one |
+      | the twin still can't be read              | the new photo gets the label         |
+
+  @services
+  Scenario: The NAS goes away while a twin that can't be read holds up its photo
+    Given a labeled photo that is missing, a twin of it that can't be read, and a new photo with the same content
+    When the NAS goes away during the check, and that goes on afterwards
+    Then the new photo gets no label in this check
+    But it gets the label in the next one, if the twin still can't be read
 
   @services
   Scenario: Photos without a label, rating or keywords are recognized without looking for them
