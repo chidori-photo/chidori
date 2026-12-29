@@ -13,6 +13,7 @@ import TestSupport
 @testable import ChidoriApp
 
 private let libraryPath = "/Volumes/Test/Library"
+private let newCollection = "New Smart Collection for This Folder…"
 
 /// Library has A (with A/Sub inside), B, C and Gone. Nothing is indexed.
 @MainActor
@@ -168,7 +169,7 @@ private struct TreeLibrary {
     #expect(single.title == "Index Folder")
     #expect(single.isEnabled)
     let both = library.model.folderMenu(for: library.model.selectedFolderIDs)
-    #expect(both.map(\.title) == ["Index 2 Folders", "Color Label for 2 Folders"])
+    #expect(both.map(\.title) == ["Index 2 Folders", "Color Label for 2 Folders", newCollection])
     #expect(library.model.selectionLabelMenu.menuBarTitle == "Color Label for 2 Folders")
 
     single.action()
@@ -183,10 +184,10 @@ private struct TreeLibrary {
     defer { library.remove() }
     let model = library.model
     let a = try library.id("Library/A")
-    #expect(model.folderMenu(for: [a]).map(\.title) == ["Index Folder", "Color Label", "Reveal in Finder"])
+    #expect(model.folderMenu(for: [a]).map(\.title) == ["Index Folder", "Color Label", "Reveal in Finder", newCollection])
     try await library.select("Library/A")
     try await library.perform(library.item("Index Folder")?.control)
-    #expect(model.folderMenu(for: [a]).map(\.title) == ["Check Folder for Changes", "Color Label", "Reveal in Finder"])
+    #expect(model.folderMenu(for: [a]).map(\.title) == ["Check Folder for Changes", "Color Label", "Reveal in Finder", newCollection])
     // It is still there to be indexed again, but only in the menu bar.
     #expect(library.enabledTitles.contains("Reindex Folder"))
     // The folder above it has others that are left.
@@ -284,8 +285,8 @@ private struct TreeLibrary {
     #expect(model.selectionIndexAction == nil)
     let items = model.folderMenu(for: [id])
     // Its color label is kept in case it comes back, and can be changed.
-    #expect(items.map(\.title) == ["Check Folder for Changes", "Color Label"])
-    #expect(items.map(\.isEnabled) == [true, true])
+    #expect(items.map(\.title) == ["Check Folder for Changes", "Color Label", newCollection])
+    #expect(items.map(\.isEnabled) == [true, true, true])
     #expect(model.libraryMenu.first?.first?.title == "Index Folder")
 }
 

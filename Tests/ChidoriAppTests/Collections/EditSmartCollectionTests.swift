@@ -1439,14 +1439,14 @@ extension WindowTests {
         try model.addCollectionFolder("Work")
         await model.readCollections()
         let items = ["New Smart Collection…", "New Collection Folder…", "Edit Rules…", "Rename Smart Collection…",
-            "Duplicate Smart Collection", "Move Smart Collection to", "Delete Smart Collection…"]
+            "New One Like This…", "Duplicate Smart Collection", "Move Smart Collection to", "Delete Smart Collection…"]
         func areOff() -> [Bool] {
             let gray = grayItems(NSHostingMenu(rootView: LibraryMenuItems(model: model)))
             return items.map { gray[$0] != nil } + model.collectionMenu(for: [.collection(italy.id)]).map { !$0.isEnabled }
                 + model.collectionMenu(for: [.folder(trips.id)]).map { !$0.isEnabled }
                 + [!model.canSaveFilter, sidebar.isButtonEnabled("New Smart Collection or Collection Folder") == false]
         }
-        #expect(areOff() == Array(repeating: false, count: 21))
+        #expect(areOff() == Array(repeating: false, count: 23))
         #expect(sidebar.tooltips().contains("New Smart Collection (⌘N) or Collection Folder"))
         switch open {
         case "editor": try await model.edit(italy)
@@ -1457,7 +1457,7 @@ extension WindowTests {
         default: model.collections.toReplaceRules = italy
         }
         await waitUntilMainThreadIsIdle()
-        #expect(areOff() == Array(repeating: true, count: 21))
+        #expect(areOff() == Array(repeating: true, count: 23))
         // A key or a double-click can still ask for one.
         let (editor, naming) = (model.collections.editor, model.collections.naming)
         await model.editRules(of: italy)
