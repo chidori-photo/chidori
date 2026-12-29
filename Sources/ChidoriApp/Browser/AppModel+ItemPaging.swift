@@ -129,7 +129,11 @@ extension AppModel {
             case .isWhatISee: seenPhotos.countAsItIs(item.id)
             case .isElsewhere: then.map(decideSoon)
             case .isAnother:
-                seenPhotos.forgetOther(item.id)
+                if seenPhotos.sawNewerFile(than: item) {
+                    seenPhotos.keepNewerFile(for: item)
+                } else {
+                    seenPhotos.forgetOther(item.id)
+                }
                 replacedIDs.insert(item.id)
             case nil: break
             }
@@ -152,6 +156,25 @@ extension AppModel {
             thumbnails.remove(id)
         }
         releaseUnusedItems()
+    }
+
+    /// The same for items that a refresh may have overtaken while they were read. Returns false if one did.
+    ///
+    /// What the refresh brought can be newer than these. So only the others are shown, and are read once
+    /// more when a cell shows them. Those whose picture showed another file aren't shown either: whether the
+    /// user sees what they stand for is decided only once (`decide`), and that takes the newest details.
+    ///
+    /// - Parameter generation: `itemLoadGeneration` from before they were read.
+    @discardableResult
+    func showItems(_ read: [MediaItem], readSince generation: Int) -> Bool {
+        guard generation != itemLoadGeneration, let loadedItems = folderContents?.loadedItems else {
+            showReadItems(read)
+            return true
+        }
+        let older = read.filter { loadedItems.needsReading($0.id) && !seenPhotos.sawOtherFile($0.id) }
+        showReadItems(older)
+        loadedItems.markOutdated(older.map(\.id))
+        return false
     }
 
     /// Releases the details that weren't used for longest once there are more

@@ -70,13 +70,13 @@ private struct SeenFolder {
     /// - Parameter loader: What Loupe view reads, or nil for the photos that are in the files.
     init(
         loader: NumberedPhotoLoader? = nil, largeSize: PixelSize? = nil, loadedItemLimit: Int = 5_000,
-        labelLimit: Int = AppModel.labelLimit
+        labelLimit: Int = AppModel.labelLimit, newPhotoGate: ReadGate? = nil
     ) async throws {
         pictures = largeSize.map(Pictures.init) ?? Pictures()
         folder = try await LargeFolder(
-            names: Self.start.keys.sorted(), hasher: pictures, thumbnailGenerator: pictures,
-            largePhotoLoader: loader ?? pictures, clock: clock, loadedItemLimit: loadedItemLimit,
-            labelLimit: labelLimit)
+            names: Self.start.keys.sorted(), newPhotoGate: newPhotoGate, hasher: pictures,
+            thumbnailGenerator: pictures, largePhotoLoader: loader ?? pictures, clock: clock,
+            loadedItemLimit: loadedItemLimit, labelLimit: labelLimit)
         folder.model.visibleItemIDsByView[UUID()] = { [inView] in Array(inView.ids) }
         save(Self.start)
         pictures.show(folder.fileSystem)
@@ -638,6 +638,183 @@ func theEarlierPhotoIsNotSelectedElsewhereIfISawTheNewOne(sawNewOne: Bool) async
     try browser.move(old, to: browser.other)
     await model.refreshLibrary()
     #expect(model.selection == MediaSelection(next))
+}
+
+// MARK: - While the window reads the details
+
+@MainActor
+private extension SeenFolder {
+    /// Several photos are selected. Of the last one, which isn't the active one and isn't on the first page,
+    /// I see the new photo 9. The catalog already has photo 8, which was there for a moment, and the window
+    /// knows neither. No check begins by itself.
+    func seeNewLastPhoto() async throws -> MediaItem {
+        let last = try #require(folder.item(named: "3.jpg"))
+        let now = clock.nowMilliseconds()
+        _ = model.waitingFolderChecks.addFolderOfPicture(folder.photos.id, at: now)
+        let check = model.waitingFolderChecks.takeNext()
+        model.waitingFolderChecks.begin(try #require(check), at: now)
+        model.selectAllItems(activating: try first.id)
+        try await saveLast(8)
+        save(Self.start.merging(["3.jpg": 9]) { $1 })
+        await seeThumbnails()
+        try #require(seen(last.id) == 9 && model.seenPhotos.sawOtherFile(last.id) && !model.isAboutToCheck)
+        return last
+    }
+
+    /// Saves it, and the catalog learns of it, but not the window.
+    func saveLast(_ number: UInt8) async throws {
+        save(Self.start.merging(["3.jpg": number]) { $1 })
+        _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
+    }
+
+    /// Runs `read`, and refreshes the folder with photo 9 after its details were read and before it has them.
+    func refresh(during read: @escaping @MainActor () async -> Void) async throws {
+        let gate = ReadGate()
+        defer { gate.release() }
+        folder.probe.afterNextItemsRead { gate.pass() }
+        let reading = Task { await read() }
+        await waitUntil { gate.didEnter }
+        try await saveLast(9)
+        await model.refreshLibrary()
+        gate.release()
+        await reading.value
+    }
+
+    /// The last photo is still selected, and gets the label.
+    func expectLastPhotoGetsTheLabel(_ last: MediaItem) async throws {
+        try await loadDetails()
+        #expect(model.selection.contains(last.id))
+        #expect(!model.seenPhotos.sawOtherFile(last.id))
+        await model.setSelectedItemLabel(.red)
+        #expect(model.labelError == nil)
+        #expect(try gifted() == [1, 2, 9])
+    }
+}
+
+/// I changed photos, and the window reads them again. Meanwhile a refresh brings the photo that I see. What
+/// was read before that still has photo 8, and must not decide.
+@MainActor
+@Test func detailsFromBeforeARefreshDoNotDeselectThePhotoThatISee() async throws {
+    let scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let last = try await scene.seeNewLastPhoto()
+    try await scene.refresh {
+        await model.showChanged([last], since: model.itemLoadGeneration - 1, using: scene.folder.environment)
+    }
+    #expect(model.selection.contains(last.id))
+    try await scene.expectLastPhotoGetsTheLabel(last)
+}
+
+/// The same while the window decides what becomes of the photo.
+@MainActor
+@Test func aRefreshDuringTheDecisionDoesNotDeselectThePhotoThatISee() async throws {
+    let scene = try await SeenFolder()
+    defer { scene.remove() }
+    let last = try await scene.seeNewLastPhoto()
+    try await scene.refresh {
+        await scene.model.decideAboutOtherFiles([last], using: scene.folder.environment)
+    }
+    try await scene.expectLastPhotoGetsTheLabel(last)
+}
+
+/// The photo with a label is missing, and another item stands for the one that I see. The window still has
+/// what that one was before, and knows whether that can be out of date.
+@MainActor
+@Test(arguments: [true, false])
+func thePhotoThatISeeIsSelectedAlsoIfItsDetailsWereOutOfDate(isOutdated: Bool) async throws {
+    let scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let old = try #require(scene.folder.item(named: "3.jpg"))
+    model.selectItem(old.id)
+    await model.setSelectedItemLabel(.blue)
+    try await scene.saveLast(8)
+    let store = scene.folder.environment.catalogStore
+    let before = try #require(try scene.catalog().first { $0.fileSize == 8 })
+    try await scene.saveLast(9)
+    await model.refreshLibrary()
+    model.openLoupe()
+    model.noteLargePicture(.init(
+        item: old, source: .anotherFile(.init(size: 9, modifiedAt: 90_000)), viewID: UUID()))
+    let loadedItems = try #require(model.folderContents?.loadedItems)
+    loadedItems.insert(before)
+    if isOutdated { loadedItems.markOutdated([before.id]) }
+
+    await model.decideAboutOtherFiles([old], using: scene.folder.environment)
+    #expect(try store.mediaItems(ids: [before.id]).first?.fileSize == 9)
+    #expect(model.selection == (isOutdated ? MediaSelection(before.id) : MediaSelection()))
+    await model.setSelectedItemLabel(.red)
+    #expect(try Set(scene.catalog().filter { $0.colorLabel == .red }.map(\.fileSize)) == (isOutdated ? [9] : []))
+}
+
+/// A check recognizes my photo in another item. Yet another photo was saved there since. The window has read
+/// it, but may think that this is out of date. Then the item is selected, but still gets nothing.
+@MainActor
+@Test(arguments: [true, false])
+func aPhotoSavedWhereMineWasRecognizedGetsNoLabel(isOutdated: Bool) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let (old, new) = (browser.shown[0], browser.shown[5])
+    model.selectItem(old)
+    let mine = try browser.item(old)
+    try browser.move(new, to: browser.trip, as: try browser.item(new).displayName, withFileOf: mine)
+    let found = try browser.item(new)
+    try browser.saveAnotherFile(77, inPlaceOf: new)
+    let loadedItems = try #require(model.folderContents?.loadedItems)
+    loadedItems.insert(try browser.item(new))
+    if isOutdated { loadedItems.markOutdated([new]) }
+
+    let others = model.withoutOtherPhotos([old: found])
+    #expect(others.keys.contains(old) == isOutdated)
+    model.selectInstead(others) { model.selection = MediaSelection(others[old]?.id ?? old) }
+    await model.setSelectedItemLabel(.red)
+    #expect(try browser.item(new).fileSize == 77 && browser.item(new).colorLabel == nil)
+    #expect((model.labelError == .itemMoved) == isOutdated)
+}
+
+/// A check has listed the folder with photo 9. Before it is done, photo 8 is saved, and I see it. The check
+/// then only knows photo 9, so a label must wait for the next one.
+@MainActor
+@Test(arguments: [true, false])
+func aPhotoThatISawDuringTheCheckIsNotForgotten(sawTheOneBefore: Bool) async throws {
+    let gate = ReadGate()
+    defer { gate.release() }
+    let scene = try await SeenFolder(newPhotoGate: gate)
+    defer { scene.remove() }
+    let model = scene.model
+    let id = try scene.first.id
+    let files = SeenFolder.start.merging(["1.jpg": 9, "new.jpg": 4]) { $1 }
+    scene.save(files)
+    if sawTheOneBefore {
+        model.requestThumbnail(for: try scene.first)
+    } else {
+        model.checkFolderOfPhoto(scene.folder.photos.id)
+    }
+    await waitUntil { gate.didEnter }
+    scene.save(files.merging(["1.jpg": 8]) { $1 })
+    model.thumbnails.remove(id)
+    model.requestThumbnail(for: try scene.first)
+    await waitUntil { scene.seen(id) == 8 }
+    gate.release()
+    await waitUntil { !model.isAboutToCheck }
+    try #require(try scene.first.fileSize == 9)
+
+    // Before its next thumbnail is there.
+    model.selectItem(id)
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == .itemMoved)
+    #expect(try scene.gifted() == [])
+    // The next check finds it.
+    scene.clock.advance(by: 61_000)
+    await model.setSelectedItemLabel(.red)
+    await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(id) }
+    try #require(try scene.first.fileSize == 8)
+    model.selectItem(id)
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == nil)
+    #expect(try scene.gifted() == [8])
 }
 
 // MARK: - In Loupe view

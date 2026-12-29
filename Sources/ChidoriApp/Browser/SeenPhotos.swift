@@ -18,7 +18,10 @@ struct SeenPhotos {
     /// They are few. Each goes once its own folder was checked, whatever that found
     /// (`AppModel.decideAboutOtherFiles`). A check of all folders only takes away those whose details it
     /// changed, once the window reads them (`AppModel.showReadItems`).
-    private var others: [Int64: MediaItem] = [:]
+    private var others: [Int64: OtherFile] = [:]
+    /// Those of `others` whose picture came while their folder was being checked. The check may have passed
+    /// their files before, so it doesn't decide about them.
+    private var seenDuringCheck: Set<Int64> = []
     /// The active photo, and those that were active before and are still selected. He looked at each of them
     /// in Loupe view, or clicked it. With very many selected, the window releases their details.
     private var activeID: Int64?
@@ -27,6 +30,11 @@ struct SeenPhotos {
     var large: LargePicture?
     /// Those of `others` that `AppModel.decideAboutOtherFiles` is about to decide about.
     var beingDecided: Set<Int64> = []
+
+    private struct OtherFile {
+        let item: MediaItem
+        let source: PictureSource
+    }
 
     /// A large photo in Loupe view.
     struct LargePicture {
@@ -39,22 +47,58 @@ struct SeenPhotos {
 
     // MARK: - Pictures of other files
 
-    mutating func noteOtherFile(inPlaceOf item: MediaItem) { others[item.id] = item }
+    /// - Parameter isDuringCheck: Whether the folder of the photo is being checked.
+    mutating func noteOtherFile(
+        inPlaceOf item: MediaItem, source: PictureSource = .unclear, isDuringCheck: Bool = false
+    ) {
+        // The check knows of one that was seen before it, also if the large photo shows it once more.
+        if isDuringCheck, others[item.id]?.source != source {
+            seenDuringCheck.insert(item.id)
+        }
+        others[item.id] = OtherFile(item: item, source: source)
+    }
+
+    /// Call it when a check of this folder begins. Returns the items that it is about to decide about.
+    mutating func beginCheck(ofFolder folderID: Int64) -> [MediaItem] {
+        seenDuringCheck.removeAll()
+        return others.values.lazy.map(\.item).filter { $0.folderID == folderID }
+    }
+
+    /// Call it when the check is over. What was seen during it waits for the next one.
+    mutating func endCheck() { seenDuringCheck.removeAll() }
+
+    /// Whether the user saw yet another file during the check than the one that it found.
+    func sawNewerFile(than item: MediaItem) -> Bool {
+        guard seenDuringCheck.contains(item.id), let other = others[item.id],
+              // A missing photo isn't what he saw in its place.
+              !item.isMissing, item.isInSamePlace(as: other.item) else {
+            return false
+        }
+        return other.source.otherFile?.isFile(of: item, inPlaceOf: other.item) != true
+    }
+
+    /// Keeps that for the item as it is now.
+    mutating func keepNewerFile(for item: MediaItem) {
+        if let source = others[item.id]?.source {
+            others[item.id] = OtherFile(item: item, source: source)
+        }
+    }
 
     func sawOtherFile(_ itemID: Int64) -> Bool { others[itemID] != nil }
 
     /// The item as the window had it when its picture showed another file, or nil if none did.
-    func itemWithOtherFile(_ itemID: Int64) -> MediaItem? { others[itemID] }
+    func itemWithOtherFile(_ itemID: Int64) -> MediaItem? { others[itemID]?.item }
 
     func others(among itemIDs: Set<Int64>) -> Set<Int64> { others.keys(among: itemIDs) }
 
-    func others(inFolder folderID: Int64) -> [MediaItem] { others.values.filter { $0.folderID == folderID } }
-
     func folderIDs(ofOthersAmong itemIDs: Set<Int64>) -> Set<Int64> {
-        Set(others(among: itemIDs).compactMap { others[$0]?.folderID })
+        Set(others(among: itemIDs).compactMap { others[$0]?.item.folderID })
     }
 
-    mutating func forgetOther(_ itemID: Int64) { others[itemID] = nil }
+    mutating func forgetOther(_ itemID: Int64) {
+        others[itemID] = nil
+        seenDuringCheck.remove(itemID)
+    }
 
     /// Whether the large photo that was loaded last is the one to show for this item.
     ///
@@ -107,7 +151,7 @@ struct SeenPhotos {
 
     /// From now on, the photo counts as the window has it.
     mutating func countAsItIs(_ itemID: Int64) {
-        others[itemID] = nil
+        forgetOther(itemID)
         wereActive[itemID] = nil
         unseen.forget([itemID])
     }
@@ -125,7 +169,8 @@ extension AppModel {
         guard source != .knownFile else {
             return
         }
-        seenPhotos.noteOtherFile(inPlaceOf: item)
+        seenPhotos.noteOtherFile(
+            inPlaceOf: item, source: source, isDuringCheck: shownCheck.rescannedFolderID == item.folderID)
         if source != .unclear {
             checkFolderOfPhoto(item.folderID)
         }
@@ -197,6 +242,8 @@ extension AppModel {
     /// picture, and the check found this very file, the item that stands for it is selected. In all other
     /// cases a label could reach a photo that he never saw.
     ///
+    /// A photo that he saw during the check waits for the next one.
+    ///
     /// - Parameter noted: The items as they were when their pictures showed other files.
     func decideAboutOtherFiles(_ noted: [MediaItem], using environment: AppEnvironment) async {
         // Another check may have decided meanwhile.
@@ -224,14 +271,17 @@ extension AppModel {
         guard let read, let contents = folderContents, contents.source == source else {
             return
         }
-        // A refresh may have brought newer details meanwhile.
-        if generation == itemLoadGeneration {
-            // Also those that may be selected instead.
-            let found = read.inPlace.values.filter { contents.loadedItems.needsReading($0.id) }
-            showReadItems((read.items + found).filter(contents.includes))
+        // Also those that may be selected instead.
+        let found = read.inPlace.values.filter { contents.loadedItems.needsReading($0.id) }
+        guard showItems((read.items + found).filter(contents.includes), readSince: generation) else {
+            await decideAboutOtherFiles(noted, using: environment)
+            return
         }
         var left: Set<Int64> = []
         for then in noted where seenPhotos.itemWithOtherFile(then.id) == then {
+            if let now = contents.loadedItems[then.id], seenPhotos.sawNewerFile(than: now) {
+                continue
+            }
             let isSelected = read.inPlace[then.id].map { selectWhatISee($0, insteadOf: then) }
             if isSelected != true {
                 left.insert(then.id)

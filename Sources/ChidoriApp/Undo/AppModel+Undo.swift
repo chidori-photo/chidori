@@ -227,16 +227,7 @@ extension AppModel {
             try service.execute(ids: shown)
         }.value
         // Another folder can be open by now.
-        var items = (read ?? []).filter { isLoadedOrLoading($0.id) }
-        guard generation != itemLoadGeneration, let loadedItems = folderContents?.loadedItems else {
-            showReadItems(items)
-            return
-        }
-        // The folder was refreshed meanwhile. What that brought can be newer than these. The other
-        // photos show the change now, and are read once more when a cell shows them.
-        items.removeAll { !loadedItems.needsReading($0.id) }
-        showReadItems(items)
-        loadedItems.markOutdated(items.map(\.id))
+        showItems((read ?? []).filter { isLoadedOrLoading($0.id) }, readSince: generation)
     }
 
     /// Whether the window has details of an item, or a read is running that may have

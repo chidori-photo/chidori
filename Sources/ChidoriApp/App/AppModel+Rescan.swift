@@ -292,7 +292,7 @@ extension AppModel {
             waitingFolderChecks.begin(check, at: environment.clock.nowMilliseconds())
             shownCheck.rescannedFolderID = check.folderID
             // Not those that are seen from now on: the check may have passed their files.
-            let otherFiles = seenPhotos.others(inFolder: check.folderID)
+            let otherFiles = seenPhotos.beginCheck(ofFolder: check.folderID)
             forgetRescanError(beforeAutomaticCheck: check.isAutomatic)
             var cancelled = false
             var mappedError: RescanActionError?
@@ -328,6 +328,7 @@ extension AppModel {
                 // some of its changes may already be in the catalog.
                 await loadLibrary(using: environment, refreshing: .everything)
             }
+            seenPhotos.endCheck()
             // Apply the error after the refresh so a volume-disconnect
             // error is not mistaken for already-recovered availability.
             if check.isAutomatic, let mappedError, mappedError.isVolumeAvailabilityError {

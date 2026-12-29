@@ -19,11 +19,39 @@ private func photo(
     photos.noteOtherFile(inPlaceOf: try photo(1))
     photos.noteOtherFile(inPlaceOf: try photo(2, folderID: 7))
     #expect(photos.others(among: [1, 2, 3]) == [1, 2])
-    #expect(try photos.others(inFolder: 7) == [photo(2, folderID: 7)])
+    let ofFolder = photos.beginCheck(ofFolder: 7)
+    #expect(try ofFolder == [photo(2, folderID: 7)])
     #expect(photos.folderIDs(ofOthersAmong: [2, 3]) == [7])
     #expect(try photos.itemWithOtherFile(1) == photo(1) && !photos.sawOtherFile(3))
     photos.forgetOther(1)
     #expect(photos.others(among: [1, 2]) == [2])
+}
+
+/// The check finds a file with 200 bytes in the place of photo 1.
+@Test func aCheckDoesNotDecideAboutAFileThatWasSeenDuringIt() throws {
+    func file(_ size: Int64) -> PictureSource { .anotherFile(.init(size: size, modifiedAt: 1_000)) }
+    let (then, found) = (try photo(1), try photo(1, fileSize: 200))
+    func photos(before: PictureSource?, during: PictureSource?) -> SeenPhotos {
+        var photos = SeenPhotos()
+        if let before { photos.noteOtherFile(inPlaceOf: then, source: before) }
+        _ = photos.beginCheck(ofFolder: 1)
+        if let during { photos.noteOtherFile(inPlaceOf: then, source: during, isDuringCheck: true) }
+        return photos
+    }
+    for (before, during, isNewer) in [
+        (file(200), nil, false), (file(300), nil, false), (nil, file(200), false),
+        (nil, file(300), true), (file(200), file(300), true), (nil, .unclear, true),
+        // The large photo shows what the thumbnail did.
+        (file(300), file(300), false),
+    ] as [(PictureSource?, PictureSource?, Bool)] {
+        #expect(photos(before: before, during: during).sawNewerFile(than: found) == isNewer, "\(during as Any)")
+    }
+    var photos = photos(before: nil, during: file(300))
+    #expect(try !photos.sawNewerFile(than: photo(1, fileSize: 200, isMissing: true)))
+    photos.keepNewerFile(for: found)
+    #expect(photos.itemWithOtherFile(1) == found && photos.sawNewerFile(than: found))
+    photos.endCheck()
+    #expect(photos.sawOtherFile(1) && !photos.sawNewerFile(than: found), "the next check decides")
 }
 
 /// - Parameter item: The photo as the window has it now. The large one was asked for when it had 100 bytes.

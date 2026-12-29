@@ -91,6 +91,8 @@ struct LargeFolder {
         names: [String],
         travelNames: [String] = [],
         decoderGate: AppTestGate? = nil,
+        // The same, and it says when the rescan has listed the folder.
+        newPhotoGate: ReadGate? = nil,
         hasher: (any ContentHasher)? = nil,
         thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
         thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
@@ -117,7 +119,12 @@ struct LargeFolder {
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
             // A closed gate keeps a rescan running.
-            decoder: FakeDecoder(before: { if $0.hasSuffix("new.jpg") { gate.blockUntilOpen() } }),
+            decoder: FakeDecoder(before: {
+                if $0.hasSuffix("new.jpg") {
+                    gate.blockUntilOpen()
+                    newPhotoGate?.pass()
+                }
+            }),
             hasher: hasher ?? NameHasher(),
             userWaits: userWaits,
             clock: clock,
