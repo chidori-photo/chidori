@@ -193,7 +193,9 @@ Feature: Catalog backups
   Scenario: A backup makes way for what I wait for
     Given a backup is sent to the NAS or read back
     When I wait for a thumbnail in view, or for the photo in Loupe view
-    Then the next part of the backup waits until I have it, but for two seconds at most
+    Then the backup waits until I have it, but for two seconds at most
+    And it sends or reads at most 8 parts before it waits again
+    But Show Backups in Finder doesn't wait
     And while nobody waits, the backup is as fast as the NAS and the Mac allow
 
   @services

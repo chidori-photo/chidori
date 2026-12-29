@@ -1,6 +1,7 @@
 // Covers backups that make way for what the user waits for, in
 // features/catalog/catalog-backup.feature.
 import Foundation
+import Synchronization
 import Testing
 import ChidoriDomain
 import TestSupport
@@ -70,6 +71,15 @@ struct BackupsMakeWayTests {
         #expect(try held.lab.backupNames().subtracting(held.earlier).count == 1)
     }
 
+    @Test func whoLooksForABackupDoesNotWait() async throws {
+        let held = try await HeldBackup()
+        let newest = await held.backups.newestBackup()
+        #expect(newest.path != nil)
+        #expect(held.sentCount == 3, "the backup still makes way")
+        held.wait.set(isWaiting: false)
+        #expect(await held.task.value)
+    }
+
     @Test func aBackupThatMakesWayCanBeCanceledAtOnce() async throws {
         let held = try await HeldBackup()
         held.task.cancel()
@@ -87,29 +97,30 @@ struct BackupsMakeWayTests {
 
     /// 2 seconds for every 8 calls are 88 for 170 parts that are sent and read back, with the few
     /// calls before and after. For each call they would be more than 11 minutes.
-    /// - Parameter hasBreaks: Whether the user has what he waited for during each call, and then
-    ///   waits for something else.
+    /// - Parameter hasBreaks: Whether the user has what he waited for while a call makes way, so that
+    ///   it goes on, and then waits for something else.
     @Test(arguments: [false, true])
     func howeverLongTheUserWaitsABackupTakesOnlyALittleLonger(hasBreaks: Bool) async throws {
         let lab = try BackupLab()
         let earlier = try lab.addEarlierBackups()
         let delays = Counter()
+        let current = Mutex<UserWaits.Wait?>(nil)
         let userWaits = UserWaits { [clock = lab.clock] goOn in
             delays.increment()
             clock.advance(bySeconds: 2)
-            DispatchQueue.global().async(execute: goOn)
+            DispatchQueue.global().async {
+                if hasBreaks { current.withLock { $0 }?.set(isWaiting: false) } else { goOn() }
+            }
         }
         let wait = userWaits.makeWait()
+        current.withLock { $0 = wait }
         wait.set(isWaiting: true)
         let calls = Counter()
         lab.connection.setBeforeMountLookup { calls.increment() }
         lab.files.intercept { call, _ in
             guard nasCalls.contains(call) else { return }
             calls.increment()
-            if hasBreaks {
-                wait.set(isWaiting: false)
-                wait.set(isWaiting: true)
-            }
+            wait.set(isWaiting: true)
         }
         let backups = lab.makeBackups(
             reader: CatalogBackups.makeReader(makingWayFor: userWaits), partSize: 4_096)

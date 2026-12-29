@@ -154,6 +154,8 @@ public actor CatalogBackups {
     private let clock: any CatalogClock
     private let calendar: Calendar
     private let reader: NASReader
+    /// For Show Backups in Finder. The user waits for that, so it makes way for nothing.
+    private let readerForUser = NASReader(maxReads: 1, maxThreads: 4)
     private let partSize: Int
     /// Gives slow work on the Mac a thread of its own. It has no time limit,
     /// because the Mac's own disk doesn't stall.
@@ -469,9 +471,9 @@ public actor CatalogBackups {
         if let location = settings.loadFolder() {
             do {
                 let volume = Volume(id: 0, identity: location.volumeIdentity)
-                let folder = try await mountedFolder(at: location, on: volume)
+                let folder = try await mountedFolder(at: location, on: volume, using: readerForUser)
                 do {
-                    let names = try await nas { try $0.fileNames(in: folder) }
+                    let names = try await nas(using: readerForUser) { try $0.fileNames(in: folder) }
                     let path = VolumeMountPath.absolutePath(mountPath: folder.mount.path, relative: folder.path)
                     found = names.compactMap(CatalogBackupName.init(fileName:)).map { ($0, path + "/" + $0.fileName) }
                 } catch {
@@ -591,7 +593,10 @@ public actor CatalogBackups {
         }
     }
 
-    private func mountedFolder(at location: FolderLocation, on volume: Volume) async throws -> MountedBackupFolder {
+    private func mountedFolder(
+        at location: FolderLocation, on volume: Volume, using reader: NASReader? = nil
+    ) async throws -> MountedBackupFolder {
+        let reader = reader ?? self.reader
         let connection = self.connection
         // Without an answer to this, the volume can't be reached either.
         guard let mount = try? await reader.read({ connection.currentMount(of: volume) }),
@@ -939,10 +944,11 @@ public actor CatalogBackups {
     }
 
     private func nas<Value: Sendable>(
+        using reader: NASReader? = nil,
         _ work: @escaping @Sendable (any BackupFileStore) throws -> Value
     ) async throws -> Value {
         let files = self.files
-        return try await reader.read { try work(files) }
+        return try await (reader ?? self.reader).read { try work(files) }
     }
 
     private func onMac<Value: Sendable>(
