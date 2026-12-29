@@ -22,6 +22,11 @@ extension Bench {
             uncached.append(try await withClone { try await check($0) })
         }
         show("Checking the catalog, nothing cached", uncached)
+        var thorough: [Double] = []
+        for _ in 0..<3 {
+            thorough.append(try await withClone { try await check($0, thoroughly: true) })
+        }
+        show("Checking the catalog thoroughly, nothing cached", thorough)
         var copies: [Double] = []
         for _ in 0..<3 {
             copies.append(try await withClone { clone in
@@ -30,7 +35,7 @@ extension Bench {
                 return milliseconds(try clock.measure { _ = try clone.copyCatalog(toFileAtPath: copy) })
             })
         }
-        show("Copying it for a backup and checking the copy, nothing cached", copies)
+        show("Copying it for a backup and checking the copy thoroughly, nothing cached", copies)
 
         for isChecking in [false, true] {
             let ending = isChecking ? ", during the check" : ""
@@ -70,9 +75,9 @@ extension Bench {
     }
 
     /// Runs with the low priority that it has in the app.
-    private func check(_ catalog: CatalogDatabase) async throws -> Double {
+    private func check(_ catalog: CatalogDatabase, thoroughly: Bool = false) async throws -> Double {
         let reader = NASReader(maxReads: 1, maxThreads: 1, qualityOfService: .utility, timeLimit: .seconds(600))
-        return milliseconds(try await clock.measure { try await reader.read { try catalog.checkCatalog() } })
+        return milliseconds(try await clock.measure { try await reader.read { try catalog.checkCatalog(thoroughly: thoroughly) } })
     }
 
     private func show(_ name: String, _ times: [Double]) {

@@ -127,9 +127,9 @@ final class InterceptedCopier: CatalogCopier, @unchecked Sendable {
         lock.withLock { checkInterception = interception }
     }
 
-    func checkCatalog() throws {
+    func checkCatalog(thoroughly: Bool) throws {
         try lock.withLock { checkInterception }?()
-        try catalog.checkCatalog()
+        try catalog.checkCatalog(thoroughly: thoroughly)
     }
 
     func intercept(_ interception: (@Sendable () throws -> Void)?) {

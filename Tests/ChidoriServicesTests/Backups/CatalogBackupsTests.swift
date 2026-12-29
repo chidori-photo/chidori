@@ -229,6 +229,29 @@ struct CatalogBackupsTests {
         #expect(await backups.status().failure == .notConnected)
     }
 
+    /// Checking the copy can take a while, and nobody can end SQLite's work on its thread.
+    @Test func aBackupCanBeCanceledWhileItsCopyIsChecked() async throws {
+        let lab = try BackupLab()
+        let earlier = try lab.addEarlierBackups()
+        let gate = StalledReads()
+        defer { gate.open() }
+        lab.copier.intercept { try gate.block() }
+        let backups = lab.makeBackups()
+
+        let backup = Task { await backups.backUp() }
+        try await gate.waitForBlocked(1)
+        backup.cancel()
+        #expect(await !backup.value)
+        #expect(gate.blockedCount == 1, "nothing waited for the check")
+        #expect(try lab.fileNames() == earlier)
+
+        gate.open()
+        lab.copier.intercept(nil)
+        #expect(await backups.backUp())
+        try lab.requireNoHarm(to: earlier, "after canceling")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: lab.temporaryDirectory.path).isEmpty)
+    }
+
     @Test func onlyOneBackupIsMadeAtATime() async throws {
         let lab = try BackupLab()
         let gate = StalledReads()

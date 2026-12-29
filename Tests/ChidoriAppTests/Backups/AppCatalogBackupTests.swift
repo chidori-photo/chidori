@@ -183,11 +183,16 @@ struct DamagedCatalogCopier: CatalogCopier {
     /// What the check after the launch finds, once the gate is open.
     var check: CatalogBackupError?
     var gate: AppTestGate?
+    /// Holds up copying the catalog and checking the copy.
+    var copyGate: AppTestGate?
     var copying = CatalogBackupError.catalogDamaged
     let catalogFileID: UInt64? = 7
 
-    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog { throw copying }
-    func checkCatalog() throws {
+    func copyCatalog(toFileAtPath path: String) throws -> CopiedCatalog {
+        copyGate?.blockUntilOpen()
+        throw copying
+    }
+    func checkCatalog(thoroughly: Bool) throws {
         gate?.blockUntilOpen()
         if let check { throw check }
     }

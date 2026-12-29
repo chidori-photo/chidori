@@ -48,9 +48,9 @@ extension CatalogDatabase: CatalogCopier {
         }
     }
 
-    public func checkCatalog() throws {
+    public func checkCatalog(thoroughly: Bool) throws {
         do {
-            try dbQueue.read(Self.check)
+            try dbQueue.read { try Self.check($0, thoroughly: thoroughly) }
         } catch {
             throw Self.backupError(error)
         }
@@ -65,11 +65,14 @@ extension CatalogDatabase: CatalogCopier {
         }
     }
 
-    /// Reads the whole file, which takes seconds.
-    private static func check(_ db: Database) throws {
+    /// Reads the whole file, which takes seconds. The thorough check takes longer
+    /// (docs/benchmarks/catalog-check.md). It also compares each index with its table, and looks
+    /// for rows that name others that aren't there.
+    private static func check(_ db: Database, thoroughly: Bool) throws {
         // An empty database passes the check too, so compare the migrations.
         // The app never has a catalog open that lacks some or has others.
-        guard try String.fetchAll(db, sql: "PRAGMA quick_check(1)") == ["ok"],
+        guard try String.fetchAll(db, sql: thoroughly ? "PRAGMA integrity_check(1)" : "PRAGMA quick_check(1)") == ["ok"],
+              try !thoroughly || Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil,
               try migrator.appliedIdentifiers(db) == Set(migrator.migrations) else {
             throw CatalogBackupError.catalogDamaged
         }
@@ -97,6 +100,7 @@ extension CatalogDatabase: CatalogCopier {
         guard try String.fetchOne(db, sql: "PRAGMA journal_mode = DELETE") == "delete" else {
             throw CatalogBackupError.catalogNotCopied
         }
-        try check(db)
+        // The copy is a file of its own, so nothing waits for this.
+        try check(db, thoroughly: true)
     }
 }
