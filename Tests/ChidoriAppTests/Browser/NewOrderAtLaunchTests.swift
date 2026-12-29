@@ -1,6 +1,7 @@
 // Scenarios: the rule "Each time I open chidori, random order is a new one" in
-// features/browsing/random-order.feature, and "How long a seed counts" in
-// features/browsing/shuffle-settings.feature.
+// features/browsing/random-order.feature, "How long a seed counts" in
+// features/browsing/shuffle-settings.feature, and "A place in another order doesn't count" in
+// features/browsing/browser-state.feature.
 #if DEBUG
 import Foundation
 import SwiftUI
@@ -205,6 +206,29 @@ func anOldPositionDoesNotCountIfIChooseAnotherOrderBeforeTheFirstOneIsThere(
     await choosing.value
 
     try #require(model.folderSortOrder == after && model.isBrowserStateReady)
+    #expect(model.gridScrollRestore == nil)
+    #expect(model.filmstripScrollRestore == nil)
+}
+
+/// The order that I choose in a smart collection counts for folders too, but chidori returns to the
+/// folder from before, whose position is one in the earlier order.
+@MainActor
+@Test(arguments: [(FolderSortOrder.random, .filename), (.filename, .captureDate)] as [(FolderSortOrder, FolderSortOrder)])
+func anOldPositionDoesNotCountIfIChooseAnotherOrderInASmartCollection(
+    before: FolderSortOrder, after: FolderSortOrder
+) async throws {
+    let browser = try await ShuffledBrowser(order: before)
+    defer { browser.remove() }
+    let collection = try await browser.createItaly().id
+    try browser.scroll(to: browser.shown[9])
+    browser.model.flushBrowserStateSave()
+    await browser.model.openCollection(collection)
+    await browser.model.setFolderSortOrder(after)
+
+    try await browser.relaunch()
+
+    let model = browser.model
+    try #require(model.folderContents?.folder?.id == browser.trip.id && model.folderSortOrder == after)
     #expect(model.gridScrollRestore == nil)
     #expect(model.filmstripScrollRestore == nil)
 }
