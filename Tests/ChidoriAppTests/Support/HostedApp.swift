@@ -429,6 +429,12 @@ final class HostedApp {
         await settle()
     }
 
+    /// The view under the mouse at this place in the window.
+    func viewUnderMouse(at point: NSPoint) throws -> NSView? {
+        let content = try #require(window.contentView)
+        return content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+    }
+
     /// Presses a key in the view that has the keyboard focus.
     func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) async throws {
         try #require(window.firstResponder).keyDown(with: try keyEvent(key, modifiers))
@@ -497,11 +503,8 @@ final class HostedApp {
     func uncoveredGridFrame() throws -> NSRect {
         var frame = try gridFrame()
         let top = try min(frame.maxY, barsEnd())
-        // The toolbar of the grid is as high as its controls and their glass.
-        if let sort = try menus()["Filename"] {
-            let bottom = window.convertFromScreen(sort).insetBy(dx: 0, dy: -9).maxY
-            frame.origin.y = max(frame.minY, bottom)
-        }
+        // The grid goes on beneath its toolbar, to the lower edge of that.
+        frame.origin.y += ThumbnailGridMetrics.gridToolbarHeight
         frame.size.height = top - frame.minY
         return frame
     }

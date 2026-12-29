@@ -2,6 +2,26 @@ Feature: The toolbar below the photos
   The toolbar over the lower edge of the grid says how I see the photos and lets me
   change it. subfolders.feature describes the switch at its left end.
 
+  Rule: I can read it over every photo
+
+    @ui
+    Scenario Outline: Photos beneath the toolbar
+      Given I scrolled until <photos> photos are beneath the toolbar
+      When I look at it in light or in dark mode, in a window of any width
+      Then every text and symbol in it has a contrast of at least 4.5 to 1
+
+      Examples:
+        | photos   |
+        | white    |
+        | black    |
+        | colorful |
+
+    @ui
+    Scenario: The toolbar is a bar
+      When I look at the lower edge of the photos, with or without the filmstrip and the right panel
+      Then the toolbar is as wide as they are, and they go on beneath it
+      And no click on it reaches a photo, also not at its ends or between its controls
+
   Rule: In random order, I choose and repeat the shuffle in the toolbar
 
     @ui

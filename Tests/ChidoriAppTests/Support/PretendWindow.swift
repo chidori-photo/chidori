@@ -191,19 +191,33 @@ struct WindowPicture {
     /// The contrast between the most frequent color in the frame, which is the background,
     /// and the one that differs most from it. The edges of letters are paler.
     func contrast(in frame: NSRect) -> Double {
+        let counts = colors(in: frame)
+        guard let background = counts.max(by: { $0.value < $1.value })?.key else { return 1 }
+        return counts.keys.map { $0.contrast(to: background) }.max() ?? 1
+    }
+
+    /// The contrast between the text in a frame and what differs least from it in another one: behind
+    /// text over photos, the background has many colors.
+    func leastContrast(ofTextIn frame: NSRect, over background: NSRect) -> Double {
+        let around = colors(in: background)
+        guard let most = around.max(by: { $0.value < $1.value })?.key,
+              let text = colors(in: frame).keys.max(by: { $0.contrast(to: most) < $1.contrast(to: most) }) else { return 1 }
+        return around.keys.map { $0.contrast(to: text) }.min() ?? 1
+    }
+
+    /// The colors in a frame, with how many pixels have each. A few at least, so that no single one counts.
+    private func colors(in frame: NSRect) -> [CellPicture.Pixel: Int] {
         let scale = Double(image.width) / size.width
         let area = frame.intersection(NSRect(origin: .zero, size: size))
-        guard !area.isEmpty else { return 1 }
         var counts: [CellPicture.Pixel: Int] = [:]
+        guard !area.isEmpty else { return counts }
         for y in Int((size.height - area.maxY) * scale)..<Int((size.height - area.minY) * scale) {
             for x in Int(area.minX * scale)..<Int(area.maxX * scale) {
                 let start = (y * image.width + x) * 4
                 counts[.init(red: pixels[start], green: pixels[start + 1], blue: pixels[start + 2]), default: 0] += 1
             }
         }
-        guard let background = counts.max(by: { $0.value < $1.value })?.key else { return 1 }
-        // A few pixels at least, so that no single one counts.
-        return counts.filter { $0.value >= 4 }.keys.map { $0.contrast(to: background) }.max() ?? 1
+        return counts.filter { $0.value >= 4 }
     }
 
     /// How much a red, green or blue of 0 to 255 differs at most between this picture and
