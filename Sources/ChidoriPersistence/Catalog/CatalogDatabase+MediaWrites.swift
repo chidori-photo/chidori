@@ -176,6 +176,18 @@ extension CatalogDatabase {
                         keywordIDs: keywordIDs)
                 }
             }
+            // SQLite refuses to delete an item with a label or rating. Only what `adopted` has too,
+            // which is saved below, comes off. If a mistake left something out, the delete fails
+            // and nothing changes.
+            try db.execute(
+                sql: """
+                    UPDATE media_items SET
+                        color_label = iif(color_label IS ?, NULL, color_label),
+                        rating = iif(rating = ?, 0, rating)
+                    WHERE id = ? AND (color_label IS NOT NULL OR rating <> 0)
+                    """,
+                arguments: [adopted.colorLabel?.rawValue, adopted.rating.stored, provisional.id]
+            )
             try db.execute(
                 sql: "DELETE FROM media_items WHERE id = ?",
                 arguments: [provisional.id]

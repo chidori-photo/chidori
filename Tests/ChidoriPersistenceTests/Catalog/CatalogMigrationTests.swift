@@ -703,7 +703,7 @@ private func everything(_ db: Database) throws -> [String] {
 }
 
 /// Release 0.2.0 has catalog number 14. What migration 15 adds is empty, so the next check lists every
-/// folder.
+/// folder. Migration 16 refuses to delete or replace a labeled photo from then on.
 @Test func aCatalogOfRelease0_2_0KeepsEverythingAndListsAllFoldersOnceMore() throws {
     let old = try OldCatalog(catalogNumber: 14, content: contentOfRelease0_1_15 + keywordsOfRelease0_1 + """
         UPDATE media_items SET rating = 4 WHERE id = 1;
@@ -724,9 +724,79 @@ private func everything(_ db: Database) throws -> [String] {
     #expect(try catalog.lastScheduledRescanAt(volumeID: 1) == 7)
     #expect(try catalog.lastCompleteRescanAt(volumeID: 1) == 6)
 
+    for deletion in [
+        "DELETE FROM media_items WHERE id = 1",
+        """
+        INSERT OR REPLACE INTO media_items
+            (id, folder_id, kind, display_name, canonical_name, file_size, modified_at, date_added)
+        VALUES (1, 2, 'photo', 'new.jpg', 'new.jpg', 1, 1, 1)
+        """,
+    ] {
+        let error = #expect(throws: DatabaseError.self, "\(deletion)") {
+            try catalog.write { db in
+                // Keywords prevent it too, so they go first.
+                try db.execute(sql: "DELETE FROM media_item_keywords")
+                try db.execute(sql: deletion)
+            }
+        }
+        #expect(error?.message == "a photo with a label or rating cannot be deleted", "\(deletion)")
+    }
+    #expect(try catalog.read(allTables) == before)
+
     // The app can write to it.
     _ = try catalog.recordFolderCheck(folderID: 2, checkedAt: 8, listedModifiedAt: 3)
     #expect(try catalog.folders().map(\.listedModifiedAt) == [nil, 3, nil, nil])
+    try catalog.read(expectNewestAndSound)
+}
+
+/// Migration 16 adds only triggers. They don't mind the labels that are there already, and refuse to
+/// delete them from then on.
+@Test func aCatalogWithNumber15KeepsEverythingAndThenRefusesToDeleteLabels() throws {
+    let old = try OldCatalog(catalogNumber: 15, content: contentOfRelease0_1_15 + keywordsOfRelease0_1 + """
+        UPDATE media_items SET rating = 4 WHERE id = 1;
+        UPDATE media_items SET rating = -1 WHERE id = 2;
+        UPDATE folders SET listed_modified_at = 3 WHERE id = 2;
+        INSERT INTO label_names (label, name, canonical_name) VALUES ('blue', 'To print', 'to print');
+        """)
+    defer { old.remove() }
+    /// Every column of every table.
+    func allTables(_ db: Database) throws -> [String] {
+        try everything(db)
+            + Row.fetchAll(db, sql: "SELECT id, rating FROM media_items ORDER BY id").map { "\($0)" }
+            + Row.fetchAll(db, sql: "SELECT id, listed_modified_at FROM folders ORDER BY id").map { "\($0)" }
+    }
+    let before = try old.read(allTables)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(CatalogDatabase.catalogNumber > 15)
+    #expect(try catalog.read(allTables) == before)
+    try catalog.read(expectNewestAndSound)
+    #expect(try catalog.activeIndexJob()?.status == .interrupted)
+
+    // Items 3 and 4 and folder 3 are missing.
+    for (table, ids, refusal) in [
+        ("media_items", 1...4, "a photo with a label or rating cannot be deleted"),
+        ("folders", 2...3, "a folder with a color label cannot be deleted"),
+    ] {
+        for id in ids {
+            let error = #expect(throws: DatabaseError.self, "\(table) \(id)") {
+                try catalog.write { db in
+                    // Keywords and what is in a folder prevent it too, so they go first.
+                    try db.execute(sql: """
+                        DELETE FROM media_item_keywords;
+                        DELETE FROM index_job_folders;
+                        UPDATE media_items SET folder_id = 1;
+                        DELETE FROM \(table) WHERE id = \(id);
+                        """)
+                }
+            }
+            #expect(error?.message == refusal, "\(table) \(id)")
+        }
+    }
+    #expect(try catalog.read(allTables) == before)
+    // The app can write to it.
+    let items = try catalog.mediaItems(ids: [1, 2, 3, 4])
+    #expect(try catalog.setMediaItemColorLabels(items, label: .green).items.map(\.colorLabel) == [.green, .green, .green, .green])
     try catalog.read(expectNewestAndSound)
 }
 
@@ -770,8 +840,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 13)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
+    #expect(crash.copies.count == 14)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))
