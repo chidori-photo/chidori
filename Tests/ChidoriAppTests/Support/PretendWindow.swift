@@ -93,6 +93,10 @@ final class PretendWindow: NSWindow {
     /// Whether macOS draws windows now. It doesn't while the display sleeps.
     nonisolated static var canBePictured: Bool { CGDisplayIsAsleep(CGMainDisplayID()) == 0 }
 
+    /// Whether a mouse wheel moves a list. macOS scrolls it smoothly, step by step with the display,
+    /// and not at all while that is asleep.
+    nonisolated static var wheelScrolls: Bool { canBePictured }
+
     /// macOS would move a window back onto the screen.
     override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
 

@@ -262,17 +262,26 @@ extension WindowTests {
         #expect(row.maxY <= app.sidebarHeight && row.maxY > app.sidebarHeight - 50)
         // The heading went away with the first row, and comes back with it.
         #expect(try app.heading("Folders").minY > app.window.frame.height)
-        for back in ["the keyboard", "the mouse wheel"] {
-            tree.scrollRowToVisible(40)
-            await app.settle()
-            try #require(app.frame(ofRow: 0, in: tree).maxY > app.sidebarHeight)
-            if back == "the keyboard" {
-                tree.scrollRowToVisible(0)
-            } else {
-                try #require(tree.enclosingScrollView).scrollWheel(with: app.wheelUp())
-            }
-            await waitUntil { app.frame(ofRow: 0, in: tree).maxY == app.sidebarHeight - 26 }
+        try await tryTheStart(app) { tree.scrollRowToVisible(0) }
+    }
+
+    @Test(.enabled(if: PretendWindow.wheelScrolls, "The display is asleep"))
+    func theWheelBringsTheHeadingBack() async throws {
+        let app = try await openApp(folders: 5_000, collections: 170)
+        defer { app.close() }
+        try await tryTheStart(app) {
+            try #require(try app.folderTree().enclosingScrollView).scrollWheel(with: app.wheelUp())
         }
+    }
+
+    /// At the start, the first row is below the toolbar and the heading.
+    private func tryTheStart(_ app: HostedApp, goingBack: () throws -> Void) async throws {
+        let tree = try app.folderTree()
+        tree.scrollRowToVisible(40)
+        await app.settle()
+        try #require(app.frame(ofRow: 0, in: tree).maxY > app.sidebarHeight)
+        try goingBack()
+        await waitUntil { app.frame(ofRow: 0, in: tree).maxY == app.sidebarHeight - 26 }
     }
 
     // MARK: - Rows stay
@@ -704,7 +713,7 @@ extension WindowTests {
     }
 
     /// What watches the pointer reaches a little above the line.
-    @Test func whatIsAboveTheLineGetsTheWheelAndTheClicks() async throws {
+    @Test(.enabled(if: PretendWindow.wheelScrolls, "The display is asleep")) func whatIsAboveTheLineGetsTheWheelAndTheClicks() async throws {
         let app = try await openApp(folders: 5_000, collections: 170)
         defer { app.close() }
         let tree = try app.folderTree()
