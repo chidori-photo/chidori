@@ -13,6 +13,7 @@ import ChidoriApp
 @main
 struct Chidori: App {
     @State private var model: AppModel
+    private let eventLog: AppEventLog
     /// SwiftUI makes it and gives it to the app object, but only once that exists.
     @NSApplicationDelegateAdaptor private var delegate: LibraryAppDelegate
     /// Opens a window, or brings it to the front. Works here also while there is none.
@@ -24,6 +25,7 @@ struct Chidori: App {
         _ = LibraryApplication.shared
         // `@State` keeps the model in a wrapper, whose name starts with an underscore.
         let eventLog = AppEventLog()
+        self.eventLog = eventLog
         let model = AppModel(eventLog: eventLog)
         _model = State(initialValue: model)
         // No test covers this line, because that would mean starting the app. Without it,
@@ -57,6 +59,12 @@ struct Chidori: App {
             MediaItemCommands(model: model)
             HelpCommands()
         }
+        // SwiftUI also adds its item to the Window menu.
+        Window("Event Log", id: "event-log") {
+            EventLogView(eventLog: eventLog, model: model)
+        }
+        .defaultSize(width: 1_000, height: 560)
+        .defaultLaunchBehavior(.suppressed)
         Settings {
             SettingsView(model: model)
         }

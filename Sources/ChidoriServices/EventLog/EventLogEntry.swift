@@ -56,6 +56,14 @@ public struct EventQuery: Equatable, Sendable {
         self.from = from
         self.until = until
     }
+
+    /// The same rule as in the file (`EventLogStore.rows`), for an entry that just came.
+    public func fits(_ entry: EventLogEntry) -> Bool {
+        (leastSeverity == .routine || entry.severity >= leastSeverity)
+            && (categories.isEmpty || categories.contains { $0.rawValue == entry.categoryName })
+            && (from.map { entry.lastAt >= $0 || entry.state == .running } ?? true)
+            && (until.map { entry.startedAt < $0 } ?? true)
+    }
 }
 
 /// An entry of the event log, for reading.
@@ -77,15 +85,34 @@ public struct EventLogEntry: Equatable, Identifiable, Sendable {
     public let count: Int
     public let contents: Contents
 
+    public init(
+        id: Int64, startedAt: Int64, endedAt: Int64?, lastAt: Int64, state: EventState, severity: EventSeverity,
+        count: Int, contents: Contents
+    ) {
+        self.id = id
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.lastAt = lastAt
+        self.state = state
+        self.severity = severity
+        self.count = count
+        self.contents = contents
+    }
+
     public init(_ row: EventLogRow) {
-        id = row.id
-        startedAt = row.event.startedAt
-        endedAt = row.event.endedAt
-        lastAt = row.event.lastAt
-        state = row.event.state
-        severity = row.event.severity
-        count = row.event.count
-        contents = Contents(kind: row.event.kind, json: row.event.contents)
+        let event = row.event
+        self.init(
+            id: row.id, startedAt: event.startedAt, endedAt: event.endedAt, lastAt: event.lastAt, state: event.state,
+            severity: event.severity, count: event.count, contents: Contents(kind: event.kind, json: event.contents))
+    }
+
+    /// The name of its category, which only a newer version may know (`EventCategory`).
+    public var categoryName: String {
+        let kind = switch contents {
+        case .known(let event, _): event.kind.rawValue
+        case .unknown(let kind, _): kind
+        }
+        return String(kind.prefix { $0 != "." })
     }
 
     /// Nil if only a newer version knows the event.

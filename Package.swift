@@ -116,7 +116,7 @@ let package = Package(
         // not imported by production modules.
         .executableTarget(
             name: "LoadedItemsBench",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriApp", "CatalogDefaults"],
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriApp", "CatalogDefaults"],
             path: "Benchmarks/LoadedItemsBench"
         ),
         // Standalone benchmark of ordering sessions on a synthetic catalog, which it

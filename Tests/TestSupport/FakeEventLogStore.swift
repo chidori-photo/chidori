@@ -81,16 +81,9 @@ public final class FakeEventLogStore: EventLogStore {
 
     public func rows(matching query: EventQuery, before id: Int64?, limit: Int) async throws -> [EventLogRow] {
         try await arrive()
-        let categories = Set(query.categories.map(\.rawValue))
         return state.withLock { state in
-            state.rows.sorted { $0.key > $1.key }.filter { row in
-                let event = row.value
-                return row.key < id ?? .max
-                    && (query.leastSeverity == .routine || event.severity >= query.leastSeverity)
-                    && (categories.isEmpty || categories.contains(String(event.kind.prefix { $0 != "." })))
-                    && (query.from.map { event.lastAt >= $0 || event.state == .running } ?? true)
-                    && (query.until.map { event.startedAt < $0 } ?? true)
-            }.prefix(limit).map { EventLogRow(id: $0.key, event: $0.value) }
+            state.rows.sorted { $0.key > $1.key }.map { EventLogRow(id: $0.key, event: $0.value) }
+                .filter { $0.id < id ?? .max && query.fits(EventLogEntry($0)) }.prefix(limit).map(\.self)
         }
     }
 

@@ -1,0 +1,152 @@
+import Foundation
+import Observation
+import ChidoriServices
+
+/// The state of the event log's window: the filter, and the entries that fit it.
+///
+/// The file only knows facts, so what the user searches for is compared with the text made of each
+/// entry, in the background and the newest first. Every change of the filter starts anew, and the
+/// search before it is canceled.
+@MainActor
+@Observable
+final class EventLogBrowser {
+    /// Few at first, so that the window fills at once.
+    private static let firstPart = 200
+    private static let nextParts = 2_000
+
+    var filter: EventLogFilter { didSet { if filter != oldValue, isFollowing { startSearch() } } }
+    var texts: EventLogText { didSet { if texts != oldValue, isFollowing { startSearch() } } }
+    /// The entries that the user selected in the table.
+    var selectedIDs: Set<Int64> = []
+    private(set) var isUnreadable = false
+    private var found = FoundEvents()
+    /// What was there before the search that runs. It is shown until this one has found something or
+    /// nothing, or the table would be empty for a moment after each letter.
+    private var before: [ShownEvent] = []
+    /// Whether the filter is still the same. Then `before` is shown until all is found: with only the
+    /// first part, what the user is reading would be gone.
+    private var isRefreshing = false
+
+    /// Whether the window is open.
+    @ObservationIgnored private var isFollowing = false
+    @ObservationIgnored private var search: Task<Void, Never>?
+    @ObservationIgnored private let log: EventLog
+    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let calendar: Calendar
+
+    /// - Parameter calendar: By default that of the Mac, which follows a new time zone.
+    init(
+        log: EventLog, texts: EventLogText, now: @escaping @Sendable () -> Date = { .now },
+        calendar: Calendar = .autoupdatingCurrent
+    ) {
+        self.log = log
+        self.texts = texts
+        self.now = now
+        self.calendar = calendar
+        filter = EventLogFilter(now: now())
+    }
+
+    var events: [ShownEvent] {
+        !found.isComplete && (isRefreshing || found.events.isEmpty) ? before : found.events
+    }
+    /// Whether everything was looked through.
+    var isComplete: Bool { found.isComplete }
+    /// The only selected entry.
+    var selectedEvent: ShownEvent? {
+        guard selectedIDs.count == 1, let id = selectedIDs.first else { return nil }
+        let place = FoundEvents.place(of: id, in: events)
+        return place < events.count && events[place].id == id ? events[place] : nil
+    }
+
+    /// Shows the entries, and new ones as they come, until the task that calls it is canceled. SwiftUI
+    /// does that when the window closes.
+    func follow() async {
+        // Before the search, so that nothing is missed between the two.
+        let news = await log.news()
+        isFollowing = true
+        startSearch()
+        for await new in news {
+            switch new {
+            case .saved(let entries): hear(entries)
+            case .removed: startSearch(isRefresh: true)
+            }
+        }
+        isFollowing = false
+        search?.cancel()
+    }
+
+    func reset() { filter = EventLogFilter(now: now()) }
+
+    func showOnly(category: EventCategory) { filter.categories = [category] }
+
+    /// With the folders inside it.
+    func showOnly(folder: LoggedFolder) { filter.folder = try? .init(folder.path) }
+
+    /// Once more after an error.
+    func tryAgain() { startSearch() }
+
+    private func startSearch(isRefresh: Bool = false) {
+        search?.cancel()
+        // One that didn't come to its end has nothing to keep.
+        (before, isRefreshing) = (events, isRefresh && isComplete)
+        found = FoundEvents()
+        isUnreadable = false
+        let (log, texts, match) = (log, texts, filter.match)
+        let query = filter.query(now: now(), calendar: calendar)
+        search = Task {
+            do {
+                var last: Int64?
+                repeat {
+                    let part = try await Self.part(
+                        of: log, query, match, texts, before: last,
+                        limit: last == nil ? Self.firstPart : Self.nextParts)
+                    // Another filter can have been chosen meanwhile.
+                    try Task.checkCancellation()
+                    last = part.last
+                    found.add(part.found, downTo: last)
+                } while last != nil
+                before = []
+            } catch is CancellationError {
+                // The next search shows its own.
+            } catch {
+                guard !Task.isCancelled else { return }
+                isUnreadable = true
+            }
+        }
+    }
+
+    private func hear(_ entries: [EventLogEntry]) {
+        let query = filter.query(now: now(), calendar: calendar)
+        let match = filter.match
+        for entry in entries {
+            let event = ShownEvent(entry, texts: texts)
+            found.hear(query.fits(entry) && match.fits(event) ? event : nil, id: entry.id)
+        }
+    }
+
+    /// Reads some entries and keeps those that fit. `@concurrent` runs it away from the main thread.
+    ///
+    /// Making texts takes longer than reading, so several threads share that. Otherwise something that
+    /// only an old entry has would be found after a second.
+    ///
+    /// - Returns: `last` is the oldest one that was read, or nil if there are no more.
+    @concurrent
+    private static func part(
+        of log: EventLog, _ query: EventQuery, _ match: EventLogFilter.Match, _ texts: EventLogText,
+        before id: Int64?, limit: Int
+    ) async throws -> (found: [ShownEvent], last: Int64?) {
+        let rows = try await log.rows(matching: query, before: id, limit: limit)
+        let share = 250
+        let found = await withTaskGroup(of: (Int, [ShownEvent]).self) { group in
+            for start in stride(from: 0, to: rows.count, by: share) {
+                group.addTask {
+                    (start, rows[start..<min(start + share, rows.count)]
+                        .map { ShownEvent(EventLogEntry($0), texts: texts) }.filter(match.fits))
+                }
+            }
+            // They end in any order.
+            return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+        }
+        return (found.sorted { $0.key < $1.key }.flatMap(\.value), rows.count < limit ? nil : rows.last?.id)
+    }
+}

@@ -61,6 +61,10 @@ Nothing chidori does or decides depends on the log. If it is missing, damaged, f
 
 `chidori.opened` has the version, the catalog number that this version knows, and the version before it if that was another one. If the newest start in the log has no `chidori.quit` after it, a warning comes first. That is also so if the log hung while chidori quit; it can't know better.
 
+### 6. The window
+
+The file answers what it knows: category, level and time. What the user searches for is compared with the text made of each entry, in the background, the newest first, and in parts that several threads share. So a new wording is searched too, and nothing has to be kept in step. With 50,000 entries, the first ones are there after 60 ms, and something that only the oldest entry has after 0.3 s ([measurements](../benchmarks/event-log.md)).
+
 ## The events that come next
 
 Designed now, so that the format stays. Work gets its entry when it starts, with the state `running`, and the same row is replaced when its part changes and when it ends. At the next start, whatever is still `running` becomes `interrupted`. The same failure in the same folder raises `count` and `last_at` of the entry that is there.
