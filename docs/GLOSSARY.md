@@ -30,7 +30,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Known subfolders | Whether a folder's subfolders were ever listed, by expanding it or by indexing it. Until then the folder tree lets the user expand it, because nobody knows what is inside. |
 | Folder location | A selected folder expressed as its containing volume identity plus a `RelativePath` from that volume's mount root; the display spelling is preserved. |
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
-| Catalog backup | A complete, checked copy of the catalog in the backup folder, named after its time, its catalog number and how many labels, ratings and keywords it has. |
+| Catalog backup | A complete, checked copy of the catalog in the backup folder, named after its time, its catalog number and how much the user has added to it: labels, ratings, keywords, smart collections and the like, as one number (decision [0014](decisions/0014-backup-schedule-and-retention.md#the-backup-with-the-most-labels-ratings-keywords-and-smart-collections)). |
 | Backup folder | An existing folder on the NAS that the user chose for catalog backups, outside the library and possibly on another share. chidori never creates it and only removes files there that it made. Its backups can be switched off, and chidori still remembers it. |
 | iCloud copy | A copy of the catalog like a catalog backup, but in the folder "Chidori Backups" in iCloud Drive. Off until the user turns it on. |
 | Release | A version of chidori installed with `just release`. Only a release opens the real catalog, thumbnail cache and settings (decision [0018](decisions/0018-versions-and-releases.md)). |

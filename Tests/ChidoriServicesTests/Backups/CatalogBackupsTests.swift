@@ -378,6 +378,35 @@ struct CatalogBackupsTests {
         #expect(lab.iCloudNames().count == 5)
     }
 
+    /// One number stands for everything, so as many new labels make up for the collections.
+    @Test(arguments: [0, 40])
+    func theBackupWithDeletedCollectionsStaysUnlessMoreWasAdded(newLabels: Int) async throws {
+        let lab = try BackupLab()
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        let collections = try (1...30).map {
+            try lab.catalog.createSmartCollection(
+                named: CollectionName("Collection \($0)"), rules: RuleTree(.kind(.photo)), inFolder: nil).id
+        }
+        #expect(await backups.backUp())
+        let withCollections = try #require(try lab.backupNames().first)
+
+        for id in collections {
+            try lab.catalog.deleteSmartCollection(id)
+        }
+        let unlabeled = try lab.catalog.mediaItems(inFolder: 1).filter { $0.colorLabel == nil }.map(\.id)
+        _ = try lab.catalog.setMediaItemColorLabels(ids: Array(unlabeled.prefix(newLabels)), label: .green)
+        for _ in 0..<6 {
+            lab.clock.advance(bySeconds: BackupLab.day)
+            #expect(await backups.backUp())
+        }
+
+        for names in [try lab.backupNames(), lab.iCloudNames()] {
+            #expect(names.contains(withCollections) == (newLabels == 0))
+            #expect(names.count == (newLabels == 0 ? 6 : 5))
+        }
+    }
+
     /// Nobody knows how much is in the ones from before the names said it.
     @Test func theNewestBackupWithoutACountStays() async throws {
         let lab = try BackupLab()

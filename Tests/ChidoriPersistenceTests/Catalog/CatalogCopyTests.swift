@@ -62,7 +62,7 @@ private final class CatalogFolder {
     #expect(try restored.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM media_items") } == 10)
 }
 
-@Test func theCopySaysHowManyLabelsRatingsAndKeywordsItHas() throws {
+@Test func theCopySaysHowMuchTheUserAddedToIt() throws {
     let folder = try CatalogFolder()
     try folder.catalog.write { db in
         try db.execute(sql: """
@@ -77,7 +77,19 @@ private final class CatalogFolder {
             INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (1, 1), (2, 1), (2, 2);
             """)
     }
-    #expect(try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path).annotationCount == 1 + 4 + 2 + 2 + 3)
+    let labelsRatingsAndKeywords = 1 + 4 + 2 + 2 + 3
+    // Each kind has another number, so that none can stand for another one.
+    let trips = try folder.catalog.createCollectionFolder(named: CollectionName("Trips"), inFolder: nil).id
+    _ = try folder.catalog.createCollectionFolder(named: CollectionName("Europe"), inFolder: trips)
+    for number in 1...5 {
+        _ = try folder.catalog.createSmartCollection(
+            named: CollectionName("Collection \(number)"), rules: RuleTree(.kind(.photo)), inFolder: number == 1 ? trips : nil)
+    }
+    for label in ChidoriDomain.Label.allCases.prefix(3) {
+        _ = try folder.catalog.setLabelName(LabelName("My \(label.rawValue)"), for: label)
+    }
+    #expect(try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path).annotationCount
+        == labelsRatingsAndKeywords + 2 + 5 + 3)
 }
 
 /// Each write gives all items the same label, so a copy with two labels would mix
