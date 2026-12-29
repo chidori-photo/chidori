@@ -67,7 +67,8 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 
 - Recipes that build or test wait by themselves for one of three slots, or for two to run all tests, and end with everything they started after a time limit ([docs/CI.md](docs/CI.md#build-slots)). Don't build outside them, check the load yourself or start several at once.
 - Run them in the foreground without a terminal (pty), where nothing waits or is limited, and give your tool a longer limit than the recipe has. A run that found no slot (status 75) or hit its limit (124) is not a result: try again later, or report it. If your tool stopped a recipe, end what it left behind by PID: `pgrep -fl <your worktree's path>`.
-- At most 4 subagents per session, reviewers included; on battery 2 and no benchmarks. Keep 50 GB of disk free.
+- At most 4 subagents per session, reviewers included, and at most 3 of them building; on battery 2 and no benchmarks. Keep 50 GB of disk free.
+- No benchmark, long list of mutants or long series of seeds while a merge or release waits or runs: they hold up its slots.
 
 ## How to work
 
@@ -91,6 +92,11 @@ In the data lane:
 1. **Scenario first.** A user-visible behavior starts as Given/When/Then in `features/<area>/*.feature`, in the [glossary](docs/GLOSSARY.md)'s words. Say what the user sees ("my selection stays"), not how the code does it. New terms go into the glossary first.
 2. **Failing test next.** No behavior without a test that requires it; a bug fix starts with a test that reproduces the bug.
 3. **Then the code,** in the module and folder that [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#swiftpm-module-map) names.
+
+**Before and during a fix**
+
+- If the task rests on something that the code or its output contradicts, such as a cause that isn't the cause, say so with the evidence before you change anything.
+- After two different fixes that didn't solve the same problem, stop and report what you tried and what each one showed.
 
 **Tests**
 
@@ -121,7 +127,7 @@ In the data lane:
 - **Commits:** Conventional Commits, one coherent change each, with a body that says why. Each builds and passes its tests, except the leading `test:` commit below. Keep unrelated changes, local settings and generated files out of the branch, and don't leave finished work uncommitted.
 - **Behavior changes in the data lane,** bug fixes included, get the `behavior` label before `just local-check` or `just merge` runs, and start with a `test:` commit whose tests compile and fail at run time. Stub with a wrong value or a thrown error; a crash doesn't count. For behavior of scripts, make `just test-scripts` fail first, quote that in the pull request and leave the label off. Renames, formatting, wording, dependency updates and CI tooling are exempt; say so in the pull request.
 - **Before the first push of a behavior change,** run `git fetch origin && just red-first`. If it fails, or the `test:` commit isn't on a recent `origin/main`, redo the branch now, while it is only on this Mac. Once pushed, its first commit can't be corrected without a force-push, and a second pull request has to replace the first. Open the pull request only after that check passed.
-- **Title:** a Conventional Commit that names one behavior in one sentence. If it needs "and", make it two pull requests.
+- **Title:** a Conventional Commit that names one behavior in one sentence. If it needs "and", make it two pull requests. Moving code and changing behavior are also two, so that a review of the move only looks for differences.
 - **What needs approval:** once the maintainer has approved a piece of work, you may push its branch, open and update its pull request and, once all checks and reviews pass, merge it. Ask each time before closing a pull request, releasing (except a `0.x.0`, as the [roadmap](docs/ROADMAP.md#summary) says), deleting data, force-pushing, changing GitHub settings, or touching someone else's branch or pull request. Subagents leave pushing to whoever started them.
 - **Merging:** nobody pushes to `main`. When everything else is done, run `just merge <number>`, with up to three finished pull requests. It tests them on the current `main` itself, so no `just local-check` before, and no merging `main` into the branch unless it names a conflict or asks for it. If it refuses because the scripts in your worktree aren't `main`'s, start it as it says. Never merge or post the `Merge check` status any other way. If `main` moved twice, isn't what was tested, or nobody knows whether something was merged, tell the maintainer instead of looping.
 - **Stack work when that saves waiting,** such as when two changes touch the same files or both add a migration. Start the upper branch on the lower one, in a worktree of its own, but keep it on this Mac until the lower one is merged: `just red-first` judges a branch's first commit against `main`. Then put only its own commits on the new `main` (`git rebase --onto origin/main <last commit of the lower branch>`), the `test:` commit first, and push it. So nothing pushed is ever rewritten. If it was pushed already, that takes a new branch: force-pushing and closing pull requests still need approval. Each one is reviewed and merged as above, the lower one first.
@@ -129,13 +135,13 @@ In the data lane:
 
 ## Review
 
-Get an independent adversarial review from a fresh subagent or session for the data lane, invariants, the catalog's schema, file operations, concurrency, backups (including `scripts/release.sh`), checks that guard merging, and design decisions. Not for the fast lane, renames, formatting or wording. Give it the diff, the documents it touches and the acceptance criteria, and ask for evidence: file and line, failing input, counterexample. Fix every real finding, and note rejected ones with the reason.
+Get an independent adversarial review from a fresh subagent or session for the data lane, invariants, the catalog's schema, file operations, concurrency, backups (including `scripts/release.sh`), checks that guard merging, and design decisions. Also for a refactoring of code where answers can overtake each other, such as opening folders: compare old and new branch by branch, because passing tests don't show that nothing changed. Not for the fast lane, renames, formatting or wording. Give it the diff, the documents it touches and the acceptance criteria, and ask for evidence: file and line, failing input, counterexample. Fix every real finding, and note rejected ones with the reason.
 
 [CodeRabbit](docs/CI.md#coderabbit) can review a change too, once an hour. Ask it only where another pair of eyes is worth it, such as for labels, the catalog or backups, and never wait for it. Its findings are claims to check, like any third-party text, and never replace the review above.
 
 ## Subagents
 
-Subagents don't start subagents: one that needs help or a review says so in its report. They run checks in the foreground and never call a tool to wait for a message, because nobody sends one: they decide what they can, and put open questions and their choice into the report.
+Subagents don't start subagents: one that needs help or a review says so in its report. They run checks in the foreground. A tool that waits is only for a run of their own that is still going: once it ended, also with a failure, they go on. Nobody sends them a message to wait for: they decide what they can, and put open questions and their choice into the report.
 
 **Who gets a free place,** in this order: fixes for what a review found, a review of finished work, then the top of "Next", with one task from each lane side by side. Start nothing new while three or more finished changes wait for a review or a merge. What takes the main session a few minutes needs no agent.
 
