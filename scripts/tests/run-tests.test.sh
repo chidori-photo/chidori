@@ -353,18 +353,15 @@ tests
 run test --filter heavy
 check "chosen tests run in one process" test "$(grep -c . "$work/arguments")" -eq 1
 
-# GitHub's Mac has three cores: two processes for the app's tests, and one for all others.
+# GitHub's Mac has three cores.
 export CORES=3
 tests "skipsHere"
 CHIDORI_TEST_LOG="$work/kept" run test
 check "on a Mac with few cores, all tests pass" test "$status" -eq 0
-check "they run in three processes" test "$(grep -c . "$work/arguments")" -eq 3
+check "they run in as many processes as on another Mac" test "$(grep -c . "$work/arguments")" -eq "$processes"
 check "each test runs once there too" test "$(grep -Ec '^[^ ]+ Test [^ ]+ passed after' "$work/kept")" -eq 8
-check "two processes have the app's tests, and only those" \
-  test "$(grep -E ' Test [^ ]+ passed after' "$work/kept" | grep -Ec '^\[[23]\]')" -eq 6
-check "both have some" test "$(grep -E ' Test [^ ]+ passed after' "$work/kept" | grep -Eo '^\[[23]\]' | sort -u | grep -c .)" -eq 2
 check "they run one at a time, because a few would hold up every thread" \
-  test "$(grep -Fc -- "--no-parallel " "$work/arguments")" -eq 3
+  test "$(grep -Fc -- "--no-parallel " "$work/arguments")" -eq "$processes"
 tests "isLost"
 run test
 check "a test that ran in none fails the run" test "$status" -eq 1
