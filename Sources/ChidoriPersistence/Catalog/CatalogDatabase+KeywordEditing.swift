@@ -5,20 +5,14 @@ import ChidoriServices
 /// Renaming, moving and deleting keywords (decision 0021, sections 5 and 6).
 extension CatalogDatabase {
     public func keywordDeletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {
-        do {
-            return try dbQueue.read { db in
-                _ = try Self.fetchKeyword(db, id: keywordID)
-                let row = try Row.fetchOne(db, sql: """
-                    \(Self.branchSQL)
-                    SELECT (SELECT COUNT(*) FROM branch), COUNT(DISTINCT links.item_id)
-                    FROM branch CROSS JOIN media_item_keywords AS links ON links.keyword_id = branch.id
-                    """, arguments: [keywordID])
-                return KeywordDeletionSize(keywordCount: row?[0] ?? 0, photoCount: row?[1] ?? 0)
-            }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            _ = try Self.fetchKeyword(db, id: keywordID)
+            let row = try Row.fetchOne(db, sql: """
+                \(Self.branchSQL)
+                SELECT (SELECT COUNT(*) FROM branch), COUNT(DISTINCT links.item_id)
+                FROM branch CROSS JOIN media_item_keywords AS links ON links.keyword_id = branch.id
+                """, arguments: [keywordID])
+            return KeywordDeletionSize(keywordCount: row?[0] ?? 0, photoCount: row?[1] ?? 0)
         }
     }
 

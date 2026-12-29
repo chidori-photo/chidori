@@ -5,18 +5,14 @@ import ChidoriServices
 /// Finding the items of the open view that match a filter (decision 0021, section 9).
 extension CatalogDatabase: FilterCatalog {
     public func itemIDs(matching filter: MediaFilter, in population: Population) async throws -> Set<Int64> {
-        do {
-            // The asynchronous `read` interrupts SQLite when the task is canceled. A
-            // check between two rows, as for a shuffle, would never run while nothing
-            // matches. It also waits for SQLite without blocking one of Swift's threads.
-            return try await dbQueue.read { db in
-                let (folderID, includesSubfolders) = try Self.folders(db, of: population)
-                let query = Self.matchingItemIDs(
-                    filter, inFolder: folderID, includesSubfolders: includesSubfolders)
-                return try Int64.fetchSet(db, sql: query.sql, arguments: query.arguments)
-            }
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
+        // The asynchronous `read` interrupts SQLite when the task is canceled. A
+        // check between two rows, as for a shuffle, would never run while nothing
+        // matches. It also waits for SQLite without blocking one of Swift's threads.
+        try await readInterruptibly { db in
+            let (folderID, includesSubfolders) = try Self.folders(db, of: population)
+            let query = Self.matchingItemIDs(
+                filter, inFolder: folderID, includesSubfolders: includesSubfolders)
+            return try Int64.fetchSet(db, sql: query.sql, arguments: query.arguments)
         }
     }
 

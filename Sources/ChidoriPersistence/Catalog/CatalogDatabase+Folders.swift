@@ -39,51 +39,33 @@ extension CatalogDatabase {
     /// Reads everything in one transaction, so what indexing writes meanwhile is
     /// either in all of it or in none.
     public func indexCoverage() throws -> IndexCoverage? {
-        do {
-            return try dbQueue.read { db in
-                guard let root = try Self.fetchRoot(db) else {
-                    return nil
-                }
-                return try IndexCoverage(
-                    root: root,
-                    folderCounts: Self.countFolders(db, where: Self.isPresent),
-                    activeJob: Self.fetchActiveIndexJob(db),
-                    failedFolders: Self.fetchFailedFolders(db),
-                    nameConflicts: Self.fetchNameConflicts(db),
-                    hasMissingFolders: Self.hasMissingFolders(db),
-                    chosenFolderCounts: Self.countFolders(db, where: Self.isChosenAndPresent),
-                    hasFoldersToChoose: Bool.fetchOne(db, sql: Self.hasFoldersToChooseSQL) ?? false
-                )
+        try readCatalog { db in
+            guard let root = try Self.fetchRoot(db) else {
+                return nil
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            return try IndexCoverage(
+                root: root,
+                folderCounts: Self.countFolders(db, where: Self.isPresent),
+                activeJob: Self.fetchActiveIndexJob(db),
+                failedFolders: Self.fetchFailedFolders(db),
+                nameConflicts: Self.fetchNameConflicts(db),
+                hasMissingFolders: Self.hasMissingFolders(db),
+                chosenFolderCounts: Self.countFolders(db, where: Self.isChosenAndPresent),
+                hasFoldersToChoose: Bool.fetchOne(db, sql: Self.hasFoldersToChooseSQL) ?? false
+            )
         }
     }
 
     /// Reads every known folder, including the root, ordered by catalog ID.
     public func folders() throws -> [Folder] {
-        do {
-            return try dbQueue.read { db in
-                try Self.fetchFolders(db)
-            }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            try Self.fetchFolders(db)
         }
     }
 
     /// Reads the folders that couldn't be read, in path order.
     public func failedFolders() throws -> [Folder] {
-        do {
-            return try dbQueue.read { try Self.fetchFailedFolders($0) }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try readCatalog { try Self.fetchFailedFolders($0) }
     }
 
     private static func fetchFailedFolders(_ db: Database) throws -> [Folder] {
@@ -114,13 +96,7 @@ extension CatalogDatabase {
     static let isChosenAndPresent = "is_chosen = 1 AND is_missing = 0"
 
     private func countFolders(where condition: String) throws -> [IndexState: Int] {
-        do {
-            return try dbQueue.read { try Self.countFolders($0, where: condition) }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try readCatalog { try Self.countFolders($0, where: condition) }
     }
 
     /// Reads only the index if `condition` is that of `idx_folders_chosen`. It becomes part of the
@@ -157,13 +133,7 @@ extension CatalogDatabase {
     /// Reads the folders and files that also exist in another spelling, in path
     /// order.
     public func nameConflicts() throws -> [NameConflict] {
-        do {
-            return try dbQueue.read { try Self.fetchNameConflicts($0) }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try readCatalog { try Self.fetchNameConflicts($0) }
     }
 
     private static func fetchNameConflicts(_ db: Database) throws -> [NameConflict] {
@@ -388,62 +358,50 @@ extension CatalogDatabase {
         folderID: Int64,
         failure: FolderFailure
     ) throws -> Set<Int64> {
-        do {
-            return try dbQueue.write { db in
-                guard let row = try Row.fetchOne(
-                    db,
-                    sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
-                    arguments: [folderID]
-                ) else {
-                    throw CatalogError.folderNotFound(folderID)
-                }
-                var folder = try Self.decodeFolder(row)
-                try folder.failIndexing(
-                    failure,
-                    hasItems: try Self.hasItems(db, inFolder: folderID)
-                )
-                try Self.saveFolderIndexState(db, folder)
-
-                let inside = try Self.foldersInside(db, folderID).filter { $0.indexState == .indexing }
-                for subfolder in inside {
-                    try Self.stopIndexing(db, subfolder)
-                }
-                return Set(inside.map(\.id))
+        try writeCatalog { db in
+            guard let row = try Row.fetchOne(
+                db,
+                sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
+                arguments: [folderID]
+            ) else {
+                throw CatalogError.folderNotFound(folderID)
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            var folder = try Self.decodeFolder(row)
+            try folder.failIndexing(
+                failure,
+                hasItems: try Self.hasItems(db, inFolder: folderID)
+            )
+            try Self.saveFolderIndexState(db, folder)
+
+            let inside = try Self.foldersInside(db, folderID).filter { $0.indexState == .indexing }
+            for subfolder in inside {
+                try Self.stopIndexing(db, subfolder)
+            }
+            return Set(inside.map(\.id))
         }
     }
 
     /// Marks a folder and everything inside it missing.
     public func markFolderMissing(folderID: Int64) throws -> Set<Int64> {
-        do {
-            return try dbQueue.write { db in
-                guard let row = try Row.fetchOne(
-                    db,
-                    sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
-                    arguments: [folderID]
-                ) else {
-                    throw CatalogError.folderNotFound(folderID)
-                }
-                let folders = [try Self.decodeFolder(row)] + (try Self.foldersInside(db, folderID))
-                for var folder in folders {
-                    try folder.markMissing(hasItems: try Self.hasItems(db, inFolder: folder.id))
-                    try Self.saveFolderIndexState(db, folder)
-                    try db.execute(
-                        sql: "UPDATE folders SET other_name = NULL WHERE id = ?",
-                        arguments: [folder.id]
-                    )
-                    try markMediaItemsMissing(db, inFolder: folder.id)
-                }
-                return Set(folders.map(\.id))
+        try writeCatalog { db in
+            guard let row = try Row.fetchOne(
+                db,
+                sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
+                arguments: [folderID]
+            ) else {
+                throw CatalogError.folderNotFound(folderID)
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            let folders = [try Self.decodeFolder(row)] + (try Self.foldersInside(db, folderID))
+            for var folder in folders {
+                try folder.markMissing(hasItems: try Self.hasItems(db, inFolder: folder.id))
+                try Self.saveFolderIndexState(db, folder)
+                try db.execute(
+                    sql: "UPDATE folders SET other_name = NULL WHERE id = ?",
+                    arguments: [folder.id]
+                )
+                try markMediaItemsMissing(db, inFolder: folder.id)
+            }
+            return Set(folders.map(\.id))
         }
     }
 
@@ -471,11 +429,7 @@ extension CatalogDatabase {
 
     /// Reads whether any folder is missing.
     public func hasMissingFolders() throws -> Bool {
-        do {
-            return try dbQueue.read { try Self.hasMissingFolders($0) }
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try readCatalog { try Self.hasMissingFolders($0) }
     }
 
     private static func hasMissingFolders(_ db: Database) throws -> Bool {
@@ -484,19 +438,15 @@ extension CatalogDatabase {
 
     /// Reads which missing folders have items directly inside them.
     public func missingFolderIDsWithItems() throws -> Set<Int64> {
-        do {
-            return try dbQueue.read { db in
-                Set(try Int64.fetchAll(
-                    db,
-                    sql: """
-                        SELECT id FROM folders
-                        WHERE is_missing = 1
-                          AND EXISTS (SELECT 1 FROM media_items WHERE folder_id = folders.id)
-                        """
-                ))
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            Set(try Int64.fetchAll(
+                db,
+                sql: """
+                    SELECT id FROM folders
+                    WHERE is_missing = 1
+                      AND EXISTS (SELECT 1 FROM media_items WHERE folder_id = folders.id)
+                    """
+            ))
         }
     }
 
@@ -513,63 +463,45 @@ extension CatalogDatabase {
         folderID: Int64,
         _ change: (inout Folder) throws -> Void
     ) throws -> Folder {
-        do {
-            return try dbQueue.write { db in
-                guard let row = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT \(Self.folderColumns)
-                        FROM folders WHERE id = ? LIMIT 1
-                        """,
-                    arguments: [folderID]
-                ) else {
-                    throw CatalogError.folderNotFound(folderID)
-                }
-                var folder = try Self.decodeFolder(row)
-                try change(&folder)
-                try Self.saveFolderIndexState(db, folder)
-                return folder
+        try writeCatalog { db in
+            guard let row = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT \(Self.folderColumns)
+                    FROM folders WHERE id = ? LIMIT 1
+                    """,
+                arguments: [folderID]
+            ) else {
+                throw CatalogError.folderNotFound(folderID)
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            var folder = try Self.decodeFolder(row)
+            try change(&folder)
+            try Self.saveFolderIndexState(db, folder)
+            return folder
         }
     }
 
     /// Reads one folder by ID, validating canonical path columns on read-back.
     public func folder(id: Int64) throws -> Folder? {
-        do {
-            return try dbQueue.read { db in
-                guard let row = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT \(Self.folderColumns)
-                        FROM folders WHERE id = ? LIMIT 1
-                        """,
-                    arguments: [id]
-                ) else {
-                    return nil
-                }
-                return try Self.decodeFolder(row)
+        try readCatalog { db in
+            guard let row = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT \(Self.folderColumns)
+                    FROM folders WHERE id = ? LIMIT 1
+                    """,
+                arguments: [id]
+            ) else {
+                return nil
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            return try Self.decodeFolder(row)
         }
     }
 
     /// Reads direct child folders of one parent ordered by ID using an indexed
     /// parent lookup, so a rescan does not load the whole folder table.
     public func childFolders(parentID: Int64) throws -> [Folder] {
-        do {
-            return try dbQueue.read { try Self.fetchChildFolders($0, parentID: parentID) }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try readCatalog { try Self.fetchChildFolders($0, parentID: parentID) }
     }
 
     private static func fetchChildFolders(_ db: Database, parentID: Int64) throws -> [Folder] {
@@ -598,21 +530,15 @@ extension CatalogDatabase {
         otherName: String?,
         foundBy finder: FolderFinder
     ) throws -> Folder {
-        do {
-            return try dbQueue.write { db in
-                try Self.upsertFolder(
-                    db,
-                    volumeID: volumeID,
-                    parentID: parentID,
-                    path: path,
-                    otherName: otherName,
-                    foundBy: finder
-                )
-            }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+        try writeCatalog { db in
+            try Self.upsertFolder(
+                db,
+                volumeID: volumeID,
+                parentID: parentID,
+                path: path,
+                otherName: otherName,
+                foundBy: finder
+            )
         }
     }
 
@@ -623,53 +549,47 @@ extension CatalogDatabase {
         _ listed: [ListedSubfolder],
         to folderID: Int64
     ) throws -> FolderWithSubfolders {
-        do {
-            return try dbQueue.write { db in
-                guard let row = try Row.fetchOne(
-                    db,
-                    sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
-                    arguments: [folderID]
-                ) else {
-                    throw CatalogError.folderNotFound(folderID)
-                }
-                var folder = try Self.decodeFolder(row)
-                try folder.markSubfoldersKnown()
-                try Self.saveFolderIndexState(db, folder)
+        try writeCatalog { db in
+            guard let row = try Row.fetchOne(
+                db,
+                sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
+                arguments: [folderID]
+            ) else {
+                throw CatalogError.folderNotFound(folderID)
+            }
+            var folder = try Self.decodeFolder(row)
+            try folder.markSubfoldersKnown()
+            try Self.saveFolderIndexState(db, folder)
 
-                try db.execute(
-                    sql: """
-                        UPDATE folders SET subfolders_known = 0
-                        WHERE parent_id = ? AND index_state = 'notIndexed' AND subfolders_known = 1
-                          AND NOT EXISTS (
-                            SELECT 1 FROM folders AS inside
-                            WHERE inside.parent_id = folders.id AND inside.is_missing = 0
-                          )
-                        """,
-                    arguments: [folderID]
-                )
-                let known = Set(
-                    try Self.fetchChildFolders(db, parentID: folderID).map(\.path.canonicalKey)
-                )
-                for subfolder in listed where !known.contains(subfolder.path.canonicalKey) {
-                    _ = try Self.upsertFolder(
-                        db,
-                        volumeID: folder.volumeID,
-                        parentID: folderID,
-                        path: subfolder.path,
-                        otherName: subfolder.otherName,
-                        foundBy: .other
-                    )
-                }
-                return FolderWithSubfolders(
-                    folder: folder,
-                    subfolders: try Self.fetchChildFolders(db, parentID: folderID)
-                        .filter { !$0.isMissing }
+            try db.execute(
+                sql: """
+                    UPDATE folders SET subfolders_known = 0
+                    WHERE parent_id = ? AND index_state = 'notIndexed' AND subfolders_known = 1
+                      AND NOT EXISTS (
+                        SELECT 1 FROM folders AS inside
+                        WHERE inside.parent_id = folders.id AND inside.is_missing = 0
+                      )
+                    """,
+                arguments: [folderID]
+            )
+            let known = Set(
+                try Self.fetchChildFolders(db, parentID: folderID).map(\.path.canonicalKey)
+            )
+            for subfolder in listed where !known.contains(subfolder.path.canonicalKey) {
+                _ = try Self.upsertFolder(
+                    db,
+                    volumeID: folder.volumeID,
+                    parentID: folderID,
+                    path: subfolder.path,
+                    otherName: subfolder.otherName,
+                    foundBy: .other
                 )
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            return FolderWithSubfolders(
+                folder: folder,
+                subfolders: try Self.fetchChildFolders(db, parentID: folderID)
+                    .filter { !$0.isMissing }
+            )
         }
     }
 

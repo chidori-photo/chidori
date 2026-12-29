@@ -6,36 +6,24 @@ import ChidoriServices
 /// The user's names for the color labels (decision 0027).
 extension CatalogDatabase: LabelNameCatalog {
     public func labelNames() throws -> LabelNames {
-        do {
-            return try dbQueue.read(Self.fetchLabelNames)
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try readCatalog(Self.fetchLabelNames)
     }
 
     public func setLabelName(_ name: LabelName?, for label: Label) throws -> LabelNames {
-        do {
-            return try dbQueue.write { db in
-                let names = try Self.fetchLabelNames(db).naming(label, name)
-                // A damaged row could keep a name for itself that nobody can see, and `UNIQUE` would
-                // refuse it to every other label. `OR REPLACE` removes such a row, and only if it is
-                // in the way: a newer version may have written it.
-                try db.execute(sql: "DELETE FROM label_names WHERE label = ?", arguments: [label.rawValue])
-                for label in Label.allCases {
-                    guard let own = names[label] else { continue }
-                    try db.execute(
-                        sql: "INSERT OR REPLACE INTO label_names (label, name, canonical_name) VALUES (?, ?, ?)",
-                        arguments: [label.rawValue, own.text, own.canonicalText])
-                }
-                noteWork(db)
-                return names
+        try writeCatalog { db in
+            let names = try Self.fetchLabelNames(db).naming(label, name)
+            // A damaged row could keep a name for itself that nobody can see, and `UNIQUE` would
+            // refuse it to every other label. `OR REPLACE` removes such a row, and only if it is
+            // in the way: a newer version may have written it.
+            try db.execute(sql: "DELETE FROM label_names WHERE label = ?", arguments: [label.rawValue])
+            for label in Label.allCases {
+                guard let own = names[label] else { continue }
+                try db.execute(
+                    sql: "INSERT OR REPLACE INTO label_names (label, name, canonical_name) VALUES (?, ?, ?)",
+                    arguments: [label.rawValue, own.text, own.canonicalText])
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            noteWork(db)
+            return names
         }
     }
 

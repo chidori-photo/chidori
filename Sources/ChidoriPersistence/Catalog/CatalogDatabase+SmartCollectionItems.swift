@@ -12,15 +12,11 @@ extension CatalogDatabase {
     static let maxLayers = 10
 
     public func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] {
-        do {
-            // As for a filter, the asynchronous `read` interrupts SQLite when the task is
-            // canceled. All reads in it see the catalog at one moment.
-            return try await dbQueue.read { db in
-                let (sql, arguments) = try Self.query(db, forSmartCollection: id).statement
-                return try Int64.fetchAll(db, sql: sql, arguments: arguments)
-            }
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
+        // As for a filter, the asynchronous `read` interrupts SQLite when the task is
+        // canceled. All reads in it see the catalog at one moment.
+        try await readInterruptibly { db in
+            let (sql, arguments) = try Self.query(db, forSmartCollection: id).statement
+            return try Int64.fetchAll(db, sql: sql, arguments: arguments)
         }
     }
 
@@ -43,36 +39,28 @@ extension CatalogDatabase {
     }
 
     public func photoCount(inSmartCollection id: Int64) async throws -> CollectionPhotoCount {
-        do {
-            // As in `itemIDs(inSmartCollection:)`.
-            return try await dbQueue.read { db in
-                let (query, collections) = try Self.queryAndCollections(db, forSmartCollection: id)
-                let (sql, arguments) = query.statement(
-                    selecting: "COUNT(*) FILTER (WHERE items.is_missing = 0 AND items.kind <> 'unsupported')",
-                    columns: ["is_missing", "kind"])
-                let rules = Dictionary(uniqueKeysWithValues: collections.map { ($0.id, $0.rules) })
-                return CollectionPhotoCount(
-                    photoCount: try Int.fetchOne(db, sql: sql, arguments: arguments) ?? 0,
-                    basis: CollectionCountBasis(rules: rules, keywordIDs: try Self.keywordIDs(db, namedIn: rules.values)))
-            }
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
+        // As in `itemIDs(inSmartCollection:)`.
+        try await readInterruptibly { db in
+            let (query, collections) = try Self.queryAndCollections(db, forSmartCollection: id)
+            let (sql, arguments) = query.statement(
+                selecting: "COUNT(*) FILTER (WHERE items.is_missing = 0 AND items.kind <> 'unsupported')",
+                columns: ["is_missing", "kind"])
+            let rules = Dictionary(uniqueKeysWithValues: collections.map { ($0.id, $0.rules) })
+            return CollectionPhotoCount(
+                photoCount: try Int.fetchOne(db, sql: sql, arguments: arguments) ?? 0,
+                basis: CollectionCountBasis(rules: rules, keywordIDs: try Self.keywordIDs(db, namedIn: rules.values)))
         }
     }
 
     public func matchCount(of rules: RuleTree, editing id: Int64?) async throws -> RuleMatchCount {
-        do {
-            // As in `itemIDs(inSmartCollection:)`.
-            return try await dbQueue.read { db in
-                let (sql, arguments) = try Self.query(db, for: rules, editing: id)
-                    .statement(selecting: "COUNT(*), COUNT(*) FILTER (WHERE items.kind = 'unsupported')", columns: ["kind"])
-                guard let row = try Row.fetchOne(db, sql: sql, arguments: arguments) else {
-                    throw CatalogError.storageFailure
-                }
-                return RuleMatchCount(total: row[0], unsupportedCount: row[1])
+        // As in `itemIDs(inSmartCollection:)`.
+        try await readInterruptibly { db in
+            let (sql, arguments) = try Self.query(db, for: rules, editing: id)
+                .statement(selecting: "COUNT(*), COUNT(*) FILTER (WHERE items.kind = 'unsupported')", columns: ["kind"])
+            guard let row = try Row.fetchOne(db, sql: sql, arguments: arguments) else {
+                throw CatalogError.storageFailure
             }
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
+            return RuleMatchCount(total: row[0], unsupportedCount: row[1])
         }
     }
 

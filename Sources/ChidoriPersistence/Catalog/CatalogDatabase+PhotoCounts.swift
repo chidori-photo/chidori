@@ -6,26 +6,22 @@ import ChidoriServices
 /// collection. `CatalogDatabase+SmartCollectionItems.swift` counts what the rules of one find.
 extension CatalogDatabase: PhotoCountCatalog {
     public func photoCounts() async throws -> [PhotoCount] {
-        do {
-            // As for a filter, the asynchronous `read` interrupts SQLite when the task is
-            // canceled.
-            return try await dbQueue.read { db in
-                var counts: [PhotoCount] = []
-                // Reuses one row, which a list of all rows would copy.
-                let rows = try Row.fetchCursor(db, sql: Self.photoCountsSQL)
-                while let row = try rows.next() {
-                    guard let state = IndexState(rawValue: row["index_state"]) else {
-                        throw CatalogError.invalidStoredData
-                    }
-                    counts.append(PhotoCount(
-                        folderID: row["id"], parentID: row["parent_id"], indexState: state,
-                        itemCount: row["item_count"]
-                    ))
+        // As for a filter, the asynchronous `read` interrupts SQLite when the task is
+        // canceled.
+        try await readInterruptibly { db in
+            var counts: [PhotoCount] = []
+            // Reuses one row, which a list of all rows would copy.
+            let rows = try Row.fetchCursor(db, sql: Self.photoCountsSQL)
+            while let row = try rows.next() {
+                guard let state = IndexState(rawValue: row["index_state"]) else {
+                    throw CatalogError.invalidStoredData
                 }
-                return counts
+                counts.append(PhotoCount(
+                    folderID: row["id"], parentID: row["parent_id"], indexState: state,
+                    itemCount: row["item_count"]
+                ))
             }
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
+            return counts
         }
     }
 
@@ -43,52 +39,44 @@ extension CatalogDatabase: PhotoCountCatalog {
         """
 
     public func photoCountsOfKeywords() async throws -> [Int64: Int] {
-        do {
-            return try await dbQueue.read { db in
-                var keywords: [(id: Int64, parentID: Int64?)] = []
-                let rows = try Row.fetchCursor(db, sql: "SELECT id, parent_id FROM keywords")
-                while let row = try rows.next() {
-                    keywords.append((row[0], row[1]))
-                }
-                guard !keywords.isEmpty else {
-                    return [:]
-                }
-                var count = KeywordPhotoCount(keywords: keywords)
-                let uncounted = try Int64.fetchSet(db, sql: Self.uncountedItemsSQL)
-                var itemID: Int64?
-                var keywordIDs: [Int64] = []
-                func addItem() {
-                    if let itemID, !uncounted.contains(itemID) {
-                        count.addItem(with: keywordIDs)
-                    }
-                    // Keeps its memory, which a new array for each item would ask for again.
-                    keywordIDs.removeAll(keepingCapacity: true)
-                }
-                let links = try Row.fetchCursor(db, sql: Self.keywordsByItemSQL)
-                while let link = try links.next() {
-                    let next: Int64 = link[0]
-                    if next != itemID {
-                        addItem()
-                        itemID = next
-                    }
-                    keywordIDs.append(link[1])
-                }
-                addItem()
-                return count.totals
+        try await readInterruptibly { db in
+            var keywords: [(id: Int64, parentID: Int64?)] = []
+            let rows = try Row.fetchCursor(db, sql: "SELECT id, parent_id FROM keywords")
+            while let row = try rows.next() {
+                keywords.append((row[0], row[1]))
             }
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
+            guard !keywords.isEmpty else {
+                return [:]
+            }
+            var count = KeywordPhotoCount(keywords: keywords)
+            let uncounted = try Int64.fetchSet(db, sql: Self.uncountedItemsSQL)
+            var itemID: Int64?
+            var keywordIDs: [Int64] = []
+            func addItem() {
+                if let itemID, !uncounted.contains(itemID) {
+                    count.addItem(with: keywordIDs)
+                }
+                // Keeps its memory, which a new array for each item would ask for again.
+                keywordIDs.removeAll(keepingCapacity: true)
+            }
+            let links = try Row.fetchCursor(db, sql: Self.keywordsByItemSQL)
+            while let link = try links.next() {
+                let next: Int64 = link[0]
+                if next != itemID {
+                    addItem()
+                    itemID = next
+                }
+                keywordIDs.append(link[1])
+            }
+            addItem()
+            return count.totals
         }
     }
 
     public func photoCount(ofItems itemIDs: [Int64]) async throws -> Int {
-        do {
-            let uncounted = try await dbQueue.read { try Int64.fetchSet($0, sql: Self.uncountedItemsSQL) }
-            // After the read, so that others get its connection.
-            return itemIDs.count { !uncounted.contains($0) }
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
-        }
+        let uncounted = try await readInterruptibly { try Int64.fetchSet($0, sql: Self.uncountedItemsSQL) }
+        // After the read, so that others get its connection.
+        return itemIDs.count { !uncounted.contains($0) }
     }
 
     /// The items that don't count: missing ones and unsupported files. They are few, and

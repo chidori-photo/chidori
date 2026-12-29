@@ -110,6 +110,46 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         [.SQLITE_CORRUPT, .SQLITE_NOTADB].contains((error as? DatabaseError)?.resultCode)
     }
 
+    /// Runs one read of the catalog. All reads use this, except those that have to pass on an
+    /// error that is neither SQLite's nor chidori's own (`readInterruptibly`, `readForShuffle`), and
+    /// `rootFolder` and `volume(id:)`, which also tell whether the catalog is damaged.
+    ///
+    /// - Throws: Only `CatalogError`. One that `body` throws is passed on, and everything else,
+    ///   such as an error of SQLite, becomes `storageFailure`.
+    func readCatalog<Value>(_ body: (Database) throws -> Value) throws -> Value {
+        do {
+            return try dbQueue.read(body)
+        } catch {
+            throw Self.catalogError(for: error)
+        }
+    }
+
+    /// Runs one change of the catalog, with the errors of `readCatalog`. If it throws, GRDB undoes
+    /// everything that `body` wrote.
+    func writeCatalog<Value>(_ body: (Database) throws -> Value) throws -> Value {
+        do {
+            return try dbQueue.write(body)
+        } catch {
+            throw Self.catalogError(for: error)
+        }
+    }
+
+    /// Runs one read that SQLite stops when the task is canceled. Only errors of SQLite become a
+    /// `storageFailure`; the `CancellationError` is passed on.
+    func readInterruptibly<Value: Sendable>(
+        _ body: @escaping @Sendable (Database) throws -> Value
+    ) async throws -> Value {
+        do {
+            return try await dbQueue.read(body)
+        } catch let error as DatabaseError {
+            throw Self.catalogError(for: error)
+        }
+    }
+
+    static func catalogError(for error: any Error) -> CatalogError {
+        error as? CatalogError ?? .storageFailure
+    }
+
     /// Internal adapter-test hooks. Production callers go through the
     /// `CatalogStore` and `CatalogWriter` ports once those land.
     internal func write<T>(_ body: (Database) throws -> T) throws -> T {

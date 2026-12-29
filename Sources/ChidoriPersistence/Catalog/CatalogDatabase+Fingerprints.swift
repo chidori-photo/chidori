@@ -6,13 +6,8 @@ import ChidoriServices
 /// Fingerprints of single items for `CatalogDatabase`.
 extension CatalogDatabase {
     public func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
-        do {
-            let folders = try Self.json(folderIDs)
-            return try dbQueue.read { db in
-                try Int64.fetchAll(db, sql: Self.annotatedItemsWithoutFingerprintSQL, arguments: [folders])
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            try Int64.fetchAll(db, sql: Self.annotatedItemsWithoutFingerprintSQL, arguments: [Self.json(folderIDs)])
         }
     }
 
@@ -47,13 +42,10 @@ extension CatalogDatabase {
     public func fileSizes(
         among sizes: [Int64], ofAtMost limit: Int, withoutFingerprintInFolders folderIDs: [Int64]
     ) throws -> Set<Int64> {
-        do {
-            let arguments: StatementArguments = try [Self.json(sizes), Self.json(folderIDs), limit + 1, limit]
-            return try dbQueue.read {
-                try Int64.fetchSet($0, sql: Self.sizesOfFewItemsWithoutFingerprintSQL, arguments: arguments)
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            try Int64.fetchSet(
+                db, sql: Self.sizesOfFewItemsWithoutFingerprintSQL,
+                arguments: [Self.json(sizes), Self.json(folderIDs), limit + 1, limit])
         }
     }
 
@@ -72,27 +64,23 @@ extension CatalogDatabase {
     public func itemsOfSharedSizes(after last: SizePosition?, limit: Int) throws -> SharedSizesStep {
         let start = last ?? .beforeAll
         let arguments: StatementArguments = [start.fileSize, start.itemID, limit]
-        do {
-            return try dbQueue.read { db in
-                let end = try Row.fetchOne(
-                    db.cachedStatement(sql: "SELECT file_size, id FROM (\(Self.nextSizesSQL)) LIMIT 1 OFFSET ?3 - 1"),
-                    arguments: arguments
-                )
-                let rows = try Row.fetchAll(
-                    db.cachedStatement(sql: Self.itemsOfSharedSizesSQL), arguments: arguments
-                )
-                return SharedSizesStep(
-                    items: rows.map { row in
-                        ItemOfSharedSize(
-                            id: row[0], shape: FileShape(fileSize: row[1], width: row[2], height: row[3]),
-                            hasFingerprint: row[4]
-                        )
-                    },
-                    last: end.map { SizePosition(fileSize: $0[0], itemID: $0[1]) }
-                )
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        return try readCatalog { db in
+            let end = try Row.fetchOne(
+                db.cachedStatement(sql: "SELECT file_size, id FROM (\(Self.nextSizesSQL)) LIMIT 1 OFFSET ?3 - 1"),
+                arguments: arguments
+            )
+            let rows = try Row.fetchAll(
+                db.cachedStatement(sql: Self.itemsOfSharedSizesSQL), arguments: arguments
+            )
+            return SharedSizesStep(
+                items: rows.map { row in
+                    ItemOfSharedSize(
+                        id: row[0], shape: FileShape(fileSize: row[1], width: row[2], height: row[3]),
+                        hasFingerprint: row[4]
+                    )
+                },
+                last: end.map { SizePosition(fileSize: $0[0], itemID: $0[1]) }
+            )
         }
     }
 
@@ -137,22 +125,12 @@ extension CatalogDatabase {
 
     /// Runs a query whose only argument is a list of numbers, and which returns numbers.
     private func numbers(_ sql: String, _ list: [Int64]) throws -> [Int64] {
-        do {
-            let list = try Self.json(list)
-            return try dbQueue.read { try Int64.fetchAll($0, sql: sql, arguments: [list]) }
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try readCatalog { try Int64.fetchAll($0, sql: sql, arguments: [Self.json(list)]) }
     }
 
     public func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
-        do {
-            let folders = try Self.json(folderIDs)
-            return try dbQueue.read { db in
-                try Int64.fetchAll(db, sql: Self.annotatedItemsWithFingerprintSQL, arguments: [folders])
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            try Int64.fetchAll(db, sql: Self.annotatedItemsWithFingerprintSQL, arguments: [Self.json(folderIDs)])
         }
     }
 
@@ -164,23 +142,13 @@ extension CatalogDatabase {
         """
 
     public func itemIDsWithTwins(among itemIDs: [Int64], includingCopies: Bool) throws -> Set<Int64> {
-        do {
-            let items = try Self.json(itemIDs)
-            return try dbQueue.read { db in
-                try Int64.fetchSet(db, sql: Self.itemsWithTwinsSQL, arguments: [items, includingCopies])
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            try Int64.fetchSet(db, sql: Self.itemsWithTwinsSQL, arguments: [Self.json(itemIDs), includingCopies])
         }
     }
 
     public func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64] {
-        do {
-            let folders = try Self.json(folderIDs)
-            return try dbQueue.read { try Int64.fetchAll($0, sql: Self.missingItemsToFollowSQL, arguments: [folders]) }
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try readCatalog { try Int64.fetchAll($0, sql: Self.missingItemsToFollowSQL, arguments: [Self.json(folderIDs)]) }
     }
 
     /// Like `annotatedItemsWithoutFingerprintSQL`. Those that were missing during a whole rescan were
@@ -194,13 +162,8 @@ extension CatalogDatabase {
         """
 
     public func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64] {
-        do {
-            let items = try Self.json(itemIDs)
-            return try dbQueue.read { db in
-                try Int64.fetchAll(db, sql: Self.presentTwinsSQL, arguments: [items, false, limit])
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            try Int64.fetchAll(db, sql: Self.presentTwinsSQL, arguments: [Self.json(itemIDs), false, limit])
         }
     }
 
@@ -258,11 +221,7 @@ extension CatalogDatabase {
     }
 
     public func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64> {
-        do {
-            return try dbQueue.read { try itemIDsWithDueRead($0, among: itemIDs) }
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try readCatalog { try itemIDsWithDueRead($0, among: itemIDs) }
     }
 
     func itemIDsWithDueRead(_ db: Database, among itemIDs: [Int64]) throws -> Set<Int64> {
@@ -312,27 +271,21 @@ extension CatalogDatabase {
     }
 
     public func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {
-        do {
-            return try dbQueue.write { db in
-                // Matching may have removed it.
-                let id = try Int64.fetchOne(db, sql: "SELECT id FROM media_items WHERE id = ?", arguments: [item.id])
-                guard let now = try id.map({ try Self.fetchMediaItem(db, id: $0) }),
-                      now.isStillInPlace(item), now.contentFingerprint == nil else {
-                    return false
-                }
-                guard fingerprint.fileSize == now.fileSize else {
-                    throw CatalogError.invalidMediaItem
-                }
-                try db.execute(
-                    sql: "UPDATE media_items SET quick_hash = ? WHERE id = ?",
-                    arguments: [Self.quickHash(of: fingerprint), now.id]
-                )
-                return true
+        try writeCatalog { db in
+            // Matching may have removed it.
+            let id = try Int64.fetchOne(db, sql: "SELECT id FROM media_items WHERE id = ?", arguments: [item.id])
+            guard let now = try id.map({ try Self.fetchMediaItem(db, id: $0) }),
+                  now.isStillInPlace(item), now.contentFingerprint == nil else {
+                return false
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            guard fingerprint.fileSize == now.fileSize else {
+                throw CatalogError.invalidMediaItem
+            }
+            try db.execute(
+                sql: "UPDATE media_items SET quick_hash = ? WHERE id = ?",
+                arguments: [Self.quickHash(of: fingerprint), now.id]
+            )
+            return true
         }
     }
 }

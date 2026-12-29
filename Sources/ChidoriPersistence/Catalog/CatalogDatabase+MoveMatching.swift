@@ -4,6 +4,9 @@ import ChidoriDomain
 import ChidoriServices
 
 /// Whole-library queries for move matching (#109, #128).
+///
+/// Matching runs these queries for each of thousands of sizes, so they keep their
+/// statements (`cachedStatement`) instead of letting SQLite plan them again each time.
 extension CatalogDatabase {
     public func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] {
         try readMatchingItems(
@@ -45,7 +48,7 @@ extension CatalogDatabase {
 
     /// A single step in the index, however many items have the same size.
     public func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64? {
-        try readForMatching { db in
+        try readCatalog { db in
             try Int64.fetchOne(
                 db.cachedStatement(
                     sql: "SELECT file_size \(Self.itemsToMatch) AND file_size > ? ORDER BY file_size LIMIT 1"
@@ -72,7 +75,7 @@ extension CatalogDatabase {
     public func countsOfItemsToMatch(
         _ fingerprints: [ContentFingerprint]
     ) throws -> [ContentFingerprint: Int] {
-        try readForMatching { db in
+        try readCatalog { db in
             let statement = try db.cachedStatement(
                 sql: "SELECT count(*) \(Self.itemsToMatch) AND file_size = ? AND quick_hash = ?"
             )
@@ -88,7 +91,7 @@ extension CatalogDatabase {
     }
 
     public func countOfItemsToMatch(fileSize: Int64) throws -> Int {
-        try readForMatching { db in
+        try readCatalog { db in
             try Int.fetchOne(
                 db.cachedStatement(sql: "SELECT count(*) \(Self.itemsToMatch) AND file_size = ?"),
                 arguments: [fileSize]
@@ -102,43 +105,27 @@ extension CatalogDatabase {
         guard !compared.isEmpty else {
             return
         }
-        do {
-            try dbQueue.write { db in
-                // SQLite reads the SQL only once for all of them.
-                let update = try db.makeStatement(sql: """
-                    UPDATE media_items SET is_provisional = 0
-                    WHERE id = ? AND is_missing = 0 AND folder_id = ? AND canonical_name = ?
-                        AND file_size = ? AND modified_at = ? AND quick_hash = ?
-                    """)
-                for item in compared {
-                    try update.execute(arguments: [
-                        item.id, item.folderID, item.path.canonicalName, item.fileSize, item.modifiedAt,
-                        Self.quickHash(of: item.contentFingerprint),
-                    ])
-                }
+        try writeCatalog { db in
+            // SQLite reads the SQL only once for all of them.
+            let update = try db.makeStatement(sql: """
+                UPDATE media_items SET is_provisional = 0
+                WHERE id = ? AND is_missing = 0 AND folder_id = ? AND canonical_name = ?
+                    AND file_size = ? AND modified_at = ? AND quick_hash = ?
+                """)
+            for item in compared {
+                try update.execute(arguments: [
+                    item.id, item.folderID, item.path.canonicalName, item.fileSize, item.modifiedAt,
+                    Self.quickHash(of: item.contentFingerprint),
+                ])
             }
-        } catch {
-            throw CatalogError.storageFailure
         }
     }
 
     private func readMatchingItems(_ sql: String, _ arguments: StatementArguments) throws -> [MediaItem] {
-        try readForMatching { db in
+        try readCatalog { db in
             var folders: [Int64: Folder] = [:]
             return try Row.fetchAll(db.cachedStatement(sql: sql), arguments: arguments)
                 .map { try Self.decodeMediaItem($0, db, folders: &folders) }
-        }
-    }
-
-    /// Matching runs these queries for each of thousands of sizes, so they keep their
-    /// statements (`cachedStatement`) instead of letting SQLite plan them again each time.
-    private func readForMatching<Value>(_ body: (Database) throws -> Value) throws -> Value {
-        do {
-            return try dbQueue.read(body)
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
         }
     }
 }

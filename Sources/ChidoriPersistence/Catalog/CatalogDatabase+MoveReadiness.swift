@@ -12,26 +12,22 @@ extension CatalogDatabase: MoveReadinessCatalog {
         // Before the read as well. If a photo is read while this counts, the read below doesn't see its
         // new fingerprint, but by then its read is no longer due.
         let dueBefore = dueReads.withLock { $0.itemIDs }
-        do {
-            // One read, so that nothing changes in between. Others can read and write meanwhile. As for a
-            // filter, the asynchronous `read` interrupts SQLite when the task is canceled.
-            return try await dbQueue.read { [self] db in
-                var count = MoveReadinessCount(
-                    of: folderID, among: try Self.folderFacts(db), waiting: try Self.foldersLeftToJob(db),
-                    at: now, failures: failures)
-                guard !count.folderIDs.isEmpty else { return count.result }
-                let folderIDs = count.folderIDs.sorted()
-                count.addFilesInTwoSpellings(try Int.fetchOne(
-                    db, sql: Self.filesInTwoSpellingsSQL, arguments: [Self.json(folderIDs)]) ?? 0)
-                try Self.addCollections(db, movingFolder: folderID, to: &count)
-                // Those that the user has just labeled, which the read can see already.
-                let due = Set(dueBefore).union(dueReads.withLock { $0.itemIDs })
-                let sizes = try Self.addPhotosAlone(db, in: folderIDs, due: due, to: &count)
-                try Self.addPhotos(db, ofSizes: sizes, due: Array(due), to: &count)
-                return count.result
-            }
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
+        // One read, so that nothing changes in between. Others can read and write meanwhile. As for a
+        // filter, the asynchronous `read` interrupts SQLite when the task is canceled.
+        return try await readInterruptibly { [self] db in
+            var count = MoveReadinessCount(
+                of: folderID, among: try Self.folderFacts(db), waiting: try Self.foldersLeftToJob(db),
+                at: now, failures: failures)
+            guard !count.folderIDs.isEmpty else { return count.result }
+            let folderIDs = count.folderIDs.sorted()
+            count.addFilesInTwoSpellings(try Int.fetchOne(
+                db, sql: Self.filesInTwoSpellingsSQL, arguments: [Self.json(folderIDs)]) ?? 0)
+            try Self.addCollections(db, movingFolder: folderID, to: &count)
+            // Those that the user has just labeled, which the read can see already.
+            let due = Set(dueBefore).union(dueReads.withLock { $0.itemIDs })
+            let sizes = try Self.addPhotosAlone(db, in: folderIDs, due: due, to: &count)
+            try Self.addPhotos(db, ofSizes: sizes, due: Array(due), to: &count)
+            return count.result
         }
     }
 
