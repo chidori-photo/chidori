@@ -257,7 +257,7 @@ func myLabelReachesOnlyThePhotoThatIChose(replaced: ReplacedPhotoInAView) async 
     }
     model.selectItem(photo)
     // What it was is read in the background.
-    #expect(await model.photosToChange.items().map(\.id) == [photo])
+    #expect(await model.photosToChange.details().items.map(\.id) == [photo])
 
     if replaced.otherFile == .beforeTheCheck { try browser.saveAnotherFile(77, inPlaceOf: photo) }
     try browser.move(photo, to: browser.other)

@@ -12,7 +12,7 @@ public protocol SmartCollectionCatalog: Sendable {
     /// says what deleting a folder deletes (`CollectionTree.contents(of:)`).
     ///
     /// - Throws: `CatalogError.invalidCollectionTree` if folders contain each other, which only
-    ///   a damaged catalog can have, and `storageFailure`.
+    ///   a damaged catalog can have, `damaged` and `storageFailure`.
     func collectionTree() throws -> CollectionTree
     /// One smart collection with its rules. Keywords and folders that these name may be
     /// gone by now.
@@ -20,7 +20,7 @@ public protocol SmartCollectionCatalog: Sendable {
     /// - Throws: `CatalogError.smartCollectionNotFound`; `unreadableSmartCollection` if this
     ///   version can't read its name or rules; `invalidStoredData` if the catalog has other
     ///   uses for it than its rules name, so that it could be part of a loop; and
-    ///   `storageFailure`.
+    ///   `damaged` or `storageFailure`.
     func smartCollection(id: Int64) throws -> SmartCollection
     /// Which smart collections use which others, so that a rule that would make a loop needn't be
     /// offered. Whether one is refused is decided when it is saved.

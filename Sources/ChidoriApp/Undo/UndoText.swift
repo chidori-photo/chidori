@@ -95,6 +95,7 @@ enum UndoText {
         return switch error {
         case CatalogError.macFull:
             "\(failure), because there isn't enough space on this Mac. Free some space, then try again."
+        case CatalogError.damaged: "\(failure), because the catalog is damaged."
         default: "\(failure). Try again."
         }
     }

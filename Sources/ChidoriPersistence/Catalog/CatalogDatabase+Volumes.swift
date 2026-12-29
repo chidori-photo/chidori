@@ -7,28 +7,22 @@ import ChidoriServices
 extension CatalogDatabase {
     /// Reads the volume with this catalog ID, validating its stored identity.
     public func volume(id: Int64) throws -> Volume? {
-        do {
-            return try dbQueue.read { db in
-                guard let row = try Row.fetchOne(
-                    db,
-                    sql: "SELECT id, identity_key, kind FROM volumes WHERE id = ? LIMIT 1",
-                    arguments: [id]
-                ) else {
-                    return nil
-                }
-                let storedID: Int64 = row["id"]
-                let key: String = row["identity_key"]
-                let kindRaw: String = row["kind"]
-                guard storedID > 0 else {
-                    throw CatalogError.invalidStoredData
-                }
-                let identity = try Self.decodeIdentity(kindRaw: kindRaw, key: key)
-                return Volume(id: storedID, identity: identity)
+        try readCatalog { db in
+            guard let row = try Row.fetchOne(
+                db,
+                sql: "SELECT id, identity_key, kind FROM volumes WHERE id = ? LIMIT 1",
+                arguments: [id]
+            ) else {
+                return nil
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw Self.meansDamage(error) ? CatalogError.damaged : .storageFailure
+            let storedID: Int64 = row["id"]
+            let key: String = row["identity_key"]
+            let kindRaw: String = row["kind"]
+            guard storedID > 0 else {
+                throw CatalogError.invalidStoredData
+            }
+            let identity = try Self.decodeIdentity(kindRaw: kindRaw, key: key)
+            return Volume(id: storedID, identity: identity)
         }
     }
 

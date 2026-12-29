@@ -39,6 +39,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case notMoved(String, reason: String)
     /// The Mac's disk has no room for the change.
     case macFull
+    case catalogDamaged
     case failed
     /// These texts weren't added and these keywords not removed, the last one for this
     /// reason. A text is named even if it is in the field again, because the next letter
@@ -49,6 +50,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
     init(catalogProblem error: any Error) {
         self = switch error {
         case CatalogError.macFull: .macFull
+        case CatalogError.damaged: .catalogDamaged
         default: .failed
         }
     }
@@ -104,6 +106,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
             "“\(name)” wasn't moved. \(reason)"
         case .macFull:
             "There isn't enough space on this Mac to save the change. Free some space, then try again."
+        case .catalogDamaged:
+            "The catalog is damaged."
         case .failed:
             "The catalog couldn't be read or changed. Try again."
         case .notChanged(let added, let removed, let reason):
@@ -438,15 +442,19 @@ extension AppModel {
             return
         }
         let photos = text.photos
-        let questions = try? await Task.detached(priority: .userInitiated) {
-            try KeywordQuestions(text, from: keywords)
-        }.value
-        guard let questions else {
+        let questions: KeywordQuestions
+        do {
+            questions = try await Task.detached(priority: .userInitiated) {
+                try KeywordQuestions(text, from: keywords)
+            }.value
+        } catch {
+            await noteDamage(in: error)
+            let problem = KeywordActionError(catalogProblem: error)
             if let photos {
-                failToAdd(text.entry, to: photos, .failed)
+                failToAdd(text.entry, to: photos, problem)
             } else {
                 _ = keywordEntry.putBack(text.entry, isForChoosing: true)
-                setKeywordError(.failed)
+                setKeywordError(problem)
             }
             return
         }
@@ -531,7 +539,7 @@ extension AppModel {
             return
         }
         guard let marks = keywordList.marks else {
-            setKeywordError(shownKeywords == nil ? .marksNotRead : .failed)
+            setKeywordError(shownKeywords.map { $0.problem ?? .failed } ?? .marksNotRead)
             return
         }
         guard isRemoving == (marks.mark(of: keywordID) == .onAll) else {
@@ -709,14 +717,12 @@ extension AppModel {
         guard let environment else {
             return .failure(.failed)
         }
-        let items = await photos.items()
+        let details = await photos.details()
         let keywords = environment.photoKeywords
         do {
             let (changed, step) = try await changePhotos(using: environment) {
                 // In here, so that it counts as a change that failed.
-                guard items.count == photos.count else {
-                    throw CatalogError.mediaItemNotFound(0)
-                }
+                let items = try details.all()
                 // So that no other change comes in between.
                 guard try change.isStillTrue(in: keywords) else {
                     throw KeywordsChanged()
@@ -732,11 +738,11 @@ extension AppModel {
             await showKeywordBadges(of: changed, using: environment)
             return .success((change: changed, step: step))
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
-            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
+            await unlessQuitting { await $0.readRefusedItems(photos, known: details.items, using: environment) }
             return .failure(photos.count == 1 ? .itemMoved : .itemsMoved)
         } catch CatalogError.noItemCanGetKeywords {
             // The window took one of them for a photo. Now it shows what they are.
-            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
+            await unlessQuitting { await $0.readRefusedItems(photos, known: details.items, using: environment) }
             return .failure(.cantGetKeywords)
         } catch is KeywordsChanged {
             keywordRevision += 1

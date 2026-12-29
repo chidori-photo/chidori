@@ -338,6 +338,7 @@ extension AppModel {
             keywordList.deletion = KeywordDeletion(
                 keywordID: keywordID, path: names.joined(separator: " > "), size: read.size)
         } catch {
+            await noteDamage(in: error)
             sayNotDeleted(error)
         }
     }

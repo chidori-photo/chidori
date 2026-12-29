@@ -24,6 +24,8 @@ struct SelectionKeywords: Equatable, Sendable {
     let canAdd: Bool
     /// Sorted by path. Nil if the catalog couldn't be read.
     let entries: [Entry]?
+    /// Why not, for the message if the user clicks a box in the Keyword List.
+    let problem: KeywordActionError?
 
     /// What "all" means: the photos and videos that can get keywords, so that adding one
     /// always ends with all of them having it. Only if there are none, it is all files.
@@ -43,13 +45,15 @@ struct SelectionKeywords: Equatable, Sendable {
             let order = $0.path.localizedStandardCompare($1.path)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
+        problem = nil
     }
 
-    init(notReadFor itemIDs: Set<Int64>) {
+    init(notReadFor itemIDs: Set<Int64>, because error: any Error) {
         self.itemIDs = itemIDs
         otherCount = 0
         canAdd = true
         entries = nil
+        problem = KeywordActionError(catalogProblem: error)
     }
 }
 
@@ -80,7 +84,8 @@ struct KeywordRead: Sendable {
             return KeywordRead(
                 shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: tree), tree: tree, revision: revision)
         } catch {
-            return KeywordRead(shown: SelectionKeywords(notReadFor: itemIDs), tree: nil, revision: revision)
+            return KeywordRead(
+                shown: SelectionKeywords(notReadFor: itemIDs, because: error), tree: nil, revision: revision)
         }
     }
 }
@@ -505,7 +510,12 @@ extension AppModel {
             KeywordRead.read(itemIDs, known: known, revision: revision, from: keywords)
         }
         keywordRead = read
-        showKeywords(await read.value, from: read)
+        let result = await read.value
+        showKeywords(result, from: read)
+        // Now and not when a box is clicked: a check may have found the catalog sound by then.
+        if result.shown.problem == .catalogDamaged {
+            await noteDamage(in: CatalogError.damaged)
+        }
     }
 
     private var upToDateKeywordTree: KeywordTree? { keywordTreeRevision == keywordRevision ? keywordTree : nil }

@@ -307,7 +307,7 @@ func aPhotoThatIsNotTheSameAnymoreRefusesTheRatingForAll(changed: Int) async thr
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
     try #require(folder.items.count == 2)
     model.selectAllItems(activating: nil)
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     folder.fileSystem.setListing(
         names.map { LargeFolder.file($0, modifiedAt: $0 == names[changed] ? 9_000 : 1_000) }, at: LargeFolder.photosPath)
     _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)

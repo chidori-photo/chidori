@@ -114,8 +114,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     }
 
     /// Runs one read of the catalog. All reads use this, except those that have to pass on an
-    /// error that is neither SQLite's nor chidori's own (`readInterruptibly`, `readForShuffle`), and
-    /// `rootFolder` and `volume(id:)`, which also tell whether the catalog is damaged.
+    /// error that is neither SQLite's nor chidori's own (`readInterruptibly`, `readForShuffle`).
     ///
     /// - Parameter action: The name of the calling method, for the log.
     /// - Throws: Only `CatalogError` (`catalogError(for:in:)`).
@@ -155,13 +154,14 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
 
     /// Says in chidori's words what kept a read or a change from working, and logs what SQLite said.
     ///
-    /// Only `SQLITE_FULL` means a full disk. Other errors can come from one too, but also from
-    /// something else, so they are a `storageFailure`.
+    /// Only `SQLITE_FULL` means a full disk, and only `meansDamage` a damaged catalog. Other errors
+    /// can come from these too, but also from something that passes, so they are a `storageFailure`.
     static func catalogError(for error: any Error, in action: StaticString) -> CatalogError {
         log(error, in: action)
         return switch error {
         case let error as CatalogError: error
         case let error as DatabaseError where error.resultCode == .SQLITE_FULL: .macFull
+        case _ where meansDamage(error): .damaged
         default: .storageFailure
         }
     }

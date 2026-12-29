@@ -1,4 +1,5 @@
 // Covers "A change finds the catalog damaged" in features/catalog/catalog-backup.feature.
+import GRDB
 import Testing
 import ChidoriDomain
 import TestSupport
@@ -46,4 +47,21 @@ func aChangeSaysThatTheCatalogIsDamagedAndChangesNothing(change: OwnChange) thro
 
     #expect(throws: CatalogError.damaged) { try catalog.folders() }
     await #expect(throws: CatalogError.damaged) { try await catalog.photoCounts() }
+}
+
+/// Taken for damage, one of these would tell the user to put a backup in the place of a catalog
+/// that is fine.
+@Test(arguments: [
+    ResultCode.SQLITE_BUSY, .SQLITE_BUSY_SNAPSHOT, .SQLITE_LOCKED, .SQLITE_READONLY, .SQLITE_IOERR, .SQLITE_IOERR_READ,
+    .SQLITE_IOERR_SHORT_READ, .SQLITE_IOERR_FSYNC, .SQLITE_FULL, .SQLITE_NOMEM, .SQLITE_CANTOPEN, .SQLITE_PROTOCOL,
+    .SQLITE_SCHEMA, .SQLITE_INTERRUPT, .SQLITE_CONSTRAINT_TRIGGER, .SQLITE_CONSTRAINT_FOREIGNKEY, .SQLITE_PERM,
+    .SQLITE_AUTH, .SQLITE_MISMATCH, .SQLITE_ERROR,
+])
+func whatCanPassIsNotDamage(code: ResultCode) {
+    #expect(CatalogDatabase.catalogError(for: DatabaseError(resultCode: code), in: "test") != .damaged)
+}
+
+@Test(arguments: [ResultCode.SQLITE_CORRUPT, .SQLITE_CORRUPT_INDEX, .SQLITE_NOTADB])
+func onlyTheseMeanDamage(code: ResultCode) {
+    #expect(CatalogDatabase.catalogError(for: DatabaseError(resultCode: code), in: "test") == .damaged)
 }

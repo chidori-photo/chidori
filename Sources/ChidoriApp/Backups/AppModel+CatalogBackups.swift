@@ -236,6 +236,19 @@ extension AppModel {
         }
     }
 
+    /// Shows at once that the catalog is damaged, if that is why something the user did didn't work,
+    /// or why the boxes in the Keyword List are off. What he adds from then on is lost when he
+    /// restores a backup.
+    ///
+    /// A development build has no backups, and says only what didn't work.
+    func noteDamage(in error: any Error) async {
+        guard case CatalogError.damaged = error, let backups = environment?.catalogBackups else {
+            return
+        }
+        await backups.noteDamage()
+        await show(backups.status())
+    }
+
     /// Checks the catalog right after the launch, before the user has added much to one that is
     /// damaged. Shows only news about that (`hadBackupPlaceAtLaunch`).
     func checkCatalog() async {
