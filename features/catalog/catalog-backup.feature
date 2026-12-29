@@ -233,6 +233,26 @@ Feature: Catalog backups
     When the copy of the catalog doesn't pass its check
     Then nothing is sent to the NAS and I am told
 
+  @services @persistence
+  Scenario Outline: The check of a backup finds damage that the short check after a launch misses
+    Given <damage> in the catalog
+    When a backup is due
+    Then none is made, and the earlier ones stay
+    And chidori says that the catalog is damaged
+    And it still says so after I open it again, until a check that would find the damage passes
+
+    Examples:
+      | damage                                                      |
+      | an index without some labels, although the photos have them |
+      | a keyword of a photo that isn't there                       |
+
+  @services
+  Scenario: I quit or cancel while the copy for a backup is checked
+    Given the copy of the catalog is being checked, which can take a while
+    When I quit chidori, or the backup is canceled
+    Then nothing waits for the end of that check
+    And the earlier backups are unchanged, and the next backup works
+
   @services @ui
   Scenario: I restore a backup of a damaged catalog
     Given the catalog is damaged

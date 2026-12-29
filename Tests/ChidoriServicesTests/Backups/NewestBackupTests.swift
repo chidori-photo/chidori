@@ -3,6 +3,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 
 @Suite(.timeLimit(.minutes(2)))
@@ -143,6 +144,32 @@ struct NewestBackupTests {
         let backups = lab.makeBackups()
         #expect(await backups.status().isCatalogDamaged == !isRestored)
         #expect(await backups.status().failure == nil)
+    }
+
+    /// The check after a launch is short and misses this damage, so it mustn't take back what the
+    /// longer check of a copy found.
+    @Test(arguments: HiddenDamage.allCases)
+    func damageThatOnlyTheCheckOfACopyFindsIsKnownUntilItIsRepaired(damage: HiddenDamage) async throws {
+        let lab = try BackupLab()
+        let earlier = try lab.addEarlierBackups()
+        let path = lab.url.appendingPathComponent("catalog/catalog.sqlite").path
+        try damage.happen(toCatalogAt: path)
+
+        let backups = lab.makeBackups()
+        #expect(await !backups.backUp())
+        #expect(await backups.status().isCatalogDamaged)
+        #expect(await backups.status().failure == .catalogDamaged)
+        #expect(try lab.fileNames() == earlier)
+
+        let reopened = lab.makeBackups()
+        await reopened.checkCatalog()
+        #expect(await reopened.status().isCatalogDamaged)
+
+        try damage.repair(catalogAt: path)
+        let repaired = lab.makeBackups()
+        await repaired.checkCatalog()
+        #expect(await !repaired.status().isCatalogDamaged)
+        #expect(await repaired.backUp())
     }
 
     /// It finds damage in a catalog that was fine, and the other way around.
