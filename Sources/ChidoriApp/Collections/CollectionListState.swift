@@ -111,6 +111,8 @@ final class CollectionListState {
     var error: CollectionActionError?
     /// Whether the photos of the open one still fit.
     let comparison = PhotoComparison()
+    /// How many photos each one has.
+    let counts = CollectionCounts(pause: {})
 
     /// Whether the sidebar has them. Not before they were read, or it would say for a moment
     /// that there are none.

@@ -42,5 +42,8 @@ extension AppModel {
         }
     }
 
+    /// Says which smart collections may be counted now.
+    func updateCollectionCounting() {}
+
     private var showsKeywordList: Bool { showsRightPanel && expandsKeywordList }
 }

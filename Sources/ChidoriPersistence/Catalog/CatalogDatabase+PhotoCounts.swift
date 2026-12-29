@@ -80,6 +80,14 @@ extension CatalogDatabase: PhotoCountCatalog {
         }
     }
 
+    public func photoCount(inSmartCollection id: Int64) async throws -> CollectionPhotoCount {
+        throw CatalogError.storageFailure
+    }
+
+    public func photoCount(ofItems itemIDs: [Int64]) async throws -> Int {
+        throw CatalogError.storageFailure
+    }
+
     /// The items that don't count: missing ones and unsupported files. They are few, and
     /// finding them in the index of the shuffles takes much less time than looking up each item
     /// that has a keyword (docs/benchmarks/photo-counts.md).

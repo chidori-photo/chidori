@@ -210,6 +210,8 @@ final class OutlineMemory<ID: Hashable & Sendable> {
     var shownSelection: [ID]?
     /// The number of the last request that `OutlineTreeController.reveal` followed.
     var lastReveal: Int?
+    /// Which nodes the user sees now.
+    var idsInView: () -> [ID] = { [] }
 }
 
 /// Whether both arrays are unmodified copies of the same one, and so are equal.

@@ -5,7 +5,8 @@ import ChidoriServices
 @testable import ChidoriApp
 
 /// Counts in the real catalog. A count can fail or wait for a gate, and then it has read the
-/// catalog already, so it doesn't know later changes.
+/// catalog already, so it doesn't know later changes. If it is canceled, it no longer waits, as
+/// SQLite ends a canceled read.
 final class PhotoCountProbe: PhotoCountCatalog, @unchecked Sendable {
     private let base: any PhotoCountCatalog
     private let lock = NSLock()
@@ -14,6 +15,8 @@ final class PhotoCountProbe: PhotoCountCatalog, @unchecked Sendable {
     private var started = 0
     private var read = 0
     private var onMainThread = false
+    private var collections: [Int64] = []
+    private var canceled = 0
 
     init(_ base: any PhotoCountCatalog) { self.base = base }
 
@@ -21,6 +24,11 @@ final class PhotoCountProbe: PhotoCountCatalog, @unchecked Sendable {
     /// How many counts have read their numbers. What changes from then on isn't in them.
     var readCount: Int { lock.withLock { read } }
     var wasOnMainThread: Bool { lock.withLock { onMainThread } }
+
+    /// The smart collections that were counted by their rules, in this order.
+    var collectionIDs: [Int64] { lock.withLock { collections } }
+    /// How many counts were canceled before they ended.
+    var canceledCount: Int { lock.withLock { canceled } }
 
     func holdNextCount(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
     func setFails(_ fails: Bool) { lock.withLock { self.fails = fails } }
@@ -42,11 +50,27 @@ final class PhotoCountProbe: PhotoCountCatalog, @unchecked Sendable {
         try await count(isMainThread: pthread_main_np() != 0) { try await base.photoCountsOfKeywords() }
     }
 
+    func photoCount(inSmartCollection id: Int64) async throws -> CollectionPhotoCount {
+        lock.withLock { collections.append(id) }
+        return try await count(isMainThread: pthread_main_np() != 0) { try await base.photoCount(inSmartCollection: id) }
+    }
+
+    func photoCount(ofItems itemIDs: [Int64]) async throws -> Int {
+        try await count(isMainThread: pthread_main_np() != 0) { try await base.photoCount(ofItems: itemIDs) }
+    }
+
     private func count<Counts>(isMainThread: Bool, _ read: () async throws -> Counts) async throws -> Counts {
         let (gate, fails) = start(isMainThread: isMainThread)
+        // Also if the read itself is canceled, before it gets to the gate.
+        defer {
+            if Task.isCancelled { lock.withLock { canceled += 1 } }
+        }
         let counts = try await read()
         lock.withLock { self.read += 1 }
-        await gate?.wait()
+        if let gate {
+            await withTaskCancellationHandler { await gate.wait() } onCancel: { gate.open() }
+            try Task.checkCancellation()
+        }
         if fails {
             throw CatalogError.storageFailure
         }
@@ -99,6 +123,8 @@ struct CountedLibrary {
     let probe: PhotoCountProbe
     /// Counts for the Keyword List.
     let keywordProbe: PhotoCountProbe
+    /// Counts for the list of collections.
+    let collectionProbe: PhotoCountProbe
     let pauses = PhotoCountPauses()
     let model: AppModel
 
@@ -117,6 +143,8 @@ struct CountedLibrary {
         self.probe = probe
         keywordProbe = PhotoCountProbe(try #require(environment.catalogStore as? any PhotoCountCatalog))
         environment.countPhotosOfKeywords = CountPhotosOfKeywords(catalog: keywordProbe)
+        collectionProbe = PhotoCountProbe(try #require(environment.catalogStore as? any PhotoCountCatalog))
+        environment.countPhotosOfCollections = CountPhotosOfCollections(catalog: collectionProbe)
         self.environment = environment
         model = AppModel(
             openEnvironment: { [environment] in environment }, pollInterval: .milliseconds(5),
@@ -139,7 +167,9 @@ struct CountedLibrary {
 
     /// Waits until everything is counted.
     func finishCounting() async {
-        await waitUntil { model.folderCounting.task == nil && model.keywordCounting.task == nil }
+        await waitUntil {
+            model.folderCounting.task == nil && model.keywordCounting.task == nil && model.collections.counts.isUpToDate
+        }
     }
 
     /// Opens the library and the panel with the Keyword List, which begins to count its numbers.

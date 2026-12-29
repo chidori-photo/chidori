@@ -1,5 +1,7 @@
 // Covers which photos are found in features/collections/smart-collections.feature, and that a
-// saved filter finds the same in features/collections/collections-in-the-sidebar.feature.
+// saved filter finds the same in features/collections/collections-in-the-sidebar.feature. Also "What
+// counts" and "Only what a change can matter to is counted again" in
+// features/collections/collection-counts.feature.
 import Foundation
 import GRDB
 import Testing
@@ -8,7 +10,7 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & KeywordCatalog & SmartCollectionCatalog
-    & FilterCatalog
+    & FilterCatalog & PhotoCountCatalog
 
 /// Items are named by letters, so that a test can say which of them it expects:
 ///
@@ -337,6 +339,60 @@ func whatCantBeSavedOrOpenedIsntCounted(kind: CatalogKind) async throws {
     _ = try library.catalog.deleteKeyword(rome)
     await expect(.not(.keyword(rome, includesNested: true)), throws: .keywordNotFound(rome))
     await expect(.collection(photos.id), throws: .deletedTargets([.keyword(rome)], of: notRome.reference))
+}
+
+// MARK: - The number in the sidebar, features/collections/collection-counts.feature
+
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionCountsThePhotosAndVideosThatAreThere(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let count = CountPhotosOfCollections(catalog: library.catalog)
+    let red = try library.create(.label(.red))
+    let notRed = try library.create(.not(.collection(red.id)))
+    // `f` and `g` are missing, and `u` is neither a photo nor a video.
+    let cases: [(CollectionRule, Int)] = [
+        (.label(.red), 2), (.label(.green), 0), (.label(nil), 2), (.kind(.photo), 4), (.kind(.unsupported), 0),
+        (try library.keyword("Rome"), 2), (.collection(notRed.id), 3),
+        // Used twice, so that a layer works it out.
+        (.any([.all([.collection(notRed.id), .kind(.photo)]), .all([.collection(notRed.id), .label(.blue)])]), 3),
+    ]
+    for (rule, number) in cases {
+        let collection = try library.create(rule)
+        #expect(try await count.execute(collection.id).photoCount == number, "\(rule)")
+        // The same if it is open.
+        let shown = try await library.catalog.itemIDs(inSmartCollection: collection.id)
+        #expect(try await count.execute(shown: shown) == number, "\(rule)")
+    }
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aNumberSaysWhatItFollowsFrom(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let count = CountPhotosOfCollections(catalog: library.catalog)
+    let italy = try library.create(try library.keyword("Italy"))
+    let user = try library.create(.all([.kind(.photo), .not(.collection(italy.id))]))
+    let other = try library.create(.label(.red))
+    let named = try ["Italy", "Rome"].map { try #require(library.keywords[$0]) }
+    #expect(try await count.execute(user.id).basis == CollectionCountBasis(
+        rules: [italy.id: italy.rules, user.id: user.rules], keywordIDs: Set(named)))
+    #expect(try await count.execute(other.id).basis == CollectionCountBasis(
+        rules: [other.id: other.rules], keywordIDs: []))
+}
+
+/// "Not Rome" would count everything.
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionWhoseKeywordIsGoneHasNoNumber(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let rome = try #require(library.keywords["Rome"])
+    let notRome = try library.create(.not(try library.keyword("Rome")), "Not Rome")
+    let user = try library.create(.collection(notRome.id), "User")
+    _ = try library.catalog.deleteKeyword(rome)
+    await #expect(throws: CatalogError.deletedTargets([.keyword(rome)], of: notRome.reference)) {
+        _ = try await library.catalog.photoCount(inSmartCollection: user.id)
+    }
+    await #expect(throws: CatalogError.smartCollectionNotFound(99)) {
+        _ = try await library.catalog.photoCount(inSmartCollection: 99)
+    }
 }
 
 // MARK: - Limits
@@ -672,5 +728,97 @@ func aSavedFilterFindsWhatTheFilterShows(kind: CatalogKind, includesSubfolders: 
         #expect(try await library.items(saved) == expected, "\(filter)")
         #expect(try await catalog.itemIDs(matching: filter, in: population)
             == Set(catalog.itemIDs(inSmartCollection: saved.id)), "\(filter)")
+    }
+}
+
+// MARK: - Which numbers a change can matter to
+
+/// Whatever the user does to labels, ratings and keywords, a number that chidori doesn't count again is
+/// still right. That goes for each kind of change, and for undoing and redoing it.
+@Test func aNumberThatIsntCountedAgainStaysRight() async throws {
+    /// How often a number changed, and how often one didn't have to be counted.
+    var changed = 0, spared = 0
+    for seed in 0..<40 as Range<UInt64> {
+        var twins = try TwinLibraries(seed: seed)
+        for number in 1...7 {
+            // Half of them ask only for one thing, so that a change can be about something else.
+            let rules = try RuleTree(twins.rule(depth: number.isMultiple(of: 2) ? 5 : 1))
+            let created = try twins.both {
+                try $0.createSmartCollection(named: CollectionName("\(number)"), rules: rules)
+            }
+            twins.collectionIDs.append(try #require(created).id)
+        }
+        let undoable = [twins.fake as any Catalog, twins.real].map {
+            UndoableChanges(keywords: $0, writer: $0, newlyAnnotated: { _ in })
+        }
+        var before = try await twins.photoCounts()
+        for _ in 0..<12 {
+            let changes = try await twins.changeSomething(using: undoable)
+            let after = try await twins.photoCounts()
+            for id in twins.collectionIDs {
+                // Nil if one of its keywords is gone.
+                let mayChange = before[id].map { $0.basis.mayChange(after: changes) } ?? true
+                if before[id]?.photoCount != after[id]?.photoCount {
+                    changed += 1
+                    let rules = try twins.fake.smartCollection(id: id).rules.root
+                    #expect(mayChange, "\(rules) after \(changes)")
+                }
+                if !mayChange {
+                    spared += 1
+                    #expect(before[id]?.basis == after[id]?.basis)
+                }
+            }
+            before = after
+        }
+    }
+    #expect(changed > 100 && spared > 1_000, "\(changed), \(spared)")
+}
+
+private extension TwinLibraries {
+    /// The numbers by the ID of the collection, without those that nobody can tell.
+    func photoCounts() async throws -> [Int64: CollectionPhotoCount] {
+        var counts: [Int64: CollectionPhotoCount] = [:]
+        for id in collectionIDs {
+            let pair = [
+                try? await fake.photoCount(inSmartCollection: id), try? await real.photoCount(inSmartCollection: id),
+            ]
+            #expect(pair[0] == pair[1])
+            counts[id] = pair[1]
+        }
+        return counts
+    }
+
+    /// The same change in both catalogs. Some do nothing, such as undoing without a change before.
+    mutating func changeSomething(using undoable: [UndoableChanges]) async throws -> ChangedAnnotations {
+        let kind = Int.random(in: 0..<9, using: &random)
+        let photoIDs = (0..<Int.random(in: 1...4, using: &random)).map { _ in Int64.random(in: 1...25, using: &random) }
+        let shown = try real.mediaItems(ids: Array(Set(photoIDs)).sorted())
+        let keywords = try real.keywordTree().keywords.map(\.id).sorted()
+        let keyword = keywords.randomElement(using: &random) ?? 1
+        let place = Bool.random(using: &random) ? nil : keywords.randomElement(using: &random)
+        let label = Bool.random(using: &random) ? nil : Label.allCases.prefix(3).randomElement(using: &random)
+        let rating = [Rating.unrated, .rejected, .stars(.one), .stars(.three), .stars(.five)]
+            .randomElement(using: &random) ?? .unrated
+        let new = KeywordPath(try KeywordName("\(Int.random(in: 1...6, using: &random))"))
+        var changes: [ChangedAnnotations] = []
+        for undoable in undoable {
+            // Some are refused, such as a keyword inside itself.
+            _ = try? await undoable.make(after: 0) { changes in
+                switch kind {
+                case 0: _ = try changes.setColorLabels(shown, label: label)
+                case 1: _ = try changes.setRatings(shown, rating: rating)
+                case 2: _ = try changes.addKeywords([.existing(keyword)], to: shown)
+                case 3: _ = try changes.addKeywords([.new(new, inside: place)], to: shown)
+                case 4: _ = try changes.removeKeyword(keyword, from: shown)
+                case 5: _ = try changes.moveKeyword(keyword, into: place)
+                case 6: _ = try changes.deleteKeyword(keyword)
+                case 7: _ = try changes.undo()
+                default: _ = try changes.redo()
+                }
+            }
+            changes.append(await undoable.takeChanged())
+        }
+        #expect(changes[0] == changes[1])
+        return changes[1]
     }
 }

@@ -38,6 +38,9 @@ public actor UndoableChanges {
     /// The number of the change that `undo` would take back (`UndoHistory.newestStep`).
     public var newestStep: Int? { history.newestStep }
 
+    /// What has changed since this was asked last, undo and redo included.
+    public func takeChanged() -> ChangedAnnotations { ChangedAnnotations() }
+
     /// Makes one change.
     ///
     /// - Parameter folderLabels: How many labels the user had chosen for folders before asking for
