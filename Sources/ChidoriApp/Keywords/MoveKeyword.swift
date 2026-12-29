@@ -116,7 +116,7 @@ extension KeywordText {
         case .invalidKeywordTree: "A keyword can't go into itself or a keyword inside it."
         case .keywordNameTaken:
             "Another keyword \(parent.map { "in “\($0)”" } ?? "at the top level") has this name. Rename one of them first."
-        default: KeywordActionError.failed.userMessage
+        default: KeywordActionError(catalogProblem: error).userMessage
         }
     }
 

@@ -49,7 +49,7 @@ private func many() -> PhotosToChange {
     #expect(question.title(text) == "Set the color label “To print” for 200 photos and videos?")
     #expect(UndoText.name(.setLabel(.blue), labels: text) == "Set Label “To print”")
     #expect(UndoText.name(.setLabel(.blue), namesPhotos: true, labels: text) == "Set Label “To print” on Photos")
-    #expect(UndoText.failure(.setLabel(.blue), .undo, labels: text)
+    #expect(UndoText.failure(.setLabel(.blue), .undo, CatalogError.storageFailure, labels: text)
         == "Couldn't undo “Set Label ‘To print’”. Try again.")
     #expect(UndoText.alreadyLabeled(.blue, 1, labels: text)
         == "Nothing changed, because it already has the label “To print”")

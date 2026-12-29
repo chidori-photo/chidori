@@ -61,3 +61,26 @@ func aFullDiskIsNamedAndTheChangeWorksOnceThereIsSpace(change: OwnChange) throws
     try change.make(in: catalog, after: earlier)
     #expect(try ownWork(catalog) != before)
 }
+
+/// As far as SQLite says, each of these can have other reasons than a full disk.
+@Test(arguments: [
+    ResultCode.SQLITE_BUSY, .SQLITE_READONLY, .SQLITE_IOERR, .SQLITE_IOERR_WRITE, .SQLITE_IOERR_SHMSIZE,
+    .SQLITE_CANTOPEN, .SQLITE_CONSTRAINT_TRIGGER, .SQLITE_ERROR,
+])
+func nothingElseIsTakenForAFullDisk(code: ResultCode) {
+    #expect(CatalogDatabase.catalogError(for: DatabaseError(resultCode: code), in: "test") == .storageFailure)
+}
+
+private struct SomeError: Error {
+    let path = "/nas/photos/beach.jpg"
+}
+
+/// The log is no place for paths, names and keywords.
+@Test func theLogHasOnlyTheActionAndTheCode() {
+    let error = DatabaseError(
+        resultCode: .SQLITE_IOERR_WRITE, message: "secret", sql: "UPDATE keywords SET name = ?", arguments: ["Rome"])
+    #expect(CatalogDatabase.logLine(for: error, in: "rename") == "rename failed: SQLite 778")
+    #expect(CatalogDatabase.logLine(for: SomeError(), in: "rename") == "rename failed: SomeError")
+    // A refusal is no failure of the catalog.
+    #expect(CatalogDatabase.logLine(for: CatalogError.keywordNotFound(1), in: "rename") == nil)
+}

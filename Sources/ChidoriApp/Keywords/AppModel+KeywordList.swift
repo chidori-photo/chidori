@@ -401,7 +401,7 @@ extension AppModel {
             keywordRevision += 1
             setKeywordError(.keywordNotFound)
         } else {
-            setKeywordError(.failed)
+            setKeywordError(KeywordActionError(catalogProblem: error))
         }
     }
 }

@@ -7,11 +7,14 @@ import ChidoriServices
 extension AppModel {
     enum FolderLabelError: Error, Equatable, Sendable {
         case notFound
+        /// The Mac's disk has no room for the change.
+        case macFull
         case failed
 
         var userMessage: String {
             switch self {
             case .notFound: "That folder is no longer in the catalog. Choose another folder."
+            case .macFull: "There isn't enough space on this Mac, so the folder's color label didn't change. Free some space, then try again."
             case .failed: "Couldn't update the color label of the folder. Try again."
             }
         }
@@ -26,6 +29,8 @@ extension AppModel {
         case tooManyItems(Int)
         /// After a refused change, the photos are read again first (`canChangePhotos`).
         case stillChanging
+        /// The Mac's disk has no room for the change.
+        case macFull
         case failed
 
         /// Whether a change didn't happen that the user counts on. The others say at once why a key
@@ -33,7 +38,7 @@ extension AppModel {
         var isFailure: Bool {
             switch self {
             case .nothingSelected, .tooManyItems, .stillChanging: false
-            case .itemMoved, .itemsMoved, .failed: true
+            case .itemMoved, .itemsMoved, .macFull, .failed: true
             }
         }
 
@@ -49,6 +54,8 @@ extension AppModel {
                 return "\(count.formatted()) photos and videos are selected, but chidori labels at most \(AppModel.labelLimit.formatted()) at once. None got the color label. Select fewer."
             case .stillChanging:
                 return "An earlier change to the photos wasn't finished yet, so no color label changed. Try again."
+            case .macFull:
+                return "There isn't enough space on this Mac, so no color label changed. Free some space, then try again."
             case .failed:
                 return "Couldn't update the color label. Try again."
             }
@@ -86,6 +93,8 @@ extension AppModel {
                 return (saved, nil)
             } catch CatalogError.folderNotFound {
                 return (saved, .notFound)
+            } catch CatalogError.macFull {
+                return (saved, .macFull)
             } catch {
                 return (saved, .failed)
             }
@@ -182,6 +191,8 @@ extension AppModel {
             // this photo.
             await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             setLabelError(photos.count == 1 ? .itemMoved : .itemsMoved)
+        } catch CatalogError.macFull {
+            setLabelError(.macFull)
         } catch {
             setLabelError(.failed)
         }

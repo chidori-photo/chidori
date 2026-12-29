@@ -56,8 +56,9 @@ extension CatalogDatabase: CatalogCopier {
         }
     }
 
-    private static func backupError(_ error: any Error) -> CatalogBackupError {
-        switch error {
+    private static func backupError(_ error: any Error, in action: StaticString = #function) -> CatalogBackupError {
+        log(error, in: action)
+        return switch error {
         case let error as CatalogBackupError: error
         case let error as DatabaseError where error.resultCode == .SQLITE_FULL: .macFull
         case _ where meansDamage(error): .catalogDamaged

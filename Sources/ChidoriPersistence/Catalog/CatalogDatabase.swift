@@ -1,8 +1,11 @@
 import Foundation
 import GRDB
 import Synchronization
+import os
 import ChidoriDomain
 import ChidoriServices
+
+private let logger = Logger(subsystem: "photo.chidori", category: "catalog")
 
 /// The local SQLite catalog on the Mac's SSD.
 ///
@@ -114,40 +117,72 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// error that is neither SQLite's nor chidori's own (`readInterruptibly`, `readForShuffle`), and
     /// `rootFolder` and `volume(id:)`, which also tell whether the catalog is damaged.
     ///
-    /// - Throws: Only `CatalogError`. One that `body` throws is passed on, and everything else,
-    ///   such as an error of SQLite, becomes `storageFailure`.
-    func readCatalog<Value>(_ body: (Database) throws -> Value) throws -> Value {
+    /// - Parameter action: The name of the calling method, for the log.
+    /// - Throws: Only `CatalogError` (`catalogError(for:in:)`).
+    func readCatalog<Value>(
+        _ action: StaticString = #function, _ body: (Database) throws -> Value
+    ) throws -> Value {
         do {
             return try dbQueue.read(body)
         } catch {
-            throw Self.catalogError(for: error)
+            throw Self.catalogError(for: error, in: action)
         }
     }
 
     /// Runs one change of the catalog, with the errors of `readCatalog`. If it throws, GRDB undoes
     /// everything that `body` wrote.
-    func writeCatalog<Value>(_ body: (Database) throws -> Value) throws -> Value {
+    func writeCatalog<Value>(
+        _ action: StaticString = #function, _ body: (Database) throws -> Value
+    ) throws -> Value {
         do {
             return try dbQueue.write(body)
         } catch {
-            throw Self.catalogError(for: error)
+            throw Self.catalogError(for: error, in: action)
         }
     }
 
     /// Runs one read that SQLite stops when the task is canceled. Only errors of SQLite become a
-    /// `storageFailure`; the `CancellationError` is passed on.
+    /// `CatalogError`; the `CancellationError` is passed on.
     func readInterruptibly<Value: Sendable>(
-        _ body: @escaping @Sendable (Database) throws -> Value
+        _ action: StaticString = #function, _ body: @escaping @Sendable (Database) throws -> Value
     ) async throws -> Value {
         do {
             return try await dbQueue.read(body)
         } catch let error as DatabaseError {
-            throw Self.catalogError(for: error)
+            throw Self.catalogError(for: error, in: action)
         }
     }
 
-    static func catalogError(for error: any Error) -> CatalogError {
-        error as? CatalogError ?? .storageFailure
+    /// Says in chidori's words what kept a read or a change from working, and logs what SQLite said.
+    ///
+    /// Only `SQLITE_FULL` means a full disk. Other errors can come from one too, but also from
+    /// something else, so they are a `storageFailure`.
+    static func catalogError(for error: any Error, in action: StaticString) -> CatalogError {
+        log(error, in: action)
+        return switch error {
+        case let error as CatalogError: error
+        case let error as DatabaseError where error.resultCode == .SQLITE_FULL: .macFull
+        default: .storageFailure
+        }
+    }
+
+    static func log(_ error: any Error, in action: StaticString) {
+        if let line = logLine(for: error, in: action) {
+            logger.error("\(line, privacy: .public)")
+        }
+    }
+
+    /// What the log says about an error, or nil if it is one of chidori's own.
+    ///
+    /// Only the method, which is a `StaticString` so that nothing else can get in here, and the
+    /// number that SQLite gives the error or the name of its type. The texts of GRDB's errors have
+    /// the SQL in them, and those of files the path.
+    static func logLine(for error: any Error, in action: StaticString) -> String? {
+        switch error {
+        case is CatalogError, is CatalogBackupError: nil
+        case let error as DatabaseError: "\(action) failed: SQLite \(error.extendedResultCode.rawValue)"
+        default: "\(action) failed: \(type(of: error))"
+        }
     }
 
     /// Internal adapter-test hooks. Production callers go through the
