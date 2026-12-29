@@ -114,7 +114,7 @@ extension WindowTests {
         #expect(starts[3] == starts[4] && starts[3] > 70)
     }
 
-    @Test func aWheelScrollsTheNamesSideways() async throws {
+    @Test(.enabled(if: PretendWindow.wheelScrolls, "The display is asleep")) func aWheelScrollsTheNamesSideways() async throws {
         let (controller, window) = openList()
         defer { window.close() }
         let event = try #require(CGEvent(
