@@ -2,7 +2,7 @@
 
 Part of [DESIGN.md](../../DESIGN.md#layout).
 
-Window > Event Log opens a window of its own, at least 960 points wide, with plain macOS controls.
+Library > Event Log, Show Event Log in the details of the library, and macOS's own item in the Window menu open a window of its own, at least 960 points wide, with plain macOS controls.
 It says what chidori did and what the user changed, the newest first ([decision 0030](../decisions/0030-event-log.md)).
 
 ## Finding an entry

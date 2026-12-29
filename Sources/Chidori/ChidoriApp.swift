@@ -60,7 +60,7 @@ struct Chidori: App {
             HelpCommands()
         }
         // SwiftUI also adds its item to the Window menu.
-        Window("Event Log", id: "event-log") {
+        Window("Event Log", id: EventLogView.windowID) {
             EventLogView(eventLog: eventLog, model: model)
         }
         .defaultSize(width: 1_000, height: 560)
