@@ -80,4 +80,4 @@ Measured on 2026-12-29 on the same Mac, by the same command. The details of the 
 - **One folder takes that long** because one of its photos has the size that 500,000 share, so all of these have to be compared.
 - **It holds up nobody:** it is one read off the main thread, and others read and write meanwhile. After it comes a break of ten times its length.
 - **Not measured:** the app while it counts, and a catalog that macOS has to read from the disk first.
-  Nor what came later on the same day: it also reads the rules of all smart collections, and once more all folders while there is an index job.
+- **With smart collections and an index job:** measured later that day in another made-up library, with 48,000 folders and 875,000 labeled photos of 3,500,000. The root folder took 1.5 to 1.6 s, with 60 smart collections 1.6 s, and with an index job as well 1.8 to 1.9 s.
