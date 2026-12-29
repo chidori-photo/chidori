@@ -42,8 +42,8 @@ struct WorkLines: Equatable {
             break
         case .folderTimes(let asked, let found):
             amount = Self.folders(asked, of: found)
-            // Without any changed folder, moved photos are what is left.
-            place = .note(asked == found ? "Looking for moved photos" : "Looking for changed folders")
+            // Also once all were asked, until it lists some.
+            place = .note("Looking for changed folders")
         case .folders(let finished, let found):
             amount = Self.folders(finished, of: found)
             // Only this is left to do then, and it can take a while.

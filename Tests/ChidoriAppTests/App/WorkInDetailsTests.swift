@@ -49,8 +49,8 @@ private func checking(
     let some = checking(CheckProgress(.folderTimes(asked: 1_200, found: 40_000)))
     #expect(some.amount == "\(1_200.formatted()) of \(40_000.formatted()) folders")
     #expect(some.place == .note("Looking for changed folders"))
-    // If none has changed, no folder is listed after that.
-    #expect(checking(CheckProgress(.folderTimes(asked: 7, found: 7))).place == .note("Looking for moved photos"))
+    // It takes a while until the first one is listed.
+    #expect(checking(CheckProgress(.folderTimes(asked: 7, found: 7))).place == .note("Looking for changed folders"))
     #expect(checking(CheckProgress(.folderTimes(asked: 0, found: 0))).amount == nil)
 }
 
