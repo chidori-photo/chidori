@@ -187,6 +187,25 @@ struct BadFolderTests {
         #expect(try catalog.database.activeIndexJob() == nil)
     }
 
+    /// A folder that is gone neither counts nor starts the count again. It says nothing about
+    /// whether the others can be read.
+    @Test func goneFoldersAreLeftOutOfTheCount() async throws {
+        let gone = (1...5).map { "B-Gone\($0)" } + ["D-Gone"]
+        let locked = (1...4).map { "C-Locked\($0)" } + ["E-Locked"]
+        // The connection check needs a photo that was read, or it can't tell that a folder is gone.
+        try addFolders(["A-Good"] + gone + locked + ["F-Good"])
+        for name in gone { fileSystem.fail(absolute("Library/" + name), .notFound) }
+        for name in locked { fileSystem.fail(absolute("Library/" + name), .permissionDenied) }
+        _ = try queueEverything(catalog)
+
+        await #expect(throws: IndexingError.tooManyFolderFailures) { try await indexer.runNextJob() }
+        #expect(try Set(failures().keys) == Set(locked))
+        #expect(try Set(catalog.database.folders().filter(\.isMissing).map(\.displayName)) == Set(gone))
+
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try state("F-Good") == .indexed)
+    }
+
     // MARK: - Errors that aren't about one folder
 
     /// A path that collides although each name was used once would be a bug, and
