@@ -92,9 +92,11 @@ private struct KeywordListRowView: View {
 
     var body: some View {
         let isHighlighted = model.keywordList.highlighted == row.keywordID
-        HStack(alignment: .firstTextBaseline, spacing: 2) {
+        let sideways = model.keywordList.sideways
+        HStack(alignment: .firstTextBaseline, spacing: KeywordListSideways.Metrics.gap) {
             triangle
-                .frame(width: 14)
+                .frame(width: KeywordListSideways.Metrics.triangle)
+                .keywordTriangleSideways(sideways, depth: row.depth)
             KeywordBox(model: model, row: row, isHighlighted: isHighlighted)
             if model.keywordList.renamedID == row.keywordID {
                 KeywordNameField(model: model)
@@ -102,7 +104,7 @@ private struct KeywordListRowView: View {
                 KeywordNameAndCount(model: model, row: row, isHighlighted: isHighlighted)
             }
         }
-        .padding(.leading, CGFloat(row.depth) * OutlinePresentationMetrics.indentationPerLevel)
+        .keywordIndentation(sideways, depth: row.depth)
         .keywordRow(isHighlighted: isHighlighted, verticalPadding: 0)
         // The list's rows are 4 points higher than this, and none of them is without effect.
         .contentShape(.rect.inset(by: -2))
@@ -143,13 +145,14 @@ private struct KeywordNameAndCount: View {
         let count = model.keywordList.photoCounts[row.keywordID]
         // Reading it is what makes SwiftUI ask for the color again when it changes.
         _ = contrast
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+        return HStack(alignment: .firstTextBaseline, spacing: KeywordListSideways.Metrics.gapBeforeCount) {
             // Always on one line: a new number could give the name another one, and all rows
             // below would move. The tooltip has the whole name.
             Text(row.name)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .keywordNameSideways(model.keywordList.sideways, depth: row.depth)
             if let count {
                 Text(count.formatted())
                     .font(Font(CountStyle.font))
@@ -233,7 +236,7 @@ private struct KeywordCheckbox: View {
         let color = isHighlighted ? NSColor.alternateSelectedControlTextColor : .labelColor
         KeywordCheckboxButton(model: model, row: row, mark: mark, color: color, label: label, help: help)
             // More than macOS draws, so that clicks right beside the box count too.
-            .frame(width: 20, height: 20)
+            .frame(width: KeywordListSideways.Metrics.box, height: 20)
             .overlay {
                 if isOn {
                     CheckboxOutline(color: Color(nsColor: color), hasDot: mark == .onlyInside)
@@ -389,6 +392,23 @@ private struct CheckboxOutline: View {
     for (number, keyword) in (model.keywordTree?.keywords ?? []).enumerated() {
         model.keywordList.setOpen(true, keyword.id)
         model.keywordList.photoCounts[keyword.id] = [1_234_567, 0, 348_141][number % 3]
+    }
+    return RightPanel(model: model)
+        .frame(width: 240, height: 400)
+}
+
+/// Scroll sideways to read the long names.
+#Preview("Keyword List: many levels") {
+    let model = PreviewFixtures.makeModel()
+    model.expandsKeywording = false
+    let names = ["Places", "Europe and the Mediterranean", "Italy", "Lazio", "Rome and its surroundings", "Trastevere"]
+    model.keywordTree = try? KeywordTree((0..<9).map { level in
+        Keyword(
+            id: Int64(level + 1), parentID: level == 0 ? nil : Int64(level), name: try KeywordName(names[level % names.count]))
+    })
+    for (number, keyword) in (model.keywordTree?.keywords ?? []).enumerated() {
+        model.keywordList.setOpen(true, keyword.id)
+        model.keywordList.photoCounts[keyword.id] = 3_482_141 >> (2 * (number % 10))
     }
     return RightPanel(model: model)
         .frame(width: 240, height: 400)

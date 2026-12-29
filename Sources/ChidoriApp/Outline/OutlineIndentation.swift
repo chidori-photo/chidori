@@ -25,6 +25,20 @@ enum OutlineIndentation {
         }
         return steps.first { width - roomAtEnd - CGFloat(depth) * $0 >= roomForName } ?? steps[steps.count - 1]
     }
+
+    /// The step for a list, and what its longest name needs with its indentation and what stands after it.
+    /// Where that is more than `width`, the names scroll sideways.
+    ///
+    /// - Parameters:
+    ///   - names: What the longest name of each level needs, with what stands at the end of its row.
+    ///   - farthest: No row is indented further than this.
+    static func fit(
+        names: [CGFloat], width: CGFloat, roomAtEnd: CGFloat, farthest: CGFloat = .infinity
+    ) -> (step: CGFloat, needed: CGFloat) {
+        let step = step(width: width, depth: names.count - 1, roomAtEnd: roomAtEnd)
+        let needed = names.enumerated().map { level, name in min(CGFloat(level) * step, farthest) + name }.max()
+        return (step, needed ?? 0)
+    }
 }
 
 /// How wide names are, for tens of thousands of them at once.

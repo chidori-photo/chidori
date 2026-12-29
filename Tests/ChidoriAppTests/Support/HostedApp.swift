@@ -615,6 +615,8 @@ final class HostedApp {
     var messageArea: NSScrollView? {
         views(NSScrollView.self).first {
             !($0.documentView is NSCollectionView) && !($0.documentView is NSOutlineView) && !($0 is LoupeScrollView)
+                // The Keyword List has one around its own.
+                && !($0 is SidewaysScrollView)
         }
     }
 

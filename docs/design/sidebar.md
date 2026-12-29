@@ -29,7 +29,7 @@ Names that are cut off can be read to their end by scrolling sideways, up to 600
 Only the names, their symbols and the triangles scroll then: marks, dots, numbers and the highlight stay at the edge, and a name ends before them.
 Where three letters have no room, what is after the name follows it out of view.
 The list never scrolls sideways by itself, except that a row chosen with the keys or shown by chidori has the start of its name in view.
-The collections and the choice of a folder for a rule do the same.
+The collections and the choice of a folder for a rule do the same, and so does the [Keyword List](right-panel.md#keyword-list) with its boxes.
 
 ## List of collections
 

@@ -241,6 +241,49 @@ Feature: The Keyword List
       Then the keyboard stays in the field with the name
       But a click on another name highlights that keyword
 
+  Rule: I can read the names of deep keywords
+
+    @ui
+    Scenario: Many levels in a narrow panel
+      Given keywords with long names, nine levels deep and all of them open
+      Then each level is indented less than usual, so that I see a part of every name
+      And I see the box and the number of every row in view
+      But a list with up to four levels looks as before
+
+    @ui
+    Scenario: Scrolling sideways to the end of a name
+      Given keywords with long names, nine levels deep and all of them open
+      When I scroll the list sideways
+      Then the names move, until I can read the longest one to its end
+      And the boxes stay in view, and go no further than to the left edge
+      And the numbers, the heading and the field above the list stay where they are
+      And no row moves up or down
+      And when I scroll down after that, the names stay scrolled sideways
+      And a permanent scroll bar has its place below the last row, and moves none
+      And with the pointer over that scroll bar, I can scroll up and down too
+
+    @ui
+    Scenario: Opening a keyword while the names are scrolled to their end
+      Given I scrolled the list sideways to the end of the longest name
+      And some numbers have got shorter since
+      When I open, add or rename a keyword
+      Then the names stay where they are
+      But when the longest name goes away, the list ends with the longest one that is left
+
+    @ui
+    Scenario: Clicking while the names are scrolled sideways
+      Given I scrolled the list down and sideways
+      When I click on a box, or right beside it
+      Then my photo gets the keyword in whose row I clicked, and no other
+      When I click on what I see of a name
+      Then the keyword of that row is highlighted, and no photo changes
+
+    @ui
+    Scenario: The start of the name that the keyboard is about
+      Given I scrolled the list sideways
+      When I go to a keyword with the arrow keys, or rename one
+      Then I see its name from the start
+
   Rule: Everything works without the mouse
 
     @ui

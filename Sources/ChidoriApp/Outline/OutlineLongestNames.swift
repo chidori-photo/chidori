@@ -30,25 +30,35 @@ struct OutlineLongestNames {
         from boxes: [OutlineNodeBox<ID>], isOpen: (OutlineNodeBox<ID>) -> Bool,
         roomAtEnd: (OutlineNodeBox<ID>) -> CGFloat
     ) {
+        update { count in
+            @MainActor func measure(_ boxes: [OutlineNodeBox<ID>], level: Int) {
+                for box in boxes {
+                    let name = box.nameWidth ?? NameWidth.of(box.title)
+                    box.nameWidth = name
+                    count(level, name, roomAtEnd(box))
+                    if !box.children.isEmpty, isOpen(box) {
+                        measure(box.children, level: level + 1)
+                    }
+                }
+            }
+            measure(boxes, level: 0)
+        }
+    }
+
+    /// The same for rows of any kind.
+    ///
+    /// - Parameter goThroughRows: Gets a function to call for each row, with its level, the width of its
+    ///   name and what stands at its end.
+    mutating func update(_ goThroughRows: ((_ level: Int, _ name: CGFloat, _ roomAtEnd: CGFloat) -> Void) -> Void) {
         guard isOutdated else {
             return
         }
         isOutdated = false
         var longest: [CGFloat] = []
-        func measure(_ boxes: [OutlineNodeBox<ID>], level: Int) {
-            if longest.count == level {
-                longest.append(0)
-            }
-            for box in boxes {
-                let name = box.nameWidth ?? NameWidth.of(box.title)
-                box.nameWidth = name
-                longest[level] = max(longest[level], min(name, Self.limit) + roomAtEnd(box))
-                if !box.children.isEmpty, isOpen(box) {
-                    measure(box.children, level: level + 1)
-                }
-            }
+        goThroughRows { level, name, roomAtEnd in
+            while longest.count <= level { longest.append(0) }
+            longest[level] = max(longest[level], min(name, Self.limit) + roomAtEnd)
         }
-        measure(boxes, level: 0)
         if !mayNeedLess {
             for (level, name) in widths.enumerated() where longest.indices.contains(level) {
                 longest[level] = max(longest[level], name)

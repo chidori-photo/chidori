@@ -4,15 +4,15 @@ import SwiftUI
 /// Shows the list of a tree with a heading above it, and knows where that is scrolled to.
 ///
 /// Up and down, the rows stay where they are on the screen when the view gets another height, or other
-/// rows appear above them. Sideways, only the names scroll.
+/// rows appear above them. Sideways, only the names scroll (`SidewaysScrollView`).
 @MainActor
-final class OutlineScrollView: NSScrollView {
+final class OutlineScrollView: SidewaysScrollView {
     let list = OutlineListView()
     /// Runs after each layout. Whoever knows the names and nodes then calls `fitList`, `keepRowsOnScreen`
     /// and `keepAtStart`, in this order.
     var onLayout: (() -> Void)?
 
-    private let clipView = OutlineClipView()
+    private let clipView: OutlineClipView
     private let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("outline"))
     /// The heading above the first row, if there is one.
     private var heading: NSView?
@@ -24,13 +24,9 @@ final class OutlineScrollView: NSScrollView {
     /// Where the upper edge was then, from the lower edge of the window, and how high the window was.
     private var laidOutPlace: (top: CGFloat, windowHeight: CGFloat)?
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        configureViews()
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
+    init() {
+        clipView = OutlineClipView()
+        super.init(clipView: clipView)
         configureViews()
     }
 
@@ -53,21 +49,10 @@ final class OutlineScrollView: NSScrollView {
         list.usesAlternatingRowBackgroundColors = false
 
         clipView.contentHeight = { [weak self] in self?.rowsHeight ?? 0 }
-        contentView = clipView
         documentView = list
+        stayingViews = [list]
         hasVerticalScroller = true
-        autohidesScrollers = true
-        drawsBackground = false
-        borderType = .noBorder
-        // AppKit tells this at once, whatever has scrolled, so all of it is drawn together.
-        clipView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(boundsChanged), name: NSView.boundsDidChangeNotification, object: clipView)
     }
-
-    /// Otherwise macOS scrolls without waiting for the main thread, and what stays at the edge of the
-    /// view would come after it, a moment later.
-    override class var isCompatibleWithResponsiveScrolling: Bool { false }
 
     override func setFrameSize(_ newSize: NSSize) {
         if inViewBefore == nil, newSize.height != frame.height { inViewBefore = contentView.bounds }
@@ -98,6 +83,7 @@ final class OutlineScrollView: NSScrollView {
         clipView.addSubview(view)
         clipView.headingHeight = view.frame.height
         heading = view
+        stayingViews = [list, view]
     }
 
     /// The height of the heading and all rows, with the space below them. AppKit works out the place of the last
@@ -250,42 +236,20 @@ final class OutlineScrollView: NSScrollView {
         var width: CGFloat = 0
         if list.numberOfRows > 0 {
             let besideNames = list.start(ofRow: 0) + OutlineRowCellView.spaceBesideName + OutlineListView.margin
-            let step = OutlineIndentation.step(
-                width: viewport - besideNames, depth: names.count - 1, roomAtEnd: roomAtEnd)
-            if list.indentationPerLevel != step {
-                list.indentationPerLevel = step
+            let fit = OutlineIndentation.fit(names: names, width: viewport - besideNames, roomAtEnd: roomAtEnd)
+            if list.indentationPerLevel != fit.step {
+                list.indentationPerLevel = fit.step
             }
-            for (level, name) in names.enumerated() {
-                width = max(width, (besideNames + CGFloat(level) * step + name).rounded(.up))
-            }
+            width = (besideNames + fit.needed).rounded(.up)
         }
-        // Only if there is something to see, or a Mac that always shows scroll bars would have one here
-        // for nothing.
-        let scrolls = width > viewport
-        if hasHorizontalScroller != scrolls {
-            hasHorizontalScroller = scrolls
-            invalidateIntrinsicContentSize()
-        }
-        if clipView.contentWidth != width {
-            clipView.contentWidth = width
-            scrollSideways(to: clipView.bounds.minX)
-            reflectScrolledClipView(clipView)
-        }
-        placeNames()
+        setContentWidth(width)
+        didScrollSideways()
     }
 
-    @objc private func boundsChanged() {
-        if clipView.bounds.minX != list.sideways {
-            placeNames()
-        }
-    }
-
-    /// Puts the names and triangles where they are scrolled to, and the list and its heading back into view.
-    private func placeNames() {
-        list.sideways = clipView.bounds.minX
-        for view in [list, heading].compactMap(\.self) where view.frame.minX != list.sideways {
-            view.setFrameOrigin(NSPoint(x: list.sideways, y: view.frame.minY))
-        }
+    /// Also puts the names and triangles where they are scrolled to.
+    override func didScrollSideways() {
+        list.sideways = sideways
+        super.didScrollSideways()
         list.enumerateAvailableRowViews { rowView, row in
             self.placeName(in: rowView, row: row)
         }
@@ -308,39 +272,23 @@ final class OutlineScrollView: NSScrollView {
     /// Scrolls sideways if the start of the row's name isn't in view.
     func showName(ofRow row: Int) {
         let start = list.start(ofRow: row)
-        // How far the list has to be scrolled at least for three letters, and at most for the first one.
-        let least = start + OutlineRowCellView.spaceBesideName + OutlineRowCellView.leastNameWidth
-            - (list.bounds.width - OutlineListView.margin)
-        let most = max(0, start - OutlineListView.firstLetter)
-        scrollSideways(to: min(max(clipView.bounds.minX, least), most))
-    }
-
-    private func scrollSideways(to x: CGFloat) {
-        var place = clipView.bounds
-        place.origin.x = x
-        place.origin.x = clipView.constrainBoundsRect(place).minX
-        if place.minX != clipView.bounds.minX {
-            clipView.scroll(to: place.origin)
-            reflectScrolledClipView(clipView)
-        }
+        showName(
+            least: start + OutlineRowCellView.spaceBesideName + OutlineRowCellView.leastNameWidth
+                - (list.bounds.width - OutlineListView.margin),
+            most: max(0, start - OutlineListView.firstLetter))
     }
 }
 
 /// What scrolls, with a place for a heading above the first row.
 ///
-/// Sideways, only the names scroll. The list has the width of the view and is moved along, so that it
-/// stays where it is on the screen, with its highlights and what stands at the end of its rows.
-///
 /// Its insets stay as they are, because macOS fades all rows in them, as it does under the toolbar.
 @MainActor
-final class OutlineClipView: NSClipView {
+final class OutlineClipView: SidewaysClipView {
     var headingHeight: CGFloat = 0
     /// The place that shows the heading right below the toolbar. The first row is at 0.
     var start: CGFloat { -contentInsets.top - headingHeight }
     /// The place that shows the last row, or the start if all rows fit.
     var end: CGFloat { max(start, documentRect.maxY - bounds.height) }
-    /// What the longest name needs, or the width of the view if that is more.
-    var contentWidth: CGFloat = 0
 
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         var allowed = super.constrainBoundsRect(proposedBounds)
@@ -351,10 +299,6 @@ final class OutlineClipView: NSClipView {
             allowed.origin.y = goesToFirstRow ? start : max(proposedBounds.minY, start)
         }
         allowed.origin.y = min(allowed.minY, end)
-        // `super` knows only the width of the list.
-        let pixels = window?.backingScaleFactor ?? 2
-        let x = min(max(proposedBounds.minX, 0), max(0, contentWidth - proposedBounds.width))
-        allowed.origin.x = (x * pixels).rounded() / pixels
         return allowed
     }
 
@@ -367,8 +311,7 @@ final class OutlineClipView: NSClipView {
     /// by the toolbar, so that one whose rows all fit could be scrolled.
     override var documentRect: NSRect {
         var content = super.documentRect
-        content.origin = NSPoint(x: 0, y: -headingHeight)
-        content.size.width = max(contentWidth, bounds.width)
+        content.origin.y = -headingHeight
         content.size.height = contentHeight()
         return content
     }
