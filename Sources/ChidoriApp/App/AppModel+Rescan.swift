@@ -362,6 +362,8 @@ extension AppModel {
         _ changes: FoundChanges,
         using environment: AppEnvironment
     ) async {
+        // First, so that whatever shows the new details asks for the new pictures.
+        changes.itemIDsWithNewPictures.forEach(thumbnails.remove)
         replacedItems.report(changes.replacedItems.filter { selection.contains($0.key) })
         var refresh: BrowserRefresh = []
         if changes.hasFolderChanges {

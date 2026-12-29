@@ -1083,7 +1083,7 @@ extension CatalogIndexer {
             return .unknown
         }
         rescan.countRead()
-        if looksUnchanged { await forgetPictures(item) }
+        if looksUnchanged { await forgetPictures(of: item, in: &rescan.changes) }
         let reading = try await read(
             listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true,
             rescan: &rescan

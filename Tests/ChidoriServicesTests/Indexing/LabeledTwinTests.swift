@@ -183,6 +183,30 @@ func aLabelForAMissingPhotoIsNotForItsTwin(check: ReplacementCheck) async throws
     #expect(forgotten.withLock { $0 } == [twins.path("a"), twins.path("b")])
 }
 
+/// A check can come before the read after a label: one of this folder, or one that looks for a photo that
+/// is gone in the places of its twins. The item takes the photo then too, and keeps its ID. So the window
+/// has to hear from the check that its picture is another one.
+@Test(arguments: [false, true])
+func aCheckThatComesFirstSaysWhichPicturesAreNew(looksForAMissingPhoto: Bool) async throws {
+    let twins = try await TwinLibrary("abc", labels: ["c": .blue])
+    let (library, user) = (twins.library, TwinUser(twins.library))
+    twins.rearrange("ab ba")
+    try await library.rescanAll()
+    let before = try library.item(twins.path("a"))
+    try #require(try before.contentFingerprint == fingerprint("a", size: 200))
+    try await user.label(twins.path("a"), .red)
+    var rescan = ScheduledRescan()
+    if looksForAMissingPhoto {
+        library.nas.remove(twins.path("c"))
+        rescan = ScheduledRescan(ofFolders: [try library.folder("Library/c").id])
+    }
+    try await library.indexer.rescanScheduledFolders(&rescan)
+    let after = try library.item(twins.path("a"))
+    try #require(try after.contentFingerprint == fingerprint("b", size: 200))
+    #expect(after.id == before.id)
+    #expect(rescan.changes.itemIDsWithNewPictures.contains(before.id))
+}
+
 // MARK: - What is read
 
 /// Only the first label or keyword of a photo with a twin or a copy has it read once more, and

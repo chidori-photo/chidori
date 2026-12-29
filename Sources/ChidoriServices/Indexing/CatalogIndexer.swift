@@ -123,7 +123,8 @@ public actor CatalogIndexer {
     public nonisolated let foundPhotos: AsyncStream<FoundChanges>
     let sendFoundPhotos: AsyncStream<FoundChanges>.Continuation
     /// Called before an item stands for another photo in the same place, with the same size
-    /// and time. Its pictures have to be made again, because no cache can see that.
+    /// and time. Its pictures have to be made again, because no cache can see that. Use
+    /// `forgetPictures(of:in:)`, which also tells the window.
     let forgetPictures: @Sendable (MediaItem) async -> Void
     private var lastRunNumber: UInt64 = 0
     /// The only run or rescan that may write, or nil when none is active.

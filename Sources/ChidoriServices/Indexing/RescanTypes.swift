@@ -24,6 +24,10 @@ public struct FoundChanges: Equatable, Sendable {
     /// recognized, with that other item as it was then. Only its file details count. The file
     /// there was still the same one, so a selection can stay on it.
     public internal(set) var replacedItems: [Int64: MediaItem] = [:]
+    /// The items whose pictures were forgotten, because another photo is in their place. The window has to
+    /// forget them too. What it knows of an item doesn't always tell, because that can be from before
+    /// the photo was read.
+    public internal(set) var itemIDsWithNewPictures: Set<Int64> = []
 
     public var isEmpty: Bool { !hasFolderChanges && itemFolderIDs.isEmpty }
 }

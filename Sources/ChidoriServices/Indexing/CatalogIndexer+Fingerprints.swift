@@ -147,12 +147,13 @@ extension CatalogIndexer {
         guard let fingerprint = reading.fingerprint, KnownFile(item).isOtherPhoto(than: fingerprint) else {
             return
         }
-        await forgetPictures(item)
+        var changes = FoundChanges()
+        await forgetPictures(of: item, in: &changes)
         // Where the catalog had this photo until now, another one is as well.
         for other in try store.presentItems(
             fileSize: item.fileSize, fingerprints: [fingerprint], afterID: 0, limit: batchSize
         ) where KnownFile(other).isSameFile(size: item.fileSize, modifiedAt: item.modifiedAt) {
-            await forgetPictures(other)
+            await forgetPictures(of: other, in: &changes)
         }
         // Nothing can change between this and the write, because there is no `await`.
         guard try store.itemIDsWithDueRead(among: [item.id]).contains(item.id) else {
@@ -162,7 +163,6 @@ extension CatalogIndexer {
             MediaItemDraft(listed, as: reading, owner: nil, in: folder, dateAdded: clock.nowMilliseconds())
         ])
         rememberedLookups.notePhotoLeft()
-        var changes = FoundChanges()
         changes.itemFolderIDs = [folder.id]
         sendFoundPhotos.yield(changes)
     }
