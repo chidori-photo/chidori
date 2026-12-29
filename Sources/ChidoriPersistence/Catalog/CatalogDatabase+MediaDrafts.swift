@@ -48,7 +48,8 @@ extension CatalogDatabase {
     /// that the file is the same) the cached quick fingerprint. It takes
     /// over the draft's spelling of the path, because it is still the same path
     /// (D4). Two spellings of one path in the same batch are rejected instead of
-    /// silently merging two files, and so is a batch with a missing folder.
+    /// silently merging two files, and so is a batch with a missing folder. A
+    /// provisional item stays provisional (`markCompared`).
     public func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
         guard !drafts.isEmpty else {
             return
@@ -128,6 +129,7 @@ extension CatalogDatabase {
                                 file_size = excluded.file_size,
                                 modified_at = excluded.modified_at,
                                 is_provisional = excluded.is_provisional
+                                    OR media_items.is_provisional AND excluded.file_size > 0
                             """,
                         arguments: [
                             draft.folderID,

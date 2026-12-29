@@ -68,7 +68,7 @@ extension FakeCatalog {
                     modifiedAt: draft.modifiedAt,
                     dateAdded: existing.dateAdded,
                     contentFingerprint: fingerprint,
-                    isProvisional: draft.isProvisional,
+                    isProvisional: draft.isProvisional || existing.isProvisional && draft.fileSize > 0,
                     colorLabel: existing.colorLabel,
                     rating: existing.rating,
                     hasKeywords: existing.hasKeywords,
@@ -95,6 +95,16 @@ extension FakeCatalog {
         }
         storedMediaItems = updatedItems
         nextMediaItemID = nextID
+    }
+
+    func markCompared(_ compared: [MediaItem]) throws {
+        for item in compared {
+            guard let now = storedMediaItems[item.id], !now.isMissing, now.folderID == item.folderID,
+                  now.path.canonicalName == item.path.canonicalName, now.fileSize == item.fileSize,
+                  now.modifiedAt == item.modifiedAt, let fingerprint = now.contentFingerprint,
+                  fingerprint == item.contentFingerprint else { continue }
+            storedMediaItems[item.id] = try now.withFingerprint(fingerprint, isProvisional: false)
+        }
     }
 
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {

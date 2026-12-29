@@ -317,7 +317,17 @@ public protocol CatalogWriter: Sendable {
     /// if it has any of them, and is removed otherwise. One batch must not spell the same path in
     /// two ways. Color labels, ratings and keywords stay. If any of the folders is missing, nothing
     /// is saved, and this throws `CatalogError.folderMissing`.
+    ///
+    /// A provisional item stays provisional, also if its draft says otherwise: the draft may be older
+    /// than what made the item new again. Only an empty file never is.
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
+    /// Makes provisional items ordinary that were compared with all others, and changes nothing else
+    /// about them. `compared` are the items as they were read for that.
+    ///
+    /// Leaves out each one that isn't the same anymore: it is missing or gone, or has another folder,
+    /// name, size, modification time or fingerprint. Whatever is there now wasn't compared. It
+    /// compares and writes in one transaction.
+    func markCompared(_ compared: [MediaItem]) throws
     /// Marks existing items missing in one transaction and forgets their second
     /// names; unknown IDs fail.
     func markMediaItemsMissing(ids: [Int64]) throws

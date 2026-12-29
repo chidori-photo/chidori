@@ -6,7 +6,8 @@
 /// A supplied fingerprint replaces the cached one; a nil fingerprint preserves it
 /// only when the file is the same (`KnownFile.isSameFile`) and clears it
 /// otherwise. `isProvisional` marks an item that wasn't compared with the others
-/// yet; an empty file never is, because it can't be told from other empty ones.
+/// yet; an empty file never is, because it can't be told from other empty ones. A draft
+/// never takes that mark away (`CatalogWriter.markCompared`).
 ///
 /// A draft says only what is on the NAS. It carries nothing that the user can
 /// change, such as a color label: the draft may be older than the change. So the
@@ -61,13 +62,8 @@ public struct MediaItemDraft: Hashable, Sendable {
     }
 
     /// Describes an item whose file didn't change, but whose name is spelled
-    /// differently now, or that got a fingerprint.
-    public init(
-        unchanged item: MediaItem,
-        path: RelativePath,
-        otherName: String?,
-        contentFingerprint: ContentFingerprint? = nil
-    ) throws {
+    /// differently now.
+    public init(unchanged item: MediaItem, path: RelativePath, otherName: String?) throws {
         try self.init(
             volumeID: item.volumeID,
             folderID: item.folderID,
@@ -77,8 +73,7 @@ public struct MediaItemDraft: Hashable, Sendable {
             fileSize: item.fileSize,
             modifiedAt: item.modifiedAt,
             dateAdded: item.dateAdded,
-            contentFingerprint: contentFingerprint,
-            isProvisional: item.isProvisional && contentFingerprint == nil,
+            isProvisional: item.isProvisional,
             otherName: otherName
         )
     }

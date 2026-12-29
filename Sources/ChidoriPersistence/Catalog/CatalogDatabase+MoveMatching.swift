@@ -96,6 +96,32 @@ extension CatalogDatabase {
         }
     }
 
+    /// The condition does the comparing, so nothing is read before. A name is the same in any spelling
+    /// (D4). Without a fingerprint, `quick_hash = NULL` is never true, and nothing was compared.
+    public func markCompared(_ compared: [MediaItem]) throws {
+        guard !compared.isEmpty else {
+            return
+        }
+        do {
+            try dbQueue.write { db in
+                // SQLite reads the SQL only once for all of them.
+                let update = try db.makeStatement(sql: """
+                    UPDATE media_items SET is_provisional = 0
+                    WHERE id = ? AND is_missing = 0 AND folder_id = ? AND canonical_name = ?
+                        AND file_size = ? AND modified_at = ? AND quick_hash = ?
+                    """)
+                for item in compared {
+                    try update.execute(arguments: [
+                        item.id, item.folderID, item.path.canonicalName, item.fileSize, item.modifiedAt,
+                        Self.quickHash(of: item.contentFingerprint),
+                    ])
+                }
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     private func readMatchingItems(_ sql: String, _ arguments: StatementArguments) throws -> [MediaItem] {
         try readForMatching { db in
             var folders: [Int64: Folder] = [:]
