@@ -212,7 +212,7 @@ extension WindowTests {
                 #expect(try !app.isEdge(at: NSPoint(x: x, y: edge.y + y)), "\(x), \(y)")
             }
         }
-        // The first row of points of a photo's cell, and the glass of the grid's toolbar.
+        // The first row of points of a photo's cell, and the controls of the grid's toolbar.
         let cell = try app.cellFrame(ofItem: 1, in: app.strip())
         let photo = try #require(try app.view(at: NSPoint(x: cell.midX, y: cell.maxY - 0.5)))
         #expect(photo.isDescendant(of: try app.strip()))

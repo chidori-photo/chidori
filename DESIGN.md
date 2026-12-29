@@ -83,7 +83,7 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 
 | Area | In short | Full rules |
 |---|---|---|
-| Window and toolbars | The folder's name, its number of photos and a few buttons at the top, a filter bar that can be hidden, and a glass toolbar over the lower edge of the grid. At least 960 by 500 points | [window.md](docs/design/window.md) |
+| Window and toolbars | The folder's name, its number of photos and a few buttons at the top, a filter bar that can be hidden, and a toolbar as a bar over the lower edge of the grid. At least 960 by 500 points | [window.md](docs/design/window.md) |
 | Sidebar and collections | The folder tree with quiet marks, labels and photo counts, and below it the smart collections in folders | [sidebar.md](docs/design/sidebar.md) |
 | Grid and filmstrip | A dense grid of equal cells, and a filmstrip along the bottom with the same selection | [grid.md](docs/design/grid.md) |
 | Loupe view | One large photo in place of the grid, with zoom levels as in Lightroom Classic | [loupe.md](docs/design/loupe.md) |
@@ -96,7 +96,7 @@ These files have one sentence on each line, so that two branches seldom change t
 
 The window has two layers:
 
-- **Glass, for navigation and controls:** the window's and the grid's toolbar, the sidebar with the folder tree, the right panel, menus and popovers, and the controls of Loupe view, which are in the grid's toolbar.
+- **Glass, for navigation and controls:** the window's toolbar, the sidebar with the folder tree, the right panel, menus and popovers. The grid's toolbar, which also has the controls of Loupe view, is a bar that macOS draws over the photos.
 - **Content, always matte:** photos, thumbnail cells, captions, the filmstrip, messages, and the filter bar. Photos scroll under the last two, which are opaque all the same: they are text to be read, not controls of the photos.
 
 Directional invariants:
@@ -153,14 +153,14 @@ Exact spacing rhythm is **[to be resolved during implementation]**.
 **The One Column Rule.** Each step of the slider, the keys and the menu is one column fewer or one more. ([in full](docs/design/grid.md#the-one-column-rule))
 
 ## Elevation & Depth
-Two layers: Liquid Glass chrome, drawn by macOS, above flat content. Content areas separate by neutral tone steps and 1px hairline seams, never by drop shadows, glows or gradients. Where the folder tree scrolls under the window's toolbar, the system's scroll edge effect separates them, not a line. Selection is a flat tint; state never changes elevation. The only shadows are the native macOS system shadows on the window, menus and popovers. Exact surface steps are **[to be resolved during implementation]**.
+Two layers: Liquid Glass chrome, drawn by macOS, above flat content. Content areas separate by neutral tone steps and 1px hairline seams, never by drop shadows, glows or gradients. Where the folder tree scrolls under the window's toolbar and the photos under the grid's, the system's scroll edge effect separates them, not a line of ours. Selection is a flat tint; state never changes elevation. The only shadows are the native macOS system shadows on the window, menus and popovers. Exact surface steps are **[to be resolved during implementation]**.
 
 ### Named Rules
 **The Hairline Depth Rule.** Inside the content, depth is a hairline seam or one neutral tone step; only the OS draws shadows and glass.
 
-**The Glass Is Chrome Rule.** Glass belongs to what floats above the photos and acts on them, never to the photos, their cells or text about them. It comes from standard toolbars, sidebars, inspectors and buttons; a custom `glassEffect` needs a reason, such as Loupe's controls. The grid's toolbar has one: macOS offers no toolbar for the lower edge, and SwiftUI's scroll edge effect doesn't reach an AppKit grid. It mixes in the window's background color, so that its text keeps a contrast of 4.5:1 over white and black photos. No glass on glass, no backgrounds of our own behind the system's bars, and no color tint except on the primary action (The Single Live Blue Rule). The button for new photos above has another: it floats alone over the photos, where macOS has no control of its own. With Reduce Transparency or Increase Contrast, everything stays readable without it.
+**The Glass Is Chrome Rule.** Glass belongs to what floats above the photos and acts on them, never to the photos, their cells or text about them. It comes from standard toolbars, sidebars, inspectors and buttons; a custom `glassEffect` needs a reason. The grid's toolbar has none of its own: it is a bar with macOS's strong scroll edge effect, as wide as the photos ([decision 0020](docs/decisions/0020-liquid-glass.md)). No glass on glass, no backgrounds of our own behind the system's bars, and no color tint except on the primary action (The Single Live Blue Rule). The button for new photos above has a reason: it floats alone over the photos, where macOS has no control of its own. With Reduce Transparency or Increase Contrast, everything stays readable without it.
 
-**The Text Beside Photos Rule.** Text without a background of its own never lies over photos. Messages and the filter bar have an opaque one. The window's title and status have none, and the system's scroll edge effect left the status a contrast of only 2.3:1 over white photos in dark mode. So photos end at the window's toolbar. The grid's toolbar may lie over them, because its glass is mixed with the window's background color. The button for new photos above has 85 percent of that color on its glass.
+**The Text Beside Photos Rule.** Text without a background of its own never lies over photos. Messages and the filter bar have an opaque one. The window's title and status have none, and the system's scroll edge effect left the status a contrast of only 2.3:1 over white photos in dark mode. So photos end at the window's toolbar. The grid's toolbar may lie over them, because macOS's strong scroll edge effect dims them there enough for 4.5:1. The button for new photos above has 50 percent of the window's background color below its glass, about as little as 4.5:1 allows.
 
 ## Shapes
 Standard macOS control geometry: toolbar buttons and groups take the system's capsule shapes, and inputs, buttons and popovers its corner radii. Photos, thumbnails and grid cells are plain rectangles on a neutral matte; subfolder tiles share the same rectangular discipline. Dividers are hairlines. No pill-shaped cards in the content, floating card groups, organic masks, tilted elements or decorative borders. Exact radii are **[to be resolved during implementation]**.

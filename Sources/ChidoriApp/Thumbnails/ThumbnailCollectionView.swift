@@ -224,6 +224,15 @@ final class ThumbnailScrollView: NSScrollView {
         didSet { onInsetsChange?() }
     }
 
+    /// macOS makes room for the grid's toolbar by itself, but not always: while the grid is new or gets
+    /// another height, the bar isn't in its place yet, and the last photos would move. So only what
+    /// `ThumbnailGridView` says counts at the lower edge.
+    override var safeAreaInsets: NSEdgeInsets {
+        var insets = super.safeAreaInsets
+        insets.bottom = additionalSafeAreaInsets.bottom
+        return insets
+    }
+
     override func tile() {
         super.tile()
         onTile?()

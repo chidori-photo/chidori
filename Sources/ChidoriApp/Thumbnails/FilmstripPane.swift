@@ -12,7 +12,7 @@ struct FilmstripPane: View {
     let scrollerStyle: NSScroller.Style
 
     /// How far the edge reaches above the hairline, and below it as far as the inset. Both are
-    /// empty space, between the glass of the grid's toolbar and the photos of the strip.
+    /// empty space, between the controls of the grid's toolbar and the photos of the strip.
     private static let aboveEdge: CGFloat = 3
 
     /// With the line above it.
