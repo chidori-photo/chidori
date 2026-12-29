@@ -84,6 +84,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each and how many files can't get any, and how many keywords and photos deleting or moving one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
 | `PhotoCountCatalog` | Counts the photos and videos directly in each folder, for all folders at once, those of all keywords, those that the rules of a smart collection find, and those of the photos that are shown of one | GRDB + SQLite (WAL) |
+| `MoveReadinessCatalog` | Says whether a folder can be moved outside chidori without losing a label, a rating or keywords (`MoveReadinessCount` has the rules) | GRDB + SQLite (WAL) |
 | `LabelNameCatalog` | Reads the user's names for the color labels. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `SmartCollectionCatalog` | Reads smart collections and their folders, and finds the items of a collection. `CatalogWriter` changes collections and folders | GRDB + SQLite (WAL) |
 | `ShuffleCatalog` | Reads a whole population for an ordering session, as numbers for a shuffle or as sorted IDs | GRDB + SQLite (WAL) |
@@ -107,7 +108,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Adapter | Implements |
 |---|---|
-| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `PhotoCountCatalog`, `SmartCollectionCatalog`, `LabelNameCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
+| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `PhotoCountCatalog`, `MoveReadinessCatalog`, `SmartCollectionCatalog`, `LabelNameCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
 | ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills. `PartlyReadPhoto` gives it the bytes and reads only those parts of a file that it looks at ([measurements](benchmarks/original-reads.md)) |

@@ -21,6 +21,10 @@ import ChidoriPersistence
 // So does each step of the search for photos that can be copies (#547). It is timed once with every
 // seventh photo of the same size, and once with all of them.
 //
+// And it times how long the details take to find out whether a folder can be moved (#1055), for the
+// whole library and for one folder. That is one read in the background, and others can read and write
+// meanwhile.
+//
 // It makes catalogs of its own in a temporary folder and removes them again. It never
 // opens the real one and never reads the NAS.
 
@@ -270,6 +274,13 @@ private func hashEverything(_ path: String) throws {
     try queue.close()
 }
 
+/// Gives every fourth photo a label.
+private func labelManyPhotos(_ path: String) throws {
+    let queue = try DatabaseQueue(path: path)
+    try queue.write { try $0.execute(sql: "UPDATE media_items SET color_label = 'red' WHERE id % 4 = 0") }
+    try queue.close()
+}
+
 private func text(_ value: Double) -> String { String(format: "%.1f", value) }
 
 @main
@@ -327,6 +338,24 @@ struct MoveMatchingBench {
             let (first, others, count) = try findWhatIsLeft(catalog)
             print("| \(name) | \(count) | \(text(first.reduce(0, +) / 1_000)) s | \(text(first.max() ?? 0)) ms |",
                   "\(text(others.reduce(0, +) / 1_000)) s | \(text(others.max() ?? 0)) ms |")
+        }
+        try labelManyPhotos(path)
+        print("\n| Whether a folder can be moved | Labeled photos | Time | Most memory |\n|---|---:|---:|---:|")
+        for (name, folderID) in [("The whole library", Int64(1)), ("Again", 1), ("One folder", 2), ("Again", 2)] {
+            let clock = ContinuousClock()
+            let watch = Task {
+                var most = 0.0
+                while !Task.isCancelled {
+                    most = max(most, usedMemory())
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+                return most
+            }
+            let start = clock.now
+            let readiness = try await catalog.moveReadiness(ofFolder: folderID, at: 2, failures: ReadFailures())
+            let time = (clock.now - start) / .milliseconds(1)
+            watch.cancel()
+            print("| \(name) | \(readiness.photoCount) | \(text(time)) ms | \(text(await watch.value)) MB |")
         }
         print("\n| Photos that can be copies | Share their size | Time | Longest step |\n|---|---:|---:|---:|")
         for name in ["Many of one size", "All of one size"] {

@@ -33,6 +33,27 @@ final class FolderFailureTimes: @unchecked Sendable {
     }
 }
 
+/// Which photos couldn't be read for a fingerprint the last time that chidori tried, and which folders
+/// a check couldn't read. In the same kind of box, for the same reason.
+///
+/// Only since chidori opened: the next check tries them again anyway.
+final class KnownReadFailures: @unchecked Sendable {
+    private let lock = NSLock()
+    private var failures = ReadFailures()
+
+    var all: ReadFailures { lock.withLock { failures } }
+
+    func note(_ reading: FileReading, of itemID: Int64) {
+        lock.withLock { failures.photos[itemID] = reading.fingerprintFailure }
+    }
+
+    func note(folderID: Int64, hasFailed: Bool) {
+        lock.withLock {
+            if hasFailed { failures.folderIDs.insert(folderID) } else { failures.folderIDs.remove(folderID) }
+        }
+    }
+}
+
 /// How far the running index job has got since it was started or resumed.
 ///
 /// `foundFolderCount` grows while the job runs, because it finds subfolders

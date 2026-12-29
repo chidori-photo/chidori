@@ -127,3 +127,21 @@ Then come the button that stops it and how much is indexed, and always last when
 - **Both lines have their place from the beginning,** also while there is nothing to say, so that nothing jumps.
 - **The window's subtitle** says none of this, except how far an index job is that the user started.
   The symbol of the details turns for all of it, also for a backup.
+
+## The Safe to Move Rule
+
+Below the open folder, the details say whether it can be moved or renamed outside chidori without losing labels, ratings or keywords ([#1055](https://github.com/chidori-photo/chidori/issues/1055)).
+There are no badges for that on thumbnails, because fingerprints are chidori's own bookkeeping.
+
+- **It says "Safe" only if that is certain** for every labeled photo in the folder and everything inside it ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#safe-to-move)).
+  Otherwise it says "Don't move or rename it yet", and what is missing, with a number.
+  "Yet" is left out if waiting and reading don't help. Then only the reasons for that are there, and no button.
+- **"Safe" says its limits:** within the library, or within the indexed folders if some aren't indexed, when the folder was last checked, and what doesn't move along: color labels of folders, and the rules of smart collections about the folder.
+  Of these collections, it names three at most. It never says "only", because there can be more.
+- **One button** does what is missing, named after it: Read Them Now, Check Now or Try Again.
+  There is none if a check changes nothing, such as for a folder that couldn't be read elsewhere or waits for an index job.
+  It is gray while it can't help now, and the reason stands beside it, so that nothing jumps.
+  During the check, the part above says what goes on.
+- **For the root folder,** the line is about the folders in it. chidori can't follow the root folder itself.
+- **A folder without labeled photos** has a line only if something else stays behind: "If you move or rename it, the color label of 1 folder doesn't move along".
+- **It counts only while the details are open,** in the background, and with breaks that are ten times as long as the counting.

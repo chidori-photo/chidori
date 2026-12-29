@@ -34,6 +34,9 @@ public struct DueReads: Sendable {
 
     public func isDue(_ itemID: Int64) -> Bool { given[itemID] != nil }
 
+    /// All items that may have to be read once more.
+    public var itemIDs: [Int64] { Array(given.keys) }
+
     /// Whether a read is due, and the item has nothing but what it got since. It can also have
     /// nothing, if the user took that away again.
     public func isDue(_ itemID: Int64, having label: Label?, rating: Rating, keywordIDs: Set<Int64>) -> Bool {

@@ -67,8 +67,13 @@ public struct RescanSchedule: Equatable, Sendable {
     }
 
     private static func isWithinADay(since start: Int64, at now: Int64) -> Bool {
+        isWithin(days: 1, since: start, at: now)
+    }
+
+    /// Whether `start` was in the last days before `now`. A time later than now wasn't.
+    static func isWithin(days: Int64, since start: Int64, at now: Int64) -> Bool {
         // Doesn't crash on a damaged time in the catalog, unlike `-`.
         let (age, overflows) = now.subtractingReportingOverflow(start)
-        return !overflows && (0..<day).contains(age)
+        return !overflows && (0..<days * day).contains(age)
     }
 }

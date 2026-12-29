@@ -65,3 +65,19 @@ Measured on 2026-12-26 on the same Mac, but with a temporary test in a debug bui
 - **Steps of 2,000 or 10,000 photos** took 4.0 s and 3.1 s for the first library, and at most 41 ms and 35 ms each.
 - **The search begins anew** in each check. After giving way, it goes on with the size it was in.
 - **Not measured:** reading the photos, which depends on the NAS.
+
+## Whether a folder can be moved
+
+Measured on 2026-12-29 on the same Mac, by the same command. The details of the toolbar button ask this for the open folder, again and again while they are open ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#safe-to-move), [#1055](https://github.com/chidori-photo/chidori/issues/1055)). All photos have a fingerprint, about every fourth has a label, and one in seven has the same size.
+
+| | 350,000 photos | 3,500,000 photos |
+|---|---:|---:|
+| Labeled photos in the library | 90,300 | 908,680 |
+| The root folder | 0.2 s | 2.7 to 2.8 s |
+| One folder, with 46 or 466 labeled photos | 0.05 s | 0.5 s |
+| Most memory of the process | 24 MB | 26 MB |
+
+- **One folder takes that long** because one of its photos has the size that 500,000 share, so all of these have to be compared.
+- **It holds up nobody:** it is one read off the main thread, and others read and write meanwhile. After it comes a break of ten times its length.
+- **Not measured:** the app while it counts, and a catalog that macOS has to read from the disk first.
+- **With smart collections and an index job:** measured later that day in another made-up library, with 48,000 folders and 875,000 labeled photos of 3,500,000. The root folder took 1.5 to 1.6 s, with 60 smart collections 1.6 s, and with an index job as well 1.8 to 1.9 s.

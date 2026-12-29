@@ -33,6 +33,8 @@ public struct FileReading: Sendable {
     public var media: TechnicalMetadata?
     /// Nil if it wasn't read, or if that failed.
     public var fingerprint: ContentFingerprint?
+    /// Why the fingerprint couldn't be read. Nil also if the file changed or was gone.
+    public var fingerprintFailure: PhotoReadFailure?
     /// Whether something failed that also fails when the NAS is gone.
     public var needsConnectionCheck = false
     /// Whether `media` is only `.unsupported` because ffprobe is missing.
