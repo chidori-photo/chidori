@@ -42,7 +42,7 @@ private struct WrongResult: Error {
 
 /// A NAS on which every folder is empty. Matching reads no file here, because no photo that
 /// still counts as present has the fingerprint of a new one.
-private struct EmptyNAS: FileSystem, ImageDecoder, VolumeConnection, ContentHasher {
+struct EmptyNAS: FileSystem, ImageDecoder, VolumeConnection, ContentHasher {
     func listDirectory(atPath path: String) throws -> [FileEntry] { [] }
     func entryKind(atPath path: String) throws -> FileEntryKind? { .directory }
     func folderModificationTime(atPath path: String) throws -> Int64? { nil }
@@ -293,6 +293,9 @@ struct MoveMatchingBench {
         defer { try? FileManager.default.removeItem(at: directory) }
         if ProcessInfo.processInfo.environment["CHIDORI_CHANGED_FOLDERS"] != nil {
             return try await measureChangedFolders(in: directory)
+        }
+        if let count = ProcessInfo.processInfo.environment["CHIDORI_BLOCKED_SIZES"].flatMap(Int.init) {
+            return try await measureBlockedSizes(count, in: directory)
         }
         // The smaller library has as many fingerprints, so it should need as much memory.
         for photoCount in [350_000, 3_500_000] {
