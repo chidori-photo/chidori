@@ -2,15 +2,27 @@ import AppKit
 import SwiftUI
 import ChidoriServices
 
-/// The entries of the event log, one in each row.
+/// The entries of the event log, one in each row, with a heading for each day.
 ///
 /// AppKit's table and not SwiftUI's `Table`, because new rows come in at the top, and only here what
 /// the user is reading can stay where it is.
 struct EventLogTable: NSViewRepresentable {
     let events: [ShownEvent]
+    let today: Date
+    let calendar: Calendar
     @Binding var selectedIDs: Set<Int64>
+    /// How wide the column for the text is, whenever that changes (`textWidth`).
+    let onTextRoom: (Double) -> Void
+    let onGoToFolder: (LoggedFolder) -> Void
     let onShowCategory: (EventCategory) -> Void
     let onShowFolder: (LoggedFolder) -> Void
+
+    /// How wide the column has to be to show all of an entry's text.
+    static func textWidth(of event: ShownEvent) -> Double {
+        // The distances in the cell, and the symbol of a warning or an error with the one after it.
+        let around = EventLogText.symbol(of: event.severity) == nil ? 8.0 : 32
+        return NSAttributedString(string: event.text, attributes: [.font: NSFont.role(.text)]).size().width + around
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -23,22 +35,29 @@ struct EventLogTable: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.view = self
-        context.coordinator.show(events)
+        context.coordinator.show(events, today: today)
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
-        fileprivate enum Column: String, CaseIterable { case time, kind, text }
+        fileprivate enum Column: String { case time, kind, text, folder }
+        private static let heading = NSUserInterfaceItemIdentifier("day")
 
         var view: EventLogTable
         let table = EventTable()
-        private(set) var events: [ShownEvent] = []
+        /// Where Copy puts the rows. A test has one of its own.
+        var pasteboard = NSPasteboard.general
+        private(set) var rows = DayRows()
+        private var today = Date.distantPast
+        private var textRoom = 0.0
         private var isShowing = false
 
         init(_ view: EventLogTable) {
             self.view = view
             super.init()
-            for (column, title, width) in [(Column.time, "Time", 165.0), (.kind, "Category", 100), (.text, "Event", 500)] {
+            for (column, title, width) in [
+                (Column.time, "Time", 80.0), (.kind, "Category", 100), (.text, "Event", 400), (.folder, "Folder", 220),
+            ] {
                 let new = NSTableColumn(identifier: .init(column.rawValue))
                 new.title = title
                 new.width = width
@@ -46,10 +65,13 @@ struct EventLogTable: NSViewRepresentable {
                 new.resizingMask = column == .text ? [.autoresizingMask, .userResizingMask] : .userResizingMask
                 table.addTableColumn(new)
             }
-            table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+            // Only the text takes part in it.
+            table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
             table.allowsMultipleSelection = true
             table.allowsColumnReordering = false
-            // Every row is equally high, so macOS knows the place of each without going through all.
+            // The heading of the day in view stays at the top (`isGroupRow`).
+            table.floatsGroupRows = true
+            // Every entry is equally high, and macOS gives the headings a height and a distance of its own.
             table.rowHeight = 20
             table.style = .fullWidth
             table.dataSource = self
@@ -57,18 +79,22 @@ struct EventLogTable: NSViewRepresentable {
             table.menu = NSMenu()
             table.menu?.delegate = self
             table.copyRows = { [weak self] in self?.copy(rows: $0) }
+            table.target = self
+            table.doubleAction = #selector(openClicked)
+            table.openRow = { [weak self] in self?.goToFolder(ofRow: $0) }
             table.setAccessibilityLabel("Event log")
         }
 
         /// Shows other entries. What the user is reading stays where it is: the row at the top does if
         /// he has scrolled, and also the first one while something is selected.
-        func show(_ new: [ShownEvent]) {
-            guard new != events else {
+        func show(_ new: [ShownEvent], today: Date) {
+            guard new != rows.events || today != self.today else {
                 select()
                 return
             }
-            let place = topRow()
-            events = new
+            let place = topEntry()
+            self.today = today
+            rows = DayRows(new, calendar: view.calendar)
             // Not behind the text that says that there is nothing.
             table.usesAlternatingRowBackgroundColors = !new.isEmpty
             isShowing = true
@@ -80,18 +106,22 @@ struct EventLogTable: NSViewRepresentable {
 
         /// The entry at the top of what is in view, and how much of it is above that. Nil at the very
         /// top without a selection, where a new entry is to be seen.
-        private func topRow() -> (id: Int64, offset: CGFloat)? {
-            guard let clip = table.enclosingScrollView?.contentView else { return nil }
+        ///
+        /// If a heading is there, it is the entry below it: a new one can get another heading.
+        private func topEntry() -> (id: Int64, offset: CGFloat)? {
+            guard let clip = table.enclosingScrollView?.contentView, rows.count > 0 else { return nil }
             let top = clip.bounds.minY + clip.contentInsets.top
-            let row = table.row(at: NSPoint(x: 1, y: max(0, top)))
-            guard events.indices.contains(row), top > 0 || !table.selectedRowIndexes.isEmpty else { return nil }
-            return (events[row].id, top - table.rect(ofRow: row).minY)
+            // Not `row(at:)`, which finds the heading that floats there. Higher than the distance above a heading,
+            // which belongs to no row.
+            let row = table.rows(in: NSRect(x: 0, y: max(0, top), width: 1, height: 40)).location
+            guard top > 0 || !table.selectedRowIndexes.isEmpty,
+                  let first = [row, row + 1].first(where: { rows.event(at: $0) != nil }),
+                  let event = rows.event(at: first) else { return nil }
+            return (event.id, top - table.rect(ofRow: first).minY)
         }
 
         private func scroll(_ place: (id: Int64, offset: CGFloat)) {
-            guard !events.isEmpty, let clip = table.enclosingScrollView?.contentView else { return }
-            // If the entry is gone, the next older one is there.
-            let row = min(FoundEvents.place(of: place.id, in: events), events.count - 1)
+            guard let row = rows.row(ofOrAfter: place.id), let clip = table.enclosingScrollView?.contentView else { return }
             table.layoutSubtreeIfNeeded()
             let top = table.rect(ofRow: row).minY + place.offset - clip.contentInsets.top
             clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: NSPoint(x: clip.bounds.minX, y: top), size: clip.bounds.size)).origin)
@@ -99,10 +129,7 @@ struct EventLogTable: NSViewRepresentable {
         }
 
         private func select() {
-            let rows = IndexSet(view.selectedIDs.compactMap { id in
-                let row = FoundEvents.place(of: id, in: events)
-                return row < events.count && events[row].id == id ? row : nil
-            })
+            let rows = IndexSet(view.selectedIDs.compactMap(rows.row(of:)))
             guard rows != table.selectedRowIndexes else { return }
             isShowing = true
             table.selectRowIndexes(rows, byExtendingSelection: false)
@@ -111,40 +138,72 @@ struct EventLogTable: NSViewRepresentable {
 
         // MARK: - Rows
 
-        func numberOfRows(in tableView: NSTableView) -> Int { events.count }
+        func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+        /// macOS draws such a row over the whole width, and it stays at the top until the next one comes.
+        func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { rows.day(at: row) != nil }
+
+        /// So Select All and the arrow keys leave the headings out.
+        func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows.day(at: row) == nil }
 
         func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
-            guard let column = column.flatMap({ Column(rawValue: $0.identifier.rawValue) }) else { return nil }
+            if let day = rows.day(at: row) {
+                let cell = tableView.makeView(withIdentifier: Self.heading, owner: nil) as? EventCell ?? EventCell(Self.heading)
+                cell.show(heading: EventLogText.heading(for: day, today: today, calendar: view.calendar))
+                return cell
+            }
+            guard let column = column.flatMap({ Column(rawValue: $0.identifier.rawValue) }),
+                  let event = rows.event(at: row) else { return nil }
             let id = NSUserInterfaceItemIdentifier(column.rawValue)
             let cell = tableView.makeView(withIdentifier: id, owner: nil) as? EventCell ?? EventCell(id)
-            cell.show(events[row], column)
+            cell.show(event, column)
             return cell
+        }
+
+        func tableViewColumnDidResize(_ notification: Notification) {
+            guard let width = table.tableColumns.first(where: { $0.identifier.rawValue == Column.text.rawValue })?.width,
+                  width != textRoom else { return }
+            textRoom = width
+            // Later, because SwiftUI can be laying out its views now, and must not be told of a change then.
+            Task { view.onTextRoom(width) }
         }
 
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !isShowing else { return }
-            view.selectedIDs = Set(table.selectedRowIndexes.map { events[$0].id })
+            view.selectedIDs = Set(table.selectedRowIndexes.compactMap { rows.event(at: $0)?.id })
+        }
+
+        // MARK: - Going to the folder
+
+        @objc private func openClicked() { goToFolder(ofRow: table.clickedRow) }
+
+        /// Nothing happens for a heading, and for an entry without a folder.
+        private func goToFolder(ofRow row: Int) {
+            if let folder = rows.event(at: row)?.folder { view.onGoToFolder(folder) }
         }
 
         // MARK: - Copying and the context menu
 
         private func copy(rows: IndexSet) {
-            let text = rows.map { events[$0].copiedText }.joined(separator: "\n")
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            let text = rows.compactMap { self.rows.event(at: $0)?.copiedText }.joined(separator: "\n")
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
         }
 
         /// The rows that a menu is about: all that are selected if the clicked one is among them.
         private var clickedRows: IndexSet {
             let row = table.clickedRow
-            guard events.indices.contains(row) else { return [] }
             return table.selectedRowIndexes.contains(row) ? table.selectedRowIndexes : [row]
         }
 
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
-            guard events.indices.contains(table.clickedRow) else { return }
-            let event = events[table.clickedRow]
+            guard let event = rows.event(at: table.clickedRow) else { return }
+            // Gray without a folder. It isn't left out, because it is what a double-click does.
+            menu.autoenablesItems = false
+            let goToFolder = MenuAction(title: AppModel.goToFolderTitle) { [view] in event.folder.map(view.onGoToFolder) }
+            goToFolder.isEnabled = event.folder != nil
+            menu.addItem(goToFolder)
             menu.addItem(MenuAction(title: "Copy") { [weak self, rows = clickedRows] in self?.copy(rows: rows) })
             if event.category != nil || event.folder != nil { menu.addItem(.separator()) }
             if let category = event.category {
@@ -176,6 +235,16 @@ private final class MenuAction: NSMenuItem {
 /// The table itself. The Edit menu's Copy and Select All find it as the view with the keyboard.
 final class EventTable: NSTableView, NSMenuItemValidation {
     var copyRows: (IndexSet) -> Void = { _ in }
+    var openRow: (Int) -> Void = { _ in }
+
+    /// Return does what a double-click does. With several rows nobody could say which folder is meant.
+    override func keyDown(with event: NSEvent) {
+        // The second one is the Enter key beside the numbers.
+        guard event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}" else {
+            return super.keyDown(with: event)
+        }
+        if selectedRowIndexes.count == 1 { openRow(selectedRow) }
+    }
 
     @objc func copy(_ sender: Any?) { copyRows(selectedRowIndexes) }
 
@@ -192,10 +261,11 @@ private final class EventCell: NSTableCellView {
     init(_ id: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         identifier = id
-        // A longer text ends with "…", and the pointer shows all of it.
+        // A longer text ends with "…", and the pointer shows all of it. For a folder, that is the whole path.
         field.lineBreakMode = .byTruncatingTail
         field.allowsExpansionToolTips = true
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.font = .role(.text)
         symbol.symbolConfiguration = .init(textStyle: .body)
         symbol.contentTintColor = .labelColor
         let row = NSStackView(views: [symbol, field])
@@ -207,7 +277,6 @@ private final class EventCell: NSTableCellView {
             row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        textField = field
     }
 
     @available(*, unavailable)
@@ -218,13 +287,23 @@ private final class EventCell: NSTableCellView {
         case .time: event.time
         case .kind: event.kind
         case .text: event.text
+        case .folder: event.folder?.name ?? ""
         }
-        field.font = column == .time
-            ? .monospacedDigitSystemFont(ofSize: NSFont.role(.text).pointSize, weight: .regular) : .role(.text)
+        if column == .time {
+            field.font = .monospacedDigitSystemFont(ofSize: NSFont.role(.text).pointSize, weight: .regular)
+        }
+        toolTip = column == .folder ? event.folder?.path : nil
+        field.allowsExpansionToolTips = column != .folder
         let name = column == .text ? EventLogText.name(of: event.severity) : nil
         symbol.image = column == .text
             ? EventLogText.symbol(of: event.severity).flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: name) } : nil
         symbol.toolTip = name
         symbol.isHidden = symbol.image == nil
+    }
+
+    func show(heading: String) {
+        field.stringValue = heading
+        field.font = .role(.heading)
+        symbol.isHidden = true
     }
 }

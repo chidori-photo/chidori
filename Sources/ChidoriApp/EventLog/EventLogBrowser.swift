@@ -14,10 +14,22 @@ final class EventLogBrowser {
     private static let firstPart = 200
     private static let nextParts = 2_000
 
-    var filter: EventLogFilter { didSet { if filter != oldValue, isFollowing { startSearch() } } }
+    var filter: EventLogFilter {
+        didSet {
+            guard filter != oldValue else { return }
+            folderProblem = nil
+            if isFollowing { startSearch() }
+        }
+    }
     var texts: EventLogText { didSet { if texts != oldValue, isFollowing { startSearch() } } }
     /// The entries that the user selected in the table.
-    var selectedIDs: Set<Int64> = []
+    var selectedIDs: Set<Int64> = [] { didSet { if selectedIDs != oldValue { folderProblem = nil } } }
+    /// Why the folder that the user wanted to see isn't shown, until he goes on to another entry or filter.
+    var folderProblem: LoggedFolderProblem?
+    /// When today began. The headings of the table go by it.
+    private(set) var today: Date
+    /// How many entries the log has, whatever the filter is. Nil until that is known.
+    private(set) var total: Int?
     private(set) var isUnreadable = false
     private var found = FoundEvents()
     /// What was there before the search that runs. It is shown until this one has found something or
@@ -32,7 +44,9 @@ final class EventLogBrowser {
     @ObservationIgnored private var search: Task<Void, Never>?
     @ObservationIgnored private let log: EventLog
     @ObservationIgnored private let now: @Sendable () -> Date
-    @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored let calendar: Calendar
+    /// The newest entry that `total` counts.
+    @ObservationIgnored private var newestCountedID: Int64 = 0
 
     /// - Parameter calendar: By default that of the Mac, which follows a new time zone.
     init(
@@ -44,6 +58,7 @@ final class EventLogBrowser {
         self.now = now
         self.calendar = calendar
         filter = EventLogFilter(now: now())
+        today = calendar.startOfDay(for: now())
     }
 
     var events: [ShownEvent] {
@@ -63,12 +78,18 @@ final class EventLogBrowser {
     func follow() async {
         // Before the search, so that nothing is missed between the two.
         let news = await log.news()
+        // The window can have been closed for days.
+        dayMayHaveChanged()
         isFollowing = true
         startSearch()
+        // What is saved meanwhile waits in `news`, so nothing is counted twice.
+        await countAll()
         for await new in news {
             switch new {
             case .saved(let entries): hear(entries)
-            case .removed: startSearch(isRefresh: true)
+            case .removed:
+                startSearch(isRefresh: true)
+                await countAll()
             }
         }
         isFollowing = false
@@ -83,7 +104,24 @@ final class EventLogBrowser {
     func showOnly(folder: LoggedFolder) { filter.folder = try? .init(folder.path) }
 
     /// Once more after an error.
-    func tryAgain() { startSearch() }
+    func tryAgain() {
+        startSearch()
+        if total == nil { Task { await countAll() } }
+    }
+
+    /// At midnight, "Today" becomes "Yesterday", and the recent days of the filter are others.
+    func dayMayHaveChanged() {
+        let day = calendar.startOfDay(for: now())
+        guard day != today else { return }
+        today = day
+        if isFollowing, filter.when != .anyTime, filter.when != .dates { startSearch(isRefresh: true) }
+    }
+
+    /// The number isn't worth a message: without it, the window only says how many were found.
+    private func countAll() async {
+        let count = try? await log.count()
+        (total, newestCountedID) = (count?.entries, count?.newestID ?? 0)
+    }
 
     private func startSearch(isRefresh: Bool = false) {
         search?.cancel()
@@ -119,6 +157,10 @@ final class EventLogBrowser {
         let query = filter.query(now: now(), calendar: calendar)
         let match = filter.match
         for entry in entries {
+            if entry.id > newestCountedID {
+                newestCountedID = entry.id
+                total? += 1
+            }
             let event = ShownEvent(entry, texts: texts)
             found.hear(query.fits(entry) && match.fits(event) ? event : nil, id: entry.id)
         }

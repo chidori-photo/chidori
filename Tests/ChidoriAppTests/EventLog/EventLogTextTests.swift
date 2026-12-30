@@ -1,4 +1,5 @@
 // Covers features/app/find-in-event-log.feature: what an entry says.
+import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -25,24 +26,24 @@ private func undone(_ action: UndoHistory.Action, _ count: Int, leftOut: Int = 0
     private let texts = EventLogText(labels: .colors)
 
     @Test(arguments: [
-        (.labels(changed(.setLabel(.red), 240)), "Red label for 240 photos in Library/Harbor."),
-        (.labels(changed(.removeLabel, 1)), "Label removed from 1 photo in Library/Harbor."),
+        (.labels(changed(.setLabel(.red), 240)), "Red label for 240 photos."),
+        (.labels(changed(.removeLabel, 1)), "Label removed from 1 photo."),
         (.labels(changed(nil, 9, changes: 9, in: nil)), "Labels changed for 9 photos."),
-        (.ratings(changed(.rate(.stars(.three)), 2)), "3 stars for 2 photos in Library/Harbor."),
-        (.ratings(changed(.rate(.rejected), 2)), "Rejected 2 photos in Library/Harbor."),
-        (.ratings(changed(.rate(.unrated), 2)), "Rating removed from 2 photos in Library/Harbor."),
-        (.keywords(changed(.addKeywords(count: 2), 1_200)), "Added 2 keywords to 1,200 photos in Library/Harbor."),
-        (.keywords(changed(.removeKeyword, 1)), "Removed a keyword from 1 photo in Library/Harbor."),
+        (.ratings(changed(.rate(.stars(.three)), 2)), "3 stars for 2 photos."),
+        (.ratings(changed(.rate(.rejected), 2)), "Rejected 2 photos."),
+        (.ratings(changed(.rate(.unrated), 2)), "Rating removed from 2 photos."),
+        (.keywords(changed(.addKeywords(count: 2), 1_200)), "Added 2 keywords to 1,200 photos."),
+        (.keywords(changed(.removeKeyword, 1)), "Removed a keyword from 1 photo."),
         (.keywords(changed(.moveKeywords(count: 1), 0, in: nil)), "Moved a keyword."),
         (.keywords(changed(.renameKeyword, 0, in: nil, keyword: "Lake", newName: "Sea")),
          "Renamed the keyword “Lake” to “Sea”."),
         (.keywords(changed(.deleteKeyword, 3, in: nil, keyword: "Sea")), "Deleted the keyword “Sea”, which 3 photos had."),
-        (.keywords(changed(nil, 3, changes: 4)), "Changed the keywords of 3 photos in Library/Harbor."),
+        (.keywords(changed(nil, 3, changes: 4)), "Changed the keywords of 3 photos."),
         (.undo(undone(.setLabel(.red), 238, leftOut: 2)),
-         "Undid “Set Red Label” for 238 photos in Library/Harbor. 2 photos were left out."),
-        (.redo(undone(.rate(.rejected), 1)), "Redid “Reject” for 1 photo in Library/Harbor."),
+         "Undid “Set Red Label” for 238 photos. 2 photos were left out."),
+        (.redo(undone(.rate(.rejected), 1)), "Redid “Reject” for 1 photo."),
         (.undo(undone(.setLabel(.red), 0, leftOut: 1)),
-         "Couldn't undo “Set Red Label” in Library/Harbor. 1 photo was left out."),
+         "Couldn't undo “Set Red Label”. 1 photo was left out."),
         (.opened(ChidoriStart(version: "0.3.0", catalogNumber: 16, updatedFrom: "0.2.2")),
          "Opened chidori 0.3.0, catalog v16. Updated from 0.2.2."),
         (.opened(ChidoriStart(version: nil, catalogNumber: 16)), "Opened a development build, catalog v16."),
@@ -60,8 +61,8 @@ private func undone(_ action: UndoHistory.Action, _ count: Int, leftOut: Int = 0
             texts.text(for: EventLogEntry(
                 id: 1, .ratings(changed(nil, 214, changes: changes)), startedAt: 0, lastAt: seconds * 1_000))
         }
-        #expect(text(219, 12 * 60 + 20) == "Rated 214 photos within 12 min in Library/Harbor.")
-        #expect(text(219, 59) == "Rated 214 photos in Library/Harbor.")
+        #expect(text(219, 12 * 60 + 20) == "Rated 214 photos within 12 min.")
+        #expect(text(219, 59) == "Rated 214 photos.")
     }
 
     /// The names that the user gave the labels are what he knows them by.
@@ -71,7 +72,7 @@ private func undone(_ action: UndoHistory.Action, _ count: Int, leftOut: Int = 0
         #expect(texts.text(for: EventLogEntry(id: 1, .labels(changed(.setLabel(.red), 2, in: nil))))
             == "To print (red label) for 2 photos.")
         #expect(texts.text(for: EventLogEntry(id: 1, .undo(undone(.setLabel(.red), 2))))
-            == "Undid “Set Label ‘To print’” for 2 photos in Library/Harbor.")
+            == "Undid “Set Label ‘To print’” for 2 photos.")
     }
 
     @Test func whatANewerVersionWroteIsShownAsItIs() {
@@ -87,6 +88,67 @@ private func undone(_ action: UndoHistory.Action, _ count: Int, leftOut: Int = 0
         #expect(shown.text == "This version of chidori doesn't know this event: changes.crop {\"photos\":2} "
             + "chidori ended before it was done.")
         #expect(shown.category == .changes && shown.kind == "My Changes")
+    }
+
+    /// Also when midnight was a moment ago. The year is only there if it is another one.
+    @Test(arguments: [
+        ("2026-12-29T00:00:00Z", "Today"), ("2026-12-28T00:00:00Z", "Yesterday"),
+        ("2026-12-27T00:00:00Z", "Sunday, December 27"), ("2026-01-01T00:00:00Z", "Thursday, January 1"),
+        ("2025-12-28T00:00:00Z", "Sunday, December 28, 2025"),
+        // The clock was set back since.
+        ("2026-12-30T00:00:00Z", "Wednesday, December 30"),
+    ])
+    func eachDayHasAHeading(day: String, expected: String) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        (calendar.timeZone, calendar.locale) = (.gmt, Locale(identifier: "en_US"))
+        let day = try Date(day, strategy: .iso8601)
+        for today in try ["2026-12-29T00:00:00Z", "2026-12-29T23:59:59Z"].map({ try Date($0, strategy: .iso8601) }) {
+            #expect(EventLogText.heading(for: day, today: today, calendar: calendar) == expected)
+        }
+    }
+
+    @Test(arguments: [
+        (4, nil, true, "4 entries"), (1, nil, true, "1 entry"), (4, 340, true, "4 of 340 entries"),
+        (1, 340, false, "1 of 340 entries…"), (0, 1, true, "0 of 1 entry"),
+    ] as [(Int, Int?, Bool, String)])
+    func theNumberSaysOfHowMany(count: Int, total: Int?, isComplete: Bool, expected: String) {
+        #expect(EventLogText.count(count, of: total, isComplete: isComplete) == expected)
+    }
+
+    /// The day is there once, and two times only if it took a while.
+    @Test func anEntrySaysWhenItBeganAndEnded() {
+        let start: Int64 = 1_000_000_020_000
+        func span(to end: Int64?) -> String {
+            EventLogText.span(of: ShownEvent(EventLogEntry(
+                id: 1, startedAt: start, endedAt: end, lastAt: end ?? start, state: .done, severity: .routine, count: 1,
+                contents: .known(.quit, others: [:])), texts: texts))
+        }
+        let (moment, minutes) = (span(to: start), span(to: start + 12 * 60_000))
+        #expect(moment.ranges(of: "2001").count == 1 && moment.ranges(of: ":").count == 1, "\(moment)")
+        #expect(minutes.ranges(of: "2001").count == 1 && minutes.ranges(of: ":").count == 2, "\(minutes)")
+        #expect(span(to: start - 60_000) == moment, "the clock was set back meanwhile")
+        #expect(span(to: nil).hasPrefix("Began "))
+    }
+
+    /// Only for a warning or an error, and only if there is something to do.
+    @Test func whatToDoIsSaidOnlyIfThereIsSomething() {
+        func advice(_ contents: EventLogEntry.Contents, _ severity: EventSeverity) -> String? {
+            ShownEvent(EventLogEntry(
+                id: 1, startedAt: 0, endedAt: 0, lastAt: 0, state: .done, severity: severity, count: 1, contents: contents),
+                texts: texts).advice
+        }
+        #expect(advice(.unknown(kind: "backup.nas", json: "{}"), .error)?.contains("newer version") == true)
+        #expect(advice(.unknown(kind: "backup.nas", json: "{}"), .routine) == nil)
+        #expect(advice(.unknown(kind: "changes.labels", json: "{}"), .error) == nil, "it is damaged, not new")
+        #expect(advice(.known(.notQuit(UnfinishedRun(lastHeardOf: 0)), others: [:]), .warning) == nil)
+        #expect(advice(.known(.entriesMissing(MissingEntries(count: 2)), others: [:]), .warning) == nil)
+    }
+
+    @Test func aCopiedEntryHasItsDayAndTheWholePath() {
+        let shown = ShownEvent(EventLogEntry(id: 1, .labels(changed(.setLabel(.red), 2)), startedAt: 1_000_000_000_000), texts: texts)
+        let columns = shown.copiedText.split(separator: "\t", omittingEmptySubsequences: false)
+        #expect(columns.first?.contains("2001") == true)
+        #expect(columns.dropFirst() == ["My Changes", "", "Red label for 2 photos.", "Library/Harbor"])
     }
 
     @Test func copiedEntriesGoIntoColumns() {

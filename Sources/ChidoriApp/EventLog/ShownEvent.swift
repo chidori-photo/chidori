@@ -1,3 +1,4 @@
+import Foundation
 import ChidoriServices
 
 /// An entry of the event log as the window shows it.
@@ -7,9 +8,15 @@ struct ShownEvent: Equatable, Identifiable, Sendable {
     /// Nil if only a newer version knows it.
     let category: EventCategory?
     let folder: LoggedFolder?
+    let startedAt: Date
+    /// Nil if it goes on, or if nobody knows when it ended.
+    let endedAt: Date?
+    /// Only the time of day. The heading above has the day.
     let time: String
     let kind: String
     let text: String
+    /// What the user can do about a warning or an error, if there is something.
+    let advice: String?
 
     init(_ entry: EventLogEntry, texts: EventLogText) {
         id = entry.id
@@ -17,17 +24,27 @@ struct ShownEvent: Equatable, Identifiable, Sendable {
         folder = entry.event?.folder
         // Of a newer version, the kind can still be in a category that this one knows.
         category = EventCategory(rawValue: entry.categoryName)
-        time = EventLogText.time(entry.startedAt)
+        startedAt = EventLogText.date(entry.startedAt)
+        endedAt = entry.endedAt.map(EventLogText.date)
+        time = startedAt.formatted(date: .omitted, time: .shortened)
         kind = category.map(EventLogText.name(of:)) ?? entry.categoryName
         text = texts.text(for: entry)
+        advice = EventLogText.advice(for: entry)
     }
 
-    /// Everything that can be read in the row.
-    var searchedText: String { "\(time) \(kind) \(EventLogText.name(of: severity) ?? "") \(text)" }
+    /// Everything that can be read about it, with its day in the words of the heading and as it is copied.
+    /// Made only while something is searched for, because dates take a while.
+    var searchedText: String {
+        [
+            EventLogText.time(startedAt), startedAt.formatted(date: .complete, time: .omitted), kind,
+            EventLogText.name(of: severity) ?? "", text, folder?.path ?? "",
+        ].joined(separator: " ")
+    }
 
     /// One line, whose parts go into columns of their own in a table.
     var copiedText: String {
-        [time, kind, EventLogText.name(of: severity) ?? "", text].joined(separator: "\t")
+        [EventLogText.time(startedAt), kind, EventLogText.name(of: severity) ?? "", text, folder?.path ?? ""]
+            .joined(separator: "\t")
     }
 }
 

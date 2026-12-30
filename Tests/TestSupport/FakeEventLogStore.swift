@@ -87,6 +87,11 @@ public final class FakeEventLogStore: EventLogStore {
         }
     }
 
+    public func count() async throws -> (entries: Int, newestID: Int64?) {
+        try await arrive()
+        return state.withLock { ($0.rows.count, $0.rows.keys.max()) }
+    }
+
     public func cleanUp(lastBefore time: Int64, limit: Int, target: Int) async throws -> Int {
         try await arrive()
         return state.withLock { state in

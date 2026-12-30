@@ -65,6 +65,8 @@ Nothing chidori does or decides depends on the log. If it is missing, damaged, f
 
 The file answers what it knows: category, level and time. What the user searches for is compared with the text made of each entry, in the background, the newest first, and in parts that several threads share. So a new wording is searched too, and nothing has to be kept in step. With 50,000 entries, the first ones are there after 60 ms, and something that only the oldest entry has after 0.3 s ([measurements](../benchmarks/event-log.md)).
 
+The headings for the days are made in the window too: where a day begins depends on the Mac's time zone, so the log knows none. An entry leads to its folder by the path that it had then, compared as the catalog does (D4). If the folder has another name by now, the window says that it is gone ([#1175](https://github.com/chidori-photo/chidori/issues/1175)).
+
 ## The events that come next
 
 Designed now, so that the format stays. Work gets its entry when it starts, with the state `running`, and the same row is replaced when its part changes and when it ends. At the next start, whatever is still `running` becomes `interrupted`. The same failure in the same folder raises `count` and `last_at` of the entry that is there.

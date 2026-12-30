@@ -42,6 +42,11 @@ final class FolderList: Sendable {
         folderIDs.compactMap { id in indexesByID[id].map { rows[$0].folder } }
     }
 
+    /// The folder with this path, in any spelling that the catalog takes for the same (domain invariant D4).
+    func folder(at path: RelativePath) -> Folder? {
+        rows.first { $0.folder.path.canonicalKey == path.canonicalKey }?.folder
+    }
+
     /// What Index Folder does with these folders, or nil if none of them can be
     /// indexed.
     func indexAction(for folderIDs: [Int64]) -> LibraryIndexAction? {

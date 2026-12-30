@@ -115,6 +115,15 @@ public final class EventLogDatabase: EventLogStore {
         }
     }
 
+    public func count() async throws -> (entries: Int, newestID: Int64?) {
+        try await Self.translatingErrors {
+            try await self.pool.read { db in
+                let row = try Row.fetchOne(db, sql: "SELECT count(*), max(id) FROM events")
+                return (row?[0] ?? 0, row?[1])
+            }
+        }
+    }
+
     public func cleanUp(lastBefore time: Int64, limit: Int, target: Int) async throws -> Int {
         try await Self.translatingErrors {
             try await self.pool.write { db in

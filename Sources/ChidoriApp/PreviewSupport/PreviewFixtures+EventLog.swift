@@ -63,6 +63,7 @@ private struct PreviewEventLogStore: EventLogStore {
         Array(events.enumerated().map { EventLogRow(id: Int64($0.offset + 1), event: $0.element) }.reversed()
             .filter { $0.id < id ?? .max && query.fits(EventLogEntry($0)) }.prefix(limit))
     }
+    func count() async throws -> (entries: Int, newestID: Int64?) { (events.count, Int64(events.count)) }
     func cleanUp(lastBefore time: Int64, limit: Int, target: Int) async throws -> Int { events.count }
     func close() async {}
 }
