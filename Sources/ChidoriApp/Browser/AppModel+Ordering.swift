@@ -733,7 +733,9 @@ extension AppModel {
     /// It can be another order than the one shown: one that was complete, but gave way to
     /// a request that the user then canceled. The session has replaced the one before, so
     /// only this one is still kept up to date.
-    func showNewestOrder() {
+    ///
+    /// - Parameter isUpdate: Whether the user chose Update Photos in a smart collection.
+    func showNewestOrder(isUpdate: Bool = false) {
         guard pendingOrder == nil, shownOrder != nil, let newestOrder, let contents = folderContents,
               contents.source == newestOrder.session.population.source else {
             return
@@ -756,6 +758,9 @@ extension AppModel {
         shownSeed = newestOrder.session.seed
         shownOrder = newestOrder.update
         shownOrderRevision = newestOrder.revision
+        if isUpdate {
+            placeChanges.expectPhotos(because: .update)
+        }
         showFolderContents(
             ReadPhotos(
                 opened: contents.opened, snapshot: newestOrder.session.snapshot, items: [],

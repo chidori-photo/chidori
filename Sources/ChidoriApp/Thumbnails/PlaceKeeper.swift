@@ -386,6 +386,12 @@ final class PlaceKeeper: NSObject {
         if change.photos != nil || change.activePhoto != nil {
             placeAtLaunch = nil
         }
+        if hasPendingScrollRestore, let restore = scrollRestore, restore.cause.givesWayToActivePhoto,
+           PlaceAfterChange.placeOfActivePhoto(after: change, from: before, to: placeNow) != nil {
+            // Before anything scrolls, because each step of that would go to the noted place.
+            lastScrollRestoreToken = restore.token
+            consumeRestoreInModel(token: restore.token)
+        }
         let place = PlaceAfterChange.place(after: change, from: before, to: placeNow)
         if place == .stay, photos().itemIDs.count < before.order.count {
             stayAsFarAsPossible()

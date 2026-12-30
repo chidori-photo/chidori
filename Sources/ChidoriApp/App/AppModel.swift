@@ -200,7 +200,8 @@ public final class AppModel {
     /// Goes up when the grid and the filmstrip have to show their photos again.
     var folderSnapshotRevision: Int = 0 {
         didSet {
-            if placeChanges.nextCause != .refresh {
+            // After an update, new photos above are still news.
+            if placeChanges.nextCause > .update {
                 forgetNewPhotos()
             }
             placeChanges.notePhotos()

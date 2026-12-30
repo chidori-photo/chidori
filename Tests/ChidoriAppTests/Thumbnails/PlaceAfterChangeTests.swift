@@ -182,6 +182,44 @@ func atTheStartTheSwitchForSubfoldersStaysThere(layout: ThumbnailGridViewLayout,
     #expect(view.place(after: subfolders, order: new) != .stay)
 }
 
+// MARK: - Update Photos
+
+private let update = PlaceChange(photos: .update)
+
+@Test(arguments: both, [false, true])
+func anUpdateKeepsTheActivePhotoOrGivesItsPlaceToTheNextOne(layout: ThumbnailGridViewLayout, isLoupeOpen: Bool) {
+    var view = scrolledView(layout, activeID: 24)
+    view.isLoupeOpen = isLoupeOpen
+    let distance = layout == .grid ? 300.0 : 350
+    // 21 is the first one in view.
+    #expect(view.place(after: update, order: hundred.filter { !(10...23).contains($0) })
+        == .keep(9, distance: distance))
+    #expect(view.place(
+        after: PlaceChange(photos: .update, activePhoto: .app),
+        order: hundred.filter { !(10...24).contains($0) }, activeID: 25) == .keep(9, distance: distance))
+}
+
+@Test(arguments: both)
+func anUpdateIsLikeARefreshIfTheActivePhotoIsNotInView(layout: ThumbnailGridViewLayout) {
+    let new = hundred.filter { !(10...21).contains($0) }
+    for activeID in [nil, 80] as [Int64?] {
+        let view = scrolledView(layout, activeID: activeID)
+        #expect(view.place(after: update, order: new) == view.place(after: refresh, order: new))
+        #expect(view.place(after: update, order: new) != .stay)
+    }
+}
+
+/// The user chose it while the update was on its way.
+@Test(arguments: both)
+func afterAnUpdateAPhotoThatIChoseComesIntoView(layout: ThumbnailGridViewLayout) {
+    let change = PlaceChange(photos: .update, activePhoto: .user)
+    #expect(scrolledView(layout, activeID: 24).place(after: change, activeID: 90) == .show(89))
+}
+
+@Test func onlyWhatAnUpdateNotedGivesWayToTheActivePhoto() {
+    #expect(ReturnCause.allCases.filter(\.givesWayToActivePhoto) == [.activePhotoHidden, .notedPhotoHidden])
+}
+
 // MARK: - What the user does
 
 @Test(arguments: both, [0, 2_000.0])
@@ -362,6 +400,10 @@ func aViewReturnsToItsNotedPhoto(cause: ReturnCause, activeIndex: Int?) {
     changes.notePhotos()
     #expect(changes.photosCause(since: 0) == .order, "a refresh came after it")
     #expect(changes.photosCause(since: seen) == .refresh, "the other view has shown the order")
+    changes.expectPhotos(because: .update)
+    changes.notePhotos()
+    changes.notePhotos()
+    #expect(changes.photosCause(since: seen) == .update)
     changes.expectPhotos(because: .subfolders)
     changes.notePhotos()
     #expect(changes.photosCause(since: seen) == .subfolders)
