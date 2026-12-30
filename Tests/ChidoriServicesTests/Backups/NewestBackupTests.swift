@@ -99,6 +99,19 @@ struct NewestBackupTests {
             mayMissICloudCopy: isOn || problem != .unavailable))
     }
 
+    /// Nobody waits for the answer anymore, so it names no other problem than before.
+    @Test func whoStopsLookingForTheVolumeIsNotToldThatTheFolderIsBroken() async throws {
+        let lab = try BackupLab()
+        let gate = StalledReads()
+        defer { gate.open() }
+        lab.connection.setBeforeMountLookup { try? gate.block() }
+        let backups = lab.makeBackups()
+        let search = Task { await backups.newestBackup() }
+        try await gate.waitForBlocked(1)
+        search.cancel()
+        #expect(await search.value.folderProblem == .notConnected)
+    }
+
     @Test func withoutAnyBackupThereIsNoPath() async throws {
         let empty = try BackupLab()
         #expect(await empty.makeBackups().newestBackup() == NewestBackup(path: nil))

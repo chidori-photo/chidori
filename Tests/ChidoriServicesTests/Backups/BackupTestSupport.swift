@@ -24,6 +24,7 @@ final class InterceptedBackupFiles: BackupFileStore, @unchecked Sendable {
     private var counts: [BackupCall: Int] = [:]
     private var interception: Interception?
     private var isGone = false
+    private var ends: [BackupCall: Int64] = [:]
 
     init(files: SystemBackupFileStore) {
         self.files = files
@@ -39,6 +40,18 @@ final class InterceptedBackupFiles: BackupFileStore, @unchecked Sendable {
     /// From now on the volume's folder still exists, but isn't the NAS.
     func disconnect(_ isGone: Bool = true) {
         lock.withLock { self.isGone = isGone }
+    }
+
+    /// From now on these reads find the end of their file there, although it goes on. Nil for none.
+    func endFiles(at end: Int64?, for calls: Set<BackupCall> = [.readTemporaryFile, .read]) {
+        lock.withLock {
+            for call in calls { ends[call] = end }
+        }
+    }
+
+    private func untilEnd(_ data: Data, of call: BackupCall, from offset: Int64) -> Data {
+        guard let end = lock.withLock({ ends[call] }) else { return data }
+        return data.prefix(Int(max(0, end - offset)))
     }
 
     func count(of call: BackupCall) -> Int {
@@ -71,7 +84,8 @@ final class InterceptedBackupFiles: BackupFileStore, @unchecked Sendable {
 
     func readTemporaryFile(atPath path: String, from offset: Int64, count: Int) throws -> Data {
         try start(.readTemporaryFile)
-        return try files.readTemporaryFile(atPath: path, from: offset, count: count)
+        let data = try files.readTemporaryFile(atPath: path, from: offset, count: count)
+        return untilEnd(data, of: .readTemporaryFile, from: offset)
     }
 
     func temporaryFileSize(atPath path: String) throws -> Int64 {
@@ -91,7 +105,8 @@ final class InterceptedBackupFiles: BackupFileStore, @unchecked Sendable {
 
     func read(_ name: String, from offset: Int64, count: Int, in folder: MountedBackupFolder) throws -> Data {
         try start(.read)
-        return try files.read(name, from: offset, count: count, in: current(folder))
+        let data = try files.read(name, from: offset, count: count, in: current(folder))
+        return untilEnd(data, of: .read, from: offset)
     }
 
     func rename(_ name: String, to newName: String, in folder: MountedBackupFolder) throws {
