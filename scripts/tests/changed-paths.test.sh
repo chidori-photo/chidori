@@ -42,6 +42,13 @@ expect true "docs, features and Markdown" docs/CI.md features/a.feature README.m
 expect false "a workflow" .github/workflows/ci.yml
 expect false "the classifier itself" scripts/changed-paths.sh
 expect false "docs beside code" docs/CI.md Sources/A.swift
+expect false "a document that a test reads" docs/RELEASING.md
+expect false "that one beside others" docs/CI.md docs/RELEASING.md
+expect false "Markdown beside code" Sources/ChidoriApp/README.md
+expect false "Markdown among the tests" Tests/ChidoriAppTests/README.md
+expect false "tests" Tests/ChidoriAppTests/A.swift
+expect false "the package" Package.swift
+expect false "the versions of the packages" Package.resolved
 expect false "no changes"
 
 if ((failures > 0)); then
