@@ -112,7 +112,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - Move photos and folders to another folder, on the same volume only and only into indexed folders, on the foundation of 0.5.
 - Moves pause index jobs and checks.
 - Missing-file handling: list, relink, remove from catalog.
-- Delete selected and rejected photos, and folders, from the NAS and from the catalog ([#1226](https://github.com/nledford/chidori/issues/1226), [decision 0032](decisions/0032-deleting-photos-and-folders.md)).
+- Delete rejected and selected photos, and folders, in this order and independent of the rest, from the NAS and from the catalog ([#1226](https://github.com/nledford/chidori/issues/1226), [decision 0032](decisions/0032-deleting-photos-and-folders.md)).
 - **Exit:** the same proof as in 0.5, with moves.
 
 ## 0.7: Photos look right

@@ -88,7 +88,7 @@ A collection that uses itself, directly or through others, has no meaning.
 |---|---|---|
 | A smart collection | Refused while others use it. The error names them | "Not in" a deleted collection would find everything. The user can change those few rules first |
 | A keyword | Allowed as before. The rules keep its ID, and the collection has to say that the keyword is gone instead of showing photos | Refusing would get in the way of tidying up keywords. Undo brings a keyword back with its old ID, and the collection then works again by itself. Taking the rule out would change what the user asked for, for good |
-| A folder | The same as for a keyword | chidori never deletes a folder today: one that is gone from the NAS is only missing, and still finds its photos |
+| A folder | The same as for a keyword | chidori never deletes a folder today ([decision 0032](0032-deleting-photos-and-folders.md) will change that): one that is gone from the NAS is only missing, and still finds its photos |
 
 New rules can only name what exists.
 
