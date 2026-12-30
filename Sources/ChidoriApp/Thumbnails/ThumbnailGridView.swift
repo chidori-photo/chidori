@@ -27,6 +27,9 @@ struct ThumbnailGridView: NSViewRepresentable {
     /// before, so these numbers stand for them.
     private let itemChangeCount: Int
     private let thumbnailChangeCount: Int
+    /// Those that belong to the other properties. When SwiftUI calls `updateNSView`, the model can have newer
+    /// ones already, whose photos and selection only come with the next update.
+    private let placeChanges: PlaceChanges
     let unavailableItemIDs: Set<Int64>
     let selection: MediaSelection
     let layout: ThumbnailGridViewLayout
@@ -63,6 +66,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.loadedItems = loadedItems
         itemChangeCount = loadedItems.changeCount
         thumbnailChangeCount = model.thumbnails.changeCount
+        placeChanges = model.placeChanges
         self.unavailableItemIDs = unavailableItemIDs
         self.selection = selection
         self.layout = layout
@@ -134,7 +138,8 @@ struct ThumbnailGridView: NSViewRepresentable {
             selection: selection,
             thumbnailSize: thumbnailSize,
             accessibilityLabel: accessibilityLabel,
-            scrollRestore: scrollRestore
+            scrollRestore: scrollRestore,
+            placeChanges: placeChanges
         )
         return scrollView
     }
@@ -153,7 +158,8 @@ struct ThumbnailGridView: NSViewRepresentable {
             selection: selection,
             thumbnailSize: thumbnailSize,
             accessibilityLabel: accessibilityLabel,
-            scrollRestore: scrollRestore
+            scrollRestore: scrollRestore,
+            placeChanges: placeChanges
         )
     }
 
