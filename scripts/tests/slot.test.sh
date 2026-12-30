@@ -115,8 +115,7 @@ check "nothing starts beside it" running 1
 touch "$work/go"
 wait
 
-# One after the other, so that "first" has the last slot, and "third" the first one,
-# which a benchmark needs first.
+# One after the other, so that "first" has the last slot, and "third" the first one.
 reset
 begin first
 begin second
@@ -213,6 +212,18 @@ touch "$work/go"
 wait
 check "and none of them waits forever" test "$(wc -l < "$work/done")" -eq 5
 
+# "third" got the first slot, because the others were taken then.
+reset
+begin first
+begin second
+begin third
+CHIDORI_NICE=0 begin merge --two
+end first
+end second
+check "a merge check takes any two free slots" until_true runs merge
+touch "$work/go"
+wait
+
 # Otherwise a merge check that needs one slot could lose each free one to somebody else.
 reset
 begin tests --two
@@ -306,11 +317,24 @@ touch "$work/go"
 wait 2>/dev/null || true
 check "all have run" all_done 2
 
+# One that waits takes each free slot itself, so here somebody only holds its turn.
+for turn in first queue; do
+  reset
+  hold "$turn"
+  begin later
+  check "with all slots free, nobody else goes before the one whose turn it is ($turn)" waits later
+  let_go
+  check "but afterwards ($turn)" until_true runs later
+  touch "$work/go"
+  wait 2>/dev/null || true
+done
+
 # Seconds go by at once here.
 reset
 mkdir "$work/quick"
 ln -s "$(type -P true)" "$work/quick/sleep"
 hold 1
+hold 2
 status=0
 PATH="$work/quick:$PATH" CHIDORI_NICE=0 bash "$root/scripts/slot.sh" --two 60 true 2>"$work/says.impatient" || status=$?
 check "it gives up after 15 minutes" test "$status $(tail -n 1 "$work/says.impatient")" = "75 No build slot was free for 15 minutes."

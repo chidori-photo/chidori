@@ -19,6 +19,8 @@ extension ThumbnailGridView {
         private var itemIDsBeforeReload: [Int64] = []
         /// The selection that the cells show.
         private var selection = MediaSelection()
+        /// What the model doesn't know yet to be shown (`showed`).
+        private var shownAfterLayout: (selection: MediaSelection, revision: Int)?
         /// Where the active item is.
         private(set) var selectedIndexPath: IndexPath?
         /// The photo that an open menu is about although it isn't selected.
@@ -239,6 +241,32 @@ extension ThumbnailGridView {
             }
         }
 
+        /// Shows what a click or key has just selected in this view.
+        private func showNewSelection() {
+            show(model.selection)
+            showed(model.selection, revision: model.selectionRevision)
+        }
+
+        /// Tells the model what looks selected now, or once the cells are there: after `reloadData`, there are
+        /// none until the next layout.
+        func showed(_ selection: MediaSelection, revision: Int) {
+            guard layout == .grid else {
+                return
+            }
+            shownAfterLayout = (selection, revision)
+            if collectionView?.needsLayout == false {
+                didLayOut()
+            }
+        }
+
+        /// The cells show the photos and what is selected of them.
+        func didLayOut() {
+            if let (selection, revision) = shownAfterLayout {
+                shownAfterLayout = nil
+                model.windowShows(selection, revision: revision, in: self)
+            }
+        }
+
         /// Shows a changed selection in the cells, without scrolling.
         private func show(_ selection: MediaSelection) {
             guard self.selection != selection else {
@@ -302,7 +330,7 @@ extension ThumbnailGridView {
             } else {
                 model.chooseItem(itemID)
             }
-            show(model.selection)
+            showNewSelection()
         }
 
         /// The view is in the window now.
@@ -364,7 +392,7 @@ extension ThumbnailGridView {
             } else {
                 model.selectItem(itemIDs[target])
             }
-            show(model.selection)
+            showNewSelection()
             // As little as needed. macOS leaves out what the toolbars cover.
             if let cell = collectionView.layoutAttributesForItem(at: IndexPath(item: target, section: 0)),
                collectionView.scrollToVisible(cell.frame) {
@@ -401,7 +429,7 @@ extension ThumbnailGridView {
         /// user sees becomes it.
         func selectAll() {
             model.selectAllItems(activating: place.currentScrollAnchor()?.anchor.itemID)
-            show(model.selection)
+            showNewSelection()
         }
 
         /// Returns whether something was selected.
@@ -411,7 +439,7 @@ extension ThumbnailGridView {
                 return false
             }
             model.selectItem(nil)
-            show(model.selection)
+            showNewSelection()
             return true
         }
 
@@ -420,6 +448,7 @@ extension ThumbnailGridView {
             isTornDown = true
             waiting.stop()
             place.stop()
+            model.seenPhotos.selection.noteGoing(of: ObjectIdentifier(self))
             let model = self.model
             let ownerID = self.ownerID
             Task { @MainActor in
@@ -548,7 +577,7 @@ extension ThumbnailGridView {
 
         private func select(_ itemID: Int64) {
             model.selectItem(itemID)
-            show(model.selection)
+            showNewSelection()
         }
 
         func menuWillOpen(_ menu: NSMenu) {

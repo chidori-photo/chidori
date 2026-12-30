@@ -148,6 +148,11 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     override func scrollPageUp(_ sender: Any?) { coordinator?.place.scrollByPage(down: false) }
     override func scrollPageDown(_ sender: Any?) { coordinator?.place.scrollByPage(down: true) }
 
+    override func layout() {
+        super.layout()
+        coordinator?.didLayOut()
+    }
+
     override func selectAll(_ sender: Any?) {
         coordinator?.selectAll()
     }

@@ -9,6 +9,8 @@ import ChidoriServices
 /// differ. `AppModel.photosToChange` asks it before each change, and `AppModel.showReadItems` before it
 /// takes over other details.
 struct SeenPhotos {
+    /// What looks selected in the window.
+    var selection = SeenSelection()
     /// The photos that he selected without seeing them.
     var unseen = UnseenSelection()
     /// The items whose picture showed another file than the one of their details, or perhaps did

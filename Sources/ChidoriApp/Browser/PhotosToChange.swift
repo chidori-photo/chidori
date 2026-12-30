@@ -66,7 +66,7 @@ struct UnseenSelection: Sendable {
 /// The photos that a key, a press or an open menu is about: those that were selected when it began.
 ///
 /// Whatever changes photos asks for them, and `AppModel.photosToChange` refuses if others are selected
-/// by then. `PhotoButton` has them for a press, and `AppModel.photosOfMenuItem` for a menu. So only what
+/// by then, or if they didn't look selected when it began. `PhotoButton` has them for a press, and `AppModel.photosOfMenuItem` for a menu. So only what
 /// begins and ends at once, such as a key, may take `AppModel.photosNow`.
 struct PhotosMeant {
     let selection: MediaSelection
@@ -75,6 +75,8 @@ struct PhotosMeant {
     var areSelected = true
     /// That photo as it was then. Nil while its details are loading.
     var clicked: MediaItem?
+    /// Whether they looked selected when it began. The selection can be ahead of the window (`SeenSelection`).
+    var lookedSelected = true
 
     var count: Int { selection.count }
 }
@@ -249,16 +251,16 @@ extension AppModel {
     }
 
     /// What a change is about that begins now.
-    var photosNow: PhotosMeant { PhotosMeant(selection: itemsToLabel) }
+    var photosNow: PhotosMeant { PhotosMeant(selection: itemsToLabel, lookedSelected: looksSelected) }
 
-    /// Whether the user can still mean them, because no others are selected by now.
+    /// Whether the user can mean them: he saw them selected, and no others are by now.
     func areStillMeant(_ photos: PhotosMeant) -> Bool {
         // Takes no time as long as nobody changed the selection.
-        !photos.areSelected || photos.selection.itemIDs == itemsToLabel.itemIDs
+        !photos.areSelected || photos.lookedSelected && photos.selection.itemIDs == itemsToLabel.itemIDs
     }
 
     /// These photos as the user saw them, and the others as they were on selecting them. Nil if others
-    /// are selected by now.
+    /// are selected by now, or if the window didn't show yet that these are.
     ///
     /// Of some, neither is known: the photo in Loupe view if too many are selected to read them
     /// all, and one that isn't selected and whose menu opened while it was loading. The window

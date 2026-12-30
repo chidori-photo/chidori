@@ -30,6 +30,8 @@ struct ThumbnailGridView: NSViewRepresentable {
     /// Those that belong to the other properties. When SwiftUI calls `updateNSView`, the model can have newer
     /// ones already, whose photos and selection only come with the next update.
     private let placeChanges: PlaceChanges
+    /// Tells whose change of `selection` the window shows (`SeenSelection`).
+    private let selectionRevision: Int
     let unavailableItemIDs: Set<Int64>
     let selection: MediaSelection
     let layout: ThumbnailGridViewLayout
@@ -67,6 +69,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         itemChangeCount = loadedItems.changeCount
         thumbnailChangeCount = model.thumbnails.changeCount
         placeChanges = model.placeChanges
+        selectionRevision = model.selectionRevision
         self.unavailableItemIDs = unavailableItemIDs
         self.selection = selection
         self.layout = layout
@@ -127,6 +130,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         // `updateNSView`, which follows, adds what changes at the upper edge.
         scrollView.additionalSafeAreaInsets.bottom = coveredAtBottom
         context.coordinator.collectionView = collectionView
+        if layout == .grid {
+            model.seenPhotos.selection.noteComing(of: ObjectIdentifier(context.coordinator))
+        }
         context.coordinator.place.observeScroll(in: scrollView)
         collectionView.coordinator = context.coordinator
         context.coordinator.update(
@@ -141,6 +147,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             scrollRestore: scrollRestore,
             placeChanges: placeChanges
         )
+        context.coordinator.showed(selection, revision: selectionRevision)
         return scrollView
     }
 
@@ -161,6 +168,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             scrollRestore: scrollRestore,
             placeChanges: placeChanges
         )
+        context.coordinator.showed(selection, revision: selectionRevision)
     }
 
     static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {

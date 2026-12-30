@@ -158,7 +158,7 @@ extension WindowTests {
         await waitUntil { app.isInKeywordList }
         try await app.press(.down)
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
             context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
             keyCode: HostedApp.Key.returnKey.code))
         NSApplication.shared.setValue(event, forKey: "currentEvent")

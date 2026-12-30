@@ -5,8 +5,10 @@ import ChidoriServices
 /// The selected photos, which the grid and the filmstrip share.
 extension AppModel {
     /// Selects only this item, or nothing.
-    func selectItem(_ itemID: Int64?) {
-        changeSelection { selection, _ in selection = MediaSelection(itemID) }
+    ///
+    /// - Parameter isLater: As in `changeSelection`.
+    func selectItem(_ itemID: Int64?, isLater: Bool = false) {
+        changeSelection(isLater: isLater) { selection, _ in selection = MediaSelection(itemID) }
     }
 
     /// Selects the first item of the view. The filmstrip scrolls to it, and the grid to its
@@ -58,13 +60,18 @@ extension AppModel {
 
     /// `change` gets the selection and all items of the view in their order.
     ///
-    /// - Parameter byUser: Does nothing then while another folder opens.
-    func changeSelection(byUser: Bool = true, _ change: (inout MediaSelection, [Int64]) -> Void) {
+    /// - Parameters:
+    ///   - byUser: Does nothing then while another folder opens.
+    ///   - isLater: Whether the user asked for it a while ago, as with Go to Folder. Until he sees the
+    ///     result, a key can't be about it (`SeenSelection`).
+    func changeSelection(byUser: Bool = true, isLater: Bool = false, _ change: (inout MediaSelection, [Int64]) -> Void) {
         guard !byUser || !isLeavingFolder else {
             return
         }
         let activeBefore = selection.activeID
+        seenPhotos.selection.isByUser = byUser && !isLater
         change(&selection, folderContents?.snapshot.itemIDs ?? [])
+        seenPhotos.selection.isByUser = false
         if selection.activeID != activeBefore {
             placeChanges.noteActivePhoto(by: byUser ? .user : .app)
             // The new active item can be far out of view, where no cell loads it.

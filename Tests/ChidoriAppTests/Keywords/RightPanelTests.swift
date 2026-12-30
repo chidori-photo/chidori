@@ -114,7 +114,7 @@ extension WindowTests {
 
     private func pressF8(_ app: HostedApp) async throws {
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: .function, timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: .function, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: app.window.windowNumber, context: nil, characters: f8,
             charactersIgnoringModifiers: f8, isARepeat: false, keyCode: 0))
         // The menu item looks at the app's current event. Taking one from the queue would

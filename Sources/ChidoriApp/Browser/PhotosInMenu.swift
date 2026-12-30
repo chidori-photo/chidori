@@ -14,6 +14,8 @@ final class PhotosInMenu {
     /// Whether these were selected when the menu opened. If not, the menu leaves the selection
     /// alone, and an outline shows which photo it is about.
     let areSelected: Bool
+    /// As in `PhotosMeant`.
+    private let lookedSelected: Bool
     /// The photo that was clicked, whatever is active by the time of the choice. Nil while its
     /// details are loading.
     let clicked: MediaItem?
@@ -29,7 +31,8 @@ final class PhotosInMenu {
     var count: Int { selection.count }
     /// What choosing an item is about.
     var meant: PhotosMeant {
-        PhotosMeant(selection: selection, areSelected: areSelected, clicked: areSelected ? nil : clicked)
+        PhotosMeant(selection: selection, areSelected: areSelected, clicked: areSelected ? nil : clicked,
+            lookedSelected: lookedSelected)
     }
 
     /// Whether all of them have this label.
@@ -57,10 +60,11 @@ final class PhotosInMenu {
     ///   - keywordCount: How many can get keywords, if the catalog was asked that before.
     init(
         _ selection: MediaSelection, areSelected: Bool, clicked: MediaItem?, summary: PhotoSummary?,
-        keywordCount: Int? = nil
+        keywordCount: Int? = nil, lookedSelected: Bool = true
     ) {
         self.selection = selection
         self.areSelected = areSelected
+        self.lookedSelected = lookedSelected
         self.clicked = clicked
         guard let summary else {
             self.keywordCount = nil
