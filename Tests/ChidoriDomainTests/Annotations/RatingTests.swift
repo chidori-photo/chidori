@@ -11,7 +11,9 @@ private func item(_ id: Int64, _ rating: Rating, isMissing: Bool = false) throws
     try MediaItem(
         id: id, volumeID: 1, folderID: 1, kind: .photo, path: RelativePath("Library/\(id).jpg"),
         metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000,
-        dateAdded: 1, contentFingerprint: nil, isMissing: isMissing, rating: rating)
+        dateAdded: 1,
+        contentFingerprint: try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64)),
+        isMissing: isMissing, rating: rating)
 }
 
 /// If rejected didn't count, another photo could take over the item, and the mark with it.

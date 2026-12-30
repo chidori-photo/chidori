@@ -182,14 +182,7 @@ private struct Twins {
         if number.isMultiple(of: 2) {
             try catalog.upsertMediaItems([draft("a")])
         } else {
-            let missing = try item()
-            let present = try MediaItem(
-                id: missing.id, volumeID: missing.volumeID, folderID: missing.folderID, kind: missing.kind,
-                path: try RelativePath("Library/A/c.jpg"), metadata: missing.metadata, fileSize: missing.fileSize,
-                modifiedAt: missing.modifiedAt, dateAdded: missing.dateAdded,
-                contentFingerprint: missing.contentFingerprint
-            )
-            _ = try catalog.adoptMissingMediaItem(try #require(missing.withAnnotations(of: nil).takingOver(present)))
+            _ = try catalog.adoptMissingMediaItem(item().copy(isMissing: false, isProvisional: false))
         }
         #expect(try !item().isMissing)
         #expect(try toFollow().isEmpty)

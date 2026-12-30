@@ -54,6 +54,7 @@ private struct Library {
             fileSize: size,
             modifiedAt: modifiedAt,
             dateAdded: 5_000 + number,
+            contentFingerprint: try ContentFingerprint(fileSize: size, sha256: String(repeating: "a", count: 64)),
             otherName: otherName
         )
     }
@@ -329,7 +330,9 @@ private struct LibraryWithMissingFolder {
             library.draft("a.jpg", in: trip, number: 1),
             MediaItemDraft(
                 volumeID: new.volumeID, folderID: trip, kind: .photo, path: new.path, metadata: new.metadata,
-                fileSize: new.fileSize, modifiedAt: new.modifiedAt, dateAdded: new.dateAdded, isProvisional: true
+                fileSize: new.fileSize, modifiedAt: new.modifiedAt, dateAdded: new.dateAdded,
+                contentFingerprint: try ContentFingerprint(fileSize: new.fileSize, sha256: String(repeating: "a", count: 64)),
+                isProvisional: true
             ),
             library.draft("moved.jpg", in: rootID, number: 3),
             library.draft("here.jpg", in: rootID, number: 4),
@@ -386,7 +389,7 @@ private struct LibraryWithMissingFolder {
         try MediaItem(
             id: moved.id, volumeID: moved.volumeID, folderID: trip, kind: moved.kind,
             path: RelativePath("Library/Trip/" + name), metadata: moved.metadata, fileSize: moved.fileSize,
-            modifiedAt: moved.modifiedAt, dateAdded: moved.dateAdded, contentFingerprint: nil
+            modifiedAt: moved.modifiedAt, dateAdded: moved.dateAdded, contentFingerprint: moved.contentFingerprint
         )
     }
 }

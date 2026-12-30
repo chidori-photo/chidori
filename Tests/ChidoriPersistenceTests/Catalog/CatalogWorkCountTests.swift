@@ -1,4 +1,5 @@
 // Covers "What counts as a change" in features/catalog/catalog-backup.feature.
+import Foundation
 import Synchronization
 import Testing
 import ChidoriDomain
@@ -22,7 +23,11 @@ private final class CountedCatalog {
         try catalog.write { db in
             try insertVolume(db)
             try insertRootFolder(db)
-            for name in ["a.jpg", "b.jpg", "c.jpg"] { try insertMediaItem(db, displayName: name, canonicalName: name) }
+            for name in ["a.jpg", "b.jpg", "c.jpg"] {
+                try insertMediaItem(
+                    db, displayName: name, canonicalName: name, quickHash: Data(repeating: 0, count: 32)
+                )
+            }
         }
     }
 

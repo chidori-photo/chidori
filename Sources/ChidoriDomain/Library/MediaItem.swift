@@ -200,11 +200,11 @@ public struct MediaItem: Hashable, Sendable {
     /// It keeps its ID, volume and date added, and what the user gave either of the two. It
     /// is an ordinary item afterwards, because its photo is known.
     ///
-    /// Returns nil if this item isn't missing, the new one is, or their fingerprints
-    /// differ. Also if the two have different labels or ratings. Then both stay as they are.
+    /// Returns nil if this item isn't missing, the new one is, or their fingerprints aren't known
+    /// to be the same. Also if the two have different labels or ratings. Then both stay as they are.
     public func takingOver(_ newItem: MediaItem) -> MediaItem? {
         guard isMissing, !newItem.isMissing,
-              contentFingerprint == newItem.contentFingerprint else {
+              let contentFingerprint, contentFingerprint == newItem.contentFingerprint else {
             return nil
         }
         guard canTakeOverLabel(of: newItem), canTakeOverRating(of: newItem) else {

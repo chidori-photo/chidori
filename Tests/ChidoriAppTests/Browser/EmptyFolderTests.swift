@@ -148,12 +148,7 @@ func aFolderThatLosesItsPhotosSaysWhereTheOthersAre(order: FolderSortOrder) asyn
     folders.fileSystem.setListing([file("s.jpg"), file("p.jpg", size: 200)], at: library + "/Photos/Sub")
     let writer = try #require(folders.probe.base as? any CatalogWriter)
     let photo = try #require(try folders.probe.base.mediaItems(inFolder: folders.id("Photos")).first)
-    _ = try writer.applyRenameMoveAdoptions(markingMissingIDs: [photo.id], adoptions: [
-        RenameMoveAdoption(item: try MediaItem(
-            id: photo.id, volumeID: photo.volumeID, folderID: folders.id("Photos/Sub"), kind: photo.kind,
-            path: try RelativePath("Library/Photos/Sub/p.jpg"), metadata: photo.metadata, fileSize: photo.fileSize,
-            modifiedAt: photo.modifiedAt, dateAdded: photo.dateAdded, contentFingerprint: nil)),
-    ])
+    try writer.move(photo, to: folders.id("Photos/Sub"), at: "Library/Photos/Sub/p.jpg")
     let environment = folders.environment
     await folders.model.loadLibrary(using: environment, refreshing: .contents)
     await waitUntil { folders.model.openContents?.snapshot.isEmpty == true }

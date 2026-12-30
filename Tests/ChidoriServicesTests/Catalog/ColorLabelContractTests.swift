@@ -17,7 +17,8 @@ private func makeDraft(
         metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
         fileSize: 100,
         modifiedAt: 1_000,
-        dateAdded: 2_000
+        dateAdded: 2_000,
+        contentFingerprint: try ContentFingerprint(fileSize: 100, sha256: String(repeating: "f", count: 64))
     )
 }
 

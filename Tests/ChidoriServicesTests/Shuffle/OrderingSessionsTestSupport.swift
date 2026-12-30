@@ -126,7 +126,8 @@ struct ShuffledLibrary {
                 volumeID: folder.volumeID, folderID: folder.id, kind: .photo,
                 path: try RelativePath("\(folder.path.displayPath)/\(present.count + number).jpg"),
                 metadata: .photo(try PhotoMetadata()),
-                fileSize: 1, modifiedAt: 1, dateAdded: 1)
+                fileSize: 1, modifiedAt: 1, dateAdded: 1,
+                contentFingerprint: try ContentFingerprint(fileSize: 1, sha256: String(repeating: "a", count: 64)))
         })
         return try catalog.mediaItems(inFolder: folder.id).map(\.id).filter { !present.contains($0) }
     }
@@ -143,7 +144,8 @@ struct ShuffledLibrary {
             try MediaItemDraft(
                 volumeID: folder.volumeID, folderID: folder.id, kind: .photo, path: path,
                 metadata: .photo(try PhotoMetadata(captureDate: captureDate)),
-                fileSize: 1, modifiedAt: modifiedAt, dateAdded: dateAdded),
+                fileSize: 1, modifiedAt: modifiedAt, dateAdded: dateAdded,
+                contentFingerprint: try ContentFingerprint(fileSize: 1, sha256: String(repeating: "a", count: 64))),
         ])
         return try #require(try catalog.mediaItems(inFolder: folder.id).first { $0.path == path }).id
     }
@@ -156,7 +158,8 @@ struct ShuffledLibrary {
                 id: id, volumeID: item.volumeID, folderID: folder.id, kind: item.kind,
                 path: try RelativePath("\(folder.path.displayPath)/moved \(id).jpg"),
                 metadata: item.metadata, fileSize: item.fileSize,
-                modifiedAt: item.modifiedAt, dateAdded: item.dateAdded, contentFingerprint: nil)),
+                modifiedAt: item.modifiedAt, dateAdded: item.dateAdded,
+                contentFingerprint: item.contentFingerprint)),
         ])
     }
 

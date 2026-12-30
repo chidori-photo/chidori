@@ -16,7 +16,10 @@ private func makeLibrary() throws -> CatalogDatabase {
         try insertVolume(db)
         try insertRootFolder(db)
         for number in 1...3 {
-            try insertMediaItem(db, displayName: "\(number).jpg", canonicalName: "\(number).jpg")
+            try insertMediaItem(
+                db, displayName: "\(number).jpg", canonicalName: "\(number).jpg",
+                quickHash: Data(repeating: 0, count: 32)
+            )
         }
         try db.execute(sql: """
             INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key)
@@ -115,7 +118,7 @@ private func match(
     let moved = try MediaItem(
         id: 1, volumeID: missing.volumeID, folderID: 1, kind: .photo, path: RelativePath("Library/3.jpg"),
         metadata: missing.metadata, fileSize: missing.fileSize, modifiedAt: missing.modifiedAt,
-        dateAdded: missing.dateAdded, contentFingerprint: nil)
+        dateAdded: missing.dateAdded, contentFingerprint: missing.contentFingerprint)
     return try catalog.applyRenameMoveAdoptions(
         markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: moved, removeProvisionalID: 3)])
 }

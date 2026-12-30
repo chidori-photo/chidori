@@ -96,13 +96,7 @@ private final class LargeLibrary {
     func moveAway(_ id: Int64) throws {
         let item = try #require(environment.catalogStore.mediaItems(ids: [id]).first)
         let writer = try #require(environment.catalogStore as? any CatalogWriter)
-        _ = try writer.applyRenameMoveAdoptions(markingMissingIDs: [id], adoptions: [
-            RenameMoveAdoption(item: try MediaItem(
-                id: id, volumeID: item.volumeID, folderID: folder("Other").id, kind: item.kind,
-                path: try RelativePath("Library/Other/moved.jpg"), metadata: item.metadata,
-                fileSize: item.fileSize, modifiedAt: item.modifiedAt, dateAdded: item.dateAdded,
-                contentFingerprint: nil)),
-        ])
+        try writer.move(item, to: folder("Other").id, at: "Library/Other/moved.jpg")
     }
 
     var shown: [Int64] { model.folderContents?.snapshot.itemIDs ?? [] }

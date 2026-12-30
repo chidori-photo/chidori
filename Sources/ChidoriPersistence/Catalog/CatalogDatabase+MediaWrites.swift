@@ -17,8 +17,8 @@ extension CatalogDatabase {
         try writeCatalog { try markMediaItemsMissing($0, ids: ids) }
     }
 
-    /// Replaces a missing item's path, metadata and fingerprint while keeping
-    /// its ID, color label, rating, keywords, date added and volume.
+    /// Replaces a missing item's path, metadata and modification time while keeping
+    /// its ID, fingerprint, color label, rating, keywords, date added and volume.
     public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
         try writeCatalog { db in
             guard let adopted = try applyMissingMediaItemAdoption(
@@ -39,10 +39,9 @@ extension CatalogDatabase {
     ///
     /// Labels and ratings are compared as they are now, because the user can change them
     /// after the caller found the match. If the two can't be merged anymore, one of them got
-    /// something and the caller didn't look for that (`mayMoveAnnotations`), or
-    /// the provisional item has another file by now, both items stay as they are,
-    /// and the result leaves that adoption out. An adopted item gets the keywords of
-    /// both.
+    /// something and the caller didn't look for that (`mayMoveAnnotations`), or either of them
+    /// stands for another photo by now, both items stay as they are, and the result leaves that
+    /// adoption out. An adopted item gets the keywords of both.
     public func applyRenameMoveAdoptions(
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]

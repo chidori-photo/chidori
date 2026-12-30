@@ -2,13 +2,14 @@
 import Testing
 @testable import ChidoriDomain
 
-private func fingerprint(_ digit: Character = "b") throws -> ContentFingerprint {
-    try ContentFingerprint(fileSize: 200, sha256: String(repeating: digit, count: 64))
+private func fingerprint(_ digit: Character?) throws -> ContentFingerprint? {
+    guard let digit else { return nil }
+    return try ContentFingerprint(fileSize: 200, sha256: String(repeating: digit, count: 64))
 }
 
 /// A labeled photo that is missing from its old place.
 private func missingItem(
-    label: Label? = nil, hasKeywords: Bool = false, fingerprintDigit: Character = "b"
+    label: Label? = nil, hasKeywords: Bool = false, fingerprintDigit: Character? = "b"
 ) throws -> MediaItem {
     try MediaItem(
         id: 1, volumeID: 2, folderID: 3, kind: .photo, path: RelativePath("Library/Old/a.jpg"),
@@ -19,7 +20,7 @@ private func missingItem(
 
 /// The new item in the place that the photo moved to. Everything about it is different.
 private func newItem(
-    label: Label? = nil, hasKeywords: Bool = false, fingerprintDigit: Character = "b"
+    label: Label? = nil, hasKeywords: Bool = false, fingerprintDigit: Character? = "b"
 ) throws -> MediaItem {
     try MediaItem(
         id: 11, volumeID: 12, folderID: 13, kind: .video, path: RelativePath("Library/New/b.mov"),
@@ -68,6 +69,12 @@ func aMovedPhotoHasKeywordsIfEitherHas(missing: Bool, new: Bool) throws {
 
 @Test func takingOverRefusesWhenFingerprintsDiffer() throws {
     #expect(try missingItem().takingOver(try newItem(fingerprintDigit: "c")) == nil)
+}
+
+@Test func takingOverRefusesWhenThereIsNoFingerprint() throws {
+    #expect(try missingItem(fingerprintDigit: nil).takingOver(try newItem(fingerprintDigit: nil)) == nil)
+    #expect(try missingItem(fingerprintDigit: nil).takingOver(try newItem()) == nil)
+    #expect(try missingItem().takingOver(try newItem(fingerprintDigit: nil)) == nil)
 }
 
 @Test func annotationsAreReplacedByThoseOfTheOtherItem() throws {

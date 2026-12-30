@@ -241,6 +241,10 @@ func fileInANewSpellingKeepsItsIdentity(newSize: Int64) throws {
     try catalog.upsertMediaItems([
         library.draft("Library/old.jpg", in: rootID, otherName: "OLD.jpg"),
     ])
+    try catalog.setContentFingerprint(
+        folderID: rootID, canonicalKey: "library/old.jpg",
+        fingerprint: ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
+    )
     let old = try #require(try catalog.mediaItems(inFolder: rootID).first)
     let moved = try MediaItem(
         id: old.id,
@@ -252,7 +256,7 @@ func fileInANewSpellingKeepsItsIdentity(newSize: Int64) throws {
         fileSize: old.fileSize,
         modifiedAt: old.modifiedAt,
         dateAdded: old.dateAdded,
-        contentFingerprint: nil,
+        contentFingerprint: old.contentFingerprint,
         otherName: "NEW.jpg"
     )
     _ = try catalog.applyRenameMoveAdoptions(
