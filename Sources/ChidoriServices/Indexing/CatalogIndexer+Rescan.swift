@@ -245,13 +245,18 @@ extension CatalogIndexer {
         let returned = try await findAgain(
             missingToLookUp(among: folders, rescan: rescan), connection: connection, run: run, rescan: &rescan)
         let changed = toCheck.filter { rescan.folderLook.seemsChanged($0.id) || rescan.firstFolder?.id == $0.id }
-        if changed.contains(where: { rescan.folderLook.seemsChanged($0.id) }) { rescan.hasChangesToMatch = true }
         let laterCount = toCheck.count - changed.count
         if !changed.isEmpty || !returned.isEmpty {
             try await bringUpToDate(
                 changed + returned, finishedBefore: rescan.checkedFolderIDs.count, laterCount: laterCount,
                 connection: connection, policy: .scheduled, run: run, rescan: &rescan
             )
+        }
+        // However that ended for each of them: one that couldn't be read or is gone mustn't hold up a label for
+        // good. A check that ends before this goes on with those that are left, or asks all folders again.
+        if rescan.hasChangedFoldersToList {
+            rescan.hasChangedFoldersToList = false
+            rescan.hasChangesToMatch = true
         }
         // Without other folders, that comes right after this anyway.
         guard rescan.hasChangesToMatch, laterCount > 0 else { return }

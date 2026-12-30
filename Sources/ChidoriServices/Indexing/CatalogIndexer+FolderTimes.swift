@@ -27,6 +27,7 @@ extension CatalogIndexer {
                 reading.answer, of: folder, askedAt: reading.askedAt,
                 isDone: rescan.isDone(with: folder, at: reading.askedAt)
             )
+            if rescan.folderLook.seemsChanged(folder.id) { rescan.hasChangedFoldersToList = true }
             askedCount += 1
             // The details look at it once a second.
             if askedCount.isMultiple(of: 32) || askedCount == folders.count {

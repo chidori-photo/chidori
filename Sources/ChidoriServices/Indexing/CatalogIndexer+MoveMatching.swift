@@ -149,10 +149,6 @@ extension CatalogIndexer {
         rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
     ) async throws {
-        try await follow(
-            sizes.labeledFingerprints.intersection(sizes.skipped.fingerprints),
-            connection: connection, run: run, rescan: &rescan, sizes: &sizes
-        )
         // One that an interrupted round has begun to look through isn't asked again, or a large folder would
         // begin anew each time.
         let folderIDs = rememberedLookups.foldersToAskAgain.union(
@@ -161,6 +157,11 @@ extension CatalogIndexer {
         guard let folderID = folderIDs.first ?? rememberedLookups.placesInChangedFolders.keys.first else { return }
         try await waitUntilFoldersTell(
             about: sizes.labeledFingerprints, folderID: folderID, connection: connection, run: run)
+        // Not before the wait: the Mac could still say that one of them is there.
+        try await follow(
+            sizes.labeledFingerprints.intersection(sizes.skipped.fingerprints),
+            connection: connection, run: run, rescan: &rescan, sizes: &sizes
+        )
         let askedAt = clock.awakeTime()
         let believesFolders = !rememberedLookups.looksUpInsteadOfBelieving
         if believesFolders { sizes.noteFoldersAsked(at: askedAt) }
@@ -266,7 +267,7 @@ extension CatalogIndexer {
                     items.removeFirst(group.count)
                     if let candidates = missing[fingerprint] {
                         let match = PossibleMatch(new: group, missing: candidates)
-                        if canDecide(match, like: fingerprint, sizes: &sizes) { possible.append(match) }
+                        if canDecide(match, like: fingerprint, rescan: rescan, sizes: &sizes) { possible.append(match) }
                     } else {
                         unmatched += group
                     }
@@ -301,11 +302,15 @@ extension CatalogIndexer {
 
     /// Whether enough was looked up for this match. If it would move a label, rating or keyword, that is
     /// every size of the round, and nothing that an interrupted round has looked up may be too old for it.
-    /// Neither may be what a folder said instead of a lookup, also in this round.
+    /// Neither may be what a folder said instead of a lookup, also in this round. And a folder that the check
+    /// knows to have changed has to be listed first: a copy can be there. The match then stays for the matching
+    /// after that, and this one needs no other round for it.
     private func canDecide(
-        _ match: PossibleMatch, like fingerprint: ContentFingerprint, sizes: inout MatchingSizes
+        _ match: PossibleMatch, like fingerprint: ContentFingerprint, rescan: ScheduledRescan,
+        sizes: inout MatchingSizes
     ) -> Bool {
         guard match.isForLabel else { return true }
+        guard !rescan.hasChangedFoldersToList else { return false }
         rememberedLookups.note(newItemIDs: match.new.map(\.id), like: fingerprint)
         guard sizes.areAllLookedUp else {
             sizes.withLabels.insert(fingerprint.fileSize)

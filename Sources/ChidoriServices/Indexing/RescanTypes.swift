@@ -73,7 +73,11 @@ public struct ScheduledRescan: Sendable {
     /// What the folders said about their modification times. Kept while the check makes way, so that
     /// each folder is asked only once.
     var folderLook = FolderLook()
-    /// Whether photos may have moved in folders that seemed changed and were listed since it last matched.
+    /// Whether a folder said that it has changed, and the check isn't through with listing those. A copy of a
+    /// labeled photo can be there, so until then no label, rating or keyword moves (`CatalogIndexer.canDecide`).
+    var hasChangedFoldersToList = false
+    /// Whether photos may have moved in folders that seemed changed and were listed since it last matched, or
+    /// a label may have waited for that.
     var hasChangesToMatch = false
     /// Whether `checkChangedFolders` got to its end.
     var hasCheckedChangedFolders = false
