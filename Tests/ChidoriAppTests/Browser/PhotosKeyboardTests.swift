@@ -38,7 +38,9 @@ private extension HostedApp {
         case .keywordField: try #require(keywordField)
         }
         try #require(window.makeFirstResponder(view))
+        print("PROBE at once", place, view.acceptsFirstResponder, type(of: window.firstResponder!), window.firstResponder === view)
         await settle()
+        print("PROBE settled", place, type(of: window.firstResponder!), window.firstResponder === view)
         return try #require(window.firstResponder)
     }
 
@@ -158,6 +160,7 @@ extension WindowTests {
         let keyboard = try await app.giveKeyboard(to: place)
         func expectItStays(_ comment: String) {
             let stays = app.window.firstResponder === keyboard
+            print("PROBE later", place, comment, type(of: app.window.firstResponder!), stays)
             #expect(stays, "\(comment)")
         }
         try await app.open(browser.other)
