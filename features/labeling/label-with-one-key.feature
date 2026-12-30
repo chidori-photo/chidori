@@ -104,18 +104,18 @@ Feature: Labeling photos with one key
       | the photo that is selected again after a new start |
 
   @ui
-  Scenario Outline: chidori selects another photo right when I press a label key
+  Scenario Outline: chidori selects other photos right when I press a label key
     Given a photo is selected
-    When I press 8 right after <this> has selected another one, and I don't see that yet
+    When <this happens>, and I press 8 before I see that another photo is selected now
     Then no photo changes, and I read that the photo has moved or changed
     When I press 8 once I see the other photo selected
     Then it has the green label
 
     Examples:
-      | this                                              |
-      | Go to Folder, also in the folder that is open     |
-      | a filter that hides the photo                     |
-      | a check that found the photo under another name   |
+      | this happens                                               |
+      | Go to Folder shows a photo, also in the folder that's open |
+      | a filter hides the photo, and the next one is selected     |
+      | one of two selected photos leaves the folder               |
 
   @ui
   Scenario: Typing quickly

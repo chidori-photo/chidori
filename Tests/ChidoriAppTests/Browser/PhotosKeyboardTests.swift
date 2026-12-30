@@ -364,7 +364,8 @@ extension WindowTests {
 
     /// Whenever a key is pressed, it changes the photos that look selected at that moment, or none: while
     /// folders open, are canceled or have just been read, while a filter or a refresh selects others, and if
-    /// the key had to wait for that. Only my own keys and clicks may be ahead of the window.
+    /// the key had to wait for that. Only my own keys and clicks may be ahead of the window. Once the window has
+    /// come to rest, the key works.
     @Test(arguments: 1...5 as ClosedRange<UInt64>)
     func aKeyChangesOnlyPhotosThatLookSelected(seed: UInt64) async throws {
         var random = SeededKeys(state: seed)
@@ -382,7 +383,9 @@ extension WindowTests {
         /// Without waiting for the window before.
         ///
         /// - Parameter earlier: When the key was pressed, and what looked selected then, if it had to wait.
-        func press(_ earlier: (time: TimeInterval, seen: Set<Int64>)? = nil, atOnce: Bool = false) async throws {
+        /// - Returns: Whether exactly what looked selected has changed.
+        @discardableResult
+        func press(_ earlier: (time: TimeInterval, seen: Set<Int64>)? = nil, atOnce: Bool = false) async throws -> Bool {
             let seen = earlier?.seen ?? app.photosSeenSelected
             let folder = "\(app.photoGrid?.accessibilityLabel() ?? "no grid"), \(model.openContents?.opened.name ?? "leaving"), \(model.selection)"
             let isAtPhotos = app.window.firstResponder === app.window || app.window.firstResponder is any PhotoKeyView
@@ -400,6 +403,7 @@ extension WindowTests {
             #expect(changed.allSatisfy { after[all.firstIndex(of: $0)!] == label })
             keyCount += 1
             changedCount += changed.isEmpty ? 0 : 1
+            return changed == seen
         }
 
         /// Presses a key while `change` is under way: right after it has selected something, or at any time.
@@ -411,12 +415,12 @@ extension WindowTests {
             let moment = Int.random(in: 0..<3, using: &random)
             if moment == 0, #available(macOS 27, *) {
                 rightAfterChange(of: { model.selection }) {
-                    if !isOver { pressing = Task.immediate { try await press(atOnce: true) } }
+                    if !isOver { pressing = Task.immediate { _ = try await press(atOnce: true) } }
                 }
             } else if moment < 2 {
                 onNextChange(of: { (model.folderContents?.source, model.selection) }) {
                     // Not if nothing changed, and something else does later.
-                    if !isOver { pressing = Task.immediate { try await press() } }
+                    if !isOver { pressing = Task.immediate { _ = try await press() } }
                 }
             } else {
                 for _ in 0..<Int.random(in: 0..<40, using: &random) { await Task.yield() }
@@ -442,8 +446,9 @@ extension WindowTests {
             case 5...8:
                 // Go to Folder selects a photo there that I saw before.
                 let folder = try #require(folders.randomElement(using: &random))
+                // Not if all photos have left the folder.
                 let photo = Bool.random(using: &random)
-                    ? try browser.item(try #require(try browser.ids(in: folder).randomElement(using: &random))) : nil
+                    ? try browser.ids(in: folder).randomElement(using: &random).map(browser.item) : nil
                 let cancels = Int.random(in: 0..<4, using: &random) == 0
                 try await press {
                     let opening = Task { await model.selectFolder(folder.id, activating: photo) }
@@ -473,6 +478,16 @@ extension WindowTests {
             }
             try await press()
             await app.settle()
+            // A photo that a check has changed is refused once, and read again.
+            var works = try await press()
+            if !works {
+                await app.settle()
+                works = try await press()
+            }
+            let isAtPhotos = app.window.firstResponder === app.window || app.window.firstResponder is any PhotoKeyView
+            #expect(
+                works || !isAtPhotos || app.photosSeenSelected.isEmpty,
+                "seed \(seed), key \(keyCount): the key does nothing, \(String(describing: model.labelError))")
         }
         #expect(changedCount >= 3, "\(changedCount) of \(keyCount) keys changed something")
     }
