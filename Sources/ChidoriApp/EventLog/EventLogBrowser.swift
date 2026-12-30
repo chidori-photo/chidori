@@ -41,6 +41,8 @@ final class EventLogBrowser {
 
     /// Whether the window is open.
     @ObservationIgnored private var isFollowing = false
+    /// How often it was opened.
+    @ObservationIgnored private var openCount = 0
     @ObservationIgnored private var search: Task<Void, Never>?
     @ObservationIgnored private let log: EventLog
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -76,6 +78,8 @@ final class EventLogBrowser {
     /// Shows the entries, and new ones as they come, until the task that calls it is canceled. SwiftUI
     /// does that when the window closes.
     func follow() async {
+        openCount += 1
+        let number = openCount
         // Before the search, so that nothing is missed between the two.
         let news = await log.news()
         // The window can have been closed for days.
@@ -92,6 +96,8 @@ final class EventLogBrowser {
                 await countAll()
             }
         }
+        // If the window was opened again at once, the search is that of the new one.
+        guard number == openCount else { return }
         isFollowing = false
         search?.cancel()
     }
