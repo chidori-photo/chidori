@@ -12,7 +12,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     /// This folder is missing, so it can't be indexed, and nothing can be saved as present
     /// inside it.
     case folderMissing(Int64)
-    /// An index scope selection is empty or contains invalid IDs.
+    /// An index scope selection is empty, contains invalid IDs, or an automatic job covers
+    /// the whole root.
     case invalidIndexScope
     /// A caller supplied a malformed index-scope plan.
     case invalidIndexScopePlan

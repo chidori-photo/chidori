@@ -25,8 +25,9 @@ public struct Folder: Hashable, Sendable {
     /// Whether the folder is gone from the NAS. Then everything inside it is
     /// missing too.
     public private(set) var isMissing: Bool
-    /// A second name for this folder in its parent's last listing, which differs
-    /// only by case or Unicode form. Nil if there was just one.
+    /// A second name for this folder in its parent's last listing, which is
+    /// another spelling of the same name, differing only by case or Unicode form.
+    /// Nil if there was just one, and always nil while the folder is missing.
     public private(set) var otherName: String?
     /// Whether the user wants this folder indexed, because they chose it or a
     /// folder above it. chidori indexes chosen folders by itself until they were
@@ -58,13 +59,16 @@ public struct Folder: Hashable, Sendable {
         subfoldersKnown: Bool = false
     ) throws {
         let canHaveAProblem = indexState == .notIndexed || indexState == .stale
+        // A second name is only shown and compared, so one that doesn't fit is dropped, not refused:
+        // with one such row in the catalog, no folder could be read. A missing folder has no listing
+        // that could show one.
+        let otherName = !isMissing && path.isAnotherSpelling(otherName) ? otherName : nil
         guard id > 0, volumeID > 0, parentID.map({ $0 > 0 && $0 != id }) ?? true,
               (parentID == nil) == (id == 1),
               canHaveAProblem || (failure == nil && !isMissing),
               indexState != .indexed || lastCheckedAt != nil,
               indexState == .indexed || listedModifiedAt == nil,
-              !isMissing || parentID != nil,
-              Self.isValidOtherName(otherName) else {
+              !isMissing || parentID != nil else {
             throw CatalogError.invalidFolder
         }
         self.id = id
@@ -82,11 +86,6 @@ public struct Folder: Hashable, Sendable {
         self.subfoldersKnown = subfoldersKnown
     }
 
-    /// Without a second name, it is nil, never empty.
-    private static func isValidOtherName(_ name: String?) -> Bool {
-        name?.isEmpty != true
-    }
-
     /// Applies a color label change; nil clears the label.
     public mutating func setColorLabel(_ label: Label?) {
         colorLabel = label
@@ -102,7 +101,7 @@ public struct Folder: Hashable, Sendable {
     /// Takes over the folder's names from a listing of its parent. The path may
     /// only be spelled differently; another path would be another folder.
     public mutating func updateNames(path: RelativePath, otherName: String?) throws {
-        guard path.canonicalKey == self.path.canonicalKey, Self.isValidOtherName(otherName) else {
+        guard path.canonicalKey == self.path.canonicalKey, path.isAnotherSpelling(otherName) else {
             throw CatalogError.invalidFolder
         }
         self.path = path

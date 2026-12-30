@@ -157,7 +157,7 @@ private func measureEditing(_ path: String) throws {
         _ = try keywords.rename(1, to: isRenamed ? "Renamed" : "keyword 1")
     }
     _ = try keywords.rename(1, to: "keyword 1")
-    var deleted = KeywordChange(.removed)
+    var deleted = KeywordChange(.removed, matchCount: 0)
     try measure("Delete it", before: {
         if !deleted.photos.isEmpty { _ = try catalog.undo(.keywords(deleted)) }
     }) { deleted = try keywords.delete(1) }
@@ -194,7 +194,7 @@ private func measureKeywordCounts(_ directory: URL) throws {
             return change
         }
         try measure("Move it, \(count) keywords", before: chooseTarget) { _ = try move() }
-        var moved = KeywordChange(.added)
+        var moved = KeywordChange(.added, matchCount: 0)
         try measure("Undo that, \(count) keywords", before: {
             try chooseTarget()
             moved = try move()

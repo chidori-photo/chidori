@@ -40,7 +40,7 @@ private extension UndoTest {
     #expect(change == KeywordChange(
         .added, photos: [.init(itemID: 3, fileSize: 100, modifiedAt: 1_000, keywordIDs: [japan])],
         newKeywords: [Keyword(id: travel, parentID: nil, name: try KeywordName("Travel"))],
-        moves: [.init(keywordID: japan, before: nil, after: travel)]))
+        moves: [.init(keywordID: japan, before: nil, after: travel)], matchCount: 0))
     let after = try test.state()
     #expect(Array(after.prefix(4))
         == ["none, Travel > Japan > Kyoto", "none, Travel > Japan", "none, Travel > Japan", "none"])
@@ -246,7 +246,7 @@ private extension UndoTest {
     var states = [try test.state()]
 
     let change = try await test.changes.moveKeyword(japan, into: travel)
-    #expect(change == KeywordChange(.added, moves: [.init(keywordID: japan, before: nil, after: travel)]))
+    #expect(change == KeywordChange(.added, moves: [.init(keywordID: japan, before: nil, after: travel)], matchCount: 0))
     #expect(try Array(test.state().prefix(4)) == ["none, Travel, Travel > Japan > Kyoto", "none, Travel > Japan", "none", "none"])
     #expect(try test.id("Travel > Japan") == japan && test.id("Travel > Japan > Kyoto") == kyoto)
     #expect(await test.changes.state.undo == .moveKeywords(count: 1))

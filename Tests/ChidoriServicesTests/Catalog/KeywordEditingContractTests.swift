@@ -134,7 +134,7 @@ private extension UndoTest {
         .init(itemID: 1, fileSize: 100, modifiedAt: 1_000, keywordIDs: [forum.id, pisa.id]),
         .init(itemID: 2, fileSize: 100, modifiedAt: 1_000, keywordIDs: [rome.id]),
         .init(itemID: 4, fileSize: 100, modifiedAt: 1_000, keywordIDs: [italy.id]),
-    ], deletedKeywords: [italy, rome, pisa, forum]))
+    ], deletedKeywords: [italy, rome, pisa, forum], matchCount: 0))
     #expect(try test.state() == ["none", "none, Family", "none, Family", "none", "\(test.id("Family")) Family in 0"])
     #expect(await test.changes.state.undo == .deleteKeyword)
     states.append(try test.state())
@@ -180,7 +180,7 @@ private extension UndoTest {
     let italy2 = Keyword(id: italy.id, parentID: nil, name: try KeywordName("Italy 2"))
     #expect(undone.undone.change == .keywords(KeywordChange(.added, photos: [
         .init(itemID: 1, fileSize: 100, modifiedAt: 1_000, keywordIDs: [rome.id, pisa.id]),
-    ], newKeywords: [italy2, rome, pisa])))
+    ], newKeywords: [italy2, rome, pisa], matchCount: 0)))
     #expect(undone.undone.leftOutCount == 0)
     #expect(undone.undone.newNames == [.init(keywordID: italy.id, before: italy.name, after: italy2.name)])
     #expect(try test.state()[0] == "none, Italy 2 > Pisa, Italy 2 > Rome")

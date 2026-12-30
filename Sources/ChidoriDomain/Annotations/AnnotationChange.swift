@@ -46,7 +46,7 @@ public struct ValueChange<Value: Hashable & Sendable>: Equatable, Sendable {
     /// How many of `photos` can't get a rating and only had one from before.
     public let otherCount: Int
 
-    public init(photos: [Photo], matchCount: Int = 0, leftOutCount: Int = 0, otherCount: Int = 0) {
+    public init(photos: [Photo], matchCount: Int, leftOutCount: Int = 0, otherCount: Int = 0) {
         self.photos = photos
         self.matchCount = matchCount
         self.leftOutCount = leftOutCount

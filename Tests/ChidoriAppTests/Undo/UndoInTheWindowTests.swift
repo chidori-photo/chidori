@@ -67,10 +67,10 @@ func aKeywordThatCannotGoBackIsNamed(photoCount: Int64, start: String) throws {
     }
     var history = UndoHistory()
     history.record(.moveKeywords(count: 1), .keywords(KeywordChange(
-        .added, moves: [.init(keywordID: 1, before: nil, after: 2)])))
+        .added, moves: [.init(keywordID: 1, before: nil, after: 2)], matchCount: 0)))
     let japan = try KeywordName("Japan")
     let result = try #require(history.undo { _ in
-        UndoneChange(change: .keywords(KeywordChange(.removed, photos: photos)), leftOutCount: 0, notMoved: [japan])
+        UndoneChange(change: .keywords(KeywordChange(.removed, photos: photos, matchCount: 0)), leftOutCount: 0, notMoved: [japan])
     })
     #expect(UndoText.report(result, .undo, labels: .colors)
         == "\(start) “Japan” stays where it is, because its former place is taken, gone or inside it now.")
@@ -86,11 +86,11 @@ func aKeywordThatCannotGoBackIsNamed(photoCount: Int64, start: String) throws {
 ])
 func undoCallsUnsupportedFilesFiles(count: Int64, others: Int, leftOut: Int, leftOutOthers: Int, text: String) throws {
     let photos = (0..<count).map { KeywordChange.Photo(itemID: $0, fileSize: 1, modifiedAt: 1, keywordIDs: [1]) }
-    let change = KeywordChange(.added, photos: photos, otherCount: others)
+    let change = KeywordChange(.added, photos: photos, matchCount: 0, otherCount: others)
     var history = UndoHistory()
     history.record(.removeKeyword, .keywords(KeywordChange(.removed, photos: [
         .init(itemID: 1, fileSize: 1, modifiedAt: 1, keywordIDs: [1]),
-    ])))
+    ], matchCount: 0)))
     let result = try #require(history.undo { _ in
         UndoneChange(change: .keywords(change), leftOutCount: leftOut, leftOutOtherCount: leftOutOthers)
     })

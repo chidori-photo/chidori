@@ -104,6 +104,26 @@ private func makeDraft(
     #expect(!item.isMissing)
 }
 
+@Test func draftSecondNameIsAnotherSpellingOfTheSameNameAndEmptyFileIsNotProvisional() throws {
+    let path = try RelativePath("Library/2024/photo.jpg")
+    let valid = try MediaItemDraft(
+        volumeID: 1, folderID: 2, kind: .photo, path: path,
+        metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
+        fileSize: 0, modifiedAt: 1_000, dateAdded: 2_000,
+        isProvisional: true, otherName: "Photo.jpg"
+    )
+    #expect(!valid.isProvisional && valid.otherName == "Photo.jpg")
+    for otherName in ["", "other.jpg", "photo.jpg", "2024/photo.jpg"] {
+        #expect(throws: CatalogError.invalidMediaItem) {
+            _ = try MediaItemDraft(
+                volumeID: 1, folderID: 2, kind: .photo, path: path,
+                metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
+                fileSize: 10, modifiedAt: 1_000, dateAdded: 2_000, otherName: otherName
+            )
+        }
+    }
+}
+
 @Test func mediaItemDraftRejectsInvalidIdentitySizeOrKindMetadataPairing() {
     let photo = TechnicalMetadata.photo(try! PhotoMetadata(width: 10, height: 20))
     let video = TechnicalMetadata.video(try! VideoMetadata(width: 10, height: 20, durationMilliseconds: 10, codec: "h264"))

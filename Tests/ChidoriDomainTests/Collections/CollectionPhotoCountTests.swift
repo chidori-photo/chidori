@@ -10,19 +10,19 @@ private func basis(_ rule: CollectionRule, keywords: Set<Int64> = []) throws -> 
 private func label(_ before: Label?, _ after: Label?) -> ChangedAnnotations {
     ChangedAnnotations(.colorLabels(ColorLabelChange(photos: [
         .init(itemID: 1, fileSize: 1, modifiedAt: 1, before: before, after: after),
-    ])))
+    ], matchCount: 0)))
 }
 
 private func rating(_ before: Rating, _ after: Rating) -> ChangedAnnotations {
     ChangedAnnotations(.ratings(RatingChange(photos: [
         .init(itemID: 1, fileSize: 1, modifiedAt: 1, before: before, after: after),
-    ])))
+    ], matchCount: 0)))
 }
 
 private func keywords(_ ids: [Int64], moves: [KeywordChange.Move] = []) -> ChangedAnnotations {
     ChangedAnnotations(.keywords(KeywordChange(
         .added, photos: ids.isEmpty ? [] : [.init(itemID: 1, fileSize: 1, modifiedAt: 1, keywordIDs: ids)],
-        moves: moves)))
+        moves: moves, matchCount: 0)))
 }
 
 @Test func aLabelMattersToRulesAboutThatLabel() throws {
@@ -67,9 +67,9 @@ private func keywords(_ ids: [Int64], moves: [KeywordChange.Move] = []) -> Chang
 @Test func anotherKeywordTreeMattersToAllRulesAboutAKeyword() throws {
     let moved = keywords([], moves: [.init(keywordID: 2, before: 1, after: nil)])
     let new = ChangedAnnotations(.keywords(KeywordChange(
-        .added, newKeywords: [try Keyword(id: 9, parentID: 1, name: KeywordName("Pisa"))])))
+        .added, newKeywords: [try Keyword(id: 9, parentID: 1, name: KeywordName("Pisa"))], matchCount: 0)))
     let deleted = ChangedAnnotations(.keywords(KeywordChange(
-        .removed, deletedKeywords: [try Keyword(id: 9, parentID: 1, name: KeywordName("Pisa"))])))
+        .removed, deletedKeywords: [try Keyword(id: 9, parentID: 1, name: KeywordName("Pisa"))], matchCount: 0)))
     for change in [moved, new, deleted] {
         #expect(try basis(.not(.keyword(3, includesNested: true)), keywords: [3]).mayChange(after: change))
         #expect(try !basis(.noKeyword).mayChange(after: change), "no photo got or lost one")
@@ -88,7 +88,7 @@ private func keywords(_ ids: [Int64], moves: [KeywordChange.Move] = []) -> Chang
     var changes = label(nil, .red)
     changes.add(.ratings(RatingChange(photos: [
         .init(itemID: 1, fileSize: 1, modifiedAt: 1, before: .unrated, after: .rejected),
-    ])))
+    ], matchCount: 0)))
     #expect(try basis(.label(.red)).mayChange(after: changes) && basis(.rejected).mayChange(after: changes))
     let name = KeywordRename(keywordID: 1, before: try KeywordName("Rom"), after: try KeywordName("Rome"))
     #expect(ChangedAnnotations(.rename(name)).isEmpty && !changes.isEmpty)

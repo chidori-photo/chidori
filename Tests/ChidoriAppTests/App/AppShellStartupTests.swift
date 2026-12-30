@@ -256,7 +256,7 @@ import ChidoriServices
             indexingFolderCount: chosen[.indexing] ?? 0,
             staleFolderCount: chosen[.stale] ?? 0,
             notIndexedFolderCount: 900,
-            activeJob: job.map { IndexJob(id: 1, rootID: 1, scope: .everything, status: $0) },
+            activeJob: try job.map { try IndexJob(id: 1, rootID: 1, scope: .everything, status: $0) },
             chosenFolderCounts: chosen
         ))
     }

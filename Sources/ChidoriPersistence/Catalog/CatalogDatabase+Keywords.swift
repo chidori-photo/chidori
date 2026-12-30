@@ -114,7 +114,7 @@ extension CatalogDatabase: KeywordCatalog {
     ) throws -> KeywordChange {
         guard !choices.isEmpty, !shown.isEmpty else {
             guard moves.isEmpty else { throw CatalogError.invalidKeywordMoves }
-            return KeywordChange(.added)
+            return KeywordChange(.added, matchCount: 0)
         }
         guard Set(moves.map(\.keywordID)).count == moves.count else { throw CatalogError.invalidKeywordMoves }
         return try writeKeywords(AnnotationChange.keywords) { db in
@@ -152,7 +152,7 @@ extension CatalogDatabase: KeywordCatalog {
 
     public func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
         guard !shown.isEmpty else {
-            return KeywordChange(.removed)
+            return KeywordChange(.removed, matchCount: 0)
         }
         return try writeKeywords(AnnotationChange.keywords) { db in
             let items = try Self.fetchItemsStillInPlace(db, shown)

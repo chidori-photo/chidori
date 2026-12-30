@@ -53,7 +53,7 @@ private func match(_ rating: Rating) -> MatchHistory {
     let rule = UndoRule(items: [1: now(.rejected), 2: now(.rejected)], matches: MatchHistory())
     let answer = rule.undo(RatingChange(photos: [
         rated(2, before: .unrated, after: .rejected), rated(1, before: .stars(.three), after: .rejected),
-    ]))
+    ], matchCount: 0))
     #expect(answer.restored == [
         rated(2, before: .rejected, after: .unrated), rated(1, before: .rejected, after: .stars(.three)),
     ])
@@ -71,7 +71,7 @@ func aPhotoKeepsItsRating(now item: UndoRule.Item?, matches: MatchHistory, reaso
     var items = [Int64(2): now(.stars(.four))]
     items[1] = item
     let answer = UndoRule(items: items, matches: matches).undo(RatingChange(
-        photos: [1, 2].map { rated($0, before: .unrated, after: .stars(.four)) }))
+        photos: [1, 2].map { rated($0, before: .unrated, after: .stars(.four)) }, matchCount: 0))
     #expect(answer.leftOut == [1: reason])
     #expect(answer.leftOutOtherCount == others)
     #expect(answer.restored.map(\.itemID) == [2])

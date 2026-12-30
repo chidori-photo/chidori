@@ -63,13 +63,24 @@ private func folder(
     #expect(throws: CatalogError.invalidFolder) { try folder(id: 1, in: nil, isMissing: true) }
 }
 
-@Test func secondNameIsNeverEmpty() throws {
-    #expect(throws: CatalogError.invalidFolder) { try folder(otherName: "") }
-
+@Test func folderSecondNameIsAnotherSpellingOfTheSameName() throws {
+    #expect(try folder(otherName: "trip").otherName == "trip")
+    var renamed = try folder()
+    try renamed.updateNames(path: try RelativePath("Library/Trip"), otherName: "trip")
+    #expect(renamed.otherName == "trip")
     let known = try folder(otherName: "trip")
-    var folder = known
-    #expect(throws: CatalogError.invalidFolder) {
-        try folder.updateNames(path: known.path, otherName: "")
+    for otherName in ["", "other", "Trip", "Library/trip"] {
+        // Dropped, not refused: with one such row in the catalog, no folder could be read.
+        #expect(try folder(otherName: otherName).otherName == nil)
+        var folder = known
+        #expect(throws: CatalogError.invalidFolder) {
+            try folder.updateNames(path: known.path, otherName: otherName)
+        }
+        #expect(folder == known)
     }
-    #expect(folder == known)
+}
+
+@Test func missingFolderHasNoSecondName() throws {
+    let folder = try folder(isMissing: true, otherName: "trip")
+    #expect(folder.isMissing && folder.otherName == nil)
 }

@@ -41,7 +41,8 @@ public struct MediaItemDraft: Hashable, Sendable {
         isProvisional: Bool = false,
         otherName: String? = nil
     ) throws {
-        guard volumeID > 0, folderID > 0, fileSize >= 0, metadata.kind == kind else {
+        guard volumeID > 0, folderID > 0, fileSize >= 0, metadata.kind == kind,
+              path.isAnotherSpelling(otherName) else {
             throw CatalogError.invalidMediaItem
         }
         if let contentFingerprint, contentFingerprint.fileSize != fileSize {

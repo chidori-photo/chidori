@@ -84,7 +84,11 @@ extension CatalogDatabase {
         default:
             throw CatalogError.invalidStoredData
         }
-        return IndexJob(id: id, rootID: rootID, scope: scope, status: status, isAutomatic: isAutomatic)
+        do {
+            return try IndexJob(id: id, rootID: rootID, scope: scope, status: status, isAutomatic: isAutomatic)
+        } catch {
+            throw CatalogError.invalidStoredData
+        }
     }
 
     /// Decodes a job that is about to change, and checks that its scope resolves
@@ -193,7 +197,7 @@ extension CatalogDatabase {
                 arguments: [jobID, folderID]
             )
         }
-        return IndexJob(id: jobID, rootID: rootID, scope: scope, status: .queued, isAutomatic: isAutomatic)
+        return try IndexJob(id: jobID, rootID: rootID, scope: scope, status: .queued, isAutomatic: isAutomatic)
     }
 
     /// Applies a validated plan and queues its job inside an existing transaction.

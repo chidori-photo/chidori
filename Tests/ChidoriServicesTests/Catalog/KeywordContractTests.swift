@@ -69,12 +69,12 @@ private struct KeywordCatalogTest {
     #expect(second.newKeywords.map(\.name.text) == ["Family"])
     #expect(second.photos.map(\.itemID) == [1, 2])
     #expect(second.photos.map(\.keywordIDs) == [[family.id], [rome.id, family.id]])
-    #expect(try test.keywords.add(typed: "Rome", to: test.items(1, 2)) == KeywordChange(.added))
+    #expect(try test.keywords.add(typed: "Rome", to: test.items(1, 2)) == KeywordChange(.added, matchCount: 0))
 
     let removed = try test.keywords.remove(rome.id, from: test.items(2, 3))
     #expect(removed == KeywordChange(.removed, photos: [
         .init(itemID: 2, fileSize: 100, modifiedAt: 1_000, keywordIDs: [rome.id]),
-    ]))
+    ], matchCount: 0))
     #expect(try test.names(1) == ["Rome", "Family"])
     #expect(try test.names(2) == ["Family"])
     // Nobody has it, but it stays a keyword.
@@ -140,8 +140,8 @@ private struct KeywordCatalogTest {
 @Test func nothingIsCreatedWithoutPhotosOrFromInvalidText() throws {
     let test = try KeywordCatalogTest()
     let before = try test.state()
-    #expect(try test.keywords.add(typed: "Rome", to: []) == KeywordChange(.added))
-    #expect(try test.keywords.add(typed: " , ", to: test.items(1)) == KeywordChange(.added))
+    #expect(try test.keywords.add(typed: "Rome", to: []) == KeywordChange(.added, matchCount: 0))
+    #expect(try test.keywords.add(typed: " , ", to: test.items(1)) == KeywordChange(.added, matchCount: 0))
     #expect(throws: KeywordTextError.incompletePath) { try test.keywords.add(typed: "Rome, Italy >", to: test.items(1)) }
     for choice in [KeywordChoice.existing(99), .new(KeywordPath(try KeywordName("Rome")), inside: 99)] {
         #expect(throws: CatalogError.keywordNotFound(99)) {

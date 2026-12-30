@@ -50,6 +50,17 @@ func nameInTheCatalogStays(names: [String], known: String, other: String) throws
     #expect(bytes(listed.first?.otherName) == bytes(other))
 }
 
+/// Then there is only one name.
+@Test(arguments: [nil, "Trip", "trip"])
+func aNameThatIsListedTwiceIsNotItsOwnSecondName(known: String?) throws {
+    let twice = try resolve(["Trip", "Trip"], catalog: known)
+    #expect(twice.map(\.path.lastComponent) == ["Trip"])
+    #expect(twice.map(\.otherName) == [nil])
+    let withAnother = try resolve(["Trip", "trip", "Trip", "trip"], catalog: known)
+    #expect(withAnother.map(\.path.lastComponent) == [known ?? "Trip"])
+    #expect(withAnother.map(\.otherName) == [known == "trip" ? "Trip" : "trip"])
+}
+
 @Test func nameThatIsNoLongerListedIsReplaced() throws {
     let listed = try resolve(["trip", "Trip"], catalog: "TRIP")
     #expect(listed.map(\.path.lastComponent) == ["Trip"])

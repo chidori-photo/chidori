@@ -75,7 +75,6 @@ func folderRefusesFactsThatContradictItsState(change: String) throws {
     "UPDATE folders SET failure = 'unreadable', index_state = 'indexed' WHERE id = 2",
     "UPDATE folders SET is_missing = 1, index_state = 'indexed' WHERE id = 2",
     "UPDATE folders SET is_missing = 1 WHERE id = 1",
-    "UPDATE folders SET other_name = '' WHERE id = 2",
     "UPDATE folders SET parent_id = 2 WHERE id = 2",
     "DELETE FROM folders WHERE id = 2; UPDATE folders SET id = 3",
 ])
@@ -120,6 +119,65 @@ func foldersReadRejectsFactsThatContradictEachOther(damage: String) throws {
     #expect(plan.changes.map(\.folderID) == [1, 2])
     _ = try database.applyIndexScopePlan(plan, scope: .everything)
     #expect(try database.folders().map(\.indexState) == [.indexing, .indexing])
+}
+
+@Test func storedEmptyProvisionalAndMissingSecondNamesAreCorrectedOnRead() throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: "UPDATE folders SET is_missing = 1, other_name = 'a' WHERE id = 2")
+        try insertMediaItem(db, folderID: 2)
+        try db.execute(sql: """
+            UPDATE media_items SET file_size = 0, is_provisional = 1, is_missing = 1,
+                other_name = 'img_0001.jpg'
+            """)
+    }
+    let folder = try #require(try database.folder(id: 2))
+    #expect(folder.isMissing && folder.otherName == nil)
+    let item = try #require(try database.mediaItems(inFolder: 2).first)
+    #expect(item.isMissing && item.otherName == nil)
+    #expect(item.fileSize == 0 && !item.isProvisional)
+}
+
+/// A second name is only shown and compared. So one that doesn't fit is left out, and everything stays readable.
+@Test(arguments: ["A", "zzz"])
+func storedSecondNameThatDoesNotFitHidesNoFolderOrPhoto(folderName: String) throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: "UPDATE folders SET other_name = ? WHERE id = 2", arguments: [folderName])
+        try insertMediaItem(db, folderID: 2)
+        try db.execute(
+            sql: "UPDATE media_items SET other_name = iif(?, display_name, 'zzz')", arguments: [folderName == "A"])
+    }
+    #expect(try database.folders().map(\.otherName) == [nil, nil])
+    #expect(try database.mediaItems(inFolder: 2).map(\.otherName) == [nil])
+    #expect(try database.nameConflicts() == [])
+}
+
+/// The folder as it is read has no second name either, so nothing seems to have changed.
+@Test func aFolderThatComesBackLeavesItsOldSecondNameBehind() throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: "UPDATE folders SET is_missing = 1, index_state = 'stale', other_name = 'a' WHERE id = 2")
+    }
+    _ = try database.upsertFolder(
+        volumeID: 1, parentID: 1, path: try RelativePath("Library/A"), otherName: nil, foundBy: .other)
+    #expect(try database.folder(id: 2)?.isMissing == false)
+    #expect(try database.nameConflicts() == [])
+}
+
+@Test func storedAutomaticJobForEverythingIsInvalidStoredData() throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(sql: """
+            INSERT INTO index_jobs (scope_kind, status, is_automatic)
+            VALUES ('everything', 'queued', 1)
+            """)
+        try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.activeIndexJob()
+    }
 }
 
 @Test func volumeRemembersItsLastRescan() throws {

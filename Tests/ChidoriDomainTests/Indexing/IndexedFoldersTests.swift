@@ -16,7 +16,7 @@ private func folder(
 private func indexed(
     _ scope: IndexScope, _ folders: [Folder], left: LeftToIndex = .folders
 ) throws -> IndexedFolders {
-    let job = IndexJob(id: 1, rootID: 1, scope: scope, status: .completed)
+    let job = try IndexJob(id: 1, rootID: 1, scope: scope, status: .completed)
     return try IndexedFolders(of: job, in: folders, left: left) { Int($0.reduce(0, +)) }
 }
 

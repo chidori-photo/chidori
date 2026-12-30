@@ -39,7 +39,7 @@ extension PreviewFixtures {
                 indexingFolderCount: 1,
                 staleFolderCount: 1,
                 notIndexedFolderCount: 1,
-                activeJob: IndexJob(
+                activeJob: try IndexJob(
                     id: 1,
                     rootID: root.id,
                     scope: .everything,
@@ -95,7 +95,7 @@ extension PreviewFixtures {
                     indexingFolderCount: 0,
                     staleFolderCount: 2,
                     notIndexedFolderCount: 1,
-                    activeJob: IndexJob(
+                    activeJob: try IndexJob(
                         id: 1,
                         rootID: root.id,
                         scope: .everything,
@@ -145,9 +145,10 @@ extension PreviewFixtures {
                     indexingFolderCount: 0,
                     staleFolderCount: 0,
                     notIndexedFolderCount: 1,
-                    activeJob: job.map {
-                        IndexJob(
-                            id: 1, rootID: root.id, scope: .everything, status: $0,
+                    activeJob: try job.map {
+                        let scope: IndexScope = isAutomatic ? try .folders([root.id]) : .everything
+                        return try IndexJob(
+                            id: 1, rootID: root.id, scope: scope, status: $0,
                             isAutomatic: isAutomatic
                         )
                     },

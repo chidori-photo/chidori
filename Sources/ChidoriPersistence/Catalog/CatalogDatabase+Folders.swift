@@ -131,15 +131,14 @@ extension CatalogDatabase {
     }
 
     private static func fetchNameConflicts(_ db: Database) throws -> [NameConflict] {
-        try Row.fetchAll(db, sql: nameConflictsSQL).map { row in
+        try Row.fetchAll(db, sql: nameConflictsSQL).compactMap { row in
             guard let path = try? RelativePath(row["display_path"]) else {
                 throw CatalogError.invalidStoredData
             }
-            return NameConflict(
-                kind: row["is_folder"] ? .folder : .file,
-                path: path,
-                otherName: row["other_name"]
-            )
+            let otherName: String = row["other_name"]
+            // `Folder` and `MediaItem` leave those out too.
+            guard path.isAnotherSpelling(otherName) else { return nil }
+            return NameConflict(kind: row["is_folder"] ? .folder : .file, path: path, otherName: otherName)
         }
     }
 
@@ -627,7 +626,9 @@ extension CatalogDatabase {
             if parentID != nil || isRespelled {
                 try requireParent(db, id: parentID, of: path, volumeID: volumeID)
             }
-            if !existing.isListed(as: path, otherName: otherName) {
+            // `existing` may have left out the second name in the row.
+            let hasOldName = existing.otherName == nil && row["other_name"] != nil
+            if hasOldName || !existing.isListed(as: path, otherName: otherName) {
                 try existing.updateNames(path: path, otherName: otherName)
                 try saveFolderNames(db, existing, isRespelled: isRespelled)
             }

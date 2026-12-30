@@ -224,7 +224,7 @@ private let threeStars = Rating.stars(.three)
             let photos = (0..<count).map {
                 ColorLabelChange.Photo(itemID: Int64($0 + 1), fileSize: 1, modifiedAt: 1, before: .red, after: nil)
             }
-            return GrowingChange(action, .colorLabels(ColorLabelChange(photos: photos)), view: nil, folder: nil)
+            return GrowingChange(action, .colorLabels(ColorLabelChange(photos: photos, matchCount: 0)), view: nil, folder: nil)
         }
         #expect(growing(1_000)?.itemIDs.count == 1_000)
         #expect(growing(1_001) == nil)

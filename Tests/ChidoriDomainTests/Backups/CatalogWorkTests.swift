@@ -81,11 +81,11 @@ func anotherBackupIsDueAfterMuchWorkOnceNothingChanges(
     let rome = Keyword(id: 4, parentID: nil, name: try KeywordName("Rome"))
     let label = ColorLabelChange.Photo(itemID: 1, fileSize: 1, modifiedAt: 1, before: nil, after: .red)
     let changes: [(AnnotationChange, Int)] = [
-        (.keywords(KeywordChange(.removed, photos: photos, deletedKeywords: [rome])), 3),
-        (.keywords(KeywordChange(.removed, deletedKeywords: [rome])), 1),
-        (.keywords(KeywordChange(.added)), 0),
-        (.colorLabels(ColorLabelChange(photos: [label])), 1),
-        (.ratings(RatingChange(photos: [])), 0),
+        (.keywords(KeywordChange(.removed, photos: photos, deletedKeywords: [rome], matchCount: 0)), 3),
+        (.keywords(KeywordChange(.removed, deletedKeywords: [rome], matchCount: 0)), 1),
+        (.keywords(KeywordChange(.added, matchCount: 0)), 0),
+        (.colorLabels(ColorLabelChange(photos: [label], matchCount: 0)), 1),
+        (.ratings(RatingChange(photos: [], matchCount: 0)), 0),
         (.rename(KeywordRename(keywordID: 4, before: rome.name, after: try KeywordName("Roma"))), 1),
         (.rename(KeywordRename(keywordID: 4, before: rome.name, after: rome.name)), 0),
     ]

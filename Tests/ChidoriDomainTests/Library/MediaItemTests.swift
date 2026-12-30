@@ -13,7 +13,10 @@ private func validPhotoItem(
     path: String = "Library/2024/IMG_0001.JPG",
     metadata: TechnicalMetadata? = nil,
     fileSize: Int64 = 1234,
-    fingerprint: ContentFingerprint? = nil
+    fingerprint: ContentFingerprint? = nil,
+    isMissing: Bool = false,
+    isProvisional: Bool = false,
+    otherName: String? = nil
 ) throws -> MediaItem {
     let resolvedMetadata = try metadata ?? .photo(PhotoMetadata(width: 100, height: 50))
     return try MediaItem(
@@ -26,7 +29,10 @@ private func validPhotoItem(
         fileSize: fileSize,
         modifiedAt: 1_700_000_000_000,
         dateAdded: 1_700_000_001_000,
-        contentFingerprint: fingerprint
+        contentFingerprint: fingerprint,
+        isMissing: isMissing,
+        isProvisional: isProvisional,
+        otherName: otherName
     )
 }
 
@@ -89,4 +95,25 @@ private func validPhotoItem(
     let item = try validPhotoItem()
     #expect(try validPhotoItem(path: "Library/2024/img_0001.jpg").isSameFile(as: item))
     #expect(try !validPhotoItem(path: "Library/2024/IMG_0002.JPG").isSameFile(as: item))
+}
+
+@Test func emptyFileIsNeverProvisional() throws {
+    #expect(try !validPhotoItem(fileSize: 0, isProvisional: true).isProvisional)
+    #expect(try validPhotoItem(fileSize: 1, isProvisional: true).isProvisional)
+}
+
+@Test func missingItemHasNoSecondName() throws {
+    let item = try validPhotoItem(isMissing: true, otherName: "img_0001.jpg")
+    #expect(item.isMissing && item.otherName == nil)
+}
+
+@Test func mediaItemSecondNameIsAnotherSpellingOfTheSameName() throws {
+    #expect(try validPhotoItem(otherName: "img_0001.jpg").otherName == "img_0001.jpg")
+    #expect(try validPhotoItem(
+        path: "Library/2024/Caf\u{00E9}.jpg", otherName: "Cafe\u{0301}.jpg"
+    ).otherName == "Cafe\u{0301}.jpg")
+
+    for otherName in ["", "other.jpg", "IMG_0001.JPG", "2024/IMG_0001.JPG"] {
+        #expect(try validPhotoItem(otherName: otherName).otherName == nil)
+    }
 }

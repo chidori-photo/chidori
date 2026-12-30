@@ -27,7 +27,7 @@ private func match(_ label: Label?, _ keywordIDs: Int64...) -> MatchHistory {
     let rule = UndoRule(items: [1: item(label: .red), 2: item(label: .red), 3: item()], matches: MatchHistory())
     let answer = rule.undo(ColorLabelChange(photos: [
         labeled(3, before: .blue, after: nil), labeled(1), labeled(2, before: .green),
-    ]))
+    ], matchCount: 0))
     // What it returns is the change that redo takes back.
     #expect(answer.restored == [
         labeled(3, before: nil, after: .blue), labeled(1, before: .red, after: nil),
@@ -49,7 +49,7 @@ private func match(_ label: Label?, _ keywordIDs: Int64...) -> MatchHistory {
 func aPhotoKeepsItsLabel(now: UndoRule.Item?, matches: MatchHistory, reason: UndoRule.Reason) {
     var items = [Int64(2): item(label: .red)]
     items[1] = now
-    let answer = UndoRule(items: items, matches: matches).undo(ColorLabelChange(photos: [labeled(1), labeled(2)]))
+    let answer = UndoRule(items: items, matches: matches).undo(ColorLabelChange(photos: [labeled(1), labeled(2)], matchCount: 0))
     #expect(answer.leftOut == [1: reason])
     #expect(answer.restored.map(\.itemID) == [2])
 }
@@ -58,7 +58,7 @@ func aPhotoKeepsItsLabel(now: UndoRule.Item?, matches: MatchHistory, reason: Und
 @Test(arguments: [MatchHistory(), match(.blue)])
 func aPhotoThatHasItsOldLabelNeedsNothing(matches: MatchHistory) {
     let answer = UndoRule(items: [1: item(label: .blue)], matches: matches)
-        .undo(ColorLabelChange(photos: [labeled(1, before: .blue)]))
+        .undo(ColorLabelChange(photos: [labeled(1, before: .blue)], matchCount: 0))
     #expect(answer.restored.isEmpty)
     #expect(answer.leftOut.isEmpty)
 }
@@ -71,11 +71,23 @@ func aPhotoThatHasItsOldLabelNeedsNothing(matches: MatchHistory) {
     #expect(rule.undo(keywords, existing: [7]).leftOut.isEmpty)
 }
 
+@Test func matchCountSaysWhichMatchesHappenedAfterTheChange() {
+    let rule = UndoRule(items: [1: item(label: .red)], matches: match(.red, 7))
+    #expect(rule.undo(ColorLabelChange(photos: [labeled(1)], matchCount: 0)).leftOut == [1: .broughtByMatch])
+    #expect(rule.undo(ColorLabelChange(photos: [labeled(1)], matchCount: 1)).leftOut.isEmpty)
+    #expect(rule.undo(
+        KeywordChange(.added, photos: [photo(1, 7)], matchCount: 0), existing: [7]
+    ).leftOut == [1: .broughtByMatch])
+    #expect(rule.undo(
+        KeywordChange(.added, photos: [photo(1, 7)], matchCount: 1), existing: [7]
+    ).leftOut.isEmpty)
+}
+
 @Test func everyPhotoGetsBackTheKeywordsItHad() {
     let rule = UndoRule(items: [1: item(), 2: item()], matches: MatchHistory())
     let photos = [photo(2, 7), photo(1, 7, 8)]
     for kind in [KeywordChange.Kind.added, .removed] {
-        let answer = rule.undo(KeywordChange(kind, photos: photos), existing: [7, 8])
+        let answer = rule.undo(KeywordChange(kind, photos: photos, matchCount: 0), existing: [7, 8])
         #expect(answer.restored == photos)
         #expect(answer.leftOut.isEmpty)
     }
@@ -93,7 +105,7 @@ func aPhotoKeepsItsKeywords(
 ) {
     var items = [Int64(2): item()]
     items[1] = now
-    let change = KeywordChange(kind, photos: [photo(1, 7), photo(2, 8)])
+    let change = KeywordChange(kind, photos: [photo(1, 7), photo(2, 8)], matchCount: 0)
     let answer = UndoRule(items: items, matches: matches).undo(change, existing: [8])
     #expect(answer.leftOut == [1: reason])
     #expect(answer.restored == [photo(2, 8)])
@@ -103,18 +115,18 @@ func aPhotoKeepsItsKeywords(
 /// take away that is gone, and one to give back that a match brought.
 @Test func whatIsDoneAlreadyLeavesNoPhotoOut() {
     let rule = UndoRule(items: [1: item()], matches: match(nil, 7))
-    #expect(rule.undo(KeywordChange(.added, photos: [photo(1, 8)]), existing: []).leftOut.isEmpty)
-    #expect(rule.undo(KeywordChange(.removed, photos: [photo(1, 7)]), existing: [7]).leftOut.isEmpty)
+    #expect(rule.undo(KeywordChange(.added, photos: [photo(1, 8)], matchCount: 0), existing: []).leftOut.isEmpty)
+    #expect(rule.undo(KeywordChange(.removed, photos: [photo(1, 7)], matchCount: 0), existing: [7]).leftOut.isEmpty)
 }
 
 @Test func theOtherKeywordsOfAPhotoAreStillUndone() {
     let added = UndoRule(items: [1: item()], matches: match(nil, 7, 9))
-        .undo(KeywordChange(.added, photos: [photo(1, 7, 8, 9)]), existing: [7, 8, 9])
+        .undo(KeywordChange(.added, photos: [photo(1, 7, 8, 9)], matchCount: 0), existing: [7, 8, 9])
     #expect(added.restored == [photo(1, 8)])
     // It counts once.
     #expect(added.leftOut == [1: .broughtByMatch])
     let removed = UndoRule(items: [1: item()], matches: MatchHistory())
-        .undo(KeywordChange(.removed, photos: [photo(1, 7, 8)]), existing: [8])
+        .undo(KeywordChange(.removed, photos: [photo(1, 7, 8)], matchCount: 0), existing: [8])
     #expect(removed.restored == [photo(1, 8)])
     #expect(removed.leftOut == [1: .keywordIsGone])
 }
@@ -126,7 +138,7 @@ func aPhotoKeepsItsKeywords(
         5: item(canGetKeywords: false),
     ], matches: match(nil, 7))
     let answer = rule.undo(
-        KeywordChange(.added, photos: [photo(1, 7), photo(2, 7), photo(3, 7), photo(4, 7), photo(5, 7)]), existing: [7])
+        KeywordChange(.added, photos: [photo(1, 7), photo(2, 7), photo(3, 7), photo(4, 7), photo(5, 7)], matchCount: 0), existing: [7])
     #expect(answer.restored == [photo(5, 7)])
     #expect(answer.leftOut.count == 4)
     #expect(answer.leftOutOtherCount == 2)

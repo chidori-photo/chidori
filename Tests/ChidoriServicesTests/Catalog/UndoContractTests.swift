@@ -149,7 +149,7 @@ struct UndoTest {
     #expect(try test.state() == before)
     #expect(undone.undone.change == .keywords(KeywordChange(.removed, photos: [
         .init(itemID: 1, fileSize: 100, modifiedAt: 1_000, keywordIDs: [new[2].id]),
-    ], deletedKeywords: new)))
+    ], deletedKeywords: new, matchCount: 0)))
     _ = try await test.changes.redo()
     #expect(try test.state() == after)
     // This step names a keyword that was gone meanwhile.

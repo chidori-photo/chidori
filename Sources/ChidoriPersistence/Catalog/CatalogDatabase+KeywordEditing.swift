@@ -28,7 +28,7 @@ extension CatalogDatabase {
         try writeKeywords(AnnotationChange.keywords) { db in
             let keyword = try Self.fetchKeyword(db, id: keywordID)
             if let parentID { try Self.requireKeyword(db, parentID) }
-            guard keyword.parentID != parentID else { return KeywordChange(.added) }
+            guard keyword.parentID != parentID else { return KeywordChange(.added, matchCount: 0) }
             if let refusal = try Self.move(db, keyword, into: parentID) { throw refusal }
             return KeywordChange(
                 .added, moves: [.init(keywordID: keywordID, before: keyword.parentID, after: parentID)],

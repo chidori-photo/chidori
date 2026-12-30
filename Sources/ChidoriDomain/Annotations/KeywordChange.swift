@@ -104,7 +104,7 @@ public struct KeywordChange: Equatable, Sendable {
 
     public init(
         _ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = [], deletedKeywords: [Keyword] = [],
-        moves: [Move] = [], matchCount: Int = 0, leftOutCount: Int = 0, otherCount: Int = 0
+        moves: [Move] = [], matchCount: Int, leftOutCount: Int = 0, otherCount: Int = 0
     ) {
         self.kind = kind
         self.photos = photos
