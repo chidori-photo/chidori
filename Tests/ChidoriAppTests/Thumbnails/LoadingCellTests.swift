@@ -96,7 +96,7 @@ func theBadgesStayWhenThePhotoArrives(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
     func badges() throws -> [CGRect?] {
-        [try shown.frame { $0.keywordBadge }, try shown.frame { $0.videoBadge }, try shown.frame { $0.missingBadge }]
+        [try shown.frame { $0.keywordBadge }, try shown.frame { $0.videoPill }, try shown.frame { $0.missingBadge }]
     }
     for (width, height) in [(6_000, 4_000), (4_000, 6_000), (6_048, 4_024), (4_032, 3_024), (1_920, 1_080), (1_080, 1_920), (9_000, 1_111)] {
         let item = try cellItem(kind: .video, pixels: (width, height), isMissing: true, hasKeywords: true)
@@ -125,7 +125,7 @@ func theSymbolOfAPhotoThatLoadsIsBesideTheBadges(place: CellPlace) throws {
         })
         #expect(abs(symbol.midX - (4 + place.side / 2)) <= 1)
         #expect(CGRect(x: 4, y: 4, width: place.side, height: place.side).contains(symbol), "\(symbol)")
-        let badges = [try shown.frame { $0.keywordBadge }, try shown.frame { $0.videoBadge }].compactMap(\.self)
+        let badges = [try shown.frame { $0.keywordBadge }, try shown.frame { $0.videoPill }].compactMap(\.self)
         #expect(badges.count == 2 && badges.allSatisfy { !$0.intersects(symbol) }, "\(symbol) and \(badges)")
         if place == .largestInGrid {
             #expect(abs(symbol.midY - (4 + place.side / 2)) <= 1, "in the middle, where there is room")

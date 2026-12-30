@@ -1,7 +1,7 @@
 Feature: Badges over thumbnails
-  A badge over the lower right corner of a photo says that it has something that I can't see in
-  the thumbnail. So far there are three, for keywords, for
-  videos and for missing photos (missing-photos.feature).
+  A badge over a lower corner of a photo says what I can't see in the thumbnail. Those for
+  keywords and for missing photos (missing-photos.feature) are at the right. A video has a pill
+  with a play triangle and its length at the left, so that it looks different from a photo.
 
   @ui
   Scenario Outline: A photo with keywords has a badge
@@ -36,10 +36,10 @@ Feature: Badges over thumbnails
     Then each has the badge
 
   @ui
-  Scenario Outline: A video has a badge
+  Scenario Outline: A video has a pill
     Given a photo and a video with the same picture, in landscape, portrait or square
     When I look at them in <place>
-    Then the video has a badge with a camera over the lower right corner of its thumbnail
+    Then the video has a pill with a play triangle over the lower left corner of its thumbnail
     And it has it too while its thumbnail loads, if it can't be loaded, and if the video is missing
     And the photo has none, and neither does a file that chidori can't show
 
@@ -51,17 +51,56 @@ Feature: Badges over thumbnails
       | the filmstrip, at the largest height  |
 
   @ui
-  Scenario Outline: Several badges stand in a row
-    Given a <item> with a thumbnail
-    When I look at it at the smallest or the largest size, in the grid or in the filmstrip
-    Then it has the badges <badges>, from the corner to the left and without gaps
+  Scenario Outline: The pill says how long the video is
+    Given a video that is <long>
+    When I look at it where it has room
+    Then its pill says "<text>"
 
     Examples:
-      | item                          | badges                   |
-      | video with keywords           | keywords, video          |
-      | missing video                 | video, missing           |
-      | missing photo with keywords   | keywords, missing        |
-      | missing video with keywords   | keywords, video, missing |
+      | long                              | text    |
+      | 42 seconds                        | 0:42    |
+      | 12 minutes and 5 seconds          | 12:05   |
+      | an hour, 2 minutes and 33 seconds | 1:02:33 |
+
+  @ui
+  Scenario: Without room for the length, there is only the triangle
+    Given a video that is too narrow for its length beside one badge at the right
+    Then it has a square with only the triangle, whether it has such a badge or not
+    And where there is room, it has its whole length
+
+  @ui
+  Scenario: A keyword doesn't take the length away
+    Given an upright video of 42 seconds at the usual size of the grid
+    Then its pill says "0:42"
+    When I give it a keyword
+    Then its pill still says "0:42"
+
+  @ui
+  Scenario: Both badges at the right can take the room of the length
+    Given a narrow video whose length has room beside one badge at the right
+    When it has keywords and is missing, and its length no longer has room
+    Then it has a square with only the triangle
+
+  @ui
+  Scenario: The triangle stays when the length comes
+    Given a video whose length isn't known yet
+    Then it has a square with only the triangle
+    When its length is known
+    Then the triangle is still in the same place
+
+  @ui
+  Scenario Outline: Several badges
+    Given a <item> with a thumbnail
+    When I look at it at the smallest or the largest size, in the grid or in the filmstrip
+    Then it has <right> at the right, from the corner to the left and without gaps
+    And <left> at the left
+
+    Examples:
+      | item                          | right             | left     |
+      | video with keywords           | keywords          | the pill |
+      | missing video                 | missing           | the pill |
+      | missing photo with keywords   | keywords, missing | nothing  |
+      | missing video with keywords   | keywords, missing | the pill |
 
   @ui
   Scenario: All badges of a panorama stay with its thumbnail
@@ -73,7 +112,7 @@ Feature: Badges over thumbnails
   Scenario: The badge can be seen over any photo
     Given a white, a black and a busy photo or video with keywords
     When I look at them in light or dark mode, with or without increased contrast
-    Then the symbol of each badge has a contrast of at least 3 to 1 to what is around it
+    Then the symbol or text of each badge has a contrast of at least 4.5 to 1 to what is around it
     And with increased contrast, nothing of the photo shines through the badge
     And the badge of a rejected photo is as clear as that of others
 
@@ -177,16 +216,16 @@ Feature: Badges over thumbnails
     Then the tooltip still names the keywords
 
   @ui
-  Scenario: The badge of a video says in words what it means
-    Given a video, with or without a thumbnail
-    When I hold the mouse still over its badge with the camera
-    Then the tooltip says "Video"
-    And VoiceOver says "Video" with the video as before, and doesn't stop at the badge
+  Scenario: The pill of a video says in words what it means
+    Given a video of 42 seconds, with or without a thumbnail
+    When I hold the mouse still over its pill
+    Then the tooltip says "Video, 42 seconds"
+    And VoiceOver says "Video" with the video as before, and doesn't stop at the pill
 
   @ui
-  Scenario Outline: A click on the badge of a video is a click on the video
+  Scenario Outline: A click on the pill of a video is a click on the video
     Given a video with keywords, and the right panel is hidden
-    When I <click> on its badge with the camera in the grid or in the filmstrip
+    When I <click> on its pill in the grid or in the filmstrip
     Then <what happens>, and the right panel stays hidden
 
     Examples:

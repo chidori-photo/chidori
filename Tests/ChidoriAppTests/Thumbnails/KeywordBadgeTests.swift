@@ -80,8 +80,10 @@ func aPhotoWithKeywordsHasABadgeOverItsLowerRightCorner(place: CellPlace, shape:
 /// The symbol of the badge against the edges around it, which the symbol leaves free.
 func badgeContrast(in badge: CGRect, of picture: CellPicture) throws -> (symbol: Double, contrast: Double) {
     let symbol = try #require(picture.colors(in: badge).max { $0.luminance < $1.luminance })
-    let edges = picture.colors(in: CGRect(x: badge.minX, y: badge.minY, width: badge.width, height: 1.5))
-        .union(picture.colors(in: CGRect(x: badge.minX, y: badge.maxY - 1.5, width: badge.width, height: 1.5)))
+    // The ends of a pill with a length are round, and the photo is beside them.
+    let inner = badge.width > 16 ? badge.insetBy(dx: 8, dy: 0) : badge
+    let edges = picture.colors(in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: 1.5))
+        .union(picture.colors(in: CGRect(x: inner.minX, y: inner.maxY - 1.5, width: inner.width, height: 1.5)))
     return (symbol.luminance, edges.map(symbol.contrast).min() ?? 1)
 }
 
@@ -141,12 +143,13 @@ func theBadgeCanBeSeenOverAnyPhoto(photo: PhotoBelowBadge, increasesContrast: Bo
         defer { shown.close() }
         for rating in [Rating.unrated, .rejected] {
             shown.show(try cellItem(kind: .video, rating: rating, hasKeywords: true), try photo.thumbnail())
-            let badges = [try shown.badgeFrame(), try shown.frame { $0.videoBadge }]
+            let badges = [try shown.badgeFrame(), try shown.frame { $0.videoPill }]
             let picture = try shown.picture()
             for badge in badges {
                 let (symbol, contrast) = try badgeContrast(in: try #require(badge), of: picture)
                 #expect(symbol > 0.99, "white, whatever the photo is")
-                #expect(contrast >= 3, "\(place), \(rating): \(contrast)")
+                // As much as text needs, which the length of a video is.
+                #expect(contrast >= 4.5, "\(place), \(rating): \(contrast)")
                 if increasesContrast {
                     let black = CellPicture.Pixel(red: 0, green: 0, blue: 0), white = CellPicture.Pixel(red: 255, green: 255, blue: 255)
                     #expect(contrast == white.contrast(to: black), "nothing shines through")
@@ -335,9 +338,9 @@ extension WindowTests {
         #expect(!model.showsRightPanel)
     }
 
-    /// Beside the badge for keywords, which does something else.
+    /// The badge for keywords does something else.
     @Test(arguments: places, [1, 2])
-    func aClickOnTheCameraIsAClickOnTheVideo(place: PhotoPlace, clicks: Int) async throws {
+    func aClickOnThePillIsAClickOnTheVideo(place: PhotoPlace, clicks: Int) async throws {
         let app = try await openApp()
         defer { app.close() }
         let model = app.model
@@ -349,8 +352,8 @@ extension WindowTests {
         let photos = try app.photos(in: place)
         let cell = try #require(try app.cells(in: place).first { $0.representedItemID == video })
         try #require(cell.keywordBadge != nil)
-        let badge = try #require(cell.videoBadge)
-        let point = badge.convert(NSPoint(x: badge.bounds.midX, y: badge.bounds.midY), to: nil)
+        let pill = try #require(cell.videoPill)
+        let point = pill.convert(NSPoint(x: pill.bounds.midX, y: pill.bounds.midY), to: nil)
         for count in 1...clicks {
             try app.click(at: point, count: count)
         }

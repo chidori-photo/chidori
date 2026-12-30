@@ -73,20 +73,27 @@ The outline of a selected photo is solid and twice as wide, so the two differ by
 
 ## The Badge Rule
 
-A badge is a small symbol over the lower right corner of a thumbnail, as in Lightroom Classic.
-It says that the photo has something that can't be seen in the thumbnail, also what a still picture can't show: that it is a video.
+A badge is a small symbol over a lower corner of a thumbnail, as in Lightroom Classic.
+It says what can't be seen in the thumbnail: at the right what the photo has, and at the left that it is a video, which is another kind of thing.
 A photo without any of that has no badge.
-There is one for keywords ([#757](https://github.com/chidori-photo/chidori/issues/757)), one for videos ([#797](https://github.com/chidori-photo/chidori/issues/797)) and one for a missing photo; cropping and the automatic fixes get theirs later.
+There is one for keywords ([#757](https://github.com/chidori-photo/chidori/issues/757)), one for videos ([#1194](https://github.com/chidori-photo/chidori/issues/1194)) and one for a missing photo; cropping and the automatic fixes get theirs later.
 Rating, color label, name and state stay below the photo, where they are read as text.
 Missing is the only state that has a badge as well ([#793](https://github.com/chidori-photo/chidori/issues/793)): the thumbnail alone would look as if the photo were there, and in the smallest cells the word below can be cut off after a rating and a label.
-Badges stand in one row in a fixed order, from the corner to the left: keywords, video, missing.
+Those at the right stand in one row in a fixed order, from the corner to the left: keywords, missing.
 One that isn't there leaves no gap.
-Each is white on a dark, matte square of its own, so that its contrast is at least 3:1 over any photo; it is opaque with Increase Contrast.
+Each is white on a dark, matte shape of its own, so that its contrast is at least 4.5:1 over any photo, as text needs; it is opaque with Increase Contrast.
 They are in the grid and the filmstrip, never on the large photo in Loupe view, and never change the size of a cell.
-One exception to the corner: where a photo is too narrow or too low for its badges and their margins, as a panorama in the filmstrip, they are in the middle of that side and reach as far beyond the photo on both sides, but never out of the thumbnail's square.
+One exception to the corner: where a photo is too narrow or too low for its badges and their margins, as a panorama in the filmstrip, all of them, that of a video too, are one row in the middle of that side and reach as far beyond the photo on both sides, but never out of the thumbnail's square.
 Its tooltip says in words what it stands for, and VoiceOver says that with the photo, never the badge on its own.
 A click on the badge for keywords goes to them; a click on any other does what a click on the photo does.
-The badge of a video is the filled camera, also while there is no thumbnail and when the video is missing, and its tooltip says “Video”.
+The badge of a video is a pill, as high as the others, with a filled play triangle and the length, such as 0:42, 12:05 or 1:02:33: 11 points in the grid and 10 in the filmstrip, with digits of equal width.
+It is there also while there is no thumbnail and when the video is missing.
+Without a known length it is a square with only the triangle, which stays in its place when the length comes.
+So it is where its own length has no room beside one badge at the right, with margins of 4 points.
+That room is kept free whether the video has such a badge or not, so a keyword changes nothing.
+Only with both, keywords and missing, does a length give way that would have room beside one.
+The length is never cut off.
+Its tooltip says it in words at every size, such as “Video, 42 seconds”.
 The badge of a missing photo is the filled triangle, only while the photo has its thumbnail; without one, the triangle in its place says it.
 Its tooltip is that of the photo, which says that the file is missing (The Thumbnail Tooltip Rule), and VoiceOver says “Missing”.
 The badge for keywords is the filled tag.
