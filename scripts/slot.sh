@@ -113,8 +113,8 @@ explain() {
 # take_slots — takes what is free, and succeeds once this command has all it needs.
 #
 # A command that needs several keeps what it has and waits for the rest. No two wait for
-# each other, because all take them in the same order, and one gives its slots back as
-# soon as another goes first. A command that needs one begins at the other end: the last
+# each other, because only the one whose turn it is collects them, and it gives its slots
+# back as soon as another goes first. A command that needs one begins at the other end: the last
 # slot stays open to it while a run of all tests waits for the first two.
 take_slots() {
   local i slot order="11 12 13"
@@ -139,7 +139,8 @@ take_slots() {
       # What an earlier command wrote there.
       : > "$slots/$((slot - 10))"
       if ((have == need)); then return 0; fi
-    elif ((need > 1)); then
+    elif ((rank == 2)); then
+      # The merge check and a benchmark collect any slots, because nobody else gets one meanwhile.
       return 1
     fi
   done
