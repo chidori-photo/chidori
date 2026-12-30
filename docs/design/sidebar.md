@@ -73,7 +73,7 @@ VoiceOver says what was saved and where.
   Until it is counted, or if it can't be, there is no number, and an old one stays until the new one is there.
   The open one has the number of the photos that are shown, so it changes with Update Photos and not with each label.
 
-- **Headings in the sidebar:** “Folders” and “Collections” are the same component (`SectionHeading`), 26 points high, with the name in the same place, room for a triangle before it and for a button at its end.
+- **Headings at both sides of the window:** “Folders” and “Collections” are the same component as the [headings of the right panel](right-panel.md#panel) (`SectionHeading`), 26 points high, with the name in the same place, 13 points and semibold, nearer to what is below it than to what is above, with room for a triangle before it and for a button at its end.
   Only the collections can be hidden, so only they have the triangle.
   While they are hidden, their heading names the open one after a dot (“Collections · Italy”), cut off at its end if needed with the whole name in the tooltip, or else says how many smart collections there are (“Collections · 95”), without their folders.
   VoiceOver reads both with the heading.

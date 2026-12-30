@@ -53,11 +53,15 @@ extension WindowTests {
         #expect(pixels(onPhotos) > 1.15 * pixels(recent))
 
         // The letters themselves begin a little after their own edge.
-        let starts = try [
-            "Keywording", "New keyword boa", "Boats", "Keywords of 2", "Boats, on 1 of 2", "Italy > Rome, on",
-            "Recent Keywords", "Add Boats", "Keyword for Shift-K", "Keyword List",
-        ].map { drawn.text(in: try drawn.frameInPanel($0)).start }
-        #expect(try #require(starts.max()) - #require(starts.min()) <= 2, "\(starts)")
+        for names in [
+            // After their triangles, as in the sidebar.
+            ["Keywording", "Recent Keywords", "Keyword List"],
+            ["New keyword boa", "Boats", "Keywords of 2", "Boats, on 1 of 2", "Italy > Rome, on", "Add Boats",
+             "Keyword for Shift-K"],
+        ] {
+            let starts = try names.map { drawn.text(in: try drawn.frameInPanel($0)).start }
+            #expect(try #require(starts.max()) - #require(starts.min()) <= 2, "\(starts)")
+        }
         #expect(drawn.coloredHeights() == [])
     }
 
