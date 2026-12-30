@@ -517,7 +517,7 @@ private func makeLibraryWithMovedLabel() async throws -> CopyLibrary {
     return copies
 }
 
-@Test func aCheckWaits15SecondsBeforeALabelMovesAndGivesWayEachSecond() async throws {
+@Test func aCheckWaits45SecondsBeforeALabelMovesAndGivesWayEachSecond() async throws {
     let copies = try await makeLibraryWithMovedLabel()
     let (library, nas) = (copies.library, copies.nas)
     let askedAfter = Mutex<[Duration]>([])
@@ -526,9 +526,9 @@ private func makeLibraryWithMovedLabel() async throws -> CopyLibrary {
         if name == "Library/A" { askedAfter.withLock { $0.append(clock.waits.reduce(.zero, +)) } }
     }
     try await copies.check()
-    #expect(askedAfter.withLock { $0 } == [.zero, .seconds(15)])
+    #expect(askedAfter.withLock { $0 } == [.zero, .seconds(45)])
     #expect(clock.waits.allSatisfy { $0 <= .seconds(1) })
-    #expect(clock.waits.reduce(.zero, +) == .seconds(15), "once for a check")
+    #expect(clock.waits.reduce(.zero, +) == .seconds(45), "once for a check")
     #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
 }
 
@@ -547,7 +547,7 @@ private func makeLibraryWithMovedLabel() async throws -> CopyLibrary {
         if name == other { once { clock.advance(bySeconds: 20) } }
     }
     try await copies.check()
-    #expect(clock.waits.reduce(.zero, +) == .seconds(15))
+    #expect(clock.waits.reduce(.zero, +) == .seconds(45))
     #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
 }
 
@@ -568,7 +568,7 @@ private func makeLibraryWithMovedLabel() async throws -> CopyLibrary {
     #expect(copies.library.clock.waits == [])
 }
 
-/// The user opens a folder every few seconds, so the check never has 15 seconds in one go.
+/// The user opens a folder every few seconds, so the check never has 45 seconds in one go.
 @Test func aCheckThatIsInterruptedWhileItWaitsGoesOnWaitingWhereItWas() async throws {
     let copies = try await makeLibraryWithMovedLabel()
     let library = copies.library
@@ -576,7 +576,7 @@ private func makeLibraryWithMovedLabel() async throws -> CopyLibrary {
     var check = ScheduledRescan()
     var parts = 0
     var isDone = false
-    while !isDone, parts < 10 {
+    while !isDone, parts < 20 {
         parts += 1
         let running = Mutex<Task<(ScheduledRescan, Bool), Never>?>(nil)
         let before = clock.waits.count
@@ -598,9 +598,56 @@ private func makeLibraryWithMovedLabel() async throws -> CopyLibrary {
         (check, isDone) = await task.value
     }
     #expect(isDone)
-    #expect(parts == 4, "three of 4 seconds, and the last one")
-    #expect(clock.waits.reduce(.zero, +) == .seconds(15))
+    #expect(parts == 12, "eleven of 4 seconds, and the last one")
+    #expect(clock.waits.reduce(.zero, +) == .seconds(45))
     #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
+/// The same while it looks up all photos of a folder that has changed.
+@Test func aCheckThatIsInterruptedInALargeChangedFolderGetsOn() async throws {
+    let copies = try await CopyLibrary(batchSize: 2)
+    let (library, nas) = (copies.library, copies.nas)
+    for number in 0..<60 { nas.addFile("Library/A/\(number).jpg", size: 10_000 + Int64(number), content: "e") }
+    nas.addFile(unread, size: 500, content: "c")
+    try await library.settle(copies)
+    try library.makeNew(copy)
+    try library.makeNew(unread, isRead: false)
+    try await library.labelAndRead(other)
+    copies.before(asking: "Library/C") {
+        $0.move(other, to: "Library/A/59.jpg")
+        $0.addFile("Library/Z/copy.jpg", size: 700, content: "b")
+    }
+    var check = ScheduledRescan()
+    var parts = 0
+    var isDone = false
+    while !isDone, parts < 12 {
+        parts += 1
+        let running = Mutex<Task<(ScheduledRescan, Bool), Never>?>(nil)
+        let lookups = Mutex(0)
+        nas.setBeforeLookup { _ in
+            if lookups.withLock({ $0 += 1; return $0 }) == 20 { running.withLock { $0?.cancel() } }
+        }
+        let task = running.withLock { running in
+            let new = Task { [check] in
+                var check = check
+                do {
+                    try await library.indexer.rescanScheduledFolders(&check)
+                    return (check, true)
+                } catch {
+                    #expect(error is CancellationError)
+                    return (check, false)
+                }
+            }
+            running = new
+            return new
+        }
+        (check, isDone) = await task.value
+    }
+    #expect(parts > 2, "otherwise this shows nothing")
+    #expect(isDone)
+    #expect(try library.item("Library/A/59.jpg").fileSize == 700)
+    #expect(try library.presentWithLabel() == [])
+    #expect(try library.missingWithLabel() == [other])
 }
 
 /// Nobody canceled the check, as when two calls arrive in any order. It must notice by itself.

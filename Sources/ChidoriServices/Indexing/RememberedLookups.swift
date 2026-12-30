@@ -52,6 +52,16 @@ struct RememberedLookups {
     private var lastDepartureAt: Duration?
     /// When the first of those folders was asked whose word stands for lookups here, or nil if none does.
     private(set) var foldersAskedAt: Duration?
+    /// The folders that were asked once more before a label moved.
+    private var askedFolderIDs: Set<Int64> = []
+    /// Those of them that have to be asked again, because their answers came too early for a match. A labeled
+    /// photo that was found gone only after that can be in the place of any photo there.
+    private(set) var foldersToAskAgain: Set<Int64> = []
+    /// The photos that have still to be looked up in folders that said another time, by the folder's ID.
+    private(set) var placesInChangedFolders: [Int64: [Int64]] = [:]
+    /// Whether a folder's word stands for no lookup anymore. While photos keep leaving a folder, each one is
+    /// news after the last answer, and no answer would ever be recent enough for a label to move.
+    private(set) var looksUpInsteadOfBelieving = false
     private let clock: any CatalogClock
 
     init(clock: any CatalogClock) {
@@ -107,13 +117,35 @@ struct RememberedLookups {
         return lookup.round
     }
 
-    /// Whether lookups since this round, and what folders said since `askedAt`, are enough to decide about new
-    /// photos with a fingerprint. `askedAt` is nil if no folder's word stands for a lookup.
-    func isRecentEnough(
-        _ oldestLookup: Int, foldersAskedAt askedAt: Duration?, for fingerprint: ContentFingerprint
-    ) -> Bool {
+    /// Whether lookups since this round are enough to decide about new photos with a fingerprint.
+    func isRecentEnough(_ oldestLookup: Int, for fingerprint: ContentFingerprint) -> Bool {
         oldestLookup > max(newItems[fingerprint]?.round ?? .max, lastDeparture)
-            && askedAt.map { lastNews(about: fingerprint) + FolderLook.longestCachedTime <= $0 } ?? true
+    }
+
+    /// The same for what folders have said since `askedAt`.
+    func isRecentEnough(foldersAskedAt askedAt: Duration, for fingerprint: ContentFingerprint) -> Bool {
+        lastNews(about: fingerprint) + FolderLook.longestCachedTime <= askedAt
+    }
+
+    /// Notes that a folder was asked once more, and which photos have to be looked up because of its answer.
+    mutating func noteAsked(_ folderID: Int64, placesToLookUp ids: [Int64] = []) {
+        askedFolderIDs.insert(folderID)
+        foldersToAskAgain.remove(folderID)
+        if !ids.isEmpty { placesInChangedFolders[folderID] = ids }
+    }
+
+    /// Notes that the first `count` photos that were left in a changed folder were looked up.
+    mutating func noteLookedUp(_ count: Int, inChangedFolder folderID: Int64) {
+        guard let ids = placesInChangedFolders[folderID] else { return }
+        placesInChangedFolders[folderID] = ids.count > count ? Array(ids.dropFirst(count)) : nil
+    }
+
+    /// Has the next round ask the same folders again.
+    ///
+    /// - Parameter lookingUpInstead: Whether their word is to stand for no lookup from now on.
+    mutating func demandNewAnswers(lookingUpInstead: Bool) {
+        foldersToAskAgain = askedFolderIDs
+        if lookingUpInstead { looksUpInsteadOfBelieving = true }
     }
 
     /// How long it takes until no folder can say a time anymore that is older than what is known about new
@@ -136,6 +168,10 @@ struct RememberedLookups {
         lastSize = 0
         lastDeparture = round
         foldersAskedAt = nil
+        askedFolderIDs = []
+        foldersToAskAgain = []
+        placesInChangedFolders = [:]
+        looksUpInsteadOfBelieving = false
     }
 
     /// Lets the next rounds look up all the same places again.

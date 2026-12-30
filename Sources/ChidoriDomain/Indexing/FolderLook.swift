@@ -21,9 +21,9 @@ public struct FolderLook: Sendable {
     /// The Mac keeps listings for up to 40 seconds, and folder times for up to 10 (issue #638). So right
     /// after a change, a new time can come with an old listing. A time that is older than this can't.
     static let settlingTime: Int64 = 5 * 60 * 1_000
-    /// How long the Mac can answer with a folder's time from before a change: up to 10 seconds, as measured
-    /// (docs/benchmarks/folder-times.md), and half as much again to be safe.
-    public static let longestCachedTime = Duration.seconds(15)
+    /// How long the Mac can say what was so before a change when it is asked for a folder's time or looks up a
+    /// file: up to 10 and 31 seconds, as measured (issue #1245), and half as much again to be safe.
+    public static let longestCachedTime = Duration.seconds(45)
     private static let day: Int64 = 24 * 60 * 60 * 1_000
     /// Less than a week, because a part waits for the next check, and that can take a while.
     private static let daysOfARound: Int64 = 6

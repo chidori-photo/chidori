@@ -127,6 +127,12 @@ Feature: Changed folders
     But the second label goes to neither of the two
 
   @services
+  Scenario: Photos keep leaving a folder while a label waits
+    Given a check that asks a folder once more, because a label is about to follow its photo
+    When another computer keeps deleting photos from that folder
+    Then the label follows its photo all the same
+
+  @services
   Scenario: A labeled photo takes the place of any photo in a folder that is asked once more
     Given a check that asks a folder once more, because it hasn't looked up a photo in it
     When a labeled photo was moved over another photo in that folder, and a copy of it appeared elsewhere
