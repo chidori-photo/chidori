@@ -630,12 +630,8 @@ public actor CatalogBackups {
         let name = copy.name(notUsedIn: backups)
         let unfinished = name.unfinishedFileName(id: UUID())
         do {
-            let byteCount = try await onMac { try $0.temporaryFileSize(atPath: copy.path) }
-            guard byteCount > 0 else {
-                throw CatalogBackupError.catalogNotCopied
-            }
             note(.sending)
-            let sent = try await checksum(ofByteCount: byteCount, otherwise: .catalogNotCopied) { offset, count in
+            let sent = try await checksum(ofByteCount: copy.byteCount, otherwise: .catalogNotCopied) { offset, count in
                 let part = try await self.onMac {
                     try $0.readTemporaryFile(atPath: copy.path, from: offset, count: count)
                 }
@@ -645,7 +641,7 @@ public actor CatalogBackups {
                 return part
             }
             note(.readingBack)
-            let arrived = try await checksum(ofByteCount: byteCount, otherwise: .copyDamaged) { offset, count in
+            let arrived = try await checksum(ofByteCount: copy.byteCount, otherwise: .copyDamaged) { offset, count in
                 try await self.nas { try $0.read(unfinished, from: offset, count: count, in: folder) }
             }
             guard arrived == sent else {
@@ -655,11 +651,7 @@ public actor CatalogBackups {
         } catch let error as CatalogBackupError where error != .notConnected {
             // Cleaning up can take a while too.
             meter.giveUpNAS()
-            if error == .catalogNotCopied {
-                // The file on this Mac isn't what it was, so iCloud Drive must not get it either.
-                prepared = .failure(error)
-                catalogFailure = (error, now)
-            }
+            if error == .catalogNotCopied { refusePreparedCopy() }
             // Otherwise the next backup removes it. A NAS that doesn't answer
             // would only make this one wait longer.
             try? await nas { try $0.remove(unfinished, in: folder) }
@@ -790,6 +782,8 @@ public actor CatalogBackups {
         let work: Int
         /// How many seconds it took to make.
         let duration: TimeInterval
+        /// How large the file was when it was checked. A place that gets it makes sure that it still is.
+        let byteCount: Int64
         let content: CopiedCatalog
 
         func name(notUsedIn backups: [CatalogBackupName]) -> CatalogBackupName {
@@ -816,8 +810,13 @@ public actor CatalogBackups {
             note(.preparing)
             let damages = damageCount
             let content = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
+            let byteCount = try await onMac { try $0.temporaryFileSize(atPath: path) }
+            guard byteCount > 0 else {
+                throw CatalogBackupError.catalogNotCopied
+            }
             let copy = PreparedCopy(
-                path: path, time: time, work: work, duration: seconds(since: start), content: content)
+                path: path, time: time, work: work, duration: seconds(since: start), byteCount: byteCount,
+                content: content)
             prepared = .success(copy)
             catalogFailure = nil
             noteHealth(since: damages)
@@ -833,6 +832,12 @@ public actor CatalogBackups {
             }
             throw error
         }
+    }
+
+    /// The file on this Mac isn't what it was when it was checked, so no place may have it.
+    private func refusePreparedCopy() {
+        prepared = .failure(.catalogNotCopied)
+        catalogFailure = (.catalogNotCopied, now)
     }
 
     /// Whether the running backup tried to copy the catalog and couldn't.
@@ -898,6 +903,11 @@ public actor CatalogBackups {
         let existing = Self.copies(among: try await iCloud { try $0.files() })
         let backups = existing.map(\.name)
         let copy = try await preparedCopy()
+        // Sending it to the NAS may have failed before its end, or nothing was sent there.
+        guard try await onMac({ try $0.temporaryFileSize(atPath: copy.path) }) == copy.byteCount else {
+            refusePreparedCopy()
+            throw CatalogBackupError.catalogNotCopied
+        }
         note(.copyingToICloud)
         let name = copy.name(notUsedIn: backups)
         try await iCloud { try $0.add(fileAtPath: copy.path, as: name.fileName) }
