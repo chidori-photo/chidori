@@ -181,6 +181,7 @@ private struct UnsupportedKeywordTest {
     let new = try #require(try test.catalog.mediaItems(inFolder: test.root.id).first { $0.displayName == "z" })
     _ = try test.keywords.add(typed: "Family", to: [new])
     try test.save("z", .unsupported, isProvisional: true)
+    try test.catalog.markMediaItemsMissing(ids: [1])
     let old = try #require(try test.items(1).first)
     let provisional = try #require(try test.catalog.mediaItems(ids: [new.id]).first)
     let moved = try #require(old.takingOver(provisional))

@@ -40,6 +40,25 @@ private func validPhotoItem(
     )
 }
 
+private func validStoredUnsupportedItem(
+    rating: Rating = .unrated, hasKeywords: Bool = false
+) throws -> MediaItem {
+    try MediaItem(
+        stored: 1,
+        volumeID: 2,
+        folderID: 3,
+        kind: .unsupported,
+        path: try RelativePath("Library/2024/IMG_0001.RAW"),
+        metadata: .unsupported,
+        fileSize: 1234,
+        modifiedAt: 1_700_000_000_000,
+        dateAdded: 1_700_000_001_000,
+        contentFingerprint: nil,
+        rating: rating,
+        hasKeywords: hasKeywords
+    )
+}
+
 @Test func mediaItemExposesDisplayNameAndMatchingFingerprint() throws {
     let fingerprint = try ContentFingerprint(fileSize: 1234, sha256: hash64)
     let item = try validPhotoItem(fingerprint: fingerprint)
@@ -105,20 +124,18 @@ private func validPhotoItem(
 @Test func anUnsupportedItemRefusesANewRatingOrKeywordButCanLoseALegacyOne() throws {
     let plain = try validPhotoItem(kind: .unsupported, metadata: .unsupported)
     #expect(plain.rating == .unrated && !plain.hasKeywords)
-    #expect(plain.withRating(.stars(.three)).rating == .unrated)
-    #expect(plain.withRating(.rejected).rating == .unrated)
-    #expect(plain.withKeywords(true).hasKeywords == false)
-    #expect(plain.withRating(.unrated).rating == .unrated)
-    #expect(plain.withKeywords(false).hasKeywords == false)
+    #expect(plain.withRating(.stars(.three)) == nil)
+    #expect(plain.withRating(.rejected) == nil)
+    #expect(plain.withKeywords(true) == nil)
+    #expect(plain.withRating(.unrated)?.rating == .unrated)
+    #expect(plain.withKeywords(false)?.hasKeywords == false)
 
-    let legacy = try validPhotoItem(
-        kind: .unsupported, metadata: .unsupported, rating: .stars(.two), hasKeywords: true
-    )
-    #expect(legacy.withRating(.stars(.three)).rating == .stars(.two))
-    #expect(legacy.withRating(.rejected).rating == .stars(.two))
-    #expect(legacy.withKeywords(true).hasKeywords == true)
-    #expect(legacy.withRating(.unrated).rating == .unrated)
-    #expect(legacy.withKeywords(false).hasKeywords == false)
+    let legacy = try validStoredUnsupportedItem(rating: .stars(.two), hasKeywords: true)
+    #expect(legacy.withRating(.stars(.three)) == nil)
+    #expect(legacy.withRating(.rejected) == nil)
+    #expect(legacy.withKeywords(true) == nil)
+    #expect(legacy.withRating(.unrated)?.rating == .unrated)
+    #expect(legacy.withKeywords(false)?.hasKeywords == false)
 }
 
 /// Only the stored-row path keeps what an unsupported file has from before.
@@ -129,6 +146,8 @@ private func validPhotoItem(
     #expect(throws: CatalogError.invalidMediaItem) {
         _ = try validPhotoItem(kind: .unsupported, metadata: .unsupported, hasKeywords: true)
     }
+    let stored = try validStoredUnsupportedItem(rating: .stars(.two), hasKeywords: true)
+    #expect(stored.rating == .stars(.two) && stored.hasKeywords)
 }
 
 @Test func emptyFileIsNeverProvisional() throws {

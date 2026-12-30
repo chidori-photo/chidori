@@ -118,8 +118,9 @@ extension CatalogDatabase: KeywordCatalog {
         }
         guard Set(moves.map(\.keywordID)).count == moves.count else { throw CatalogError.invalidKeywordMoves }
         return try writeKeywords(AnnotationChange.keywords) { db in
-            // As they are now, because the window can be behind.
-            let items = try Self.fetchItemsStillInPlace(db, shown).filter(\.canGetKeywords)
+            // As they are now, because the window can be behind. The item says whether it can
+            // get keywords; nil means it cannot and is left out.
+            let items = try Self.fetchItemsStillInPlace(db, shown).filter { $0.withKeywords(true) != nil }
             guard !items.isEmpty else { throw CatalogError.noItemCanGetKeywords }
             var newKeywords: [Keyword] = []
             var moved: [KeywordChange.Move] = []

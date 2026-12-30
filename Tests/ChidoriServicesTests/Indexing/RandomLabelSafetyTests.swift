@@ -1663,7 +1663,7 @@ private final class RandomLibrary: @unchecked Sendable {
         changeEvents()
         let new = marks(ofItem: id)
         for wish in wishes(ofItem: id) { change(wish, by: 1) }
-        known[id] = known[id]?.withColorLabel(new.label).withRating(new.rating)
+        known[id] = known[id]?.withModelMarks(label: new.label, rating: new.rating)
         knownKeywords[id] = new.keywords
         return old != new
     }
@@ -2538,6 +2538,19 @@ private final class RandomLibrary: @unchecked Sendable {
         if try Set(library.keywords.all().keywords) != Set(keywords.values) {
             problem = "there are other keywords than the user created"
         }
+    }
+}
+
+extension MediaItem {
+    /// Undo can put a rating back on a file that is unsupported now, so this model changes
+    /// marks without asking whether the file can get them.
+    func withModelMarks(label: Label?, rating: Rating) -> MediaItem? {
+        try? MediaItem(
+            stored: id, volumeID: volumeID, folderID: folderID, kind: kind, path: path, metadata: metadata,
+            fileSize: fileSize, modifiedAt: modifiedAt, dateAdded: dateAdded,
+            contentFingerprint: contentFingerprint, isMissing: isMissing, isProvisional: isProvisional,
+            colorLabel: label, rating: rating, hasKeywords: hasKeywords, otherName: otherName
+        )
     }
 }
 

@@ -94,7 +94,7 @@ extension MediaItem {
         path: RelativePath? = nil, contentFingerprint: ContentFingerprint? = nil, isProvisional: Bool? = nil
     ) throws -> MediaItem {
         try MediaItem(
-            id: id,
+            stored: id,
             volumeID: volumeID,
             folderID: folderID,
             kind: kind,

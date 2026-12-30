@@ -183,7 +183,13 @@ private struct Twins {
             try catalog.upsertMediaItems([draft("a")])
         } else {
             let missing = try item()
-            _ = try catalog.adoptMissingMediaItem(try #require(missing.withAnnotations(of: nil).takingOver(missing)))
+            let present = try MediaItem(
+                id: missing.id, volumeID: missing.volumeID, folderID: missing.folderID, kind: missing.kind,
+                path: try RelativePath("Library/A/c.jpg"), metadata: missing.metadata, fileSize: missing.fileSize,
+                modifiedAt: missing.modifiedAt, dateAdded: missing.dateAdded,
+                contentFingerprint: missing.contentFingerprint
+            )
+            _ = try catalog.adoptMissingMediaItem(try #require(missing.withAnnotations(of: nil).takingOver(present)))
         }
         #expect(try !item().isMissing)
         #expect(try toFollow().isEmpty)

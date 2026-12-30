@@ -158,7 +158,7 @@ extension CatalogDatabase {
         let fingerprint = try fingerprint(fileSize: fileSize, quickHash: row["quick_hash"])
         do {
             return try MediaItem(
-                id: id,
+                stored: id,
                 volumeID: folder.volumeID,
                 folderID: folder.id,
                 kind: kind,
