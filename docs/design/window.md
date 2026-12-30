@@ -52,10 +52,14 @@ One that was narrower when it closed opens 960 points wide, inside the screen.
 
 **Filter bar:** hidden until the user shows it with its button in the window's toolbar, `\` or the View menu, one matte row of 32 points below the messages, over the photos as they are.
 It is the same in the grid and in Loupe view.
-From left to right: the color labels with "no label", the rating, the keywords, how many photos are left of all, Update Photos (The Update Rule), and Clear Filter.
-In a wide window each label has its name, and in a narrow one the first letter of its color, also if it has a name of the user's own; chosen ones have a frame.
-The labels never move, except for a new name in Settings.
-View > Filter by Color Label has the same choices, with check marks, and leaves a hidden bar hidden.
+From left to right: the color labels, the rating, the keywords, how many photos are left of all, Update Photos (The Update Rule), and Clear Filter.
+The labels are one menu, in which several can be chosen, also "No label" ([#1167](https://github.com/chidori-photo/chidori/issues/1167)).
+Its title is "Any label" without a choice, the dot and name of the only one, or the dots of several with their number, "2 labels"; "No label" has a symbol in place of a dot.
+It has a frame while one is chosen, and keeps its width whatever is chosen; only a new name in Settings changes that, up to a limit.
+A long name is cut off, and the tooltip has the whole names of all that are chosen.
+In a narrow window there is less room for a name, and several labels are only their dots.
+macOS closes the menu after each choice.
+View > Filter by Color Label has the same labels, with check marks, and leaves a hidden bar hidden; Any label, which takes only the labels out of the filter, is only in the bar.
 The rating is a menu with one choice at a time: so many stars or more, no rating, rejected, or not rejected.
 It has a frame while one is chosen, keeps its width, and shows only a star with the number or a symbol in a narrow window, where the outline of rejected stands for "not rejected".
 View > Filter by Rating has the same choices.
@@ -81,7 +85,7 @@ A strategy starts with the options that were chosen last.
 They take their room from the empty middle.
 The sort menu there has only the five sort orders; the View menu has everything.
 The switch is at the left end, where nothing before it can change its place.
-While it is on, its symbol is filled and has a frame, as the chosen labels in the filter bar do; it is never blue, because it is neither a selection nor the suggested action.
+While it is on, its symbol is filled and has a frame, as the labels and the rating in the filter bar have while one is chosen; it is never blue, because it is neither a selection nor the suggested action.
 All of it stays in place without a selection.
 The rating, the label and the thumbnail size follow from the width of the grid alone, so no sort order moves them.
 

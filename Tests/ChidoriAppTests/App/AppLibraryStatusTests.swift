@@ -314,11 +314,11 @@ private func statusDuringACheck(
         defer { details.close() }
         return details.spokenNames(.button)
     }
-    #expect(try buttons() == [])
+    #expect(try buttons() == ["Show Event Log"])
     model.checkStatus = .waiting
-    #expect(try buttons() == ["Stop Checking"])
+    #expect(try buttons() == ["Stop Checking", "Show Event Log"])
     model.shownCheck.isLookingForChanges = false
-    #expect(try buttons() == ["Stop Reading Photos"])
+    #expect(try buttons() == ["Stop Reading Photos", "Show Event Log"])
 }
 
 @Test func statusWithoutTheVolumeOffersToCheckAgain() throws {

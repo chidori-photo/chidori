@@ -36,7 +36,7 @@ Until 1.0, a merge doesn't run every test ([decision 0029](decisions/0029-two-la
 
 It is `just check`, with all tests, if
 
-- these folders have half of the app's tests or more, because one process takes as long for those as five do for all,
+- these folders have a quarter of the app's tests or more, because one process takes longer for those than five do for all: on 2026-12-29, those of `Browser` alone, 31%, ran into the limit of 15 minutes twice, while all tests took 6 minutes,
 - one of them has no tests, such as `Onboarding`, whose tests are in another folder,
 - the change edits what all app tests share (`Tests/ChidoriAppTests/Support`), or removes or renames a test file, which `run-tests.sh` can know by name, or
 - it changes how tests are built or run (`Package.swift`, `Package.resolved`, `.swiftpm`, `Tests/TestHome`, the `Justfile`, `run-tests.sh`, `quick-check.sh`, `with-temporary-home.sh`).

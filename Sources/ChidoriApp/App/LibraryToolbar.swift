@@ -296,6 +296,8 @@ struct LibraryDetails: View {
                     Text(details)
                 }
                 LastCatalogBackupLine(model: model)
+                EventLogButton("Show Event Log") { model.problems.detailsRequest = nil }
+                    .padding(.top, 4)
             }
             if let contents = model.shownContents {
                 switch contents.opened {

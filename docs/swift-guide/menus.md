@@ -21,3 +21,4 @@
 
 - **Images in menus:** since macOS 27, a menu hides the symbols of its items, as the guidelines ask for plain commands. An image that says something, such as the dot of a color label, has to ask: in SwiftUI with a `Label` in the style `.titleAndIcon`, in AppKit with `preferredImageVisibility`.
 - **Accessible names of menus:** VoiceOver takes a menu's name from the picture in its title, and a symbol's own name is something like "sort". So that picture is an `NSImage` with an `accessibilityDescription`; `accessibilityHidden` has no effect there.
+- **Several pictures in a menu's title:** macOS shows only the first one. So `FilterLabelMenu` draws the dots of all chosen labels into one `NSImage`. Its `drawingHandler` runs again when the appearance changes, so the colors fit light and dark.

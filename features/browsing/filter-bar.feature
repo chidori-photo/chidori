@@ -69,20 +69,24 @@ Feature: Filter the photos in the window
       Then I still filter by Family
 
     @ui
-    Scenario: Color labels without seeing their color
-      When I look at the color labels in the bar
-      Then each has a letter or its name, and always the same place
-      And "no label" is one of them
-      And those I chose have a frame, and VoiceOver calls them selected
+    Scenario: Color labels in the bar
+      Given I filter by Family
+      When I choose red in the menu for color labels in the bar
+      Then its title is the dot and name of the red label, in a frame
+      When I also choose "no label" there
+      Then its title has the marks of both, and in a wide window "2 labels"
+      And nothing else in the bar has moved
+      When I choose Any label there
+      Then I still filter by Family
 
     @ui
     Scenario Outline: Color labels in the View menu
       Given <view> is shown, and the filter bar too
       When I open Filter by Color Label in the View menu
-      Then it has the same labels as the bar, in the same order, and "no label"
+      Then it has the same labels as the menu in the bar, in the same order, and "no label"
       When I choose red and "no label" there, and purple in the bar
-      Then all three have a check mark in the menu, and a frame in the bar
-      When I press purple in the bar again, and choose red in the menu again
+      Then all three have a check mark in both menus
+      When I choose purple in the bar again, and red in the View menu again
       Then I filter only by "no label"
       When I press Clear Filter
       Then no label has a check mark

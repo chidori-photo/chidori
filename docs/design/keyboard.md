@@ -63,6 +63,9 @@ Each arrives with its feature.
   `⇧K` adds it unless all photos have it, and then removes it.
   It moves no keyword: a path whose name exists elsewhere offers that keyword in its place, or a new one.
   If the chosen keyword is new and another one has its name by now, `⇧K` asks there first.
+- **The photos have the keyboard unless the user is somewhere else:** when the window opens, another folder is shown or photos come back, they get it if nothing else has it.
+  A click on a folder leaves it in the folder tree, so that the arrow keys go to the next folder, and a list, a text field or a sheet keeps it too.
+  Switching between the grid and Loupe view, and choosing a rating or a color label in the menus below the photos, takes it to the photos, because the user goes on with them.
 - **Every key is also a menu item** that shows it, `⌘⌫` only while a keyword is highlighted or the list of collections has the keyboard, so it can be found and works with Voice Control and Full Keyboard Access.
   The page keys aren't: they only scroll, as in every Mac app.
 - **An item shows one key.**

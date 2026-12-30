@@ -125,9 +125,6 @@ struct ThumbnailGridView: NSViewRepresentable {
         context.coordinator.collectionView = collectionView
         context.coordinator.place.observeScroll(in: scrollView)
         collectionView.coordinator = context.coordinator
-        // Not after a launch, when nobody has used the photos yet.
-        collectionView.takesKeyboard = layout == .grid && scrollRestore?.cause.showsActivePhoto == true
-            && scrollRestore?.cause != .launch
         context.coordinator.update(
             source: source,
             snapshot: snapshot,

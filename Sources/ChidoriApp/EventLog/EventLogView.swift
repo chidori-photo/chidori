@@ -4,6 +4,9 @@ import ChidoriServices
 
 /// The window of the event log: what is looked for, the entries, and all of the selected one.
 public struct EventLogView: View {
+    /// What `openWindow` finds the window by.
+    public static let windowID = "event-log"
+
     private let model: AppModel?
     @State private var browser: EventLogBrowser
 

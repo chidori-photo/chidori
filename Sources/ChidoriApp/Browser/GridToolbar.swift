@@ -222,6 +222,7 @@ struct PhotoLabelButton: View {
             isShort: isShort,
             onSelect: { label in
                 Task.immediate { await model.chooseLabel(label, for: model.photosOfMenuItem) }
+                model.panels?.menuOfPhotosWasUsed()
             }
         )
         .help(labelHelp(item))
