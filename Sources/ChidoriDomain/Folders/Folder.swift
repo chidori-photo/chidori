@@ -59,16 +59,16 @@ public struct Folder: Hashable, Sendable {
         subfoldersKnown: Bool = false
     ) throws {
         let canHaveAProblem = indexState == .notIndexed || indexState == .stale
-        // A missing folder has no listing that could show a second name. Correcting that is
-        // harmless, and keeps a stored row readable.
-        let otherName = isMissing ? nil : otherName
+        // A second name is only shown and compared, so one that doesn't fit is dropped, not refused:
+        // with one such row in the catalog, no folder could be read. A missing folder has no listing
+        // that could show one.
+        let otherName = !isMissing && path.isAnotherSpelling(otherName) ? otherName : nil
         guard id > 0, volumeID > 0, parentID.map({ $0 > 0 && $0 != id }) ?? true,
               (parentID == nil) == (id == 1),
               canHaveAProblem || (failure == nil && !isMissing),
               indexState != .indexed || lastCheckedAt != nil,
               indexState == .indexed || listedModifiedAt == nil,
-              !isMissing || parentID != nil,
-              path.isAnotherSpelling(otherName) else {
+              !isMissing || parentID != nil else {
             throw CatalogError.invalidFolder
         }
         self.id = id

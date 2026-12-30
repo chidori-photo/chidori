@@ -138,7 +138,7 @@ public struct RelativePath: Hashable, Sendable {
     /// Whether `otherName` is a second name for this path's last component: another
     /// spelling of the same name, differing only by case or Unicode form. Nil means
     /// there is no second name, which is always valid.
-    func isAnotherSpelling(_ otherName: String?) -> Bool {
+    public func isAnotherSpelling(_ otherName: String?) -> Bool {
         guard let otherName else { return true }
         return CanonicalText.folded(otherName) == CanonicalText.folded(lastComponent)
             && !Self.scalarEqual(otherName, lastComponent)

@@ -54,12 +54,11 @@ public struct MediaItem: Hashable, Sendable {
         hasKeywords: Bool = false,
         otherName: String? = nil
     ) throws {
-        // A missing item has no listing that could show a second name, and an empty file
-        // can't be told from other empty ones, so it is never provisional. Correcting both
-        // is harmless and keeps stored rows readable.
-        let otherName = isMissing ? nil : otherName
-        guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0, metadata.kind == kind,
-              path.isAnotherSpelling(otherName) else {
+        // A second name that doesn't fit is dropped, as in `Folder`, and an empty file can't be told
+        // from other empty ones, so it is never provisional. Correcting both is harmless and keeps
+        // stored rows readable.
+        let otherName = !isMissing && path.isAnotherSpelling(otherName) ? otherName : nil
+        guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0, metadata.kind == kind else {
             throw CatalogError.invalidMediaItem
         }
         if let contentFingerprint, contentFingerprint.fileSize != fileSize {

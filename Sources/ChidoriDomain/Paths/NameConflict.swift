@@ -67,6 +67,8 @@ public struct ListedPath: Sendable {
                 continue
             }
             let used = result[position]
+            // Listed twice in the same spelling, it is one name and not two.
+            guard !used.path.hasSameDisplaySpelling(as: path) else { continue }
             if let known = catalogPath(path.canonicalKey), known.hasSameDisplaySpelling(as: path) {
                 // The name used so far comes first in byte order, so it is the
                 // one to show next to the catalog's.
