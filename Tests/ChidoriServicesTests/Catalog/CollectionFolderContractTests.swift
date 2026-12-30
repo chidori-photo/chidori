@@ -311,53 +311,119 @@ func aCollectionFolderIsNotDeletedWhileOneInsideIsUsedOutside(kind: CatalogKind)
     #expect(try catalog.collectionTree().folders == [other])
 }
 
-/// Both catalogs do the same random changes. The rules are checked again here in the simplest
-/// way, because both use the same ones from the domain. `storageFailure` would mean that
-/// SQLite refuses something else than the domain does.
+/// What the catalog should have after some changes. It asks the domain whether a change is
+/// refused, as the catalog does, and makes the change by itself.
+private struct WantedCollections {
+    var folders: [Int64: CollectionFolder] = [:]
+    var collections: [Int64: SmartCollection] = [:]
+    /// SQLite counts up, so the next IDs are known.
+    private var nextFolderID: Int64 = 1, nextCollectionID: Int64 = 1
+
+    func tree() throws -> CollectionTree {
+        try CollectionTree(
+            folders: folders.values.sorted { $0.id < $1.id },
+            collections: collections.values.map(\.reference).sorted { $0.id < $1.id })
+    }
+
+    mutating func createFolder(_ name: CollectionName, in place: Int64?) throws {
+        try tree().checkNew(name, inFolder: place)
+        folders[nextFolderID] = CollectionFolder(id: nextFolderID, parentID: place, name: name)
+        nextFolderID += 1
+    }
+
+    mutating func createCollection(_ name: CollectionName, _ rules: RuleTree, in place: Int64?) throws {
+        try tree().checkNew(name, inFolder: place)
+        collections[nextCollectionID] = SmartCollection(id: nextCollectionID, folderID: place, name: name, rules: rules)
+        nextCollectionID += 1
+    }
+
+    /// Gives a folder another name or place.
+    mutating func changeFolder(_ id: Int64, name: CollectionName? = nil, place: Int64?? = nil) throws {
+        let tree = try tree(), folder = try tree.folder(id: id)
+        if let name { try tree.checkRename(of: .folder(folder), to: name) }
+        if let place { try tree.checkMove(of: .folder(folder), toFolder: place) }
+        folders[id] = CollectionFolder(id: id, parentID: place ?? folder.parentID, name: name ?? folder.name)
+    }
+
+    /// Gives a collection another name or place.
+    mutating func changeCollection(_ id: Int64, name: CollectionName? = nil, place: Int64?? = nil) throws {
+        let tree = try tree(), collection = try #require(collections[id])
+        if let name { try tree.checkRename(of: .collection(collection.reference), to: name) }
+        if let place { try tree.checkMove(of: .collection(collection.reference), toFolder: place) }
+        collections[id] = SmartCollection(
+            id: id, folderID: place ?? collection.folderID, name: name ?? collection.name, rules: collection.rules)
+    }
+
+    mutating func deleteFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws {
+        let uses = CollectionUses(collections.mapValues(\.rules.usedCollectionIDs))
+        let deleted = try tree().deletionOrder(of: id, expecting: contents, uses: uses)
+        for id in deleted.collectionIDs { collections[id] = nil }
+        for id in deleted.folderIDs { folders[id] = nil }
+    }
+}
+
+/// The catalog does the same random changes as `WantedCollections`. The rules are checked again
+/// here in the simplest way, because both use the same ones from the domain. `storageFailure`
+/// would mean that SQLite refuses something else than the domain does.
 @Test func randomChangesKeepNamesAndPlacesSound() throws {
     var done = 0, taken = 0, inside = 0, inUse = 0, deleted = 0
     for seed in 0..<40 as Range<UInt64> {
         var random = SplitMix64(seed: seed)
-        let libraries = try CatalogKind.allCases.map(Library.init)
+        let library = try Library(.grdb), catalog = library.catalog
+        var wanted = WantedCollections()
         for _ in 0..<60 {
-            let tree = try libraries[0].catalog.collectionTree()
+            let tree = try wanted.tree()
             let folder = tree.folders.randomElement(using: &random)?.id, collection = tree.collections.randomElement(using: &random)?.id
             let place = Int.random(in: 0..<4, using: &random) == 0 ? nil : tree.folders.randomElement(using: &random)?.id
             let name = try CollectionName(["Rome", "ROME", "Café", "café", "Cafe", "Red"].randomElement(using: &random) ?? "")
             let rule = collection.map { Bool.random(using: &random) ? CollectionRule.collection($0) : .noKeyword } ?? .noKeyword
             let choice = Int.random(in: 0..<9, using: &random)
-            let errors = try libraries.map { library -> CatalogError? in
-                let catalog = library.catalog
+            func refused(_ change: () throws -> Void) throws -> CatalogError? {
                 do {
-                    switch (choice, folder, collection) {
-                    case (0...1, _, _): _ = try catalog.createCollectionFolder(named: name, inFolder: place)
-                    case (2...3, _, _): _ = try catalog.createSmartCollection(named: name, rules: RuleTree(rule), inFolder: place)
-                    case (4, let folder?, _): try catalog.renameCollectionFolder(folder, to: name)
-                    case (5, _, let collection?): try catalog.renameSmartCollection(collection, to: name)
-                    case (6, let folder?, _): try catalog.moveCollectionFolder(folder, toFolder: place)
-                    case (7, _, let collection?): try catalog.moveSmartCollection(collection, toFolder: place)
-                    case (8, let folder?, _):
-                        try catalog.deleteCollectionFolder(folder, expecting: tree.contents(of: folder))
-                    default: break
-                    }
+                    try change()
                     return nil
                 } catch let error as CatalogError {
                     return error
                 }
             }
-            #expect(errors[0] == errors[1])
-            switch errors[1] {
+            let error = try refused {
+                switch (choice, folder, collection) {
+                case (0...1, _, _): _ = try catalog.createCollectionFolder(named: name, inFolder: place)
+                case (2...3, _, _): _ = try catalog.createSmartCollection(named: name, rules: RuleTree(rule), inFolder: place)
+                case (4, let folder?, _): try catalog.renameCollectionFolder(folder, to: name)
+                case (5, _, let collection?): try catalog.renameSmartCollection(collection, to: name)
+                case (6, let folder?, _): try catalog.moveCollectionFolder(folder, toFolder: place)
+                case (7, _, let collection?): try catalog.moveSmartCollection(collection, toFolder: place)
+                case (8, let folder?, _):
+                    try catalog.deleteCollectionFolder(folder, expecting: tree.contents(of: folder))
+                default: break
+                }
+            }
+            let expected = try refused {
+                switch (choice, folder, collection) {
+                case (0...1, _, _): try wanted.createFolder(name, in: place)
+                case (2...3, _, _): try wanted.createCollection(name, RuleTree(rule), in: place)
+                case (4, let folder?, _): try wanted.changeFolder(folder, name: name)
+                case (5, _, let collection?): try wanted.changeCollection(collection, name: name)
+                case (6, let folder?, _): try wanted.changeFolder(folder, place: .some(place))
+                case (7, _, let collection?): try wanted.changeCollection(collection, place: .some(place))
+                case (8, let folder?, _): try wanted.deleteFolder(folder, expecting: tree.contents(of: folder))
+                default: break
+                }
+            }
+            #expect(error == expected)
+            switch error {
             case nil: done += 1; if choice == 8 { deleted += 1 }
             case .collectionNameTaken: taken += 1
             case .collectionFolderInsideItself: inside += 1
             case .smartCollectionInUse: inUse += 1
             case let error?: Issue.record("\(error)")
             }
-            let after = try libraries.map { try $0.state() }
-            try #require(after[0].collections == after[1].collections)
-            try #require(Set(after[0].tree.folders) == Set(after[1].tree.folders))
-            let places = after[1].tree.folders.map { "\($0.parentID ?? 0) \($0.name?.text.lowercased() ?? "")" }
-                + after[1].tree.collections.map { "\($0.folderID ?? 0) \($0.name?.text.lowercased() ?? "")" }
+            let after = try library.state()
+            try #require(after.collections == wanted.collections.values.sorted { $0.id < $1.id })
+            try #require(Set(after.tree.folders) == Set(wanted.folders.values))
+            let places = after.tree.folders.map { "\($0.parentID ?? 0) \($0.name?.text.lowercased() ?? "")" }
+                + after.tree.collections.map { "\($0.folderID ?? 0) \($0.name?.text.lowercased() ?? "")" }
             #expect(Set(places).count == places.count, "\(places)")
         }
     }

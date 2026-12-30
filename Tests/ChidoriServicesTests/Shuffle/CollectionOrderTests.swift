@@ -10,6 +10,7 @@ private typealias Catalog = CatalogStore & CatalogWriter & ShuffleCatalog & Smar
 /// Photos and videos in six folders, with equal names, equal and missing dates, labels and
 /// missing files. Both kinds of catalog give them the same IDs.
 private struct Library {
+    static let seed = ShuffleSeed(rawValue: 500)
     let catalog: any Catalog
     let sessions: OrderingSessions
     let root: Int64
@@ -21,7 +22,7 @@ private struct Library {
         }
         self.catalog = catalog
         sessions = OrderingSessions(
-            catalog: catalog, seed: ShuffleSeed(rawValue: 500),
+            catalog: catalog, seed: Self.seed,
             makeSeed: { ShuffleSeed(rawValue: 1) })
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
@@ -90,19 +91,75 @@ func aSmartCollectionIsSortedAcrossAllFolders(kind: CatalogKind, order: StoredSo
     #expect(counts == [4, 54, 0, 72, 17])
 }
 
-/// The groups and the folder tree decide a random order. So if the two catalogs give the same
-/// one, both read the same for each item.
+/// The groups of a smart collection's photos, found one photo after the other instead of with a
+/// query. Everything else comes from the real catalog.
+private struct SimpleGroups: ShuffleCatalog {
+    let catalog: CatalogDatabase
+
+    func shuffleInput(
+        of population: Population, for configuration: ShuffleConfiguration,
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationInput {
+        guard case .collection(let id) = population else {
+            return try await catalog.shuffleInput(
+                of: population, for: configuration, checkCancellation: checkCancellation)
+        }
+        let whole = try WholeCatalog(catalog)
+        let collections = try catalog.smartCollections().map { try catalog.smartCollection(id: $0.id) }
+        let items = try whole.items(in: id, of: Dictionary(uniqueKeysWithValues: collections.map { ($0.id, $0) }))
+        let missing = items.filter(\.isMissing).map(\.id), present = items.filter { !$0.isMissing }
+        let lastItemID = whole.items.keys.max() ?? 0
+        guard let grouping = configuration.grouping else {
+            return PopulationInput(
+                input: try ShuffleInput(ungrouped: present.map(\.id), missingItemIDs: missing), lastItemID: lastItemID)
+        }
+        let tree = try ShuffleFolderTree(whole.folders.values.map { .init(folderID: $0.id, parentID: $0.parentID) })
+        let shuffled = present.map { item in
+            let group: ShuffleGroupKey = switch grouping {
+            case .folder: .folder(item.folderID)
+            case .topLevelFolder: .folder(tree.topLevelFolder(of: item.folderID) ?? 0)
+            case .captureYear: .captureYear(item.captureDate)
+            case .captureMonth: .captureMonth(item.captureDate)
+            case .captureDay: .captureDay(item.captureDate)
+            case .colorLabel: .colorLabel(item.colorLabel)
+            case .kind: .kind(item.kind)
+            }
+            return ShuffleItem(id: item.id, group: group)
+        }
+        let needsTree = configuration.needsFolderTree || grouping == .topLevelFolder
+        return PopulationInput(
+            input: try ShuffleInput(
+                shuffled, groupedBy: grouping, in: needsTree ? tree : nil, missingItemIDs: missing),
+            lastItemID: lastItemID)
+    }
+
+    func itemIDs(
+        of population: Population, newerThan itemID: Int64?, checkCancellation: @escaping @Sendable () throws -> Void
+    ) async throws -> PopulationItemIDs {
+        try await catalog.itemIDs(of: population, newerThan: itemID, checkCancellation: checkCancellation)
+    }
+
+    func sortedItemIDs(of population: Population, by order: StoredSortOrder) async throws -> PopulationItemIDs {
+        try await catalog.sortedItemIDs(of: population, by: order)
+    }
+}
+
+/// The groups and the folder tree decide a random order. So if finding them in a simple way gives
+/// the same one, the catalog reads the right ones for each item.
 @Test(arguments: [
     .uniform, .hierarchical(), .distributed(by: .captureMonth, runLimit: nil),
 ] as [ShuffleConfiguration] + ShuffleGrouping.allCases.map { .stratified(by: $0, runLimit: nil) })
 func aSmartCollectionIsShuffledFromTheRootFolderDown(configuration: ShuffleConfiguration) async throws {
-    let (library, fake) = (try Library(.grdb), try Library(.fake))
-    #expect(try library.collections() == fake.collections())
+    let library = try Library(.grdb)
+    let simple = OrderingSessions(
+        catalog: SimpleGroups(catalog: try #require(library.catalog as? CatalogDatabase)),
+        seed: Library.seed, makeSeed: { ShuffleSeed(rawValue: 1) })
+    #expect(try library.collections() == [1, 2, 3, 4, 5])
     for id in try library.catalog.smartCollections().map(\.id) {
         let shown = try await library.sessions.start(.collection(id), configuration: configuration).itemIDs
         #expect(Set(shown) == Set(try await library.items(id).map(\.id)), "\(id)")
         #expect(shown.count == Set(shown).count)
-        #expect(try await fake.sessions.start(.collection(id), configuration: configuration).itemIDs == shown)
+        #expect(try await simple.start(.collection(id), configuration: configuration).itemIDs == shown)
     }
     // With everything in it, the groups are those of the root folder with subfolders.
     let all = try await library.sessions.start(.collection(4), configuration: configuration).session

@@ -453,52 +453,75 @@ func aSmartCollectionNeedsOnlySoManySharedCollectionsInARow(kind: CatalogKind) a
 
 // MARK: - Random rules
 
-/// The same random library in the fake and in the real catalog. The fake asks every rule
-/// about every item, so both only agree if the query means the same as the rules.
-private struct TwinLibraries {
-    let fake = FakeCatalog()
-    let real: CatalogDatabase
+/// A random library, and the smart collections that it should have.
+private struct RandomLibrary {
+    let catalog: CatalogDatabase
     var random: SplitMix64
     let folderIDs: [Int64]
     var keywordIDs: [Int64] = []
-    var collectionIDs: [Int64] = []
+    var collections: [Int64: SmartCollection] = [:]
+    var collectionIDs: [Int64] { collections.keys.sorted() }
     /// From the volume to the filename.
     private var itemPaths: [String] = []
 
-    /// Runs a command on both, which have to return the same or throw the same error.
     @discardableResult
-    func both<Value: Equatable>(_ body: (any Catalog) throws -> Value) throws -> Value? {
-        let results = [fake as any Catalog, real].map { catalog in Result { try body(catalog) } }
-        switch (results[0], results[1]) {
-        case (.success(let value), .success(let other)):
-            #expect(value == other)
-            return value
-        case (.failure(let error as CatalogError), .failure(let other as CatalogError)):
-            #expect(error == other)
+    mutating func create(_ name: String, _ rules: RuleTree) throws -> Int64 {
+        let name = try CollectionName(name)
+        let created = try catalog.createSmartCollection(named: name, rules: rules)
+        #expect(created == SmartCollection(id: created.id, folderID: nil, name: name, rules: rules))
+        #expect(collections.updateValue(created, forKey: created.id) == nil)
+        return created.id
+    }
+
+    /// Changes the rules, unless a collection would use itself then. Returns whether it did.
+    mutating func setRules(_ rules: RuleTree, of id: Int64) throws -> Bool {
+        let before = try #require(collections[id])
+        let loop = CollectionUses(collections.mapValues(\.rules.usedCollectionIDs))
+            .loop(from: id, using: rules.usedCollectionIDs)
+        let refusal = try loop.map { CatalogError.smartCollectionLoop(try $0.map { try #require(collections[$0]).reference }) }
+        #expect(try refused { try catalog.setRules(rules, ofSmartCollection: id) } == refusal)
+        guard refusal == nil else { return false }
+        collections[id] = SmartCollection(id: id, folderID: before.folderID, name: before.name, rules: rules)
+        return true
+    }
+
+    /// Deletes a collection, unless others use it. Returns whether it did.
+    mutating func delete(_ id: Int64) throws -> Bool {
+        let users = collections.values.filter { $0.rules.usedCollectionIDs.contains(id) }.map(\.reference)
+        let refusal = users.isEmpty ? nil : CatalogError.smartCollectionInUse(by: users.sorted { $0.id < $1.id })
+        #expect(try refused { try catalog.deleteSmartCollection(id) } == refusal)
+        guard refusal == nil else { return false }
+        collections[id] = nil
+        return true
+    }
+
+    func deleteKeyword(_ id: Int64) throws {
+        let whole = try WholeCatalog(catalog)
+        let inside = whole.keywords.keys.filter { whole.isKeyword($0, in: id) }
+        #expect(try catalog.deleteKeyword(id).deletedKeywords.count == inside.count)
+    }
+
+    private func refused(_ change: () throws -> Void) throws -> CatalogError? {
+        do {
+            try change()
             return nil
-        default:
-            Issue.record("Only one of them failed: \(results)")
-            return nil
+        } catch let error as CatalogError {
+            return error
         }
     }
 
     init(seed: UInt64) throws {
-        real = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: ":memory:")
         random = SplitMix64(seed: seed)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-        let catalogs: [any Catalog] = [fake, real]
         var folders: [(id: Int64, path: String)] = [(1, "Nas/Été")]
-        for catalog in catalogs {
-            _ = try catalog.addRootFolder(
-                AddRootFolderCommand(volumeIdentity: identity, rootPath: RelativePath(folders[0].path)))
-        }
+        _ = try catalog.addRootFolder(
+            AddRootFolderCommand(volumeIdentity: identity, rootPath: RelativePath(folders[0].path)))
         for number in 1...4 {
             let parent = folders.randomElement(using: &random) ?? folders[0]
             let path = "\(parent.path)/\(Self.name(number, &random))"
-            for catalog in catalogs {
-                _ = try catalog.seedFolder(parentID: parent.id, path: path, indexState: .indexed)
-            }
-            folders.append((Int64(number + 1), path))
+            let id = try catalog.seedFolder(parentID: parent.id, path: path, indexState: .indexed).id
+            folders.append((id, path))
         }
         folderIDs = folders.map(\.id)
 
@@ -521,29 +544,25 @@ private struct TwinLibraries {
             if metadata == .unsupported { unsupported.append(try draft(metadata)) }
             // An unsupported file only has keywords from when it was a photo.
             let first = try draft(metadata == .unsupported ? .photo(PhotoMetadata()) : metadata)
-            for catalog in catalogs { try catalog.upsertMediaItems([first]) }
+            try catalog.upsertMediaItems([first])
             let id = Int64(number)
             if Bool.random(using: &random) {
                 let label = Label.allCases.prefix(3).randomElement(using: &random)
-                for catalog in catalogs { _ = try catalog.setMediaItemColorLabels(ids: [id], label: label) }
+                _ = try catalog.setMediaItemColorLabels(ids: [id], label: label)
             }
             let ratings: [Rating] = [.rejected, .stars(.one), .unrated, .unrated, .stars(.five)]
-            for catalog in catalogs {
-                _ = try catalog.setMediaItemRatings(catalog.mediaItems(ids: [id]), rating: ratings[number % 5])
-            }
+            _ = try catalog.setMediaItemRatings(catalog.mediaItems(ids: [id]), rating: ratings[number % 5])
             for _ in 0..<Int.random(in: 0...2, using: &random) {
                 // Names nest three deep: "1", "1 > 2", "1 > 2 > 3".
                 let typed = try (0...Int.random(in: 0...2, using: &random))
                     .map { _ in try KeywordName("\(Int.random(in: 1...3, using: &random))") }
                 let path = KeywordPath(typed[0], Array(typed.dropFirst()))
-                for catalog in catalogs {
-                    _ = try catalog.addKeywords([.new(path, inside: nil)], to: catalog.mediaItems(ids: [id]))
-                }
+                _ = try catalog.addKeywords([.new(path, inside: nil)], to: catalog.mediaItems(ids: [id]))
             }
         }
-        for catalog in catalogs { try catalog.upsertMediaItems(unsupported) }
-        for catalog in catalogs { try catalog.markMediaItemsMissing(ids: [3, 7]) }
-        keywordIDs = try #require(try both { try $0.keywordTree().keywords.map(\.id).sorted() })
+        try catalog.upsertMediaItems(unsupported)
+        try catalog.markMediaItemsMissing(ids: [3, 7])
+        keywordIDs = try catalog.keywordTree().keywords.map(\.id).sorted()
     }
 
     /// A name for a file or folder. The number makes it unique. Half of the names have their
@@ -608,25 +627,29 @@ private struct TwinLibraries {
         return all.randomElement(using: &random) ?? all[0]
     }
 
-    /// What is in each collection, or why nobody can tell. Both catalogs must agree.
+    /// What is in each collection, or why nobody can tell, as asking every rule says too.
     func compareItems() async throws -> [Result<Set<Int64>, CatalogError>] {
+        let whole = try WholeCatalog(catalog)
         var results: [Result<Set<Int64>, CatalogError>] = []
         for id in collectionIDs {
-            var pair: [Result<Set<Int64>, CatalogError>] = []
-            for catalog in [fake as any Catalog, real] {
-                do {
-                    let ids = try await catalog.itemIDs(inSmartCollection: id)
-                    #expect(Set(ids).count == ids.count)
-                    let rules = try fake.smartCollection(id: id).rules
-                    #expect(try await catalog.matchCount(of: rules, editing: id).total == ids.count)
-                    pair.append(.success(Set(ids)))
-                } catch let error as CatalogError {
-                    pair.append(.failure(error))
-                }
+            let collection = try #require(collections[id])
+            #expect(try catalog.smartCollection(id: id) == collection)
+            let expected: Result<Set<Int64>, CatalogError>, found: Result<Set<Int64>, CatalogError>
+            do {
+                expected = .success(Set(try whole.items(in: id, of: collections).map(\.id)))
+            } catch let error as CatalogError {
+                expected = .failure(error)
             }
-            let rules = try fake.smartCollection(id: id).rules.root
-            #expect(pair[0] == pair[1], "\(rules)")
-            results.append(pair[1])
+            do {
+                let ids = try await catalog.itemIDs(inSmartCollection: id)
+                #expect(Set(ids).count == ids.count)
+                #expect(try await catalog.matchCount(of: collection.rules, editing: id).total == ids.count)
+                found = .success(Set(ids))
+            } catch let error as CatalogError {
+                found = .failure(error)
+            }
+            #expect(found == expected, "\(collection.rules.root)")
+            results.append(found)
         }
         return results
     }
@@ -636,27 +659,19 @@ private struct TwinLibraries {
 @Test func randomTextsInThePathFindTheSameItemsAsSearchingEachPath() async throws {
     var some = 0, intoFilename = 0, none = 0, someOfGroup = 0
     for seed in 0..<40 as Range<UInt64> {
-        var twins = try TwinLibraries(seed: seed)
+        var library = try RandomLibrary(seed: seed)
         var texts: [PathText] = []
         for _ in 0..<30 {
-            guard let text = twins.pathText() else { continue }
-            let name = try CollectionName("Some \(twins.collectionIDs.count)")
-            let created = try twins.both {
-                try $0.createSmartCollection(named: name, rules: RuleTree(.pathContains(text)))
-            }
-            twins.collectionIDs.append(try #require(created).id)
+            guard let text = library.pathText() else { continue }
+            try library.create("Some \(library.collections.count)", RuleTree(.pathContains(text)))
             texts.append(text)
         }
         // The texts of a group are looked for together.
         for start in stride(from: 0, to: texts.count - 3, by: 3) {
             let group = CollectionRule.any(texts[start..<start + 3].map { .pathContains($0) })
-            let name = try CollectionName("Some \(twins.collectionIDs.count)")
-            let created = try twins.both {
-                try $0.createSmartCollection(named: name, rules: RuleTree(group))
-            }
-            twins.collectionIDs.append(try #require(created).id)
+            try library.create("Some \(library.collections.count)", RuleTree(group))
         }
-        let results = try await twins.compareItems()
+        let results = try await library.compareItems()
         for result in results.dropFirst(texts.count) where try (1..<25).contains(result.get().count) { someOfGroup += 1 }
         for (text, result) in zip(texts, results) {
             let count = try result.get().count
@@ -675,33 +690,24 @@ private struct TwinLibraries {
 @Test func randomRulesFindTheSameItemsAsAskingEachRuleAboutEachItem() async throws {
     var some = 0, loops = 0, gone = 0, inUse = 0
     for seed in 0..<250 as Range<UInt64> {
-        var twins = try TwinLibraries(seed: seed)
+        var library = try RandomLibrary(seed: seed)
         for number in 1...7 {
-            let rules = try RuleTree(twins.rule())
-            let created = try twins.both {
-                try $0.createSmartCollection(named: CollectionName("\(number)"), rules: rules)
-            }
-            twins.collectionIDs.append(try #require(created).id)
+            try library.create("\(number)", RuleTree(library.rule()))
         }
         // Now an older one can also use a newer one, which can make a loop.
         for _ in 0..<5 {
-            let id = try #require(twins.collectionIDs.randomElement(using: &twins.random))
-            let rules = try RuleTree(twins.rule())
-            if try twins.both({ try $0.setRules(rules, ofSmartCollection: id); return true }) == nil { loops += 1 }
+            let id = try #require(library.collectionIDs.randomElement(using: &library.random))
+            if try !library.setRules(RuleTree(library.rule()), of: id) { loops += 1 }
         }
-        for case .success(let ids) in try await twins.compareItems() where !ids.isEmpty && ids.count < 25 { some += 1 }
+        for case .success(let ids) in try await library.compareItems() where !ids.isEmpty && ids.count < 25 { some += 1 }
 
-        let deleted = try #require(twins.collectionIDs.randomElement(using: &twins.random))
-        if try twins.both({ try $0.deleteSmartCollection(deleted); return true }) == nil {
-            inUse += 1
-        } else {
-            twins.collectionIDs.removeAll { $0 == deleted }
+        let deleted = try #require(library.collectionIDs.randomElement(using: &library.random))
+        if try !library.delete(deleted) { inUse += 1 }
+        if let keyword = library.keywordIDs.randomElement(using: &library.random) {
+            try library.deleteKeyword(keyword)
         }
-        if let keyword = twins.keywordIDs.randomElement(using: &twins.random) {
-            try twins.both { try $0.deleteKeyword(keyword).deletedKeywords.count }
-        }
-        for case .failure in try await twins.compareItems() { gone += 1 }
-        #expect(try twins.real.read { try Row.fetchAll($0, sql: "PRAGMA foreign_key_check").isEmpty })
+        for case .failure in try await library.compareItems() { gone += 1 }
+        #expect(try library.catalog.read { try Row.fetchAll($0, sql: "PRAGMA foreign_key_check").isEmpty })
     }
     // Otherwise it would compare hardly anything.
     #expect(some > 500 && loops > 50 && gone > 50 && inUse > 30, "\(some), \(loops), \(gone), \(inUse)")
@@ -739,28 +745,22 @@ func aSavedFilterFindsWhatTheFilterShows(kind: CatalogKind, includesSubfolders: 
     /// How often a number changed, and how often one didn't have to be counted.
     var changed = 0, spared = 0
     for seed in 0..<40 as Range<UInt64> {
-        var twins = try TwinLibraries(seed: seed)
+        var library = try RandomLibrary(seed: seed)
         for number in 1...7 {
             // Half of them ask only for one thing, so that a change can be about something else.
-            let rules = try RuleTree(twins.rule(depth: number.isMultiple(of: 2) ? 5 : 1))
-            let created = try twins.both {
-                try $0.createSmartCollection(named: CollectionName("\(number)"), rules: rules)
-            }
-            twins.collectionIDs.append(try #require(created).id)
+            try library.create("\(number)", RuleTree(library.rule(depth: number.isMultiple(of: 2) ? 5 : 1)))
         }
-        let undoable = [twins.fake as any Catalog, twins.real].map {
-            UndoableChanges(keywords: $0, writer: $0, eventLog: nil, newlyAnnotated: { _ in })
-        }
-        var before = try await twins.photoCounts()
+        var annotations = RandomAnnotations(library.catalog)
+        var before = try await library.photoCounts()
         for _ in 0..<12 {
-            let changes = try await twins.changeSomething(using: undoable)
-            let after = try await twins.photoCounts()
-            for id in twins.collectionIDs {
+            let changes = try await annotations.changeSomething(using: &library.random)
+            let after = try await library.photoCounts()
+            for id in library.collectionIDs {
                 // Nil if one of its keywords is gone.
                 let mayChange = before[id].map { $0.basis.mayChange(after: changes) } ?? true
                 if before[id]?.photoCount != after[id]?.photoCount {
                     changed += 1
-                    let rules = try twins.fake.smartCollection(id: id).rules.root
+                    let rules = try #require(library.collections[id]).rules.root
                     #expect(mayChange, "\(rules) after \(changes)")
                 }
                 if !mayChange {
@@ -774,51 +774,115 @@ func aSavedFilterFindsWhatTheFilterShows(kind: CatalogKind, includesSubfolders: 
     #expect(changed > 100 && spared > 1_000, "\(changed), \(spared)")
 }
 
-private extension TwinLibraries {
+private extension RandomLibrary {
     /// The numbers by the ID of the collection, without those that nobody can tell.
     func photoCounts() async throws -> [Int64: CollectionPhotoCount] {
+        let whole = try WholeCatalog(catalog)
         var counts: [Int64: CollectionPhotoCount] = [:]
         for id in collectionIDs {
-            let pair = [
-                try? await fake.photoCount(inSmartCollection: id), try? await real.photoCount(inSmartCollection: id),
-            ]
-            #expect(pair[0] == pair[1])
-            counts[id] = pair[1]
+            counts[id] = try? await catalog.photoCount(inSmartCollection: id)
+            #expect(try counts[id] == (try? whole.photoCount(in: id, of: collections)))
         }
         return counts
     }
+}
 
-    /// The same change in both catalogs. Some do nothing, such as undoing without a change before.
-    mutating func changeSomething(using undoable: [UndoableChanges]) async throws -> ChangedAnnotations {
+/// Changes the labels, ratings and keywords of a catalog with 25 items at random. What each change
+/// did and said is compared with all that was there before it and is there after it.
+private struct RandomAnnotations {
+    /// Everything that the user gave the items, and all keywords.
+    private struct Given: Equatable {
+        var labels: [Int64: Label]
+        var ratings: [Int64: Rating]
+        var keywords: [Int64: Set<Int64>]
+        let tree: [Int64: Keyword]
+
+        init(_ catalog: CatalogDatabase) throws {
+            let whole = try WholeCatalog(catalog)
+            labels = whole.items.compactMapValues(\.colorLabel)
+            ratings = whole.items.mapValues(\.rating)
+            keywords = whole.itemKeywords
+            tree = whole.keywords
+        }
+    }
+
+    private let catalog: CatalogDatabase
+    private let undoable: UndoableChanges
+    /// What undoing and redoing have to bring back, the next one last.
+    private var toUndo: [Given] = [], toRedo: [Given] = []
+
+    init(_ catalog: CatalogDatabase) {
+        self.catalog = catalog
+        undoable = UndoableChanges(keywords: catalog, writer: catalog, eventLog: nil, newlyAnnotated: { _ in })
+    }
+
+    /// Some changes do nothing, such as undoing without a change before.
+    mutating func changeSomething(using random: inout SplitMix64) async throws -> ChangedAnnotations {
         let kind = Int.random(in: 0..<9, using: &random)
         let photoIDs = (0..<Int.random(in: 1...4, using: &random)).map { _ in Int64.random(in: 1...25, using: &random) }
-        let shown = try real.mediaItems(ids: Array(Set(photoIDs)).sorted())
-        let keywords = try real.keywordTree().keywords.map(\.id).sorted()
+        let shown = try catalog.mediaItems(ids: Array(Set(photoIDs)).sorted())
+        let keywords = try catalog.keywordTree().keywords.map(\.id).sorted()
         let keyword = keywords.randomElement(using: &random) ?? 1
         let place = Bool.random(using: &random) ? nil : keywords.randomElement(using: &random)
         let label = Bool.random(using: &random) ? nil : Label.allCases.prefix(3).randomElement(using: &random)
         let rating = [Rating.unrated, .rejected, .stars(.one), .stars(.three), .stars(.five)]
             .randomElement(using: &random) ?? .unrated
         let new = KeywordPath(try KeywordName("\(Int.random(in: 1...6, using: &random))"))
-        var changes: [ChangedAnnotations] = []
-        for undoable in undoable {
-            // Some are refused, such as a keyword inside itself.
-            _ = try? await undoable.make(after: 0) { changes in
-                switch kind {
-                case 0: _ = try changes.setColorLabels(shown, label: label)
-                case 1: _ = try changes.setRatings(shown, rating: rating)
-                case 2: _ = try changes.addKeywords([.existing(keyword)], to: shown)
-                case 3: _ = try changes.addKeywords([.new(new, inside: place)], to: shown)
-                case 4: _ = try changes.removeKeyword(keyword, from: shown)
-                case 5: _ = try changes.moveKeyword(keyword, into: place)
-                case 6: _ = try changes.deleteKeyword(keyword)
-                case 7: _ = try changes.undo()
-                default: _ = try changes.redo()
-                }
+        let before = try Given(catalog)
+        // Some are refused, such as a keyword inside itself.
+        _ = try? await undoable.make(after: 0) { changes in
+            switch kind {
+            case 0: _ = try changes.setColorLabels(shown, label: label)
+            case 1: _ = try changes.setRatings(shown, rating: rating)
+            case 2: _ = try changes.addKeywords([.existing(keyword)], to: shown)
+            case 3: _ = try changes.addKeywords([.new(new, inside: place)], to: shown)
+            case 4: _ = try changes.removeKeyword(keyword, from: shown)
+            case 5: _ = try changes.moveKeyword(keyword, into: place)
+            case 6: _ = try changes.deleteKeyword(keyword)
+            case 7: _ = try changes.undo()
+            default: _ = try changes.redo()
             }
-            changes.append(await undoable.takeChanged())
         }
-        #expect(changes[0] == changes[1])
-        return changes[1]
+        let after = try Given(catalog)
+
+        // `KeywordMoveContractTests` works out by itself what the changes of keywords do.
+        var expected = before
+        switch kind {
+        case 0: for item in shown { expected.labels[item.id] = label }
+        // An unsupported file can still lose the rating that it got as a photo.
+        case 1:
+            for item in shown where item.kind != .unsupported || rating == .unrated {
+                expected.ratings[item.id] = rating
+            }
+        case 7: expected = toUndo.popLast() ?? before
+        case 8: expected = toRedo.popLast() ?? before
+        default: expected = after
+        }
+        #expect(after == expected, "\(kind)")
+        if after != before {
+            switch kind {
+            case 7: toRedo.append(before)
+            case 8: toUndo.append(before)
+            default: (toUndo, toRedo) = (toUndo + [before], [])
+            }
+        }
+        let changes = await undoable.takeChanged()
+        expectReported(changes, from: before, to: after)
+        return changes
+    }
+
+    private func expectReported(_ changes: ChangedAnnotations, from before: Given, to after: Given) {
+        var labels: Set<Label?> = [], ratings: Set<Rating> = [], keywordIDs: Set<Int64> = []
+        for id in Int64(1)...25 {
+            if before.labels[id] != after.labels[id] { labels.formUnion([before.labels[id], after.labels[id]]) }
+            if before.ratings[id] != after.ratings[id] {
+                ratings.formUnion([before.ratings[id] ?? .unrated, after.ratings[id] ?? .unrated])
+            }
+            keywordIDs.formUnion((before.keywords[id] ?? []).symmetricDifference(after.keywords[id] ?? []))
+        }
+        #expect(changes.labels == labels)
+        #expect(changes.ratings == ratings)
+        #expect(changes.keywordIDs == keywordIDs)
+        #expect(changes.changesKeywordTree == (before.tree != after.tree))
     }
 }
