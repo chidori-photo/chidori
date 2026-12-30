@@ -6,8 +6,8 @@
 /// because every item has them.
 ///
 /// Like `RelativePath`, it keeps two forms: `text` to show and `canonicalText` to compare.
-/// Two path texts are equal and hash alike when their canonical texts are, so spelling only for
-/// display, such as `Winter` or `winter`, makes no difference.
+/// `==` compares both, so that a changed spelling is noticed, saved and shown.
+/// `RuleTree.hasSameRules` tells whether rules find the same items.
 public struct PathText: Hashable, Sendable {
     /// In bytes of UTF-8. It is longer than any name, and keeps the stored rules of a
     /// collection short enough to be read again (`StoredRule.maxTextLength`).
@@ -64,13 +64,5 @@ public struct PathText: Hashable, Sendable {
     /// A tab is a control character too. U+2028 and U+2029 separate lines and paragraphs.
     private static func isLineBreakOrControl(_ scalar: Unicode.Scalar) -> Bool {
         [.control, .lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
-    }
-
-    public static func == (lhs: PathText, rhs: PathText) -> Bool {
-        lhs.canonicalText == rhs.canonicalText
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(canonicalText)
     }
 }
