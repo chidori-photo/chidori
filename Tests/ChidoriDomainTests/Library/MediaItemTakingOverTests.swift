@@ -2,22 +2,30 @@
 import Testing
 @testable import ChidoriDomain
 
+private func fingerprint(_ digit: Character = "b") throws -> ContentFingerprint {
+    try ContentFingerprint(fileSize: 200, sha256: String(repeating: digit, count: 64))
+}
+
 /// A labeled photo that is missing from its old place.
-private func missingItem(label: Label? = nil, hasKeywords: Bool = false) throws -> MediaItem {
+private func missingItem(
+    label: Label? = nil, hasKeywords: Bool = false, fingerprintDigit: Character = "b"
+) throws -> MediaItem {
     try MediaItem(
         id: 1, volumeID: 2, folderID: 3, kind: .photo, path: RelativePath("Library/Old/a.jpg"),
-        metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000,
-        dateAdded: 5_000, contentFingerprint: nil, isMissing: true, isProvisional: true,
+        metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 200, modifiedAt: 1_000,
+        dateAdded: 5_000, contentFingerprint: try fingerprint(fingerprintDigit), isMissing: true, isProvisional: true,
         colorLabel: label, hasKeywords: hasKeywords)
 }
 
 /// The new item in the place that the photo moved to. Everything about it is different.
-private func newItem(label: Label? = nil, hasKeywords: Bool = false) throws -> MediaItem {
+private func newItem(
+    label: Label? = nil, hasKeywords: Bool = false, fingerprintDigit: Character = "b"
+) throws -> MediaItem {
     try MediaItem(
         id: 11, volumeID: 12, folderID: 13, kind: .video, path: RelativePath("Library/New/b.mov"),
         metadata: .video(VideoMetadata(width: 30, height: 40)), fileSize: 200, modifiedAt: 2_000,
         dateAdded: 6_000,
-        contentFingerprint: ContentFingerprint(fileSize: 200, sha256: String(repeating: "b", count: 64)),
+        contentFingerprint: try fingerprint(fingerprintDigit),
         isProvisional: true, colorLabel: label, hasKeywords: hasKeywords, otherName: "B.mov")
 }
 
@@ -47,6 +55,19 @@ func aMovedPhotoHasTheLabelOfEither(missing: Label?, new: Label?, expected: Labe
 func aMovedPhotoHasKeywordsIfEitherHas(missing: Bool, new: Bool) throws {
     let moved = try #require(try missingItem(hasKeywords: missing).takingOver(newItem(hasKeywords: new)))
     #expect(moved.hasKeywords == (missing || new))
+}
+
+@Test func takingOverRefusesWhenTheMissingItemIsNotMissing() throws {
+    let present = try newItem()
+    #expect(try present.takingOver(present) == nil)
+}
+
+@Test func takingOverRefusesWhenTheNewItemIsMissing() throws {
+    #expect(try missingItem().takingOver(try missingItem()) == nil)
+}
+
+@Test func takingOverRefusesWhenFingerprintsDiffer() throws {
+    #expect(try missingItem().takingOver(try newItem(fingerprintDigit: "c")) == nil)
 }
 
 @Test func annotationsAreReplacedByThoseOfTheOtherItem() throws {
