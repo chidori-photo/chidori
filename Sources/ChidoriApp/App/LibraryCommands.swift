@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The Library menu: every indexing action, with keyboard shortcuts (#121), the
-/// color label of the selected folders, Reveal in Finder for one, the details, the smart
-/// collections and their folders, and a backup.
+/// color label of the selected folders, Reveal in Finder for one, the details, the event log,
+/// the smart collections and their folders, and a backup.
 ///
 /// An item is enabled exactly when its button is, because both ask
 /// `AppModel.canPerform`. The buttons have no shortcuts of their own, or a key
@@ -60,6 +60,8 @@ struct LibraryMenuItems: View {
         .keyboardShortcut(LibraryCommands.detailsShortcut)
         // Also without the window, because nothing else says what is wrong with the library.
         .disabled(!model.hasLibrary)
+        // Also without a library or its window, because the log is a file of its own.
+        EventLogButton("Event Log")
         Divider()
         collectionItems
             .disabled(model.isWindowClosed)

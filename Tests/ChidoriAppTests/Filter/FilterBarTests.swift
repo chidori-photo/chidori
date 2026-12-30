@@ -80,14 +80,30 @@ private extension HostedApp {
         await settle()
     }
 
-    func pressLabelButton(_ name: String) async throws {
-        try await pressButton(name)
+    /// The menu for color labels in the bar. SwiftUI fills the real one only when it opens, so
+    /// this makes a menu of the same view.
+    func labelMenuInBar() throws -> [NSMenuItem] {
+        let menu = NSHostingMenu(rootView: FilterLabelMenu(model: model, isShort: false))
+        menu.update()
+        let submenu = try #require(menu.items.first?.submenu)
+        submenu.update()
+        return submenu.items
+    }
+
+    func chooseInBar(_ title: String) async throws {
+        let item = try #require(try labelMenuInBar().first { $0.title == title }, "\(title)")
+        #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
         await model.waitForFilter()
         await settle()
     }
 
+    /// The button in the bar that opens it. Its value says what is chosen.
+    func labelButton() throws -> NSObject {
+        try #require(try element("AXMenuButton", "Color labels"))
+    }
+
     /// Whether the controls are there, in points above the photos.
-    var showsControls: Bool { (try? buttons().keys.contains("Red label")) == true }
+    var showsControls: Bool { (try? buttons().keys.contains("Color labels")) == true }
 
     var numbers: [Int] { model.openContents?.snapshot.itemIDs.map { Int($0) - 10_001 } ?? [] }
 
@@ -112,20 +128,6 @@ private func selectedButtons(in window: NSWindow) -> [String] {
     }
     window.contentView.map(collect)
     return names
-}
-
-/// Nil if there is no such button.
-@MainActor
-private func isButtonEnabled(_ name: String, in window: NSWindow) -> Bool? {
-    func search(_ element: NSObject) -> Bool? {
-        guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
-        if element.value(forKey: "accessibilityRole") as? String == "AXButton",
-           element.value(forKey: "accessibilityLabel") as? String == name {
-            return element.value(forKey: "accessibilityEnabled") as? Bool
-        }
-        return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(search).first
-    }
-    return window.contentView.flatMap(search)
 }
 
 extension WindowTests {
@@ -210,7 +212,7 @@ extension WindowTests {
         for view in all(content) where stop == nil && "\(type(of: view))".contains("KeyViewProxy") {
             app.window.makeFirstResponder(view)
             await app.settle()
-            if try app.focusedButtons().keys.contains("Red label") { stop = view }
+            if try app.focusedButtons().keys.contains("Keywords") { stop = view }
         }
         try #require(stop != nil)
         #expect(app.window.firstResponder === stop)
@@ -245,37 +247,49 @@ extension WindowTests {
         let app = try await openApp()
         defer { app.close() }
         try await app.pressBackslash()
-        let names = ["No label", "Red label", "Yellow label", "Green label", "Blue label", "Purple label"]
-        #expect(Set(names).isSubset(of: Set(try app.buttons().keys)))
-        try await app.pressButton("Red label")
-        await app.model.waitForFilter()
+        let places = try app.buttons().filter { ["Color labels", "Rating", "Keywords"].contains($0.key) }
+        #expect(places.count == 3)
+        func expectSamePlaces() throws {
+            for (name, frame) in places { #expect(try app.buttons()[name] == frame, "\(name)") }
+        }
+        try await app.chooseInBar("Red label")
         #expect(app.model.filtering.chosen == MediaFilter(labels: [.red]))
         #expect(app.numbers.count == 67)
-        try await app.pressButton("No label")
-        try await app.pressButton("Red label")
-        await app.model.waitForFilter()
+        try expectSamePlaces()
+        try await app.chooseInBar("No label")
+        try expectSamePlaces()
+        try await app.chooseInBar("Red label")
         #expect(app.model.filtering.chosen == MediaFilter(labels: [nil]))
-        let place = try app.buttons()["Red label"]
+        try expectSamePlaces()
 
         // Italy, Rome in it, and Family are in the made-up library.
         let tree = try #require(app.model.environment).photoKeywords.all()
-        await app.filter(keywords: Set(tree.keywords.map(\.id)))
+        await app.filter(keywords: Set(tree.keywords.map(\.id)), labels: [.red, .blue])
         try await app.pressButton("Remove Italy > Rome from the filter")
         #expect(app.model.filtering.chosen.keywordIDs.count == 2)
         #expect(try !app.buttons().keys.contains("Remove Italy > Rome from the filter"))
         #expect(try app.buttons().keys.contains("Remove Family from the filter"))
         await app.model.waitForFilter()
         await app.settle()
-        #expect(try app.buttons()["Red label"] == place)
+        try expectSamePlaces()
+
+        // Only the labels go.
+        try await app.chooseInBar("Any label")
+        #expect(app.model.filtering.chosen.labels.isEmpty)
+        #expect(app.model.filtering.chosen.keywordIDs.count == 2)
     }
 
-    /// What VoiceOver says of a chosen label isn't a matter of color.
-    @Test func aChosenLabelIsSelected() async throws {
-        let app = try await openApp()
-        defer { app.close() }
-        try await app.pressBackslash()
-        await app.filter(labels: [.blue])
-        #expect(selectedButtons(in: app.window).filter { $0.hasSuffix("label") } == ["Blue label"])
+    /// Only the space for it is fixed, so the longest title needs room in it.
+    @Test(arguments: [false, true])
+    func everyChoiceOfLabelsFitsIntoTheBar(isShort: Bool) throws {
+        let model = PreviewFixtures.makeModel()
+        for labels in [[]] + ColorLabelText.choices.map({ [$0] }) + [Set(ColorLabelText.choices)] {
+            model.filtering.chosen.labels = labels
+            let control = FilterLabelMenu(model: model, isShort: isShort)
+            let needed = NSHostingView(
+                rootView: control.menu.fixedSize().controlSize(.small).font(.role(.explanation))).fittingSize.width
+            #expect(needed > 20 && needed <= control.width, "\(labels): \(needed)")
+        }
     }
 
     @Test(arguments: [false, true])
@@ -288,25 +302,28 @@ extension WindowTests {
         /// The labels that the bar and the menu both call chosen.
         func chosen() throws -> [String] {
             let checked = try app.checkedLabels()
-            #expect(selectedButtons(in: app.window).filter { $0.hasSuffix("label") } == checked)
+            #expect(try app.labelButton().value(forKey: "accessibilityValue") as? String
+                == (checked.isEmpty ? "Any label" : checked.joined(separator: " or ")))
+            #expect(try app.labelMenuInBar().filter { $0.state == .on }.map(\.title)
+                == (checked.isEmpty ? ["Any label"] : checked))
             return checked
         }
-        let bar = try app.buttons().filter { $0.key.hasSuffix(" label") }.sorted { $0.value.minX < $1.value.minX }
-        #expect(bar.count == 6)
-        #expect(try app.labelMenu().map(\.title) == bar.map(\.key))
+        let labels = ["No label", "Red label", "Yellow label", "Green label", "Blue label", "Purple label"]
+        #expect(try app.labelMenu().map(\.title) == labels)
+        #expect(try app.labelMenuInBar().map { $0.isSeparatorItem ? "-" : $0.title } == labels + ["-", "Any label"])
         #expect(try chosen() == [])
 
         try await app.chooseInLabelMenu("Red label")
         #expect(app.numbers.count == 67)
         #expect(try chosen() == ["Red label"])
-        try await app.pressLabelButton("Purple label")
+        try await app.chooseInBar("Purple label")
         #expect(try chosen() == ["Red label", "Purple label"])
         try await app.chooseInLabelMenu("No label")
         #expect(app.model.filtering.chosen == MediaFilter(labels: [nil, .red, .purple]))
         #expect(app.numbers.count == 200)
         #expect(try chosen() == ["No label", "Red label", "Purple label"])
         // Choosing one again takes it away.
-        try await app.pressLabelButton("Purple label")
+        try await app.chooseInBar("Purple label")
         try await app.chooseInLabelMenu("Red label")
         #expect(try chosen() == ["No label"])
         #expect(app.numbers.count == 133)
@@ -338,10 +355,10 @@ extension WindowTests {
         defer { app.close() }
         try await app.pressBackslash()
         #expect(try app.labelMenu().map(\.isEnabled) == Array(repeating: true, count: 6))
-        #expect(isButtonEnabled("Red label", in: app.window) == true)
+        #expect(try app.labelButton().value(forKey: "accessibilityEnabled") as? Bool == true)
         app.model.selectedSource = nil
         await app.settle()
-        #expect(isButtonEnabled("Red label", in: app.window) == false)
+        #expect(try app.labelButton().value(forKey: "accessibilityEnabled") as? Bool == false)
         // SwiftUI leaves the submenu itself enabled, so it can still be read.
         #expect(try app.labelMenu().map(\.isEnabled) == Array(repeating: false, count: 6))
     }
@@ -374,8 +391,7 @@ extension WindowTests {
         let bar = try app.buttons().filter { app.window.convertFromScreen($0.value).minY >= area.maxY - 1 && app.window.convertFromScreen($0.value).maxY <= area.maxY + FilterBar.height }
             .mapValues { app.window.convertFromScreen($0) }
         #expect(Set(bar.keys).isSuperset(of: [
-            "Keywords", "3 keywords", "No label", "Red label", "Yellow label", "Green label",
-            "Blue label", "Purple label", "Rating", "Update Photos", "Clear Filter",
+            "Color labels", "Rating", "Keywords", "3 keywords", "Update Photos", "Clear Filter",
         ]))
         let frames = Array(bar)
         for (index, one) in frames.enumerated() {

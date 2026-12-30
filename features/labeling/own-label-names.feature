@@ -128,16 +128,17 @@ Feature: My own names for the color labels
   @ui
   Scenario: Long names move nothing
     Given labels with names of 50 characters
-    Then the toolbar below the photos and the filter bar have everything in the same place and size
-      as with the smallest names
+    Then the toolbar below the photos has everything in the same place and size as with the smallest
+      names
+    And the filter bar gives its menu for the labels only a little more room, whichever is chosen
     And in the folder tree, which only shows the dot, no name takes room from a folder's name
 
   @ui
   Scenario: The filter in a narrow window
-    Given two labels whose names begin with the same letter
-    When the filter bar has only room for one letter for each label
-    Then these are the first letters of the colors, which all differ
-    And tooltips and VoiceOver say the names and the colors
+    Given I filter by a label with a long name
+    When the filter bar has little room
+    Then I see the label's dot and the beginning of its name
+    And the tooltip says the whole name and the color
 
   @persistence
   Scenario: A catalog of an earlier version

@@ -468,7 +468,9 @@ final class LoupePhotoView: NSView, PhotoKeyView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        window?.makeFirstResponder(self)
+        if window != nil {
+            model.panels?.photosCame()
+        }
     }
 
     override func resetCursorRects() {

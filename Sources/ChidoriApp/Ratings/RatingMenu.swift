@@ -76,6 +76,7 @@ struct PhotoRatingButton: View {
         Menu {
             RatingMenuItems(isChecked: { $0 == model.selectedItem?.rating }) { rating in
                 model.chooseRating(rating, for: model.photosOfMenuItem)
+                model.panels?.menuOfPhotosWasUsed()
             }
         } label: {
             title(rating, menuName: name)

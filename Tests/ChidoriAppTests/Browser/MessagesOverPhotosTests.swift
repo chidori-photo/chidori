@@ -1143,7 +1143,7 @@ extension WindowTests {
         try await withStoppedMotion(.coming, isReduced: isReduced) { () async throws in
             app.model.sortError = nil
             app.model.filtering.showsBar = true
-            await waitUntil { (try? app.buttons()["Red label"]) != nil }
+            await waitUntil { (try? app.buttons()["Color labels"]) != nil }
             await waitUntil { app.messageArea == nil }
         }
     }
@@ -1191,7 +1191,7 @@ extension WindowTests {
         before = try await app.window.picture(showing: [title])
         try await withStoppedMotion { () async throws in
             app.model.filtering.showsBar = true
-            await waitUntil { (try? app.buttons()["Red label"]) != nil }
+            await waitUntil { (try? app.buttons()["Color labels"]) != nil }
             let now = try await app.window.picture(showing: [title])
             #expect(now.largestDifference(from: before, in: column) < 20, "the filter row")
         }

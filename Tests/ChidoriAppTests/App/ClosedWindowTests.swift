@@ -491,7 +491,7 @@ extension WindowTests {
         ]), "\(before.sorted())")
         app.closeForGood()
         await app.settle()
-        #expect(usableItems(model) == ["Check for Changes", "Index Details"])
+        #expect(usableItems(model) == ["Check for Changes", "Index Details", "Event Log"])
 
         let next = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
         defer { next.closeForGood() }

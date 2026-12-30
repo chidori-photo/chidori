@@ -112,6 +112,37 @@ public extension CatalogStore {
         try itemsToMatch().map(\.fileSize).filter { $0 > fileSize }.min()
     }
 
+    func nextFileSizesToMatch(
+        after fileSize: Int64, through end: Int64, limit: Int, itemLimit: Int
+    ) throws -> [SizeToMatch] {
+        var found: [SizeToMatch] = []
+        var itemCount = 0
+        while found.count < limit, itemCount < itemLimit, found.last?.hasToWait != false,
+              let size = try nextFileSizeToMatch(after: found.last?.fileSize ?? fileSize), size <= end {
+            let items = try mediaItems(fileSize: size, afterID: 0, limit: .max)
+            found.append(SizeToMatch(fileSize: size, hasToWait: try hasToWait(items)))
+            itemCount += items.count
+        }
+        return found
+    }
+
+    /// Whether a size with these items has to wait.
+    private func hasToWait(_ items: [MediaItem]) throws -> Bool {
+        guard items.count <= SizeToMatch.mostItems else { return false }
+        let present = items.filter { !$0.isMissing }
+        let isHeldUp = try present.contains { item in
+            guard item.isProvisional, item.contentFingerprint == nil else { return false }
+            let folder = try folder(id: item.folderID)
+            return folder?.failure == nil || folder?.wasNeverFinished == false
+        }
+        let hasCopy = present.contains { item in
+            item.canBeMatched && present.contains {
+                $0.isProvisional && $0.id != item.id && $0.contentFingerprint == item.contentFingerprint
+            }
+        }
+        return isHeldUp && !hasCopy
+    }
+
     func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem] {
         // Swift compares tuples from left to right, as SQLite does with row values.
         func key(_ item: MediaItem) -> (String, Int64) { (item.contentFingerprint?.sha256 ?? "", item.id) }
