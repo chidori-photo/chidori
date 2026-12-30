@@ -65,9 +65,8 @@ public struct MediaItemDraft: Hashable, Sendable {
     /// Describes an item whose file didn't change, but whose name is spelled
     /// differently now.
     ///
-    /// Takes no folder because it only forgets the second name of an item whose file is
-    /// already present in the catalog. It doesn't save a file as present, so there is
-    /// no missing folder to ask first.
+    /// Only for an item that its folder's listing shows as present. It is saved like any
+    /// draft, so the catalog refuses it too if the folder is missing by then.
     public init(unchanged item: MediaItem, path: RelativePath, otherName: String?) throws {
         try self.init(
             volumeID: item.volumeID,
