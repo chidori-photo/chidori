@@ -4,7 +4,7 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 @Test func addRootFolderUseCaseCreatesRootFolder() throws {
-    let catalog = FakeCatalog()
+    let catalog = try CatalogDatabase(path: ":memory:")
     let useCase = AddRootFolder(store: catalog, writer: catalog)
     let identity = try #require(VolumeIdentity(networkServer: "NAS.LOCAL", share: "Photos"))
     let command = AddRootFolderCommand(
@@ -19,7 +19,7 @@ import ChidoriServices
 }
 
 @Test func addRootFolderUseCaseRejectsSecondRoot() throws {
-    let catalog = FakeCatalog()
+    let catalog = try CatalogDatabase(path: ":memory:")
     let useCase = AddRootFolder(store: catalog, writer: catalog)
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let command = AddRootFolderCommand(

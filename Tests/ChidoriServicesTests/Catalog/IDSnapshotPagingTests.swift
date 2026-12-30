@@ -100,13 +100,13 @@ private func assertPagedContentsContract<C: CatalogStore & CatalogWriter>(
 }
 
 private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
-    let base: FakeCatalog
+    let base: CatalogDatabase
     let foreignID: Int64
     let dropID: Int64
     /// The folder as an earlier read found it.
     var staleFolder: Folder?
 
-    init(base: FakeCatalog, foreignID: Int64, dropID: Int64) {
+    init(base: CatalogDatabase, foreignID: Int64, dropID: Int64) {
         self.base = base
         self.foreignID = foreignID
         self.dropID = dropID
@@ -143,8 +143,8 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
 }
 
 @Test func pagedContentsFilterForeignItemsAndTolerateRowRemovalBetweenReads() throws {
-    let fake = FakeCatalog()
-    let root = try pagedRoot(fake)
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let root = try pagedRoot(catalog)
     let rootFolder = try Folder(
         id: root.id,
         volumeID: root.volumeID,
@@ -152,16 +152,16 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
         path: root.path,
         indexState: root.indexState
     )
-    let child = try fake.seedFolder(parentID: root.id, path: "Library/Child", indexState: .indexed)
-    try fake.upsertMediaItems([
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/Child", indexState: .indexed)
+    try catalog.upsertMediaItems([
         try pagedDraft(folder: rootFolder, name: "a.jpg"),
         try pagedDraft(folder: rootFolder, name: "b.jpg"),
         try pagedDraft(folder: child, name: "child.jpg"),
     ])
-    let rootItems = try fake.mediaItems(inFolder: root.id)
-    let childID = try #require(try fake.mediaItems(inFolder: child.id).first?.id)
+    let rootItems = try catalog.mediaItems(inFolder: root.id)
+    let childID = try #require(try catalog.mediaItems(inFolder: child.id).first?.id)
     let dropID = try #require(rootItems.first?.id)
-    let store = MutatedPageStore(base: fake, foreignID: childID, dropID: dropID)
+    let store = MutatedPageStore(base: catalog, foreignID: childID, dropID: dropID)
 
     let page = try GetFolderContentsPage(store: store, pageSize: 10)
         .execute(folderID: root.id)
@@ -171,14 +171,14 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
 }
 
 @Test func pageShowsItemsOfAFolderThatGotANewSpellingBetweenReads() throws {
-    let fake = FakeCatalog()
-    let root = try pagedRoot(fake)
-    let trip = try fake.seedFolder(parentID: root.id, path: "Library/Trip", indexState: .indexed)
-    try fake.upsertMediaItems([try pagedDraft(folder: trip, name: "a.jpg")])
-    let itemID = try #require(try fake.mediaItems(inFolder: trip.id).first?.id)
-    let store = MutatedPageStore(base: fake, foreignID: itemID, dropID: 0)
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let root = try pagedRoot(catalog)
+    let trip = try catalog.seedFolder(parentID: root.id, path: "Library/Trip", indexState: .indexed)
+    try catalog.upsertMediaItems([try pagedDraft(folder: trip, name: "a.jpg")])
+    let itemID = try #require(try catalog.mediaItems(inFolder: trip.id).first?.id)
+    let store = MutatedPageStore(base: catalog, foreignID: itemID, dropID: 0)
     store.staleFolder = trip
-    _ = try fake.upsertFolder(
+    _ = try catalog.upsertFolder(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/TRIP"),
@@ -192,23 +192,23 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
 /// An order can be older than the details read for it. Whatever moved out of the
 /// open folder meanwhile must not be shown.
 @Test func aPageHasItemsOfSubfoldersOnlyIfTheSnapshotDoes() throws {
-    let fake = FakeCatalog()
-    let root = try pagedRoot(fake)
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let root = try pagedRoot(catalog)
     func add(_ path: String, in parentID: Int64) throws -> Folder {
-        try fake.seedFolder(parentID: parentID, path: path, indexState: .indexed)
+        try catalog.seedFolder(parentID: parentID, path: path, indexState: .indexed)
     }
     let trip = try add("Library/Trip", in: root.id)
     let day = try add("Library/Trip/Day", in: trip.id)
     let similar = try add("Library/Trip 2", in: root.id)
-    try fake.upsertMediaItems([
+    try catalog.upsertMediaItems([
         try pagedDraft(folder: trip, name: "own.jpg"),
         try pagedDraft(folder: day, name: "below.jpg"),
         try pagedDraft(folder: similar, name: "elsewhere.jpg"),
         try pagedDraft(folder: trip, name: "next page.jpg"),
     ])
-    let ids = try [trip, day, similar].flatMap { try fake.mediaItems(inFolder: $0.id).map(\.id) }
+    let ids = try [trip, day, similar].flatMap { try catalog.mediaItems(inFolder: $0.id).map(\.id) }
     #expect(ids == [1, 4, 2, 3])
-    let page = GetFolderContentsPage(store: fake, pageSize: 3)
+    let page = GetFolderContentsPage(store: catalog, pageSize: 3)
 
     for (includesSubfolders, names) in [(true, ["below.jpg", "own.jpg"]), (false, ["own.jpg"])] {
         let snapshot = try MediaIDSnapshot(

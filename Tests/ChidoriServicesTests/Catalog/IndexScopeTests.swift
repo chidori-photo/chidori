@@ -3,7 +3,7 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private func addRoot(to catalog: FakeCatalog, path: String = "Library") throws -> RootFolder {
+private func addRoot(to catalog: CatalogDatabase, path: String = "Library") throws -> RootFolder {
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let command = AddRootFolderCommand(
         volumeIdentity: identity,
@@ -12,12 +12,12 @@ private func addRoot(to catalog: FakeCatalog, path: String = "Library") throws -
     return try catalog.addRootFolder(command)
 }
 
-private func folderState(_ id: Int64, in catalog: FakeCatalog) throws -> IndexState? {
+private func folderState(_ id: Int64, in catalog: CatalogDatabase) throws -> IndexState? {
     try catalog.folders().first(where: { $0.id == id })?.indexState
 }
 
 @Test func choosingScopeWithoutRootIsRejected() throws {
-    let catalog = FakeCatalog()
+    let catalog = try CatalogDatabase(path: ":memory:")
     let choose = ChooseIndexScope(store: catalog, writer: catalog)
     #expect(throws: CatalogError.rootFolderNotFound) {
         _ = try choose.execute(.everything)
@@ -25,7 +25,7 @@ private func folderState(_ id: Int64, in catalog: FakeCatalog) throws -> IndexSt
 }
 
 @Test func selectingFolderScopeMarksOnlySelectedSubtree() throws {
-    let catalog = FakeCatalog()
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/2024", indexState: .notIndexed)
     let grandchild = try catalog.seedFolder(
@@ -50,7 +50,7 @@ private func folderState(_ id: Int64, in catalog: FakeCatalog) throws -> IndexSt
 }
 
 @Test func choosingUnknownFolderLeavesCatalogUnchanged() throws {
-    let catalog = FakeCatalog()
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/2024", indexState: .notIndexed)
 
@@ -64,7 +64,7 @@ private func folderState(_ id: Int64, in catalog: FakeCatalog) throws -> IndexSt
 }
 
 @Test func everythingScopeTransitionsKnownFoldersAndLeavesIndexingAlone() throws {
-    let catalog = FakeCatalog()
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/2024", indexState: .indexed)
     let stale = try catalog.seedFolder(parentID: root.id, path: "Library/Old", indexState: .stale)
