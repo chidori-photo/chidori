@@ -82,16 +82,18 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - A label reaches the photo I see, also if its file was just replaced ([#642](https://github.com/chidori-photo/chidori/issues/642)), and a renamed folder keeps everything ([#643](https://github.com/chidori-photo/chidori/issues/643)).
 - The rules behind this are invariants with tests ([#965](https://github.com/chidori-photo/chidori/issues/965)).
 - Another backup after a lot of work ([#915](https://github.com/chidori-photo/chidori/issues/915)).
-- Changes outside chidori are noticed soon, and I can say which folder to check first ([#630](https://github.com/chidori-photo/chidori/issues/630), [#637](https://github.com/chidori-photo/chidori/issues/637)).
+- A label never lands on a photo that only took the place of another one ([#1117](https://github.com/nledford/chidori/issues/1117)), and doesn't wait for indexing ([#903](https://github.com/nledford/chidori/issues/903)).
+- An event log says what chidori did ([#1150](https://github.com/nledford/chidori/issues/1150)).
+- Changes outside chidori are noticed soon, also the first ones of a check ([#1180](https://github.com/nledford/chidori/issues/1180)), and I can say which folder to check first ([#630](https://github.com/chidori-photo/chidori/issues/630), [#637](https://github.com/chidori-photo/chidori/issues/637)).
 - The rest about outages of the NAS ([#113](https://github.com/chidori-photo/chidori/issues/113), [#395](https://github.com/chidori-photo/chidori/issues/395), [#535](https://github.com/chidori-photo/chidori/issues/535)).
 - **Exit:** renamed folders and replaced files in a test folder on the NAS lose nothing. A changed folder is noticed within minutes. A real outage and a stall cause no hang and no false "missing". Two weeks of daily use without lost work ([#267](https://github.com/chidori-photo/chidori/issues/267)).
 
 ## 0.4: I find anything
 **Goal:** any photo, wherever it is, and back again.
 - Search the whole library by label, rating, keyword, capture date and text, with the rules of smart collections and FTS5 ([#543](https://github.com/chidori-photo/chidori/issues/543)).
-- Smart collections with the number of their photos, an order of their own and a filter ([#658](https://github.com/chidori-photo/chidori/issues/658), [#917](https://github.com/chidori-photo/chidori/issues/917), [#897](https://github.com/chidori-photo/chidori/issues/897)).
+- Smart collections with the number of their photos and a filter ([#658](https://github.com/chidori-photo/chidori/issues/658), [#897](https://github.com/chidori-photo/chidori/issues/897)).
+- The left sidebar leads to everything, also to what was added last, to missing photos and to each keyword ([#998](https://github.com/nledford/chidori/issues/998), [#879](https://github.com/nledford/chidori/issues/879)).
 - Each folder remembers its place, with Back and Forward ([#873](https://github.com/chidori-photo/chidori/issues/873)).
-- Find exact copies ([#546](https://github.com/chidori-photo/chidori/issues/546)). All files stay in place.
 - **Exit:** any photo can be found within 2 seconds on the 3.5M synthetic catalog by label, keyword, rating, capture date or text.
 
 ## 0.5: I can rename safely
@@ -127,6 +129,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - **Exit:** as in 0.7.
 
 ## Later (not scheduled)
+- Find exact copies ([#546](https://github.com/chidori-photo/chidori/issues/546)). All files stay in place.
 - **Analyzing photos on the Mac,** with Apple's Vision framework and never in the cloud. chidori only suggests; it saves nothing the user hasn't accepted. In this order:
   - Suggest keywords for untagged photos ([#273](https://github.com/chidori-photo/chidori/issues/273)).
   - Find photos by the text in them, such as signs, receipts and screenshots.
@@ -152,6 +155,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 ## Decisions
 
 ### Made
+- The promises of 0.3 and 0.4 keep only what they need. Exact copies, an own order for smart collections and the comfort of index jobs come in between or later, by the agent on 2026-12-29 with the maintainer's permission: [Summary](#summary).
 - Until 1.0, changes that can lose or misplace what the user added get the full rigor, and what is only looked at doesn't; merges test what a change affects, by the maintainer on 2026-12-28: [decision 0029](decisions/0029-two-lanes-until-1-0.md).
 - chidori needs no accessibility features, because it has one user, by the maintainer on 2026-12-28: [PRODUCT.md](../PRODUCT.md#readable-and-quick).
 - One promise for each version from 0.2 to 0.8, and a standing permission to release each `0.x.0`, by the maintainer on 2026-12-27: [Summary](#summary). It replaces the plan with three large versions and the permission for 0.2.0 alone.
