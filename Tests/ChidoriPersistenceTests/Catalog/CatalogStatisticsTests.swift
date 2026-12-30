@@ -3,12 +3,21 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-/// Counting folders reads the covering index of the shuffles, without reading media item rows
-/// or sorting them.
-@Test func statisticsCountDirectFolderPhotosFromTheShuffleIndex() throws {
+/// With millions of photos, reading their rows or sorting them would take most of the time. An
+/// index has the folders, sizes and keywords in the order in which they are counted.
+@Test func statisticsReadOnlyIndexesAndSortNothing() throws {
     let database = try makeDatabase()
-    let plan = try database.read { try queryPlan($0, CatalogDatabase.folderPhotoCountsSQL) }
-    #expect(plan == ["SCAN media_items USING COVERING INDEX idx_media_items_shuffle"])
+    func plan(_ sql: String) throws -> [String] { try database.read { try queryPlan($0, sql) } }
+    #expect(try plan(CatalogDatabase.folderPhotoCountsSQL) == [
+        "SCAN media_items USING COVERING INDEX idx_media_items_shuffle",
+        "CORRELATED SCALAR SUBQUERY 1",
+        "SEARCH media_item_keywords USING PRIMARY KEY (item_id=?)",
+    ])
+    let uncounted = ["LIST SUBQUERY 1", "SCAN media_items USING COVERING INDEX idx_media_items_shuffle", "CREATE BLOOM FILTER"]
+    #expect(try plan(CatalogDatabase.fileSizeCountsSQL)
+        == ["SCAN media_items USING COVERING INDEX idx_media_items_file_size"] + uncounted)
+    #expect(try plan(CatalogDatabase.keywordOwnPhotoCountsSQL)
+        == ["SCAN media_item_keywords USING COVERING INDEX idx_media_item_keywords_keyword"] + uncounted)
 }
 
 /// Closing the statistics window cancels its read before it ends.

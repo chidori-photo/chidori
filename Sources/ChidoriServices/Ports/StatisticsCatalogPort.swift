@@ -13,7 +13,8 @@ public struct FolderPhotoStatistic: Equatable, Sendable {
     }
 }
 
-/// How many present photos and videos have one keyword or one inside it.
+/// How many present photos and videos have one keyword itself. Those that only have a keyword
+/// inside it don't count, unlike in the Keyword List: a photo of Rome would count for Italy too.
 public struct KeywordPhotoStatistic: Equatable, Sendable {
     public let keywordID: Int64
     public let parentID: Int64?
@@ -35,14 +36,15 @@ public struct CatalogStatistics: Equatable, Sendable {
     public let folders: [FolderPhotoStatistic]
     /// All keywords, including those that no photo has.
     public let keywords: [KeywordPhotoStatistic]
-    /// The file sizes of all photos and videos that count, in any order.
-    public let fileSizes: [Int64]
+    /// Of all photos and videos that count. Worked out while reading, so that nobody ever holds
+    /// a list of millions of sizes.
+    public let fileSizes: FileSizeStatistics
 
     public init(
         totals: LibraryTotals,
         folders: [FolderPhotoStatistic],
         keywords: [KeywordPhotoStatistic],
-        fileSizes: [Int64]
+        fileSizes: FileSizeStatistics
     ) {
         self.totals = totals
         self.folders = folders

@@ -90,7 +90,7 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 | Right panel | Hidden at first. Keywording, Recent Keywords and the Keyword List, about the selection or the photo shown | [right-panel.md](docs/design/right-panel.md) |
 | Messages and details | Messages over the upper edge of the grid. The details have the problems of the library and what chidori is doing | [messages.md](docs/design/messages.md) |
 | Event log | A window of its own with a plain table of what chidori did and what was changed, day by day. One row finds an entry, and an entry leads to its folder | [event-log.md](docs/design/event-log.md) |
-| Statistics | A window of its own with totals, Pareto charts of keywords and folders, and a file-size histogram. A bar opens its folder or keyword | [statistics.md](docs/design/statistics.md) |
+| Statistics | A window of its own with totals, a Pareto chart of the keywords, a curve of how the photos are spread over the folders, and a file-size histogram. A bar opens its folder or keyword | [statistics.md](docs/design/statistics.md) |
 | Keyboard | Lightroom Classic's keys. Each is also a menu item, and a window of its own lists them all | [keyboard.md](docs/design/keyboard.md) |
 | Menus | Short context menus. The menu bar has everything | [menus.md](docs/design/menus.md) |
 

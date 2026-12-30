@@ -49,7 +49,7 @@ extension CatalogDatabase: KeywordCatalog {
     }
 
     /// Reads a row with the ID, the parent, the name and the canonical name.
-    internal static func decodeKeyword(_ row: Row) throws -> Keyword {
+    private static func decodeKeyword(_ row: Row) throws -> Keyword {
         let stored: String = row[2]
         // Anything else wasn't written by chidori, and comparing names would give
         // wrong answers.

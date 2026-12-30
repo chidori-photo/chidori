@@ -60,7 +60,10 @@ private func draft(
     _ = try catalog.addKeywords(
         [.new(KeywordPath(KeywordName("Italy"), [KeywordName("Rome")]), inside: nil)], to: [e])
     _ = try catalog.addKeywords(
-        [.new(KeywordPath(KeywordName("Travel")), inside: nil)], to: [b])
+        [.new(KeywordPath(KeywordName("Travel")), inside: nil)], to: [b, d])
+    // A missing photo with a keyword doesn't count for it.
+    _ = try catalog.addKeywords(
+        [.new(KeywordPath(KeywordName("Travel")), inside: nil)], to: [f])
 
     // A labeled photo that goes missing doesn't count, nor does a folder that is gone.
     _ = try catalog.setMediaItemColorLabels([f], label: .blue)
@@ -73,15 +76,16 @@ private func draft(
     #expect(raw.totals.sizeInBytes == 10_000)
     #expect(raw.totals.folders == 5)
     #expect(raw.totals.annotated == 4)
-    #expect(raw.fileSizes.sorted() == [1_000, 2_000, 3_000, 4_000])
     #expect(raw.folders.map(\.path) == ["Library/Trips", "Library/Trips/Rome"])
     #expect(raw.folders.map(\.photoCount) == [2, 2])
-    #expect(raw.keywords.map(\.photoCount) == [1, 1, 1])
+    // The photo of Rome doesn't count for Italy, which it doesn't have itself.
+    #expect(raw.keywords.map(\.name) == ["Italy", "Rome", "Travel"])
+    #expect(raw.keywords.map(\.photoCount) == [0, 1, 2])
 
     let report = try await GetStatistics(catalog: catalog).execute()
     #expect(report.totals == raw.totals)
-    #expect(report.keywords.bars.map(\.label) == ["Italy", "Italy > Rome", "Travel"])
-    #expect(report.keywords.bars.map(\.count) == [1, 1, 1])
+    #expect(report.keywords.bars.map(\.label) == ["Travel", "Italy > Rome"])
+    #expect(report.keywords.bars.map(\.count) == [2, 1])
     #expect(report.keywords.totalCount == 3)
     #expect(report.folders.bars.map(\.label) == ["Library/Trips", "Library/Trips/Rome"])
     #expect(report.folders.bars.map(\.count) == [2, 2])
@@ -106,4 +110,18 @@ private func draft(
     #expect(report.keywords.bars.isEmpty)
     #expect(report.folders.bars.isEmpty)
     #expect(report.fileSizes.count == 0)
+}
+
+/// The window closes after the catalog was read, while the rest is worked out.
+@Test func statisticsStopWhenCanceledAfterTheRead() async throws {
+    struct CancelingCatalog: StatisticsCatalog {
+        func statistics() async throws -> CatalogStatistics {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return CatalogStatistics(
+                totals: LibraryTotals(photos: 0, videos: 0, sizeInBytes: 0, folders: 0, annotated: 0),
+                folders: [], keywords: [], fileSizes: FileSizeStatistics(FileSizeTally(fileCount: 0)))
+        }
+    }
+    let task = Task { try await GetStatistics(catalog: CancelingCatalog()).execute() }
+    await #expect(throws: CancellationError.self) { _ = try await task.value }
 }

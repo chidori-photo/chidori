@@ -9,6 +9,9 @@ public struct GetStatistics: Sendable {
     }
 
     /// `@concurrent` runs the sorting and arithmetic off the main thread, whoever calls it.
+    ///
+    /// What takes long is the read, which canceling stops (`StatisticsCatalog`). The rest only
+    /// sorts the folders and keywords, so looking between the steps is enough.
     @concurrent
     public func execute() async throws -> StatisticsReport {
         let raw = try await catalog.statistics()
@@ -21,16 +24,16 @@ public struct GetStatistics: Sendable {
                 count: keyword.photoCount
             )
         })
+        try Task.checkCancellation()
         let folders = ParetoSeries(categories: raw.folders.map { folder in
             ParetoCategory(id: folder.folderID, label: folder.path, count: folder.photoCount)
         })
-        let fileSizes = FileSizeStatistics(sizes: raw.fileSizes)
         try Task.checkCancellation()
         return StatisticsReport(
             totals: raw.totals,
             keywords: keywords,
             folders: folders,
-            fileSizes: fileSizes
+            fileSizes: raw.fileSizes
         )
     }
 

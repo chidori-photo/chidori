@@ -5,14 +5,11 @@ import ChidoriServices
 @testable import ChidoriApp
 
 @MainActor
-@Test func statisticsLoadsAReportInTheBackground() async {
+@Test func theWindowShowsTheReportThatWasRead() async {
     let model = StatisticsModel()
-    await model.load { PreviewFixtures.statisticsReport() }
-    guard case .ready(let report) = model.phase else {
-        Issue.record("Expected a ready report")
-        return
-    }
-    #expect(report.totals.photos == 3_482_141)
+    let report = PreviewFixtures.statisticsReport()
+    await model.load { report }
+    #expect(model.phase == .ready(report))
 }
 
 @MainActor
@@ -27,10 +24,18 @@ import ChidoriServices
     }
 }
 
+/// The window closes so late that the read still ends with a report.
 @MainActor
 @Test func statisticsThatAreCanceledShowNothing() async {
     let model = StatisticsModel()
-    await model.load { throw CancellationError() }
+    let report = PreviewFixtures.statisticsReport()
+    let task = Task {
+        await model.load {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return report
+        }
+    }
+    await task.value
     #expect(model.phase == .loading)
 }
 

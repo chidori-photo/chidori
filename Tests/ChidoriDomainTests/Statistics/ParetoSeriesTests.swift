@@ -29,6 +29,44 @@ import ChidoriDomain
         #expect(series.categoryCount == 3)
         #expect(series.totalCount == 100)
         #expect(series.omittedCategoryCount == 1)
+        #expect(series.omittedCount == 20)
+    }
+
+    @Test func eightyPercentIsReachedByTheFewestLargestCategories() {
+        func categories(_ counts: [Int]) -> [ParetoCategory] {
+            counts.enumerated().map { ParetoCategory(id: Int64($0), label: "\($0)", count: $1) }
+        }
+        #expect(ParetoSeries(categories: categories([20, 50, 30])).categoriesForEightyPercent == 2)
+        // One less than exactly 80% takes another category.
+        #expect(ParetoSeries(categories: categories([50, 29, 21])).categoriesForEightyPercent == 3)
+        #expect(ParetoSeries(categories: categories([5])).categoriesForEightyPercent == 1)
+        // It looks at all categories, also those without a bar.
+        let many = ParetoSeries(categories: categories(Array(repeating: 1, count: 100)), limit: 12)
+        #expect(many.categoriesForEightyPercent == 80)
+    }
+
+    /// The curve of tens of thousands of folders has some hundred points, and none is far from
+    /// the next, so that it looks the same.
+    @Test func theCurveOfManyCategoriesIsThinnedWithoutGaps() throws {
+        let count = 48_000
+        let series = ParetoSeries(categories: (0..<count).map {
+            ParetoCategory(id: Int64($0), label: "", count: 1 + 100_000 / ($0 + 1))
+        })
+        let curve = series.curve
+        #expect(curve.first == ConcentrationPoint(categoryShare: 0, cumulativeShare: 0))
+        #expect(curve.last == ConcentrationPoint(categoryShare: 1, cumulativeShare: 1))
+        #expect((100...410).contains(curve.count))
+        let largest = try #require(series.bars.first).share
+        for (point, next) in zip(curve, curve.dropFirst()) {
+            #expect(point.categoryShare < next.categoryShare)
+            #expect(next.categoryShare - point.categoryShare < 0.0051)
+            // One category can be a larger step than the rest.
+            #expect(next.cumulativeShare - point.cumulativeShare < 0.005 + largest)
+        }
+        let eightyPercent = try #require(curve.first {
+            $0.categoryShare == Double(series.categoriesForEightyPercent) / Double(count)
+        })
+        #expect(eightyPercent.cumulativeShare >= 0.8)
     }
 
     @Test func equalCountsAreOrderedByLabelAndThenID() {
@@ -46,6 +84,7 @@ import ChidoriDomain
         #expect(series.categoryCount == 0)
         #expect(series.totalCount == 0)
         #expect(series.omittedCategoryCount == 0)
-        #expect(ParetoSeries.eightyPercent == 0.8)
+        #expect(series.categoriesForEightyPercent == 0)
+        #expect(series.curve.isEmpty)
     }
 }

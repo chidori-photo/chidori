@@ -31,16 +31,34 @@ public struct ParetoBar: Equatable, Sendable, Identifiable {
     }
 }
 
-/// A Pareto chart: the largest categories in descending order, with their cumulative share.
+/// One point of the concentration curve: the largest categories up to here are this part of all
+/// categories, and have this part of all photos. Both go from 0 to 1.
+public struct ConcentrationPoint: Equatable, Sendable {
+    public let categoryShare: Double
+    public let cumulativeShare: Double
+
+    public init(categoryShare: Double, cumulativeShare: Double) {
+        self.categoryShare = categoryShare
+        self.cumulativeShare = cumulativeShare
+    }
+}
+
+/// What a Pareto chart shows: the largest categories in descending order, how many of all
+/// categories it takes to reach 80%, and the curve of the cumulative share over all of them.
 ///
 /// Shares are relative to every category with photos, also those that don't fit into the bars.
-/// So a chart of the first few bars shows how much of the whole they cover, and the 80 % line
-/// keeps its meaning when the tail is left out.
+/// So a chart of the first few bars shows how much of the whole they cover.
+///
+/// Each photo should count for one category only, or for few: a cumulative share says nothing if
+/// the same photos are in several categories because one is inside the other.
 public struct ParetoSeries: Equatable, Sendable {
     /// How many bars a chart shows unless the caller chooses another number.
     public static let defaultBarLimit = 12
     /// The cumulative share at which a Pareto chart draws its line.
     public static let eightyPercent: Double = 0.8
+    /// The curve gets a new point once either of its shares grew by this much, so it has at most
+    /// about twice as many points as this fits into 1, and more of them where it is steep.
+    static let curveStep = 1.0 / 200
 
     /// The largest categories, largest first. Only categories with at least one photo are here.
     public let bars: [ParetoBar]
@@ -48,12 +66,18 @@ public struct ParetoSeries: Equatable, Sendable {
     public let categoryCount: Int
     /// How many photos all categories have together. Each counted once per category.
     public let totalCount: Int
+    /// How many of the largest categories it takes to have at least 80% of `totalCount`.
+    public let categoriesForEightyPercent: Int
+    /// From (0, 0) to (1, 1), with a point at `categoriesForEightyPercent`. Empty without categories.
+    public let curve: [ConcentrationPoint]
+
     /// How many categories with photos aren't shown as bars.
-    public let omittedCategoryCount: Int
+    public var omittedCategoryCount: Int { categoryCount - bars.count }
+    /// How many photos those have together.
+    public var omittedCount: Int { totalCount - bars.reduce(0) { $0 + $1.count } }
 
     public init(categories: [ParetoCategory], limit: Int = defaultBarLimit) {
-        let counted = categories.filter { $0.count > 0 }
-        let sorted = counted.sorted { first, second in
+        let sorted = categories.filter { $0.count > 0 }.sorted { first, second in
             if first.count != second.count {
                 return first.count > second.count
             }
@@ -62,22 +86,40 @@ public struct ParetoSeries: Equatable, Sendable {
             }
             return first.id < second.id
         }
-        let total = counted.reduce(0) { $0 + $1.count }
-        let shown = Array(sorted.prefix(max(0, limit)))
+        let total = sorted.reduce(0) { $0 + $1.count }
+        var bars: [ParetoBar] = []
+        var curve = sorted.isEmpty ? [] : [ConcentrationPoint(categoryShare: 0, cumulativeShare: 0)]
+        var forEightyPercent = 0
         var running = 0
-        let denominator = Double(max(total, 1))
-        bars = shown.map { category in
+        for (index, category) in sorted.enumerated() {
             running += category.count
-            return ParetoBar(
-                id: category.id,
-                label: category.label,
-                count: category.count,
-                share: Double(category.count) / denominator,
-                cumulativeShare: Double(running) / denominator
-            )
+            let cumulativeShare = Double(running) / Double(total)
+            if index < limit {
+                bars.append(ParetoBar(
+                    id: category.id,
+                    label: category.label,
+                    count: category.count,
+                    share: Double(category.count) / Double(total),
+                    cumulativeShare: cumulativeShare
+                ))
+            }
+            // Whole numbers, so that exactly 80% is enough however a fraction is rounded.
+            let reachesEightyPercent = forEightyPercent == 0 && running * 5 >= total * 4
+            if reachesEightyPercent { forEightyPercent = index + 1 }
+
+            let point = ConcentrationPoint(
+                categoryShare: Double(index + 1) / Double(sorted.count), cumulativeShare: cumulativeShare)
+            let last = curve[curve.count - 1]
+            if reachesEightyPercent || index == sorted.count - 1
+                || point.categoryShare - last.categoryShare >= Self.curveStep
+                || point.cumulativeShare - last.cumulativeShare >= Self.curveStep {
+                curve.append(point)
+            }
         }
-        categoryCount = counted.count
+        self.bars = bars
+        self.curve = curve
+        categoryCount = sorted.count
         totalCount = total
-        omittedCategoryCount = counted.count - shown.count
+        categoriesForEightyPercent = forEightyPercent
     }
 }
