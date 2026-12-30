@@ -4,8 +4,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & ShuffleCatalog & FolderTestSeeding
-
 /// Folders and photos made up from a seed: equal names in different folders and,
 /// for missing photos, in the same one; equal and missing dates; names that differ
 /// only by case or Unicode form.
@@ -23,14 +21,11 @@ private struct MadeUpLibrary {
         "e.jpg", "\u{DF}.jpg", "ss.jpg", "Z.jpg", "\u{FF21}.jpg", "\u{1F600}.jpg",
     ]
 
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let folders: [Folder]
 
-    init(_ kind: CatalogKind, seed: UInt64) throws {
-        let catalog: any Catalog = switch kind {
-        case .fake: FakeCatalog()
-        case .grdb: try CatalogDatabase(path: ":memory:")
-        }
+    init(seed: UInt64) throws {
+        let catalog = try CatalogDatabase(path: ":memory:")
         self.catalog = catalog
         let root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
@@ -71,9 +66,9 @@ private struct MadeUpLibrary {
     }
 }
 
-@Test(arguments: CatalogKind.allCases, [1, 2, 3, 4] as [UInt64])
-private func theCatalogSortsAsTheDomainDoes(kind: CatalogKind, seed: UInt64) async throws {
-    let library = try MadeUpLibrary(kind, seed: seed)
+@Test(arguments: [1, 2, 3, 4] as [UInt64])
+private func theCatalogSortsAsTheDomainDoes(seed: UInt64) async throws {
+    let library = try MadeUpLibrary(seed: seed)
     let all = try library.items(of: Population(folderID: library.folders[0].id, includesSubfolders: true))
     #expect(all.count == 150)
     #expect(all.contains(where: \.isMissing) && all.contains { !$0.isMissing })
@@ -93,9 +88,8 @@ private func theCatalogSortsAsTheDomainDoes(kind: CatalogKind, seed: UInt64) asy
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func anUnknownFolderCannotBeSorted(kind: CatalogKind) async throws {
-    let catalog = try MadeUpLibrary(kind, seed: 1).catalog
+@Test func anUnknownFolderCannotBeSorted() async throws {
+    let catalog = try MadeUpLibrary(seed: 1).catalog
     for includesSubfolders in [false, true] {
         await #expect(throws: CatalogError.folderNotFound(999)) {
             _ = try await catalog.sortedItemIDs(
@@ -104,9 +98,8 @@ func anUnknownFolderCannotBeSorted(kind: CatalogKind) async throws {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSortedReadOfACanceledTaskThrowsCancellation(kind: CatalogKind) async throws {
-    let library = try MadeUpLibrary(kind, seed: 1)
+@Test func aSortedReadOfACanceledTaskThrowsCancellation() async throws {
+    let library = try MadeUpLibrary(seed: 1)
     let catalog = library.catalog
     let population = Population(folderID: library.folders[0].id, includesSubfolders: true)
     await #expect(throws: CancellationError.self) {

@@ -11,9 +11,8 @@ private func addRoot(to catalog: any CatalogWriter) throws -> RootFolder {
     )
 }
 
-private func assertFolderUpsertContract(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogSatisfiesFolderUpsertContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
     let rootVolume = try #require(try catalog.volume(id: root.volumeID))
     #expect(rootVolume.identity.kind == .network)
@@ -119,14 +118,6 @@ private func assertFolderUpsertContract(
     }
 }
 
-@Test func fakeCatalogSatisfiesFolderUpsertContract() throws {
-    try assertFolderUpsertContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesFolderUpsertContract() throws {
-    try assertFolderUpsertContract(try CatalogDatabase(path: ":memory:"))
-}
-
 private func makePhotoDraft(
     volumeID: Int64,
     folderID: Int64,
@@ -153,9 +144,8 @@ private func makePhotoDraft(
     )
 }
 
-private func assertMediaUpsertContract(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding & MediaTestSeeding
-) throws {
+@Test func grdbCatalogSatisfiesMediaUpsertContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
     let child = try catalog.upsertFolder(
         volumeID: root.volumeID,
@@ -248,7 +238,7 @@ private func assertMediaUpsertContract(
     )))
 
     // Cached quick fingerprints survive unchanged file identity and clear on
-    // either size or modification-time changes (fake and GRDB alike).
+    // either size or modification-time changes.
     let hash = String(repeating: "a", count: 64)
     let fingerprint = try ContentFingerprint(fileSize: updated.fileSize, sha256: hash)
     try catalog.setContentFingerprint(
@@ -408,12 +398,4 @@ private func assertMediaUpsertContract(
     // Empty batches are no-ops.
     try catalog.upsertMediaItems([])
     #expect(try catalog.mediaItems(inFolder: child.id).count == countBeforeFailure)
-}
-
-@Test func fakeCatalogSatisfiesMediaUpsertContract() throws {
-    try assertMediaUpsertContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesMediaUpsertContract() throws {
-    try assertMediaUpsertContract(try CatalogDatabase(path: ":memory:"))
 }

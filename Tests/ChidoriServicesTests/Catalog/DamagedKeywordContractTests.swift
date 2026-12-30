@@ -16,27 +16,21 @@ private extension UndoTest {
 
     /// Reads one keyword, because all of them together are refused.
     func keyword(_ id: Int64) throws -> Keyword? {
-        if let fake = catalog as? FakeCatalog { return fake.storedKeywords[id] }
-        return try #require(catalog as? CatalogDatabase).read { try CatalogDatabase.findKeyword($0, id: id) }
+        try catalog.read { try CatalogDatabase.findKeyword($0, id: id) }
     }
 
     /// Puts two keywords into the catalog that are inside each other.
     func addLoop(_ first: Int64, _ second: Int64) throws {
-        if let fake = catalog as? FakeCatalog {
-            fake.storedKeywords[first] = Keyword(id: first, parentID: second, name: try KeywordName("Loop"))
-            fake.storedKeywords[second] = Keyword(id: second, parentID: first, name: try KeywordName("Knot"))
-        } else {
-            // The trigger against loops only looks at moves.
-            try change("""
-                PRAGMA defer_foreign_keys = ON;
-                INSERT INTO keywords (id, parent_id, name, canonical_name)
-                VALUES (\(first), \(second), 'Loop', 'loop'), (\(second), \(first), 'Knot', 'knot');
-                """)
-        }
+        // The trigger against loops only looks at moves.
+        try change("""
+            PRAGMA defer_foreign_keys = ON;
+            INSERT INTO keywords (id, parent_id, name, canonical_name)
+            VALUES (\(first), \(second), 'Loop', 'loop'), (\(second), \(first), 'Knot', 'knot');
+            """)
     }
 
     func change(_ sql: String) throws {
-        try #require(catalog as? CatalogDatabase).write { try $0.execute(sql: sql) }
+        try catalog.write { try $0.execute(sql: sql) }
     }
 
     func move(_ id: Int64, into parentID: Int64) async throws {
@@ -45,9 +39,8 @@ private extension UndoTest {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aLoopLeavesTheOtherKeywordsAsTheyWere(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aLoopLeavesTheOtherKeywordsAsTheyWere() async throws {
+    let test = try UndoTest()
     let ids = try await test.ids("Italy > Rome, Italy > Pisa, Travel", "Italy", "Rome", "Pisa", "Travel")
     let (italy, rome, pisa, travel) = (ids[0], ids[1], ids[2], ids[3])
     let (loop, knot) = (Int64(101), Int64(102))
@@ -82,10 +75,10 @@ func aLoopLeavesTheOtherKeywordsAsTheyWere(kind: CatalogKind) async throws {
     #expect(try test.keywords.all().path(of: knot).map(\.name.text) == ["Travel", "Loop", "Knot"])
 }
 
-/// Only in SQLite, because a `KeywordName` can't be damaged. The keyword still has its place, and
-/// takes the name that it is compared with.
+/// Its text was damaged in the catalog. The keyword still has its place, and takes the name that it
+/// is compared with.
 @Test func aNameThatCannotBeReadLeavesTheOtherKeywordsAsTheyWere() async throws {
-    let test = try UndoTest(.grdb)
+    let test = try UndoTest()
     let ids = try await test.ids(
         "Italy > Rome > Forum, Italy > Pisa, Japan, Café, Bar", "Italy", "Rome", "Forum", "Pisa", "Japan", "Café", "Bar")
     let (italy, rome, forum, pisa, japan, cafe, bar) = (ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6])

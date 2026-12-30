@@ -6,14 +6,11 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 private struct Library {
-    let catalog: any CatalogStore & CatalogWriter
+    let catalog: CatalogDatabase
     let root: RootFolder
 
-    init(_ kind: CatalogKind) throws {
-        switch kind {
-        case .fake: catalog = FakeCatalog()
-        case .grdb: catalog = try CatalogDatabase(path: ":memory:")
-        }
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -45,9 +42,8 @@ private struct Library {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func listedSubfoldersAreAddedAsNotIndexed(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func listedSubfoldersAreAddedAsNotIndexed() throws {
+    let library = try Library()
     #expect(try library.folder("Library").subfoldersKnown == false)
 
     let result = try library.catalog.addSubfolders(
@@ -70,17 +66,15 @@ func listedSubfoldersAreAddedAsNotIndexed(kind: CatalogKind) throws {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func emptyListingIsRememberedToo(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func emptyListingIsRememberedToo() throws {
+    let library = try Library()
     let result = try library.add()
     #expect(result.subfolders.isEmpty)
     #expect(try library.folder("Library").subfoldersKnown)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func listingAgainKeepsWhatIsKnown(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func listingAgainKeepsWhatIsKnown() throws {
+    let library = try Library()
     _ = try library.add("Library/A", "Library/B")
     let a = try library.folder("Library/A")
     try library.index(a)
@@ -96,9 +90,8 @@ func listingAgainKeepsWhatIsKnown(kind: CatalogKind) throws {
     #expect(try library.folder("Library/A") == indexed)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func newSubfolderIsChosenIfItsFolderIs(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func newSubfolderIsChosenIfItsFolderIs() throws {
+    let library = try Library()
     _ = try library.add("Library/A", "Library/B")
     let a = try library.folder("Library/A")
     try library.index(a)
@@ -114,9 +107,8 @@ func newSubfolderIsChosenIfItsFolderIs(kind: CatalogKind) throws {
 
 /// Otherwise a folder that was empty once could never be expanded again, even if
 /// it has subfolders by now.
-@Test(arguments: CatalogKind.allCases)
-func listingAFolderForgetsThatItsSubfoldersWereEmpty(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func listingAFolderForgetsThatItsSubfoldersWereEmpty() throws {
+    let library = try Library()
     let paths = ["Library/Empty", "Library/Full", "Library/Emptied", "Library/Indexed"]
     _ = try library.add(paths)
     _ = try library.add([], to: library.folder("Library/Empty").id)
@@ -139,9 +131,8 @@ func listingAFolderForgetsThatItsSubfoldersWereEmpty(kind: CatalogKind) throws {
 }
 
 /// The listing may be older than the lookup that found the folder gone.
-@Test(arguments: CatalogKind.allCases)
-func missingSubfolderStaysMissing(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func missingSubfolderStaysMissing() throws {
+    let library = try Library()
     _ = try library.add("Library/A")
     _ = try library.catalog.markFolderMissing(folderID: library.folder("Library/A").id)
     let missing = try library.folder("Library/A")
@@ -152,9 +143,8 @@ func missingSubfolderStaysMissing(kind: CatalogKind) throws {
     #expect(try library.folder("Library/A") == missing)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func subfoldersAreAddedTogetherOrNotAtAll(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func subfoldersAreAddedTogetherOrNotAtAll() throws {
+    let library = try Library()
     _ = try library.add("Library/Empty")
     _ = try library.add([], to: library.folder("Library/Empty").id)
     let before = try library.catalog.folders()
@@ -167,9 +157,8 @@ func subfoldersAreAddedTogetherOrNotAtAll(kind: CatalogKind) throws {
     #expect(try library.catalog.folders() == before)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func missingFolderTakesNoSubfolders(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func missingFolderTakesNoSubfolders() throws {
+    let library = try Library()
     _ = try library.add("Library/A")
     let a = try library.folder("Library/A")
     _ = try library.catalog.markFolderMissing(folderID: a.id)

@@ -4,7 +4,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private func assertFindsPhotosInSubfolders(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func databaseFindsPhotosInSubfolders() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library")))
@@ -37,12 +38,4 @@ private func assertFindsPhotosInSubfolders(_ catalog: any CatalogStore & Catalog
     #expect(try catalog.hasPhotosInSubfolders(of: trips.id))
     #expect(try catalog.hasPhotosInSubfolders(of: rome.id))
     #expect(try !catalog.hasPhotosInSubfolders(of: day.id))
-}
-
-@Test func fakeCatalogFindsPhotosInSubfolders() throws {
-    try assertFindsPhotosInSubfolders(FakeCatalog())
-}
-
-@Test func databaseFindsPhotosInSubfolders() throws {
-    try assertFindsPhotosInSubfolders(try CatalogDatabase(path: ":memory:"))
 }

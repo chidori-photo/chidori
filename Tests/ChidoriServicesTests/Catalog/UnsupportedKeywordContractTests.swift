@@ -7,13 +7,13 @@ import ChidoriServices
 
 /// The photo `a`, the video `b` and the unsupported file `c`, with the IDs 1 to 3.
 private struct UnsupportedKeywordTest {
-    let catalog: any CatalogStore & CatalogWriter & KeywordCatalog
+    let catalog: CatalogDatabase
     let root: RootFolder
     let keywords: PhotoKeywords
     let changes: UndoableChanges
 
-    init(_ kind: CatalogKind) throws {
-        catalog = try #require(try kind.make() as? any CatalogStore & CatalogWriter & KeywordCatalog)
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
         changes = UndoableChanges(keywords: catalog, writer: catalog, eventLog: nil, newlyAnnotated: { _ in })
         root = try catalog.addRootFolder(AddRootFolderCommand(
@@ -48,9 +48,8 @@ private struct UnsupportedKeywordTest {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func onlyThePhotoAndTheVideoGetTheKeyword(kind: CatalogKind) async throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func onlyThePhotoAndTheVideoGetTheKeyword() async throws {
+    let test = try UnsupportedKeywordTest()
     let change = try await test.changes.addKeywords(
         test.keywords.choices(typed: "Italy > Rome"), to: test.items(1, 2, 3))
     #expect(change.photos.map(\.itemID) == [1, 2])
@@ -67,9 +66,8 @@ func onlyThePhotoAndTheVideoGetTheKeyword(kind: CatalogKind) async throws {
 }
 
 /// Nothing at all happens, or the user would find a keyword elsewhere that no photo got.
-@Test(arguments: CatalogKind.allCases)
-func withoutAPhotoNothingIsMovedOrCreated(kind: CatalogKind) async throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func withoutAPhotoNothingIsMovedOrCreated() async throws {
+    let test = try UnsupportedKeywordTest()
     let rome = try #require(try test.keywords.add(typed: "Italy > Rome", to: test.items(1)).newKeywords.last)
     let before = try test.keywords.all()
     let travel = KeywordChoice.new(KeywordPath(try KeywordName("Travel")), inside: nil)
@@ -90,9 +88,8 @@ func withoutAPhotoNothingIsMovedOrCreated(kind: CatalogKind) async throws {
 }
 
 /// The window can be behind the catalog in both directions.
-@Test(arguments: CatalogKind.allCases)
-func whatTheCatalogHasDecidesWhoGetsAKeyword(kind: CatalogKind) throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func whatTheCatalogHasDecidesWhoGetsAKeyword() throws {
+    let test = try UnsupportedKeywordTest()
     let shown = try test.items(1, 3)
     try test.save("a", .unsupported)
     try test.save("c", .photo)
@@ -106,18 +103,16 @@ func whatTheCatalogHasDecidesWhoGetsAKeyword(kind: CatalogKind) throws {
 }
 
 /// A photo that has changed is the more important news.
-@Test(arguments: CatalogKind.allCases)
-func aMovedPhotoIsReportedBeforeUnsupportedFiles(kind: CatalogKind) throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func aMovedPhotoIsReportedBeforeUnsupportedFiles() throws {
+    let test = try UnsupportedKeywordTest()
     let shown = try test.items(3)
     try test.catalog.markMediaItemsMissing(ids: [3])
     _ = try test.catalog.adoptMissingMediaItem(shown[0].copy(path: RelativePath("Library/z")))
     #expect(throws: CatalogError.mediaItemMoved(3)) { try test.keywords.add(typed: "Rome", to: shown) }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aPhotoThatIsUnsupportedForAWhileKeepsItsKeywords(kind: CatalogKind) async throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func aPhotoThatIsUnsupportedForAWhileKeepsItsKeywords() async throws {
+    let test = try UnsupportedKeywordTest()
     let rome = try #require(try test.keywords.add(typed: "Rome", to: test.items(1)).newKeywords.first)
     try test.save("a", .unsupported)
     try #require(try test.items(1).map(\.kind) == [.unsupported])
@@ -137,9 +132,8 @@ func aPhotoThatIsUnsupportedForAWhileKeepsItsKeywords(kind: CatalogKind) async t
 }
 
 /// The user gave it the keyword while it was a photo, and undoes and redoes that later.
-@Test(arguments: CatalogKind.allCases)
-func addingAKeywordIsUndoneAndRedoneOnAFileThatIsUnsupportedByNow(kind: CatalogKind) async throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func addingAKeywordIsUndoneAndRedoneOnAFileThatIsUnsupportedByNow() async throws {
+    let test = try UnsupportedKeywordTest()
     _ = try await test.changes.addKeywords(test.keywords.choices(typed: "Rome"), to: test.items(1))
     try test.save("a", .unsupported)
     _ = try await test.changes.undo()
@@ -149,9 +143,8 @@ func addingAKeywordIsUndoneAndRedoneOnAFileThatIsUnsupportedByNow(kind: CatalogK
 }
 
 /// The messages call them files and not photos.
-@Test(arguments: CatalogKind.allCases)
-func aChangeCountsTheUnsupportedFilesThatItReached(kind: CatalogKind) async throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func aChangeCountsTheUnsupportedFilesThatItReached() async throws {
+    let test = try UnsupportedKeywordTest()
     let rome = try #require(try test.keywords.add(typed: "Rome", to: test.items(1, 2)).newKeywords.first)
     try test.save("a", .unsupported)
     let removed = try await test.changes.removeKeyword(rome.id, from: test.items(1, 2, 3))
@@ -169,9 +162,8 @@ func aChangeCountsTheUnsupportedFilesThatItReached(kind: CatalogKind) async thro
 }
 
 /// The file is the same, but what it lost is gone.
-@Test(arguments: CatalogKind.allCases)
-func anUnsupportedFileWhoseKeywordIsGoneIsCountedAsLeftOut(kind: CatalogKind) async throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func anUnsupportedFileWhoseKeywordIsGoneIsCountedAsLeftOut() async throws {
+    let test = try UnsupportedKeywordTest()
     let rome = try #require(try test.keywords.add(typed: "Rome", to: test.items(1, 2)).newKeywords.first)
     try test.save("a", .unsupported)
     _ = try await test.changes.removeKeyword(rome.id, from: test.items(1, 2))
@@ -180,9 +172,8 @@ func anUnsupportedFileWhoseKeywordIsGoneIsCountedAsLeftOut(kind: CatalogKind) as
     #expect(undone.leftOutCount == 2 && undone.leftOutOtherCount == 1)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aMovedUnsupportedFileTakesItsKeywordsAlong(kind: CatalogKind) throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func aMovedUnsupportedFileTakesItsKeywordsAlong() throws {
+    let test = try UnsupportedKeywordTest()
     _ = try test.keywords.add(typed: "Rome", to: test.items(1))
     try test.save("a", .unsupported)
     // Found in its new place before chidori recognized it, and given another keyword there.
@@ -199,9 +190,8 @@ func aMovedUnsupportedFileTakesItsKeywordsAlong(kind: CatalogKind) throws {
     #expect(try test.names(1) == ["Family", "Rome"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func unsupportedFilesAreCountedApart(kind: CatalogKind) throws {
-    let test = try UnsupportedKeywordTest(kind)
+@Test func unsupportedFilesAreCountedApart() throws {
+    let test = try UnsupportedKeywordTest()
     let rome = try #require(try test.keywords.add(typed: "Rome", to: test.items(1)).newKeywords.first)
     try test.save("c", .photo)
     let family = try #require(try test.keywords.add(typed: "Rome, Family", to: test.items(3)).newKeywords.first)

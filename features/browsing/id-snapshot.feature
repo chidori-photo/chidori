@@ -20,10 +20,10 @@ Feature: Immutable folder ID snapshots
     And corrupt stored IDs report invalidStoredData
 
   @persistence
-  Scenario: Catalog adapters answer folder ID snapshots with the same order
+  Scenario: The catalog answers folder ID snapshots in order
     Given a catalog with items inserted out of canonical order
-    When the fake and GRDB adapters list IDs for that folder
-    Then both return the same canonical-path order
+    When the catalog lists the IDs for that folder
+    Then they are in canonical-path order
     And the snapshot query uses a covering folder/canonical index
 
   @services

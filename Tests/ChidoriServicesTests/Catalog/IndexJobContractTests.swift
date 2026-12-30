@@ -15,9 +15,8 @@ private func addRoot(to catalog: any CatalogWriter, path: String = "Library") th
     )
 }
 
-private func assertQueueLifecycle(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogSatisfiesQueueLifecycle() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     #expect(try catalog.activeIndexJob() == nil)
     #expect(try catalog.startNextIndexJob() == nil)
     #expect(try catalog.interruptActiveIndexJob() == nil)
@@ -83,17 +82,8 @@ private func assertQueueLifecycle(
     #expect(nextJob.status == .queued)
 }
 
-@Test func fakeCatalogSatisfiesQueueLifecycle() throws {
-    try assertQueueLifecycle(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesQueueLifecycle() throws {
-    try assertQueueLifecycle(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertInterruptAndResume(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogInterruptsAndResumesJob() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
     let grandchild = try catalog.seedFolder(parentID: child.id, path: "Library/A/B", indexState: .notIndexed)
@@ -135,17 +125,8 @@ private func assertInterruptAndResume(
     #expect(try catalog.activeIndexJob() == nil)
 }
 
-@Test func fakeCatalogInterruptsAndResumesJob() throws {
-    try assertInterruptAndResume(FakeCatalog())
-}
-
-@Test func grdbCatalogInterruptsAndResumesJob() throws {
-    try assertInterruptAndResume(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertFolderMarkErrors(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogRejectsInvalidFolderIndexMark() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
 
@@ -158,17 +139,8 @@ private func assertFolderMarkErrors(
     #expect(try folderState(child.id, in: catalog) == .notIndexed)
 }
 
-@Test func fakeCatalogRejectsInvalidFolderIndexMark() throws {
-    try assertFolderMarkErrors(FakeCatalog())
-}
-
-@Test func grdbCatalogRejectsInvalidFolderIndexMark() throws {
-    try assertFolderMarkErrors(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertScopeMustBeCoveredByPlan(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogRejectsScopeOutsidePlan() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
     let sibling = try catalog.seedFolder(parentID: root.id, path: "Library/B", indexState: .notIndexed)
@@ -236,17 +208,8 @@ private func assertScopeMustBeCoveredByPlan(
     }
 }
 
-@Test func fakeCatalogRejectsScopeOutsidePlan() throws {
-    try assertScopeMustBeCoveredByPlan(FakeCatalog())
-}
-
-@Test func grdbCatalogRejectsScopeOutsidePlan() throws {
-    try assertScopeMustBeCoveredByPlan(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertResumeIndexesNewDescendants(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogResumeIndexesNewDescendants() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
 
@@ -280,12 +243,4 @@ private func assertResumeIndexesNewDescendants(
         _ = try catalog.markFolderIndexed(folderID: folder.id, checkedAt: 1_000)
     }
     #expect(try catalog.completeActiveIndexJob()?.status == .completed)
-}
-
-@Test func fakeCatalogResumeIndexesNewDescendants() throws {
-    try assertResumeIndexesNewDescendants(FakeCatalog())
-}
-
-@Test func grdbCatalogResumeIndexesNewDescendants() throws {
-    try assertResumeIndexesNewDescendants(try CatalogDatabase(path: ":memory:"))
 }

@@ -13,7 +13,7 @@ private struct SortFixture {
 }
 
 private func makeSortFixture(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+    _ catalog: CatalogDatabase
 ) throws -> SortFixture {
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
@@ -103,7 +103,8 @@ private func makeSortFixture(
     )
 }
 
-private func assertSortContract(_ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding) throws {
+@Test func grdbCatalogSatisfiesFolderSortContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let fixture = try makeSortFixture(catalog)
     let ids = fixture.rootItemIDs
     #expect(ids.count == 6)
@@ -148,12 +149,4 @@ private func assertSortContract(_ catalog: any CatalogStore & CatalogWriter & Fo
             .execute(folderID: fixture.rootID, sortOrder: order)
         #expect(contents.items.map(\.id) == expected)
     }
-}
-
-@Test func fakeCatalogSatisfiesFolderSortContract() throws {
-    try assertSortContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesFolderSortContract() throws {
-    try assertSortContract(try CatalogDatabase(path: ":memory:"))
 }

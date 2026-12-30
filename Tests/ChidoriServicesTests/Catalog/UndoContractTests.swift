@@ -22,14 +22,14 @@ final class NewlyAnnotated: Sendable {
 
 /// Four photos in the root folder, `a.jpg` to `d.jpg`, with the IDs 1 to 4.
 struct UndoTest {
-    let catalog: any CatalogStore & CatalogWriter & KeywordCatalog
+    let catalog: CatalogDatabase
     let root: RootFolder
     let keywords: PhotoKeywords
     let changes: UndoableChanges
     let newlyAnnotated = NewlyAnnotated()
 
-    init(_ kind: CatalogKind, eventLog: EventLog? = nil) throws {
-        catalog = try #require(try kind.make() as? any CatalogStore & CatalogWriter & KeywordCatalog)
+    init(eventLog: EventLog? = nil) throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
         changes = UndoableChanges(
             keywords: catalog, writer: catalog, eventLog: eventLog, newlyAnnotated: newlyAnnotated.add)
@@ -83,9 +83,8 @@ struct UndoTest {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func undoingALabelRestoresTheOneEachPhotoHad(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func undoingALabelRestoresTheOneEachPhotoHad() async throws {
+    let test = try UndoTest()
     try await test.label(.red, 1)
     try await test.label(.green, 2)
     let before = try test.state()
@@ -110,9 +109,8 @@ func undoingALabelRestoresTheOneEachPhotoHad(kind: CatalogKind) async throws {
     #expect(try test.state() == after)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func undoingAKeywordLeavesItWithThePhotosThatHadItBefore(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func undoingAKeywordLeavesItWithThePhotosThatHadItBefore() async throws {
+    let test = try UndoTest()
     try await test.add("Rome", to: 1)
     let before = try test.state()
     try await test.add("Rome, Family", to: 1, 2)
@@ -128,9 +126,8 @@ func undoingAKeywordLeavesItWithThePhotosThatHadItBefore(kind: CatalogKind) asyn
     #expect(redone.undone.change.itemIDsWithNewAnnotation == [1, 2])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func undoingTheRemovalOfAKeywordGivesItBack(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func undoingTheRemovalOfAKeywordGivesItBack() async throws {
+    let test = try UndoTest()
     let rome = try #require(try await test.add("Rome", to: 1, 2).newKeywords.first)
     let before = try test.state()
     _ = try await test.changes.removeKeyword(rome.id, from: test.items(1, 3))
@@ -140,9 +137,8 @@ func undoingTheRemovalOfAKeywordGivesItBack(kind: CatalogKind) async throws {
     #expect(undone.undone.change.itemIDsWithNewAnnotation == [1])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func newKeywordsAreRemovedAndComeBackWithTheirIDs(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func newKeywordsAreRemovedAndComeBackWithTheirIDs() async throws {
+    let test = try UndoTest()
     let before = try test.state()
     let new = try await test.add("Italy > Rome > Forum", to: 1).newKeywords
     let after = try test.state()
@@ -162,9 +158,9 @@ func newKeywordsAreRemovedAndComeBackWithTheirIDs(kind: CatalogKind) async throw
 }
 
 /// The photo with the second change can't be undone, so it still uses the keyword.
-@Test(arguments: CatalogKind.allCases, ["Italy", "Italy > Rome"])
-func aNewKeywordThatIsStillUsedStays(kind: CatalogKind, second: String) async throws {
-    let test = try UndoTest(kind)
+@Test(arguments: ["Italy", "Italy > Rome"])
+func aNewKeywordThatIsStillUsedStays(second: String) async throws {
+    let test = try UndoTest()
     let italy = try #require(try await test.add("Italy", to: 1).newKeywords.first)
     try await test.add(second, to: 2)
     try test.rewrite(2, size: 200)
@@ -178,9 +174,8 @@ func aNewKeywordThatIsStillUsedStays(kind: CatalogKind, second: String) async th
     #expect(try test.keywords.counts(ofSelection: [1]).onAll == [italy.id: 1])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func undoRedoAndUndoAgainRestoreEveryStep(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func undoRedoAndUndoAgainRestoreEveryStep() async throws {
+    let test = try UndoTest()
     var states = [try test.state()]
     try await test.label(.red, 1, 2)
     states.append(try test.state())
@@ -202,9 +197,8 @@ func undoRedoAndUndoAgainRestoreEveryStep(kind: CatalogKind) async throws {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aNewChangeEndsRedo(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aNewChangeEndsRedo() async throws {
+    let test = try UndoTest()
     try await test.add("Rome", to: 1)
     try await test.label(.red, 1)
     _ = try await test.changes.undo()
@@ -225,9 +219,9 @@ func aNewChangeEndsRedo(kind: CatalogKind) async throws {
 }
 
 /// The older change stays the one that undo takes back, and undo can tell that it is older.
-@Test(arguments: CatalogKind.allCases, ["same label", "no label", "add keyword", "remove keyword"])
-func aChangeThatChangedNothingLeavesNoStep(kind: CatalogKind, change: String) async throws {
-    let test = try UndoTest(kind)
+@Test(arguments: ["same label", "no label", "add keyword", "remove keyword"])
+func aChangeThatChangedNothingLeavesNoStep(change: String) async throws {
+    let test = try UndoTest()
     let rome = try #require(try await test.add("Rome", to: 1, 2).newKeywords.first)
     try await test.label(.red, 1, 2)
     try await test.label(.blue, 4)
@@ -247,9 +241,9 @@ func aChangeThatChangedNothingLeavesNoStep(kind: CatalogKind, change: String) as
 }
 
 /// The two photos are changed in one step.
-@Test(arguments: CatalogKind.allCases, [(Int64(200), Int64(1_000)), (100, 2_000)])
-func photosWithAnotherFileAreLeftOutAndCounted(kind: CatalogKind, file: (size: Int64, modifiedAt: Int64)) async throws {
-    let test = try UndoTest(kind)
+@Test(arguments: [(Int64(200), Int64(1_000)), (100, 2_000)])
+func photosWithAnotherFileAreLeftOutAndCounted(file: (size: Int64, modifiedAt: Int64)) async throws {
+    let test = try UndoTest()
     try await test.label(.red, 1, 2)
     try await test.add("Rome", to: 1, 2)
     try test.rewrite(2, size: file.size, modifiedAt: file.modifiedAt)
@@ -268,18 +262,16 @@ func photosWithAnotherFileAreLeftOutAndCounted(kind: CatalogKind, file: (size: I
 }
 
 /// The time on a copied-back file can lose what is below a second.
-@Test(arguments: CatalogKind.allCases)
-func aPhotoWithTheSameSecondIsTheSame(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aPhotoWithTheSameSecondIsTheSame() async throws {
+    let test = try UndoTest()
     try await test.label(.red, 1)
     try test.rewrite(1, modifiedAt: 1_999)
     #expect(try await test.changes.undo()?.undone.leftOutCount == 0)
     #expect(try test.items(1).map(\.colorLabel) == [nil])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func missingAndMovedPhotosGetBackWhatTheyHad(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func missingAndMovedPhotosGetBackWhatTheyHad() async throws {
+    let test = try UndoTest()
     let before = try test.state()
     try await test.label(.red, 1, 2)
     try await test.add("Rome", to: 1, 2)
@@ -294,8 +286,8 @@ func missingAndMovedPhotosGetBackWhatTheyHad(kind: CatalogKind) async throws {
 }
 
 @Test func aFailedUndoChangesNothingAndCanBeTriedAgain() async throws {
-    let test = try UndoTest(.grdb)
-    let database = try #require(test.catalog as? CatalogDatabase)
+    let test = try UndoTest()
+    let database = test.catalog
     let before = try test.state()
     try await test.label(.red, 1, 2)
     try await test.add("Italy > Rome", to: 1, 2)
@@ -328,9 +320,8 @@ func missingAndMovedPhotosGetBackWhatTheyHad(kind: CatalogKind) async throws {
 }
 
 /// Photo 1 is missing, and the new item 5 at another place turns out to be the same one.
-@Test(arguments: CatalogKind.allCases)
-func whatAMatchBroughtStays(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func whatAMatchBroughtStays() async throws {
+    let test = try UndoTest()
     try test.catalog.upsertMediaItems([MediaItemDraft(
         volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
         metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
@@ -356,10 +347,10 @@ func whatAMatchBroughtStays(kind: CatalogKind) async throws {
 }
 
 /// The caller saw neither with a label, rating or keyword, and didn't look for what matters then.
-@Test(arguments: CatalogKind.allCases, ["label", "rating", "keyword", "nothing"])
-func aMatchThatMayMoveNothingIsRefusedOnceThereIsSomething(kind: CatalogKind, gift: String) async throws {
+@Test(arguments: ["label", "rating", "keyword", "nothing"])
+func aMatchThatMayMoveNothingIsRefusedOnceThereIsSomething(gift: String) async throws {
     for receiver: Int64 in [1, 5] {
-        let test = try UndoTest(kind)
+        let test = try UndoTest()
         try test.catalog.upsertMediaItems([MediaItemDraft(
             volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
             metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
@@ -383,9 +374,8 @@ func aMatchThatMayMoveNothingIsRefusedOnceThereIsSomething(kind: CatalogKind, gi
 }
 
 /// The match of photo 1 is saved together with another one, which fails.
-@Test(arguments: CatalogKind.allCases)
-func aMatchThatWasNotSavedBroughtNothing(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aMatchThatWasNotSavedBroughtNothing() async throws {
+    let test = try UndoTest()
     try test.catalog.upsertMediaItems([MediaItemDraft(
         volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
         metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
@@ -414,9 +404,8 @@ func aMatchThatWasNotSavedBroughtNothing(kind: CatalogKind) async throws {
 }
 
 /// Something else than `UndoableChanges` gave the photo this label.
-@Test(arguments: CatalogKind.allCases)
-func aLabelThatTheStepDidNotSetStays(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aLabelThatTheStepDidNotSetStays() async throws {
+    let test = try UndoTest()
     try await test.label(.red, 1, 2, 3)
     _ = try test.catalog.setMediaItemColorLabels(test.items(1), label: .green)
     _ = try test.catalog.setMediaItemColorLabels(test.items(2), label: nil)

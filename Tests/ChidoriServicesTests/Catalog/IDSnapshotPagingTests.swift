@@ -6,7 +6,7 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private func pagedRoot<C: CatalogStore & CatalogWriter>(_ catalog: C) throws -> RootFolder {
+private func pagedRoot(_ catalog: CatalogDatabase) throws -> RootFolder {
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     return try AddRootFolder(store: catalog, writer: catalog).execute(
         AddRootFolderCommand(
@@ -29,8 +29,8 @@ private func pagedDraft(folder: Folder, name: String) throws -> MediaItemDraft {
     )
 }
 
-private func seedPagedItems<C: CatalogStore & CatalogWriter>(
-    _ catalog: C
+private func seedPagedItems(
+    _ catalog: CatalogDatabase
 ) throws -> Folder {
     let root = try pagedRoot(catalog)
     let folder = try Folder(
@@ -50,9 +50,8 @@ private func seedPagedItems<C: CatalogStore & CatalogWriter>(
     return folder
 }
 
-private func assertPagedContentsContract<C: CatalogStore & CatalogWriter>(
-    _ catalog: C
-) throws {
+@Test func grdbCatalogSatisfiesPagedSnapshotContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let folder = try seedPagedItems(catalog)
     let all = try catalog.mediaItems(inFolder: folder.id)
     let idsByName = Dictionary(uniqueKeysWithValues: all.map { ($0.displayName, $0.id) })
@@ -81,14 +80,6 @@ private func assertPagedContentsContract<C: CatalogStore & CatalogWriter>(
     #expect(throws: CatalogError.folderNotFound(999_999)) {
         _ = try GetFolderContentsPage(store: catalog, pageSize: 2).execute(folderID: 999_999)
     }
-}
-
-@Test func fakeCatalogSatisfiesPagedSnapshotContract() throws {
-    try assertPagedContentsContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesPagedSnapshotContract() throws {
-    try assertPagedContentsContract(try CatalogDatabase(path: ":memory:"))
 }
 
 @Test func legacyFolderContentsIncludeSnapshotForEveryItem() throws {

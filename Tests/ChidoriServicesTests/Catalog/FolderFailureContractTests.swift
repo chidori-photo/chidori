@@ -5,27 +5,12 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding
-
-/// Both implementations of the catalog ports must behave the same.
-enum CatalogKind: CaseIterable, Sendable {
-    case fake
-    case grdb
-
-    func make() throws -> any CatalogStore & CatalogWriter & FolderTestSeeding {
-        switch self {
-        case .fake: FakeCatalog()
-        case .grdb: try CatalogDatabase(path: ":memory:")
-        }
-    }
-}
-
 private struct Library {
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let root: RootFolder
 
-    init(_ kind: CatalogKind) throws {
-        catalog = try kind.make()
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -72,9 +57,8 @@ private struct Library {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func pausingShowsOnlyFoldersWithResultsAsStale(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func pausingShowsOnlyFoldersWithResultsAsStale() throws {
+    let library = try Library()
     let untouched = try library.add("Library/Untouched")
     let partial = try library.add("Library/Partial")
     let earlier = try library.add("Library/Earlier")
@@ -95,9 +79,8 @@ func pausingShowsOnlyFoldersWithResultsAsStale(kind: CatalogKind) throws {
     #expect(try library.catalog.folder(id: earlier)?.lastCheckedAt == 1_234)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func failedFolderIsLeftOutUntilTheNextJob(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func failedFolderIsLeftOutUntilTheNextJob() throws {
+    let library = try Library()
     let catalog = library.catalog
     let bad = try library.add("Library/Bad")
     let inner = try library.add("Library/Bad/Inner", in: bad)
@@ -143,9 +126,8 @@ func failedFolderIsLeftOutUntilTheNextJob(kind: CatalogKind) throws {
     #expect(try library.state(good) == .indexed)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func oneFailedFolderCanBeRetriedAlone(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func oneFailedFolderCanBeRetriedAlone() throws {
+    let library = try Library()
     let catalog = library.catalog
     let first = try library.add("Library/First", .notIndexed)
     let inner = try library.add("Library/First/Inner", in: first)
@@ -165,9 +147,8 @@ func oneFailedFolderCanBeRetriedAlone(kind: CatalogKind) throws {
     #expect(try library.failure(second) == .timedOut)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aFolderThatDidNotFailIsNotRetried(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aFolderThatDidNotFailIsNotRetried() throws {
+    let library = try Library()
     let catalog = library.catalog
     let bad = try library.add("Library/Bad")
     let fine = try library.add("Library/Fine")
@@ -182,17 +163,15 @@ func aFolderThatDidNotFailIsNotRetried(kind: CatalogKind) throws {
     #expect(try library.failure(bad) == .timedOut)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func retryingWithoutFailedFoldersQueuesNothing(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func retryingWithoutFailedFoldersQueuesNothing() throws {
+    let library = try Library()
     let choose = ChooseIndexScope(store: library.catalog, writer: library.catalog)
     #expect(try choose.executeFailed() == nil)
     #expect(try library.catalog.activeIndexJob() == nil)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func missingFoldersDoNotCountAndAreNotIndexed(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func missingFoldersDoNotCountAndAreNotIndexed() throws {
+    let library = try Library()
     let gone = try library.add("Library/Gone", .stale)
     _ = try library.catalog.markFolderMissing(folderID: gone)
     #expect(try library.catalog.folderIndexStateCounts() == [.notIndexed: 1])
@@ -205,9 +184,8 @@ func missingFoldersDoNotCountAndAreNotIndexed(kind: CatalogKind) throws {
     #expect(try GetIndexCoverage(store: library.catalog).execute().isComplete)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func abandoningDeletesTheJobAndStopsItsFolders(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func abandoningDeletesTheJobAndStopsItsFolders() throws {
+    let library = try Library()
     let catalog = library.catalog
     let chosen = try library.add("Library/Chosen")
     let other = try library.add("Library/Other")
@@ -232,9 +210,8 @@ func abandoningDeletesTheJobAndStopsItsFolders(kind: CatalogKind) throws {
     #expect(try catalog.activeIndexJob()?.status == .queued)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func folderFoundByAJobIsIndexedEvenIfItWasOnlyListedBefore(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func folderFoundByAJobIsIndexedEvenIfItWasOnlyListedBefore() throws {
+    let library = try Library()
     let catalog = library.catalog
     func find(_ name: String, by finder: FolderFinder) throws -> IndexState {
         try catalog.upsertFolder(
@@ -258,9 +235,8 @@ func folderFoundByAJobIsIndexedEvenIfItWasOnlyListedBefore(kind: CatalogKind) th
     #expect(try library.failure(badID) == .unreadable)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func missingFolderIsNeitherIndexedNorListedAsFailed(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func missingFolderIsNeitherIndexedNorListedAsFailed() throws {
+    let library = try Library()
     let catalog = library.catalog
     let gone = try library.add("Library/Gone")
     let bad = try library.add("Library/Bad")
@@ -286,9 +262,8 @@ private func namesForTheConnectionCheck(
     })
 }
 
-@Test(arguments: CatalogKind.allCases)
-func fileForTheConnectionCheckIsPresentNotEmptyAndOutsideTheFolder(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func fileForTheConnectionCheckIsPresentNotEmptyAndOutsideTheFolder() throws {
+    let library = try Library()
     let catalog = library.catalog
     // Everything below a folder is left out with it, but not one whose name
     // only starts the same.

@@ -4,7 +4,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private func assertLabelNameContract(_ catalog: any LabelNameCatalog & CatalogWriter) throws {
+@Test func grdbCatalogSatisfiesLabelNameContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let names = ColorLabelNames(catalog: catalog, writer: catalog)
     #expect(try names.all() == LabelNames())
 
@@ -29,12 +30,4 @@ private func assertLabelNameContract(_ catalog: any LabelNameCatalog & CatalogWr
     #expect(try names.call(.red, "red")[.red] == nil)
     #expect(try names.all() == LabelNames())
     #expect(try names.call(.purple, "Done")[.purple]?.text == "Done")
-}
-
-@Test func fakeCatalogSatisfiesLabelNameContract() throws {
-    try assertLabelNameContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesLabelNameContract() throws {
-    try assertLabelNameContract(try CatalogDatabase(path: ":memory:"))
 }

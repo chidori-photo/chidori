@@ -4,7 +4,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private func assertUnhashedItemsContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func databaseFindsUnhashedItems() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -87,12 +88,4 @@ private func assertUnhashedItemsContract(_ catalog: any CatalogStore & CatalogWr
     try catalog.markMediaItemsMissing(ids: [compared, new, labeled])
     #expect(try catalog.missingFileSizesToMatch(inFolders: [root.id, folder.id]) == [500, 700])
     #expect(try catalog.missingFileSizesToMatch(inFolders: [root.id]).isEmpty)
-}
-
-@Test func fakeCatalogFindsUnhashedItems() throws {
-    try assertUnhashedItemsContract(FakeCatalog())
-}
-
-@Test func databaseFindsUnhashedItems() throws {
-    try assertUnhashedItemsContract(try CatalogDatabase(path: ":memory:"))
 }

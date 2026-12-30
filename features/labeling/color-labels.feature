@@ -27,10 +27,10 @@ Feature: Folder and media item color labels
     And a corrupt stored label read back reports invalid stored data
 
   @services
-  Scenario: The catalog adapters set and clear labels identically
-    Given a fake and a GRDB catalog with a folder and media items
+  Scenario: The catalog sets and clears labels
+    Given a catalog with a folder and media items
     When labels are set and cleared
-    Then both adapters return the same labeled folders and items
+    Then the catalog returns the folders and items with their labels
     And rescanning or upserting an existing item preserves its label
     And setting labels for a batch with an unknown item rolls back every change
 
@@ -79,7 +79,7 @@ Feature: Folder and media item color labels
 
   @services
   Scenario: The catalog labels only what the window shows
-    Given a fake and a GRDB catalog with items that the window shows
+    Given a catalog with items that the window shows
     When one of the selected items has another place or file by now
     And I set or clear their labels
     Then no label changes

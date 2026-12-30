@@ -100,7 +100,7 @@ In the data lane:
 
 **Tests**
 
-- Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter.
+- Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter. The catalog has no fake: open the real one in memory.
 - Wait for a signal or a condition, never for a fixed time, and for exactly what the next line looks at: something near it, such as the end of a search, can come a moment earlier. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
 - **In the data lane,** remove each new rule once, with `just mutants` and one list of at most 15: first the rules that protect labels, ratings, keywords and files, then others and forgotten clean-up. A test that the mutant names must fail; `no result` shows nothing. For scripts, remove the rules by hand; there too, a crash, a time limit or no free slot shows nothing. A rule that no test misses gets a test, or goes, or its reason is noted. Put the numbers into the pull request, such as "12 rules removed, 11 noticed, 1 without a test because …".
 - Removing rules never finds one that is missing. So where code decides which photos a change reaches ([S9](docs/ARCHITECTURE.md#system-invariants)), add a random test that goes through every way that leads there, also those that happen while something else is under way, and have the review look for a way that was forgotten.

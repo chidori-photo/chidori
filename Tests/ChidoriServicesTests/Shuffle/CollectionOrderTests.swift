@@ -4,22 +4,16 @@ import ChidoriDomain
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & ShuffleCatalog & SmartCollectionCatalog
-    & KeywordCatalog & FolderTestSeeding
-
 /// Photos and videos in six folders, with equal names, equal and missing dates, labels and
-/// missing files. Both kinds of catalog give them the same IDs.
+/// missing files. Their IDs are always the same.
 private struct Library {
     static let seed = ShuffleSeed(rawValue: 500)
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let sessions: OrderingSessions
     let root: Int64
 
-    init(_ kind: CatalogKind) throws {
-        let catalog: any Catalog = switch kind {
-        case .fake: FakeCatalog()
-        case .grdb: try CatalogDatabase(path: ":memory:")
-        }
+    init() throws {
+        let catalog = try CatalogDatabase(path: ":memory:")
         self.catalog = catalog
         sessions = OrderingSessions(
             catalog: catalog, seed: Self.seed,
@@ -77,9 +71,9 @@ private struct Library {
 
 // MARK: - Its photos in the order that I chose
 
-@Test(arguments: CatalogKind.allCases, StoredSortOrder.allCases)
-func aSmartCollectionIsSortedAcrossAllFolders(kind: CatalogKind, order: StoredSortOrder) async throws {
-    let library = try Library(kind)
+@Test(arguments: StoredSortOrder.allCases)
+func aSmartCollectionIsSortedAcrossAllFolders(order: StoredSortOrder) async throws {
+    let library = try Library()
     var counts: [Int] = []
     for id in try library.collections() {
         let update = try await library.sessions.start(.collection(id), sortedBy: order)
@@ -150,9 +144,9 @@ private struct SimpleGroups: ShuffleCatalog {
     .uniform, .hierarchical(), .distributed(by: .captureMonth, runLimit: nil),
 ] as [ShuffleConfiguration] + ShuffleGrouping.allCases.map { .stratified(by: $0, runLimit: nil) })
 func aSmartCollectionIsShuffledFromTheRootFolderDown(configuration: ShuffleConfiguration) async throws {
-    let library = try Library(.grdb)
+    let library = try Library()
     let simple = OrderingSessions(
-        catalog: SimpleGroups(catalog: try #require(library.catalog as? CatalogDatabase)),
+        catalog: SimpleGroups(catalog: library.catalog),
         seed: Library.seed, makeSeed: { ShuffleSeed(rawValue: 1) })
     #expect(try library.collections() == [1, 2, 3, 4, 5])
     for id in try library.catalog.smartCollections().map(\.id) {
@@ -170,7 +164,7 @@ func aSmartCollectionIsShuffledFromTheRootFolderDown(configuration: ShuffleConfi
 }
 
 @Test func equalIDsOfAFolderAndASmartCollectionGiveDifferentOrders() async throws {
-    let library = try Library(.grdb)
+    let library = try Library()
     let id = try library.save(.folder(1, includesSubfolders: false))
     try #require(id == 1 && library.root == 1)
     let folder = try await library.sessions.start(Population(folderID: 1), configuration: .uniform)
@@ -179,7 +173,7 @@ func aSmartCollectionIsShuffledFromTheRootFolderDown(configuration: ShuffleConfi
     #expect(folder.itemIDs != collection.itemIDs)
     #expect(folder.session.population != collection.session.population)
     // The same again, as after a restart.
-    #expect(try await Library(.grdb).sessions.start(Population(folderID: 1), configuration: .uniform).itemIDs
+    #expect(try await Library().sessions.start(Population(folderID: 1), configuration: .uniform).itemIDs
         == folder.itemIDs)
     #expect(try await library.sessions.start(.collection(1), configuration: .uniform).itemIDs
         == collection.itemIDs)
@@ -187,9 +181,9 @@ func aSmartCollectionIsShuffledFromTheRootFolderDown(configuration: ShuffleConfi
 
 // MARK: - Why it can't be opened
 
-@Test(arguments: CatalogKind.allCases, [nil, .filename] as [StoredSortOrder?])
-func aSmartCollectionThatNamesADeletedKeywordHasNoOrder(kind: CatalogKind, order: StoredSortOrder?) async throws {
-    let library = try Library(kind)
+@Test(arguments: [nil, .filename] as [StoredSortOrder?])
+func aSmartCollectionThatNamesADeletedKeywordHasNoOrder(order: StoredSortOrder?) async throws {
+    let library = try Library()
     let keywords = PhotoKeywords(catalog: library.catalog, writer: library.catalog)
     _ = try keywords.add(typed: "Rome", to: library.catalog.mediaItems(ids: [1]))
     let rome = try #require(try keywords.all().keywords.first).id
@@ -217,9 +211,9 @@ func aSmartCollectionThatNamesADeletedKeywordHasNoOrder(kind: CatalogKind, order
 /// Cancels the task as soon as SQLite begins to look through the items.
 @Test(arguments: [nil, .captureDate] as [StoredSortOrder?])
 func openingASmartCollectionEndsInTheMiddleOfTheSearch(order: StoredSortOrder?) async throws {
-    let library = try Library(.grdb)
+    let library = try Library()
     let id = try library.save(.label(.red))
-    let catalog = try #require(library.catalog as? CatalogDatabase)
+    let catalog = library.catalog
     try await catalog.dbQueue.write { db in
         db.trace { event in
             guard "\(event)".contains("media_items AS items") else { return }
@@ -243,7 +237,7 @@ func openingASmartCollectionEndsInTheMiddleOfTheSearch(order: StoredSortOrder?) 
     OrderingRefresh.whileIndexing, .afterChanges, .indexingEnded,
 ])
 func anOpenSmartCollectionStaysAsItWas(order: StoredSortOrder?, reason: OrderingRefresh) async throws {
-    let library = try Library(.grdb)
+    let library = try Library()
     let id = try library.save(.label(.red))
     func open() async throws -> OrderingUpdate {
         if let order {
@@ -265,9 +259,9 @@ func anOpenSmartCollectionStaysAsItWas(order: StoredSortOrder?, reason: Ordering
 
 // MARK: - Update
 
-@Test(arguments: CatalogKind.allCases, StoredSortOrder.allCases)
-func anUpdateSortsWhatTheRulesFindNow(kind: CatalogKind, order: StoredSortOrder) async throws {
-    let library = try Library(kind)
+@Test(arguments: StoredSortOrder.allCases)
+func anUpdateSortsWhatTheRulesFindNow(order: StoredSortOrder) async throws {
+    let library = try Library()
     let id = try library.save(.label(.red))
     let before = try await library.sessions.start(.collection(id), sortedBy: order)
     _ = try library.catalog.setMediaItemColorLabels(ids: [3], label: nil)
@@ -281,9 +275,8 @@ func anUpdateSortsWhatTheRulesFindNow(kind: CatalogKind, order: StoredSortOrder)
     #expect(try await library.sessions.refresh(.update, of: .collection(id))?.revision == update.revision)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func anUpdateOfARandomOrderPutsNewPhotosAtTheEnd(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func anUpdateOfARandomOrderPutsNewPhotosAtTheEnd() async throws {
+    let library = try Library()
     let id = try library.save(.kind(.video))
     let before = try await library.sessions.start(.collection(id), configuration: .stratified(by: .folder)).itemIDs
     try #require(before.count == 18)
@@ -302,10 +295,10 @@ func anUpdateOfARandomOrderPutsNewPhotosAtTheEnd(kind: CatalogKind) async throws
 
 /// It only compares two sets, and sorting millions of names takes longer than finding them.
 @Test func anUpdateOfARandomOrderSortsNothing() async throws {
-    let library = try Library(.grdb)
+    let library = try Library()
     let id = try library.save(.label(.red))
     _ = try await library.sessions.start(.collection(id), configuration: .uniform)
-    let catalog = try #require(library.catalog as? CatalogDatabase)
+    let catalog = library.catalog
     let statements = LockedList<String>()
     try await catalog.dbQueue.write { $0.trace { statements.append("\($0)") } }
     _ = try #require(try await library.sessions.refresh(.update, of: .collection(id)))
@@ -316,7 +309,7 @@ func anUpdateOfARandomOrderPutsNewPhotosAtTheEnd(kind: CatalogKind) async throws
 
 /// Whatever asks for it, a folder is never updated for this reason: its refreshes do that.
 @Test func anUpdateIsOnlyForSmartCollections() async throws {
-    let library = try Library(.grdb)
+    let library = try Library()
     let folder = Population(folderID: library.root)
     _ = try await library.sessions.start(folder, sortedBy: .filename)
     #expect(try await library.sessions.refresh(.update, of: folder) == nil)
@@ -324,7 +317,7 @@ func anUpdateOfARandomOrderPutsNewPhotosAtTheEnd(kind: CatalogKind) async throws
 
 @Test(arguments: [nil, .captureDate] as [StoredSortOrder?])
 func anUpdateEndsInTheMiddleOfTheSearch(order: StoredSortOrder?) async throws {
-    let library = try Library(.grdb)
+    let library = try Library()
     let id = try library.save(.label(.red))
     let before = if let order {
         try await library.sessions.start(.collection(id), sortedBy: order)
@@ -332,7 +325,7 @@ func anUpdateEndsInTheMiddleOfTheSearch(order: StoredSortOrder?) async throws {
         try await library.sessions.start(.collection(id), configuration: .uniform)
     }
     _ = try library.catalog.setMediaItemColorLabels(ids: [3], label: nil)
-    let catalog = try #require(library.catalog as? CatalogDatabase)
+    let catalog = library.catalog
     let sessions = library.sessions
     let hasStopped = LockedList<Bool>()
     try await catalog.dbQueue.write { db in
@@ -348,9 +341,8 @@ func anUpdateEndsInTheMiddleOfTheSearch(order: StoredSortOrder?) async throws {
     #expect(update.itemIDs == before.itemIDs.filter { $0 != 3 })
 }
 
-@Test(arguments: CatalogKind.allCases)
-func howManyPhotosNoLongerFitIsCounted(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func howManyPhotosNoLongerFitIsCounted() async throws {
+    let library = try Library()
     let id = try library.save(.label(.red))
     let shown = try await library.sessions.start(.collection(id), sortedBy: .captureDate).itemIDs
     let service = SmartCollections(catalog: library.catalog, writer: library.catalog)

@@ -6,11 +6,11 @@ import ChidoriDomain
 @testable import ChidoriPersistence
 
 private struct Shelf {
-    let catalog: any CatalogStore & CatalogWriter
+    let catalog: CatalogDatabase
     let root: RootFolder
     let folders: [Folder]
 
-    init(_ catalog: any CatalogStore & CatalogWriter) throws {
+    init(_ catalog: CatalogDatabase) throws {
         self.catalog = catalog
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         root = try catalog.addRootFolder(
@@ -44,7 +44,8 @@ private struct Shelf {
     }
 }
 
-private func assertSavedFingerprintContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func databaseSavesFingerprintsOnlyForTheFileThatWasRead() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let shelf = try Shelf(catalog)
     let path = "Library/A/a.jpg"
     try shelf.save(path)
@@ -79,7 +80,8 @@ private func assertSavedFingerprintContract(_ catalog: any CatalogStore & Catalo
     #expect(try shelf.now(gone).isMissing)
 }
 
-private func assertLabeledItemsContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func databaseFindsLabeledItemsWithoutFingerprint() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let shelf = try Shelf(catalog)
     let paths = ["A/labeled", "A/plain", "A/hashed", "A/missing", "B/labeled", "A/keyword", "A/both", "A/hashed keyword"].map { "Library/\($0).jpg" }
     for path in paths { try shelf.save(path) }
@@ -98,22 +100,6 @@ private func assertLabeledItemsContract(_ catalog: any CatalogStore & CatalogWri
     #expect(try Set(catalog.annotatedItemIDsWithoutFingerprint(inFolders: ids))
         == [items[0].id, items[4].id, items[5].id, items[6].id])
     #expect(try catalog.annotatedItemIDsWithoutFingerprint(inFolders: []).isEmpty)
-}
-
-@Test func fakeCatalogSavesFingerprintsOnlyForTheFileThatWasRead() throws {
-    try assertSavedFingerprintContract(FakeCatalog())
-}
-
-@Test func databaseSavesFingerprintsOnlyForTheFileThatWasRead() throws {
-    try assertSavedFingerprintContract(try CatalogDatabase(path: ":memory:"))
-}
-
-@Test func fakeCatalogFindsLabeledItemsWithoutFingerprint() throws {
-    try assertLabeledItemsContract(FakeCatalog())
-}
-
-@Test func databaseFindsLabeledItemsWithoutFingerprint() throws {
-    try assertLabeledItemsContract(try CatalogDatabase(path: ":memory:"))
 }
 
 private extension MediaItem {

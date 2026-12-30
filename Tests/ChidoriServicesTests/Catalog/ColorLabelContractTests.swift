@@ -21,9 +21,8 @@ private func makeDraft(
     )
 }
 
-private func assertColorLabelContract(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogSatisfiesColorLabelContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -121,12 +120,4 @@ private func assertColorLabelContract(
     #expect(adoptedResult.colorLabel == .blue)
     #expect(try catalog.mediaItems(ids: [first.id]).first?.colorLabel == .blue)
     #expect(try catalog.mediaItems(ids: [first.id]).first?.displayName == "a-renamed.jpg")
-}
-
-@Test func fakeCatalogSatisfiesColorLabelContract() throws {
-    try assertColorLabelContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesColorLabelContract() throws {
-    try assertColorLabelContract(try CatalogDatabase(path: ":memory:"))
 }

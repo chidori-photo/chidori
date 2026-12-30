@@ -1,4 +1,5 @@
 // Covers features/labeling/edit-keywords.feature.
+import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -38,9 +39,8 @@ private extension UndoTest {
 
 // MARK: - Renaming
 
-@Test(arguments: CatalogKind.allCases)
-func aRenamedKeywordKeepsItsPhotosAndWhatIsInsideIt(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aRenamedKeywordKeepsItsPhotosAndWhatIsInsideIt() async throws {
+    let test = try UndoTest()
     var states = [try test.state()]
     let new = try await test.add("Italy > Rome > Forum", to: 1).newKeywords
     states.append(try test.state())
@@ -58,9 +58,8 @@ func aRenamedKeywordKeepsItsPhotosAndWhatIsInsideIt(kind: CatalogKind) async thr
     try await test.undoAndRedo(states)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aNameThatAKeywordCannotGetChangesNothing(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aNameThatAKeywordCannotGetChangesNothing() async throws {
+    let test = try UndoTest()
     let new = try await test.add("Italy > Rome, Italy > Pisa, France > Meals", to: 1).newKeywords
     let (italy, rome, pisa, meals) = (new[0].id, new[1].id, new[2].id, new[4].id)
     let before = try test.state()
@@ -87,9 +86,8 @@ func aNameThatAKeywordCannotGetChangesNothing(kind: CatalogKind) async throws {
     #expect(try test.state()[0] == "none, France > Rome, Italy > Pisa, Italy > Rome")
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aNewNameStaysIfTheOldOneIsTaken(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aNewNameStaysIfTheOldOneIsTaken() async throws {
+    let test = try UndoTest()
     let before = try test.state()
     let rome = try #require(try await test.add("Rome", to: 1).newKeywords.first)
     _ = try await test.changes.renameKeyword(rome.id, to: "Roma")
@@ -113,9 +111,8 @@ func aNewNameStaysIfTheOldOneIsTaken(kind: CatalogKind) async throws {
 
 // MARK: - Deleting
 
-@Test(arguments: CatalogKind.allCases)
-func deletingAKeywordDeletesThoseInsideItEverywhere(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func deletingAKeywordDeletesThoseInsideItEverywhere() async throws {
+    let test = try UndoTest()
     var states = [try test.state()]
     let new = try await test.add("Italy > Rome > Forum, Italy > Pisa", to: 1).newKeywords
     states.append(try test.state())
@@ -145,9 +142,8 @@ func deletingAKeywordDeletesThoseInsideItEverywhere(kind: CatalogKind) async thr
     try await test.undoAndRedo(states)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aKeywordWithoutPhotosCanBeDeletedAndComesBack(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aKeywordWithoutPhotosCanBeDeletedAndComesBack() async throws {
+    let test = try UndoTest()
     let rome = try #require(try await test.add("Rome", to: 1).newKeywords.first)
     _ = try await test.changes.removeKeyword(rome.id, from: test.items(1))
     let before = try test.state()
@@ -159,9 +155,8 @@ func aKeywordWithoutPhotosCanBeDeletedAndComesBack(kind: CatalogKind) async thro
     await #expect(throws: CatalogError.keywordNotFound(99)) { try await test.changes.deleteKeyword(99) }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aPhotoReplacedSinceTheDeletionStaysWithoutTheKeyword(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aPhotoReplacedSinceTheDeletionStaysWithoutTheKeyword() async throws {
+    let test = try UndoTest()
     let rome = try #require(try await test.add("Rome", to: 1, 2).newKeywords.first)
     _ = try await test.changes.deleteKeyword(rome.id)
     // Without a label or keywords, the item takes over the new file.
@@ -172,9 +167,8 @@ func aPhotoReplacedSinceTheDeletionStaysWithoutTheKeyword(kind: CatalogKind) asy
     #expect(try test.state() == ["none, Rome", "none", "none", "none", "\(rome.id) Rome in 0"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aDeletedKeywordWhoseNameIsTakenComesBackWithANumber(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aDeletedKeywordWhoseNameIsTakenComesBackWithANumber() async throws {
+    let test = try UndoTest()
     let start = try test.state()
     let old = try await test.add("Italy > Rome, Italy > Pisa", to: 1).newKeywords
     let (italy, rome, pisa) = (old[0], old[1], old[2])
@@ -205,9 +199,8 @@ func aDeletedKeywordWhoseNameIsTakenComesBackWithANumber(kind: CatalogKind) asyn
     #expect(try test.state() == restored)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func theNumberIsTheFirstFreeOneInTheSamePlace(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func theNumberIsTheFirstFreeOneInTheSamePlace() async throws {
+    let test = try UndoTest()
     let rome = try await test.add("Italy > Rome", to: 1).newKeywords[1]
     _ = try await test.changes.deleteKeyword(rome.id)
     try await test.addForGood("Rome 3", to: 4)
@@ -217,9 +210,8 @@ func theNumberIsTheFirstFreeOneInTheSamePlace(kind: CatalogKind) async throws {
     #expect(try test.state()[0] == "none, Italy > Rome 3")
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aRenameBeforeTheDeletionIsStillUndone(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aRenameBeforeTheDeletionIsStillUndone() async throws {
+    let test = try UndoTest()
     let rome = try #require(try await test.add("Rome", to: 1).newKeywords.first)
     _ = try await test.changes.renameKeyword(rome.id, to: "Roma")
     _ = try await test.changes.deleteKeyword(rome.id)
@@ -236,9 +228,8 @@ func aRenameBeforeTheDeletionIsStillUndone(kind: CatalogKind) async throws {
 }
 
 /// Rome is deleted, and Roma, which photo 1 had, gets its name and has to keep it.
-@Test(arguments: CatalogKind.allCases)
-func everyStepCanBeUndoneAlthoughAnotherKeywordHasTheNameByNow(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func everyStepCanBeUndoneAlthoughAnotherKeywordHasTheNameByNow() async throws {
+    let test = try UndoTest()
     let roma = try #require(try await test.add("Roma", to: 1).newKeywords.first)
     _ = try await test.changes.removeKeyword(roma.id, from: test.items(1))
     let rome = try #require(try await test.add("Rome", to: 2).newKeywords.first)
@@ -260,9 +251,8 @@ func everyStepCanBeUndoneAlthoughAnotherKeywordHasTheNameByNow(kind: CatalogKind
 
 /// Undoing the first step deletes Rome, although all other steps name it. They are newer,
 /// so redo creates it again before it comes to them.
-@Test(arguments: CatalogKind.allCases)
-func stepsThatNameAKeywordWhoseCreationWasUndoneStillWork(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func stepsThatNameAKeywordWhoseCreationWasUndoneStillWork() async throws {
+    let test = try UndoTest()
     let start = try test.state()
     let rome = try #require(try await test.add("Rome", to: 1).newKeywords.first)
     try await test.add("Rome, Rome > Forum", to: 2)
@@ -282,9 +272,8 @@ func stepsThatNameAKeywordWhoseCreationWasUndoneStillWork(kind: CatalogKind) asy
 
 /// Every change goes through the history, so this shouldn't happen. But then such a step
 /// would be in the way of all before it until chidori quits.
-@Test(arguments: CatalogKind.allCases)
-func aStepLeavesOutKeywordsThatAreGone(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aStepLeavesOutKeywordsThatAreGone() async throws {
+    let test = try UndoTest()
     let start = try test.state()
     let new = try await test.add("Family, Italy > Rome, Italy > Pisa", to: 1, 2).newKeywords
     let (family, italy, rome, pisa) = (new[0], new[1], new[2], new[3])
@@ -309,18 +298,21 @@ func aStepLeavesOutKeywordsThatAreGone(kind: CatalogKind) async throws {
     #expect(await test.changes.state.undo == nil)
 }
 
-/// Otherwise a test could pass with it although SQLite fails.
-@Test func theFakeRefusesLinksToKeywordsThatDoNotExist() throws {
-    let test = try UndoTest(.fake)
-    let fake = try #require(test.catalog as? FakeCatalog)
-    let item = try #require(try test.items(1).first)
-    #expect(throws: CatalogError.storageFailure) { try fake.setKeywords([99], of: item) }
+/// Whatever the code around it does (D11).
+@Test func theCatalogRefusesLinksToKeywordsThatDoNotExist() throws {
+    let test = try UndoTest()
+    let error = #expect(throws: DatabaseError.self) {
+        try test.catalog.write {
+            try $0.execute(sql: "INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (1, 99)")
+        }
+    }
+    #expect(error?.extendedResultCode == .SQLITE_CONSTRAINT_FOREIGNKEY)
     #expect(try test.keywords.counts(ofSelection: [1]).onAll.isEmpty)
 }
 
 @Test func aFailedDeletionChangesNothing() async throws {
-    let test = try UndoTest(.grdb)
-    let database = try #require(test.catalog as? CatalogDatabase)
+    let test = try UndoTest()
+    let database = test.catalog
     // Without the actor, so that there is nothing to undo.
     let choice = KeywordChoice.new(KeywordPath(try KeywordName("Italy"), [try KeywordName("Rome")]), inside: nil)
     let new = try test.keywords.add([choice], to: test.items(1, 2)).newKeywords

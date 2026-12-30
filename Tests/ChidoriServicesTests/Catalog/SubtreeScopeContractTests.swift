@@ -3,16 +3,15 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private func makeRoot(_ catalog: any CatalogStore & CatalogWriter, path: String = "Library") throws -> RootFolder {
+private func makeRoot(_ catalog: CatalogDatabase, path: String = "Library") throws -> RootFolder {
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     return try AddRootFolder(store: catalog, writer: catalog).execute(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath(path))
     )
 }
 
-private func assertSubtreeScopeContract(
-    _ catalog: any CatalogStore & CatalogWriter
-) throws {
+@Test func grdbCatalogSatisfiesSubtreeScopeContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try makeRoot(catalog)
     let year = try RelativePath("Library/2024")
     let trip = try RelativePath("Library/2024/Trip")
@@ -43,9 +42,8 @@ private func assertSubtreeScopeContract(
     #expect(job.scope == expectedScope)
 }
 
-private func assertSubtreeScopeRejectsActiveJobWithoutChanges(
-    _ catalog: any CatalogStore & CatalogWriter
-) throws {
+@Test func subtreeScopeRejectsActiveJobWithoutChanges() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try makeRoot(catalog)
     _ = try ChooseIndexScope(store: catalog, writer: catalog).execute(.everything)
     let before = try catalog.folders()
@@ -67,9 +65,8 @@ private func assertSubtreeScopeRejectsActiveJobWithoutChanges(
     #expect(try catalog.activeIndexJob() == beforeJob)
 }
 
-private func assertSubtreeScopeRollsBackMidWriteFailure(
-    _ catalog: any CatalogStore & CatalogWriter
-) throws {
+@Test func subtreeScopeRollsBackMidWriteFailure() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try makeRoot(catalog)
     let before = try catalog.folders()
     #expect(throws: CatalogError.invalidStoredData) {
@@ -114,17 +111,4 @@ private func assertSubtreeScopeRollsBackMidWriteFailure(
     }
     #expect(try catalog.folders().map(\.path) == before.map(\.path) + [try RelativePath("Library/After")])
     #expect(try catalog.activeIndexJob() == nil)
-}
-
-@Test func fakeCatalogSatisfiesSubtreeScopeContract() throws {
-    let catalog = FakeCatalog()
-    try assertSubtreeScopeContract(catalog)
-    try assertSubtreeScopeRejectsActiveJobWithoutChanges(FakeCatalog())
-    try assertSubtreeScopeRollsBackMidWriteFailure(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesSubtreeScopeContract() throws {
-    try assertSubtreeScopeContract(try CatalogDatabase(path: ":memory:"))
-    try assertSubtreeScopeRejectsActiveJobWithoutChanges(try CatalogDatabase(path: ":memory:"))
-    try assertSubtreeScopeRollsBackMidWriteFailure(try CatalogDatabase(path: ":memory:"))
 }

@@ -9,9 +9,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & KeywordCatalog & SmartCollectionCatalog
-    & FilterCatalog & PhotoCountCatalog
-
 /// Items are named by letters, so that a test can say which of them it expects:
 ///
 /// - Library: `r`, red, taken at 100
@@ -22,14 +19,14 @@ private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & K
 ///
 /// `a` and `f` are rejected, and `r` and `b` have stars. Rome is nested in Italy. Whatever isn't mentioned has no label, rating, keyword or date.
 private struct Library {
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let trip: Int64
     let names: [Int64: String]
     let keywords: [String: Int64]
 
-    init(_ kind: CatalogKind) throws {
+    init() throws {
         // Closures can't use `self.catalog` before all properties have a value.
-        let catalog = try #require(try kind.make() as? any Catalog)
+        let catalog = try CatalogDatabase(path: ":memory:")
         self.catalog = catalog
         let root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
@@ -100,9 +97,8 @@ private func captured(_ from: Int64?, _ before: Int64?) throws -> CollectionRule
 }
 
 /// "A smart collection after a keyword was moved" in features/labeling/edit-keywords.feature.
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionFollowsAKeywordThatWasMoved(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionFollowsAKeywordThatWasMoved() async throws {
+    let library = try Library()
     let (italy, family) = (try library.create(library.keyword("Italy")), try library.create(library.keyword("Family")))
     let rome = try library.create(library.keyword("Rome"))
     let familyAlone = try library.create(library.keyword("Family", nested: false))
@@ -114,9 +110,8 @@ func aSmartCollectionFollowsAKeywordThatWasMoved(kind: CatalogKind) async throws
     #expect(try await library.items(familyAlone) == "c")
 }
 
-@Test(arguments: CatalogKind.allCases)
-func everyRuleFindsItsItemsAndNotFindsAllOthers(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func everyRuleFindsItsItemsAndNotFindsAllOthers() async throws {
+    let library = try Library()
     let printed = try library.create(.label(.red))
     let cases: [(CollectionRule, String)] = [
         (.label(.red), "cr"), (.label(nil), "abfgu"), (.label(.green), ""),
@@ -148,9 +143,8 @@ func everyRuleFindsItsItemsAndNotFindsAllOthers(kind: CatalogKind) async throws 
 }
 
 /// Rome is nested in Italy, but `a` was given only Rome.
-@Test(arguments: CatalogKind.allCases)
-func aPhotoHasAsManyKeywordsAsItWasGiven(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aPhotoHasAsManyKeywordsAsItWasGiven() async throws {
+    let library = try Library()
     let everything = "abcfgruv"
     let cases: [(NumberOfKeywords.Condition, String)] = [
         (.exactly(try number(0)), "gruv"), (.exactly(try number(1)), "abf"), (.exactly(try number(2)), "c"),
@@ -173,9 +167,8 @@ func aPhotoHasAsManyKeywordsAsItWasGiven(kind: CatalogKind) async throws {
 }
 
 /// An unsupported file can have keywords from when it was a photo.
-@Test(arguments: CatalogKind.allCases)
-func zeroKeywordsAreNoKeywords(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func zeroKeywordsAreNoKeywords() async throws {
+    let library = try Library()
     let none = try library.create(.noKeyword), zero = try library.create(.numberOfKeywords(.exactly(number(0))))
     let one = try library.create(.numberOfKeywords(.exactly(number(1))))
     #expect(try await library.items(zero) == "gruv")
@@ -191,9 +184,8 @@ func zeroKeywordsAreNoKeywords(kind: CatalogKind) async throws {
     #expect(try await library.items(one) == "abfgr")
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionFollowsTheCollectionsThatItUses(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionFollowsTheCollectionsThatItUses() async throws {
+    let library = try Library()
     let base = try library.create(.label(.red))
     let left = try library.create(.any([.collection(base.id), .kind(.video)]))
     let right = try library.create(.not(.collection(base.id)))
@@ -212,7 +204,7 @@ func aSmartCollectionFollowsTheCollectionsThatItUses(kind: CatalogKind) async th
 
 /// The filenames of the photos whose path has the text. "É" is one character here and an
 /// "E" with an accent after it in the catalog.
-@Test(arguments: CatalogKind.allCases, [
+@Test(arguments: [
     // Whole folder names, at any depth and also at the start.
     ("/Winter/", "1 2 4"), ("//winter//", "1 2 4"), ("/Trips/WINTER/", "4"),
     // Also a part of a name, and the name of a file.
@@ -228,8 +220,8 @@ func aSmartCollectionFollowsTheCollectionsThatItUses(kind: CatalogKind) async th
     // These have a meaning in SQL.
     ("%", "50%_a"), ("_", "50%_a"), ("é/50%_A", "50%_a"), ("Win%er", ""), ("W_nter", ""), ("*", ""), ("[a-z]", ""),
 ])
-func aTextInThePathFindsItsPhotosAndNotFindsAllOthers(kind: CatalogKind, example: (typed: String, found: String)) async throws {
-    let catalog = try #require(try kind.make() as? any Catalog)
+func aTextInThePathFindsItsPhotosAndNotFindsAllOthers(example: (typed: String, found: String)) async throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Nas/E\u{301}te\u{301}"))).id
@@ -264,9 +256,8 @@ func aTextInThePathFindsItsPhotosAndNotFindsAllOthers(kind: CatalogKind, example
 // MARK: - Something is gone
 
 /// "Not Rome" would suddenly find everything if a deleted keyword just had no photos.
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionSaysWhichKeywordIsGone(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionSaysWhichKeywordIsGone() async throws {
+    let library = try Library()
     let rome = try #require(library.keywords["Rome"])
     let notRome = try library.create(.not(try library.keyword("Rome")), "Not Rome")
     let user = try library.create(.all([.kind(.photo), .collection(notRome.id)]), "Photos")
@@ -286,9 +277,8 @@ func aSmartCollectionSaysWhichKeywordIsGone(kind: CatalogKind) async throws {
     #expect(try await library.items(user) == "bgr")
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionThatIsGoneHasNoItems(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionThatIsGoneHasNoItems() async throws {
+    let library = try Library()
     await #expect(throws: CatalogError.smartCollectionNotFound(9)) {
         _ = try await library.catalog.itemIDs(inSmartCollection: 9)
     }
@@ -296,9 +286,8 @@ func aSmartCollectionThatIsGoneHasNoItems(kind: CatalogKind) async throws {
 
 // MARK: - Counting before saving, features/collections/count-while-editing.feature
 
-@Test(arguments: CatalogKind.allCases)
-func rulesThatArentSavedAreCounted(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func rulesThatArentSavedAreCounted() async throws {
+    let library = try Library()
     let red = try library.create(.label(.red))
     let notRed = try library.create(.not(.collection(red.id)))
     let cases: [(CollectionRule, total: Int, unsupported: Int)] = [
@@ -319,9 +308,8 @@ func rulesThatArentSavedAreCounted(kind: CatalogKind) async throws {
 }
 
 /// A number would be wrong: "not Rome" would count everything.
-@Test(arguments: CatalogKind.allCases)
-func whatCantBeSavedOrOpenedIsntCounted(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func whatCantBeSavedOrOpenedIsntCounted() async throws {
+    let library = try Library()
     let rome = try #require(library.keywords["Rome"])
     let notRome = try library.create(.not(try library.keyword("Rome")), "Not Rome")
     let photos = try library.create(.all([.kind(.photo), .collection(notRome.id)]), "Photos")
@@ -343,9 +331,8 @@ func whatCantBeSavedOrOpenedIsntCounted(kind: CatalogKind) async throws {
 
 // MARK: - The number in the sidebar, features/collections/collection-counts.feature
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionCountsThePhotosAndVideosThatAreThere(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionCountsThePhotosAndVideosThatAreThere() async throws {
+    let library = try Library()
     let count = CountPhotosOfCollections(catalog: library.catalog)
     let red = try library.create(.label(.red))
     let notRed = try library.create(.not(.collection(red.id)))
@@ -365,9 +352,8 @@ func aSmartCollectionCountsThePhotosAndVideosThatAreThere(kind: CatalogKind) asy
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aNumberSaysWhatItFollowsFrom(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aNumberSaysWhatItFollowsFrom() async throws {
+    let library = try Library()
     let count = CountPhotosOfCollections(catalog: library.catalog)
     let italy = try library.create(try library.keyword("Italy"))
     let user = try library.create(.all([.kind(.photo), .not(.collection(italy.id))]))
@@ -380,9 +366,8 @@ func aNumberSaysWhatItFollowsFrom(kind: CatalogKind) async throws {
 }
 
 /// "Not Rome" would count everything.
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionWhoseKeywordIsGoneHasNoNumber(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionWhoseKeywordIsGoneHasNoNumber() async throws {
+    let library = try Library()
     let rome = try #require(library.keywords["Rome"])
     let notRome = try library.create(.not(try library.keyword("Rome")), "Not Rome")
     let user = try library.create(.collection(notRome.id), "User")
@@ -409,18 +394,16 @@ private func expectLimit(_ library: Library, _ most: SmartCollection, _ tooMany:
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionNeedsOnlySoManyCollections(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionNeedsOnlySoManyCollections() async throws {
+    let library = try Library()
     var most = try library.create(.label(.red))
     // Each is used only once, so the limit of layers doesn't count here.
     for _ in 2...CatalogDatabase.maxNeededCollections { most = try library.create(.collection(most.id)) }
     try await expectLimit(library, most, library.create(.collection(most.id), "Too many"))
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionNeedsOnlySoManyRules(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionNeedsOnlySoManyRules() async throws {
+    let library = try Library()
     /// A group with this many rules. The group itself is one of them.
     func used(_ ruleCount: Int) throws -> CollectionRule {
         .collection(try library.create(.any(Array(repeating: .label(.red), count: ruleCount - 1))).id)
@@ -433,9 +416,8 @@ func aSmartCollectionNeedsOnlySoManyRules(kind: CatalogKind) async throws {
     try await expectLimit(library, most, library.create(.any(all + [.label(.red)]), "Too many"))
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionNeedsOnlySoManySharedCollectionsInARow(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionNeedsOnlySoManySharedCollectionsInARow() async throws {
+    let library = try Library()
     func usingTwice(_ used: SmartCollection, _ name: String? = nil) throws -> SmartCollection {
         try library.create(
             .any([.all([.collection(used.id), .kind(.photo)]), .all([.collection(used.id), .noKeyword])]), name)
@@ -713,9 +695,9 @@ private struct RandomLibrary {
     #expect(some > 500 && loops > 50 && gone > 50 && inUse > 30, "\(some), \(loops), \(gone), \(inUse)")
 }
 
-@Test(arguments: CatalogKind.allCases, [false, true])
-func aSavedFilterFindsWhatTheFilterShows(kind: CatalogKind, includesSubfolders: Bool) async throws {
-    let library = try Library(kind)
+@Test(arguments: [false, true])
+func aSavedFilterFindsWhatTheFilterShows(includesSubfolders: Bool) async throws {
+    let library = try Library()
     let catalog = library.catalog
     let ids = try ["Italy", "Rome", "Family"].map { try #require(library.keywords[$0]) }
     let population = Population(folderID: library.trip, includesSubfolders: includesSubfolders)

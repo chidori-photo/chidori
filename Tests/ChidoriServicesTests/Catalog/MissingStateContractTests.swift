@@ -35,9 +35,8 @@ private func makeMissingDraft(
     )
 }
 
-private func assertMissingStateContract(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding & MediaTestSeeding
-) throws {
+@Test func grdbCatalogSatisfiesMissingStateContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addMissingRoot(to: catalog)
     let child = try catalog.upsertFolder(
         volumeID: root.volumeID,
@@ -341,12 +340,4 @@ private func assertMissingStateContract(
     #expect(throws: CatalogError.folderNotFound(999_999)) {
         _ = try catalog.markFolderStale(folderID: 999_999)
     }
-}
-
-@Test func fakeCatalogSatisfiesMissingStateContract() throws {
-    try assertMissingStateContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesMissingStateContract() throws {
-    try assertMissingStateContract(try CatalogDatabase(path: ":memory:"))
 }

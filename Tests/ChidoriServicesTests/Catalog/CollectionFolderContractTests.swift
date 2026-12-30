@@ -5,8 +5,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogWriter & SmartCollectionCatalog
-
 /// What tests expect to stay the same: all folders and collections, with their rules.
 private struct State: Equatable {
     let tree: CollectionTree
@@ -14,11 +12,11 @@ private struct State: Equatable {
 }
 
 private struct Library {
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let red = CollectionRule.label(.red)
 
-    init(_ kind: CatalogKind) throws {
-        catalog = try #require(try kind.make() as? any Catalog)
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
     }
 
     func folder(_ name: String, in parentID: Int64? = nil) throws -> CollectionFolder {
@@ -47,9 +45,8 @@ private struct Library {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func collectionFoldersHoldFoldersAndCollections(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func collectionFoldersHoldFoldersAndCollections() throws {
+    let library = try Library()
     let catalog = library.catalog
     #expect(try catalog.collectionTree() == CollectionTree(folders: [], collections: []))
     let trips = try library.folder(" Trips ")
@@ -87,9 +84,9 @@ func collectionFoldersHoldFoldersAndCollections(kind: CatalogKind) throws {
 }
 
 /// Collections and folders share their names, at the top level and in a folder.
-@Test(arguments: CatalogKind.allCases, [false, true])
-func aNameIsTakenOnlyOnceInAFolder(kind: CatalogKind, isNested: Bool) throws {
-    let library = try Library(kind)
+@Test(arguments: [false, true])
+func aNameIsTakenOnlyOnceInAFolder(isNested: Bool) throws {
+    let library = try Library()
     let catalog = library.catalog
     let place = isNested ? try library.folder("Place").id : nil
     let elsewhere = try library.folder("Elsewhere").id
@@ -130,24 +127,18 @@ func aNameIsTakenOnlyOnceInAFolder(kind: CatalogKind, isNested: Bool) throws {
     _ = try library.folder("café", in: place)
 }
 
-/// Something else changed the name, but not the form in which it is compared. The fake can
-/// hold such a name only for a folder.
-@Test(arguments: [(.fake, true), (.grdb, true), (.grdb, false)] as [(CatalogKind, Bool)])
-func aNameThatCannotBeReadIsStillTaken(kind: CatalogKind, isFolder: Bool) throws {
-    let library = try Library(kind)
+/// Something else changed the name, but not the form in which it is compared.
+@Test(arguments: [true, false])
+func aNameThatCannotBeReadIsStillTaken(isFolder: Bool) throws {
+    let library = try Library()
     let catalog = library.catalog
     let trips: CollectionEntry
     if isFolder {
-        let folder = try library.folder("Trips")
-        trips = .folder(CollectionFolder(id: folder.id, parentID: nil, name: nil))
-        if let fake = catalog as? FakeCatalog {
-            fake.storedCollectionFolders[folder.id] = CollectionFolder(id: folder.id, parentID: nil, name: nil)
-            fake.unreadableFolderNames[folder.id] = "trips"
-        }
+        trips = .folder(CollectionFolder(id: try library.folder("Trips").id, parentID: nil, name: nil))
     } else {
         trips = .collection(CollectionReference(id: try library.collection("Trips").id, name: nil))
     }
-    try (catalog as? CatalogDatabase)?.write { db in
+    try catalog.write { db in
         try db.execute(sql: "UPDATE \(isFolder ? "collection_folders" : "smart_collections") SET name = 'Trips '")
     }
     let other = try library.folder("Other"), red = try library.collection("Red")
@@ -186,9 +177,8 @@ func aNameThatCannotBeReadIsStillTaken(kind: CatalogKind, isFolder: Bool) throws
     _ = try library.folder("Trips")
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aCollectionFolderCannotGetIntoItself(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aCollectionFolderCannotGetIntoItself() throws {
+    let library = try Library()
     let trips = try library.folder("Trips")
     let europe = try library.folder("Europe", in: trips.id)
     let italy = try library.folder("Italy", in: europe.id)
@@ -203,9 +193,8 @@ func aCollectionFolderCannotGetIntoItself(kind: CatalogKind) throws {
     #expect(try library.catalog.collectionTree().folder(id: trips.id).parentID == italy.id)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func whatIsGoneCannotBeMovedOrChanged(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func whatIsGoneCannotBeMovedOrChanged() throws {
+    let library = try Library()
     let catalog = library.catalog
     let gone = try library.folder("Gone"), trips = try library.folder("Trips"), red = try library.collection("Red")
     try library.delete(gone)
@@ -228,9 +217,8 @@ func whatIsGoneCannotBeMovedOrChanged(kind: CatalogKind) throws {
 
 /// The chain goes in and out of nested folders, so neither the folders nor the IDs give an
 /// order in which SQLite would let them go.
-@Test(arguments: CatalogKind.allCases)
-func deletingACollectionFolderDeletesCollectionsThatUseEachOther(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func deletingACollectionFolderDeletesCollectionsThatUseEachOther() throws {
+    let library = try Library()
     let catalog = library.catalog
     let trips = try library.folder("Trips")
     let europe = try library.folder("Europe", in: trips.id)
@@ -253,9 +241,8 @@ func deletingACollectionFolderDeletesCollectionsThatUseEachOther(kind: CatalogKi
     try catalog.deleteSmartCollection(outside.id)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aCollectionFolderThatChangedIsNotDeleted(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aCollectionFolderThatChangedIsNotDeleted() throws {
+    let library = try Library()
     let catalog = library.catalog
     let trips = try library.folder("Trips"), europe = try library.folder("Europe", in: trips.id)
     let red = try library.collection("Red", in: europe.id)
@@ -283,9 +270,8 @@ func aCollectionFolderThatChangedIsNotDeleted(kind: CatalogKind) throws {
         folders: [catalog.collectionTree().folder(id: inner.id)], collections: [catalog.collectionTree().collection(id: new.id)]))
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aCollectionFolderIsNotDeletedWhileOneInsideIsUsedOutside(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aCollectionFolderIsNotDeletedWhileOneInsideIsUsedOutside() throws {
+    let library = try Library()
     let catalog = library.catalog
     let trips = try library.folder("Trips"), europe = try library.folder("Europe", in: trips.id)
     let printed = try library.collection("Already printed", in: europe.id)
@@ -369,7 +355,7 @@ private struct WantedCollections {
     var done = 0, taken = 0, inside = 0, inUse = 0, deleted = 0
     for seed in 0..<40 as Range<UInt64> {
         var random = SplitMix64(seed: seed)
-        let library = try Library(.grdb), catalog = library.catalog
+        let library = try Library(), catalog = library.catalog
         var wanted = WantedCollections()
         for _ in 0..<60 {
             let tree = try wanted.tree()

@@ -6,25 +6,16 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & MediaTestSeeding
-
 private struct Library {
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let root: RootFolder
 
-    init(_ catalog: any Catalog) throws {
-        self.catalog = catalog
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
         )
-    }
-
-    init(_ kind: CatalogKind) throws {
-        switch kind {
-        case .fake: try self.init(FakeCatalog())
-        case .grdb: try self.init(try CatalogDatabase(path: ":memory:"))
-        }
     }
 
     func add(_ path: String, in parentID: Int64? = nil, _ state: IndexState = .notIndexed) throws -> Int64 {
@@ -72,9 +63,8 @@ private struct Library {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func missingFolderTakesEverythingInsideAlong(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func missingFolderTakesEverythingInsideAlong() throws {
+    let library = try Library()
     let catalog = library.catalog
     let trip = try library.add("Library/Trip", .indexed)
     let indexed = try library.add("Library/Trip/Indexed", in: trip, .indexed)
@@ -130,9 +120,8 @@ func missingFolderTakesEverythingInsideAlong(kind: CatalogKind) throws {
     #expect(try library.items(in: trip) + library.items(in: partial) == after)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func changesCanBeCheckedForWhileTheOnlyIndexedFolderIsMissing(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func changesCanBeCheckedForWhileTheOnlyIndexedFolderIsMissing() throws {
+    let library = try Library()
     let coverage = GetIndexCoverage(store: library.catalog)
     #expect(try !coverage.execute().canCheckForChanges)
     let trip = try library.add("Library/Trip", .indexed)
@@ -144,9 +133,8 @@ func changesCanBeCheckedForWhileTheOnlyIndexedFolderIsMissing(kind: CatalogKind)
     #expect(try coverage.execute().canCheckForChanges)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func rootAndUnknownFoldersCannotGoMissing(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func rootAndUnknownFoldersCannotGoMissing() throws {
+    let library = try Library()
     let trip = try library.add("Library/Trip", .indexed)
     try library.catalog.upsertMediaItems([library.draft("a.jpg", in: library.root.id)])
     #expect(throws: CatalogError.invalidFolder) {
@@ -159,9 +147,8 @@ func rootAndUnknownFoldersCannotGoMissing(kind: CatalogKind) throws {
     #expect(try library.items(in: library.root.id).allSatisfy { !$0.isMissing })
 }
 
-@Test(arguments: CatalogKind.allCases)
-func listedFolderComesBackWithoutWhatIsInside(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func listedFolderComesBackWithoutWhatIsInside() throws {
+    let library = try Library()
     let catalog = library.catalog
     let trip = try library.add("Library/Trip", .indexed)
     let day = try library.add("Library/Trip/Day", in: trip, .indexed)
@@ -189,9 +176,8 @@ func listedFolderComesBackWithoutWhatIsInside(kind: CatalogKind) throws {
     #expect(try catalog.failedFolders().map(\.id) == [bad])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func missingItemComesBackOnlyForTheSameFile(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func missingItemComesBackOnlyForTheSameFile() throws {
+    let library = try Library()
     let catalog = library.catalog
     let rootID = library.root.id
     try catalog.upsertMediaItems([library.draft("a.jpg", in: rootID, number: 1)])
@@ -229,9 +215,8 @@ func missingItemComesBackOnlyForTheSameFile(kind: CatalogKind) throws {
 }
 
 /// The new name may belong to a missing item, but not to a present one.
-@Test(arguments: CatalogKind.allCases)
-func renamedItemCanTakeTheNameOfAMissingOne(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func renamedItemCanTakeTheNameOfAMissingOne() throws {
+    let library = try Library()
     let catalog = library.catalog
     let rootID = library.root.id
     try catalog.upsertMediaItems([
@@ -256,9 +241,8 @@ func renamedItemCanTakeTheNameOfAMissingOne(kind: CatalogKind) throws {
     #expect(try library.items(in: rootID).map(\.isMissing) == [false, true])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func folderListHidesMissingFoldersWithNothingToKeep(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func folderListHidesMissingFoldersWithNothingToKeep() throws {
+    let library = try Library()
     let catalog = library.catalog
     let present = try library.add("Library/Present")
     let nothing = try library.add("Library/Nothing", .indexed)
@@ -284,9 +268,8 @@ func folderListHidesMissingFoldersWithNothingToKeep(kind: CatalogKind) throws {
         == [library.root.id, labeled, outer, inner, innermost, present, withItems])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func missingFoldersCannotBeChosenForIndexing(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func missingFoldersCannotBeChosenForIndexing() throws {
+    let library = try Library()
     let catalog = library.catalog
     let trip = try library.add("Library/Trip", .indexed)
     _ = try catalog.markFolderMissing(folderID: trip)
@@ -310,8 +293,7 @@ func missingFoldersCannotBeChosenForIndexing(kind: CatalogKind) throws {
 
 /// Expanding a folder that came back must list it again (#158).
 @Test func missingFolderForgetsThatItsSubfoldersAreKnown() throws {
-    let database = try CatalogDatabase(path: ":memory:")
-    let library = try Library(database)
+    let library = try Library(), database = library.catalog
     let trip = try library.add("Library/Trip")
     _ = try library.add("Library/Trip/Day", in: trip)
     try database.write { try $0.execute(sql: "UPDATE folders SET subfolders_known = 1") }
@@ -336,8 +318,8 @@ private struct LibraryWithMissingFolder {
     let trip, day: Int64
     let provisional, moved: MediaItem
 
-    init(_ kind: CatalogKind) throws {
-        library = try Library(kind)
+    init() throws {
+        library = try Library()
         let catalog = library.catalog
         let rootID = library.root.id
         trip = try library.add("Library/Trip", .indexed)
@@ -409,9 +391,9 @@ private struct LibraryWithMissingFolder {
     }
 }
 
-@Test(arguments: CatalogKind.allCases, PresentThing.allCases)
-private func nothingIsSavedAsPresentInsideAMissingFolder(kind: CatalogKind, thing: PresentThing) throws {
-    let test = try LibraryWithMissingFolder(kind)
+@Test(arguments: PresentThing.allCases)
+private func nothingIsSavedAsPresentInsideAMissingFolder(thing: PresentThing) throws {
+    let test = try LibraryWithMissingFolder()
     let before = try test.state()
 
     #expect(throws: CatalogError.folderMissing(test.trip)) { try test.save(thing) }

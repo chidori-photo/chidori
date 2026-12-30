@@ -4,15 +4,13 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & KeywordCatalog & SmartCollectionCatalog
-
 private struct Library {
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let root: Int64
     let red = CollectionRule.label(.red)
 
-    init(_ kind: CatalogKind) throws {
-        catalog = try #require(try kind.make() as? any Catalog)
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")
@@ -44,9 +42,8 @@ private struct Library {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionIsSavedWithItsNameAndRules(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionIsSavedWithItsNameAndRules() throws {
+    let library = try Library()
     let catalog = library.catalog
     #expect(try catalog.smartCollections().isEmpty)
     let rome = try library.addKeyword("Rome")
@@ -72,9 +69,8 @@ func aSmartCollectionIsSavedWithItsNameAndRules(kind: CatalogKind) throws {
 }
 
 /// Saving in the editor changes both or neither.
-@Test(arguments: CatalogKind.allCases)
-func theNameAndTheRulesChangeTogether(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func theNameAndTheRulesChangeTogether() throws {
+    let library = try Library()
     let catalog = library.catalog
     let printed = try library.create("Already printed", library.red)
     let italy = try library.create("Italy", .not(.collection(printed.id)))
@@ -102,9 +98,8 @@ func theNameAndTheRulesChangeTogether(kind: CatalogKind) throws {
 }
 
 /// The new name can be taken in the old folder, and the old one in the new folder.
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionGetsANameAndAPlaceAtOnce(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionGetsANameAndAPlaceAtOnce() throws {
+    let library = try Library()
     let catalog = library.catalog
     let trips = try catalog.createCollectionFolder(named: CollectionName("Trips"), inFolder: nil).id
     let blue = try RuleTree(.label(.blue)), red = try RuleTree(library.red)
@@ -137,9 +132,8 @@ func aSmartCollectionGetsANameAndAPlaceAtOnce(kind: CatalogKind) throws {
     #expect(try library.state() == before)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionThatIsGoneCannotBeChanged(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionThatIsGoneCannotBeChanged() throws {
+    let library = try Library()
     let catalog = library.catalog
     let gone = try library.create("Gone", library.red)
     try catalog.deleteSmartCollection(gone.id)
@@ -154,9 +148,8 @@ func aSmartCollectionThatIsGoneCannotBeChanged(kind: CatalogKind) throws {
     #expect(try library.create("New", library.red).id > gone.id)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func rulesOnlyNameWhatExists(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func rulesOnlyNameWhatExists() throws {
+    let library = try Library()
     let collection = try library.create("Red", library.red)
     let before = try library.state()
     for (rule, error) in [
@@ -171,9 +164,8 @@ func rulesOnlyNameWhatExists(kind: CatalogKind) throws {
     #expect(try library.state() == before)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionCannotUseItself(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionCannotUseItself() throws {
+    let library = try Library()
     let a = try library.create("A", library.red)
     let b = try library.create("B", .not(.collection(a.id)))
     let c = try library.create("C", .any([library.red, .collection(b.id)]))
@@ -195,9 +187,8 @@ func aSmartCollectionCannotUseItself(kind: CatalogKind) throws {
     try expectLoop([b, d, c], by: .any([.collection(a.id), .collection(d.id)]), of: b)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func twoWaysToTheSameSmartCollectionAreNoLoop(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func twoWaysToTheSameSmartCollectionAreNoLoop() throws {
+    let library = try Library()
     let a = try library.create("A", library.red)
     let b = try library.create("B", .collection(a.id))
     let c = try library.create("C", .not(.collection(a.id)))
@@ -211,9 +202,8 @@ func twoWaysToTheSameSmartCollectionAreNoLoop(kind: CatalogKind) throws {
     #expect(try library.catalog.smartCollection(id: a.id).rules.usedCollectionIDs == [b.id])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aSmartCollectionThatOthersUseCannotBeDeleted(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aSmartCollectionThatOthersUseCannotBeDeleted() throws {
+    let library = try Library()
     let catalog = library.catalog
     let used = try library.create("Already printed", library.red)
     let first = try library.create("Italy", .not(.collection(used.id)))
@@ -235,9 +225,8 @@ func aSmartCollectionThatOthersUseCannotBeDeleted(kind: CatalogKind) throws {
 }
 
 /// Undoing the deletion brings the keyword back with its ID, so the rule fits again.
-@Test(arguments: CatalogKind.allCases)
-func aKeywordThatARuleNamesCanBeDeletedAndComesBack(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func aKeywordThatARuleNamesCanBeDeletedAndComesBack() throws {
+    let library = try Library()
     let catalog = library.catalog
     let rome = try library.addKeyword("Rome")
     let collection = try library.create("Rome", .keyword(rome, includesNested: true))
