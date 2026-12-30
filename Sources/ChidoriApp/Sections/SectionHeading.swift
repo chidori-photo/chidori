@@ -25,14 +25,18 @@ struct SectionHeading<Accessory: View>: View {
             accessory
                 .padding(.trailing, 8)
         }
+        // Nearer to what is in the section than to what is above it.
+        .padding(.top, SectionHeadingMetrics.moreAbove)
         .frame(height: SectionHeadingMetrics.height)
     }
 
     private var name: some View {
         let summary = isOpen?.wrappedValue == false ? summary : nil
-        let title = Text(title).fontWeight(.semibold)
+        let title = Text(title).font(.role(.heading))
         return (summary.map { Text("\(title) · \($0.text)") } ?? title)
-            .font(.role(.small))
+            .font(.role(.text))
+            // macOS would draw it gray in a sidebar's list, too pale to read.
+            .foregroundStyle(Color.primary)
             // A long name is cut off at its end, and never goes to a second line.
             .lineLimit(1)
             .truncationMode(.tail)
@@ -80,6 +84,8 @@ struct SectionSummary: Equatable {
 /// Beside the view, because a generic type can't store static values.
 enum SectionHeadingMetrics {
     static let height: Double = 26
+    /// How much more space there is above the name than below it.
+    static let moreAbove: Double = 4
     /// Before the triangle, and after the name.
     static let inset: Double = 10
     /// For the triangle, with the gap before the name. Kept free where there is none, so that all

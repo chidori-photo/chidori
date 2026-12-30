@@ -636,8 +636,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
         ["Show Photos in Subfolders", "Update Photos", "Sort By", "Larger Thumbnails", "Smaller Thumbnails"],
         ["Show Filter Bar", "Filter by Keyword…", "Filter by Color Label", "Filter by Rating", "Clear Filter",
          "Save Filter as Smart Collection…"],
-        ["Hide Sidebar", "More Room for Collections", "More Room for Folders", "Share Sidebar Automatically",
-         "Hide Filmstrip", "Taller Filmstrip", "Shorter Filmstrip", "Show Right Panel"],
+        ["Hide Sidebar", "Hide Filmstrip", "Show Right Panel", "Panel Sizes"],
     ])
     #expect(titles.first == "Grid", "nothing comes before it, not even a line")
 }
@@ -678,8 +677,8 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     menus.forEach { $0.update() }
     let withSubmenu = menus.flatMap(\.items).filter { $0.submenu != nil }
     #expect(withSubmenu.map(\.title) == [
-        "Color Label", "Rating", "Sort By", "Filter by Color Label", "Filter by Rating", "Folder Color Label",
-        "Move Smart Collection to",
+        "Color Label", "Rating", "Sort By", "Filter by Color Label", "Filter by Rating", "Panel Sizes",
+        "Folder Color Label", "Move Smart Collection to",
     ])
     // These two have keys without ⌘, which a menu takes even while its items are gray.
     for item in withSubmenu where !["Color Label", "Rating"].contains(item.title) {

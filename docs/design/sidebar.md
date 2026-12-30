@@ -73,7 +73,7 @@ VoiceOver says what was saved and where.
   Until it is counted, or if it can't be, there is no number, and an old one stays until the new one is there.
   The open one has the number of the photos that are shown, so it changes with Update Photos and not with each label.
 
-- **Headings in the sidebar:** “Folders” and “Collections” are the same component (`SectionHeading`), 26 points high, with the name in the same place, room for a triangle before it and for a button at its end.
+- **Headings at both sides of the window:** “Folders” and “Collections” are the same component as the [headings of the right panel](right-panel.md#panel) (`SectionHeading`), 26 points high, with the name in the same place, 13 points and semibold, nearer to what is below it than to what is above, with room for a triangle before it and for a button at its end.
   Only the collections can be hidden, so only they have the triangle.
   While they are hidden, their heading names the open one after a dot (“Collections · Italy”), cut off at its end if needed with the whole name in the tooltip, or else says how many smart collections there are (“Collections · 95”), without their folders.
   VoiceOver reads both with the heading.
@@ -81,8 +81,8 @@ VoiceOver says what was saved and where.
 - **Height of the two lists:** each may use what the other leaves free.
   If both need more than there is, the folders get 60 percent and the collections 40.
   Each keeps room for its heading and three rows, and has 10 points of space below the last one.
-  The user can drag the line between them, or move it by one row with View > More Room for Collections and More Room for Folders.
-  chidori remembers the place, and a double-click or Share Sidebar Automatically goes back to sharing.
+  The user can drag the line between them, or move it by one row with More Room for Collections and More Room for Folders in View > Panel Sizes.
+  chidori remembers the place, and a double-click or Share Sidebar Automatically there goes back to sharing.
   A window that is too low for it moves the line for the time being.
   The collections stay at the lower edge and don't follow the folder tree, so that they keep their place while folders are opened in a sidebar with room for both.
   When the line moves, by itself or because the user drags it, the rows of both lists stay where they are on the screen: it only covers some or shows more.

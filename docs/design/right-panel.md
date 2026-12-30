@@ -9,12 +9,17 @@ Its keys are in [keyboard.md](keyboard.md), and the context menu of a keyword is
 **Right panel:** hidden until the user shows it with F8, in the View menu or with its button in the window's toolbar, 240 points wide.
 Like the filmstrip, it appears at once.
 The smallest window has room for it, so showing or hiding it never changes the size or place of the window.
-It has sections as in Lightroom Classic, each with a header that collapses it.
+It has sections as in Lightroom Classic, each with a heading that closes it, which looks as those [in the sidebar](sidebar.md#list-of-collections).
 So far these are Keywording, Recent Keywords and the Keyword List.
 The Keyword List scrolls by itself, in the lower half of the panel with a line above it, and the other two scroll together in the upper half.
-The halves don't follow what is in them, or a keyword more on the photos would move the list under the pointer (The Still Photos Rule).
+The user can drag the line, or move it by one row with More Room for Keyword List and More Room for Keywording in View > Panel Sizes.
+chidori remembers the place, and a double-click or Share Right Panel Equally there makes the halves equal again.
+Each half keeps room for its headings, its field and three rows, and a window that is too low for the place moves the line for the time being.
+Nothing else moves it, also not what is in the halves, or a keyword more on the photos would move the list under the pointer (The Still Photos Rule).
+So this line, unlike the one between the folders and the collections, never gives a half what the other doesn't need.
 If the other two are closed, the list has all the room below their headings.
 If the list is closed, its heading stands at the lower edge, and the others have the room.
+The line is where it was once both are open again.
 What the arrow keys choose in Keywording scrolls into view, because half of the smallest window doesn't show everything that the field offers.
 Opening or closing one leaves the photos where they are.
 chidori remembers which are open, and the keys work all the same.
@@ -38,7 +43,8 @@ What is offered and asked lies on an area of its own, one neutral tone step apar
 Each answer to a question has a shape one step further, so that it looks like something to click; it and a suggestion change their tone under the pointer.
 Blue is only the row that `Return` acts on.
 Only the keywords that the photos have are bold, never suggestions, answers or recent ones: a click there adds a keyword, and a button here removes one.
-Headings, texts and names begin at one left edge, and backgrounds reach a little beyond it.
+Texts and names begin at one left edge, and backgrounds reach a little beyond it.
+The headings have their triangle above that edge and their name after it, as in the sidebar.
 A long place breaks after a `>`, never before it.
 Suggestions leave out what all of the selected photos have; if the name of such a keyword is typed in full, a line says that they have it already.
 If the suggestion that the arrow keys chose isn't offered anymore, a line says why, and `Return` adds nothing.

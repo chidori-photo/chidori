@@ -18,13 +18,15 @@ struct RightPanel: View {
         @Bindable var model = model
         // This reads nothing that changes with each selected photo or typed letter. SwiftUI
         // would go through all rows of the lists again, and there can be thousands.
-        return SectionLayout(sections: [
+        return SectionStack(division: model.sections.rightPanel, sections: [
             ShownSection(share: .keywording, isOpen: model.expandsKeywording || model.expandsRecentKeywords),
             ShownSection(share: .keywordList, isOpen: model.expandsKeywordList),
         ]) {
             ScrollViewReader { scrolling in
                 List {
-                    Section(isExpanded: $model.expandsKeywording) {
+                    SectionHeading(title: "Keywording", isOpen: $model.expandsKeywording)
+                        .panelHeadingRow()
+                    if model.expandsKeywording {
                         Group {
                             KeywordField(model: model)
                                 .id(Self.fieldID)
@@ -33,15 +35,15 @@ struct RightPanel: View {
                                 .lineLimit(nil)
                         }
                         .panelText()
-                    } header: {
-                        heading("Keywording")
                     }
-                    Section(isExpanded: $model.expandsRecentKeywords) {
+                    SectionHeading(title: "Recent Keywords", isOpen: $model.expandsRecentKeywords)
+                        // In place of the hairline above other sections, which could be taken for one to drag.
+                        .padding(.top, SectionShare.spaceAboveRecentKeywords)
+                        .panelHeadingRow()
+                    if model.expandsRecentKeywords {
                         RecentKeywordRows(model: model)
                             .lineLimit(nil)
                             .panelText()
-                    } header: {
-                        heading("Recent Keywords")
                     }
                 }
                 .modifier(KeywordingScrolling(model: model, scrolling: scrolling))
@@ -52,11 +54,11 @@ struct RightPanel: View {
             KeywordListScroller(sideways: model.keywordList.sideways, isOpen: model.expandsKeywordList) {
                 ScrollViewReader { scrolling in
                     List {
-                        Section(isExpanded: $model.expandsKeywordList) {
+                        SectionHeading(title: "Keyword List", isOpen: $model.expandsKeywordList)
+                            .panelHeadingRow()
+                        if model.expandsKeywordList {
                             KeywordListSection(model: model)
                                 .panelText()
-                        } header: {
-                            heading("Keyword List")
                         }
                     }
                     .modifier(KeywordListScrolling(model: model, scrolling: scrolling))
@@ -69,35 +71,38 @@ struct RightPanel: View {
         }
         .modifier(KeywordReading(model: model))
     }
-
-    /// macOS draws the headings in a sidebar's list so pale that they are hard to read, with a
-    /// contrast of 1.9 to 1 in light mode. Their weight and their place set them off as well.
-    private func heading(_ title: String) -> some View {
-        Text(title)
-            .foregroundStyle(Color.primary)
-            // To the left edge of the rows, which the list puts a little further to the right.
-            .padding(.leading, 2)
-    }
 }
 
 extension SectionShare {
     /// Keywording and Recent Keywords, which scroll together.
     static let keywording = SectionShare(
-        name: "Keywording", closedHeight: 2 * closedHeight, leastHeight: 2 * closedHeight)
+        name: "Keywording", closedHeight: aroundRows + headingsOfKeywording,
+        leastHeight: aroundRows + headingsOfKeywording + leastRows)
     static let keywordList = SectionShare(
-        name: "Keyword List", key: "keywordListHeight", closedHeight: closedHeight, leastHeight: closedHeight)
+        name: "Keyword List", key: "keywordListHeight", closedHeight: aroundRows + SectionHeadingMetrics.height,
+        leastHeight: aroundRows + SectionHeadingMetrics.height + leastRows)
 
-    /// The room for the heading of a closed section, with the space around it.
-    private static let closedHeight = 30.0
+    fileprivate static let spaceAboveRecentKeywords = 6.0
+    private static let headingsOfKeywording = 2 * SectionHeadingMetrics.height + spaceAboveRecentKeywords
+    /// macOS leaves as much free above the first row of such a list as below the last one. The headings
+    /// are rows here.
+    private static let aroundRows = 2 * Double(OutlinePresentationMetrics.spaceBelowRows)
+    /// A field, which is higher than a row, and three rows.
+    private static let leastRows = 32 + 3 * Double(OutlinePresentationMetrics.rowHeight)
 }
 
 private extension View {
     /// How both lists look.
     func panelList() -> some View {
-        // Gives the sections a triangle to collapse them.
         listStyle(.sidebar)
             // Rows as high as those of the folder tree, with the usual size of text.
             .environment(\.sidebarRowSize, .small)
+    }
+
+    /// A heading that scrolls with the rows. It is as wide as the panel, so that its name begins at the
+    /// same place as those in the sidebar.
+    func panelHeadingRow() -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: -16, bottom: 0, trailing: -16))
     }
 
     /// The size and color of the text in the rows, unless one of them has its own. Without a

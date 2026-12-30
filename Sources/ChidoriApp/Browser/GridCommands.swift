@@ -72,18 +72,18 @@ struct GridMenuItems: View {
         }
         .keyboardShortcut(.f7, modifiers: [])
         .disabled(model.isSidebarHidden == nil)
-        SidebarDivisionMenuItems(
-            line: model.sections.sidebar.line(above: .collections), isShown: model.isSidebarHidden == false)
         Button(model.showsFilmstrip ? "Hide Filmstrip" : "Show Filmstrip") {
             SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleFilmstrip() }
         }
         .keyboardShortcut(.f6, modifiers: [])
-        FilmstripSizeMenuItems(size: model.filmstripSize)
         Button(model.rightPanelTitle) {
             SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleRightPanel() }
         }
         .keyboardShortcut(.f8, modifiers: [])
         .disabled(!model.hasLibrary)
+        Menu("Panel Sizes") {
+            PanelSizeMenuItems(model: model)
+        }
         // macOS adds Enter Full Screen below.
         Divider()
     }
@@ -148,8 +148,24 @@ private struct ZoomMenuItems: View {
     }
 }
 
-/// A view of its own, because these two follow the strip's edge while it is dragged.
-/// They have no key, because Lightroom Classic has none for this.
+/// What dragging the edges and lines in the window does. A view of its own, because these items follow
+/// them while they are dragged. They have no keys, because Lightroom Classic has none for this.
+struct PanelSizeMenuItems: View {
+    let model: AppModel
+
+    var body: some View {
+        SectionLineMenuItems(
+            line: model.sections.sidebar.line(above: .collections), above: .folders,
+            share: "Share Sidebar Automatically", isShown: model.isSidebarHidden == false)
+        Divider()
+        FilmstripSizeMenuItems(size: model.filmstripSize)
+        Divider()
+        SectionLineMenuItems(
+            line: model.sections.rightPanel.line(above: .keywordList), above: .keywording,
+            share: "Share Right Panel Equally", isShown: model.showsRightPanel)
+    }
+}
+
 private struct FilmstripSizeMenuItems: View {
     let size: FilmstripSize
 
@@ -165,23 +181,25 @@ private struct FilmstripSizeMenuItems: View {
     }
 }
 
-/// What dragging the line between the folders and the collections does, and a double-click on it.
-/// They have no key either.
-private struct SidebarDivisionMenuItems: View {
+/// What dragging a line between two sections does, and a double-click on it.
+private struct SectionLineMenuItems: View {
     let line: SectionLine
-    /// Whether the sidebar is. The line knows only about the sections in it.
+    let above: SectionShare
+    /// The name of the item that does the same as the double-click.
+    let share: String
+    /// Whether that side of the window is. The line knows only about the sections in it.
     let isShown: Bool
 
     var body: some View {
-        Button("More Room for Collections") {
+        Button("More Room for \(line.section.name)") {
             line.step(1)
         }
         .disabled(!isShown || !line.canStep(1))
-        Button("More Room for Folders") {
+        Button("More Room for \(above.name)") {
             line.step(-1)
         }
         .disabled(!isShown || !line.canStep(-1))
-        Button("Share Sidebar Automatically") {
+        Button(share) {
             line.reset()
         }
         .disabled(!isShown || line.limits == nil || !line.canReset)

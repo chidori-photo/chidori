@@ -75,7 +75,7 @@ Feature: Filmstrip
 
     @ui
     Scenario: Without the mouse
-      When I choose Taller Filmstrip or Shorter Filmstrip in the View menu
+      When I choose Taller Filmstrip or Shorter Filmstrip in View > Panel Sizes
       Then the filmstrip gets one step taller or shorter
       And at the largest size, the smallest one, or without a filmstrip, the item is disabled
       And VoiceOver reads the edge with its size, and can adjust it

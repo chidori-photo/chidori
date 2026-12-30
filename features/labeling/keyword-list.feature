@@ -189,11 +189,20 @@ Feature: The Keyword List
     @ui
     Scenario: The list and the sections above it share the panel
       Given any of the sections above the list is open
-      Then the list has the lower half of the panel, and both halves scroll by themselves
+      Then the list has the lower half of the panel until I move the line above it, and both halves scroll by themselves
       And also in the smallest window I see the field and the first keywords of each half
       And what the arrow keys choose is always in view
       But if only the list is open, it has all the room below the other headings
       And if only the list is closed, its heading is at the lower edge, and the others have the room
+
+    @ui
+    Scenario: Moving the line above the list
+      When I drag the line, or choose More Room for Keyword List or More Room for Keywording in View > Panel Sizes
+      Then it stays there after I hide the panel, close a section or open chidori again
+      And each half keeps room for its headings, its field and three rows
+      And neither a keyword more nor another photo ever moves it
+      When I double-click it or choose Share Right Panel Equally
+      Then both halves are equally high again
 
   Rule: The list changes what my photos have, not what I see
 

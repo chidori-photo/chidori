@@ -102,7 +102,7 @@ Feature: Folders and collections share the sidebar
 
     @ui
     Scenario: Without the mouse
-      When I choose More Room for Collections or More Room for Folders in the View menu
+      When I choose More Room for Collections or More Room for Folders in View > Panel Sizes
       Then the line moves by one row
       And Share Sidebar Automatically does what a double-click on the line does
       And an item that would change nothing is disabled, as all three are while the collections or the sidebar are hidden

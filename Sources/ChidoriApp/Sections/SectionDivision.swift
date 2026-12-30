@@ -6,7 +6,7 @@ import Observation
 ///
 /// Each side has a list of these, in which nothing says what is in them.
 struct SectionShare: Hashable {
-    /// For the line above it.
+    /// For the line above it, and the menu.
     let name: String
     /// Where the place of that line is remembered. Nil for the topmost section, which has none.
     var key: String?
@@ -172,7 +172,8 @@ final class SectionDivision {
 @MainActor
 final class SectionLine: PaneHeight {
     private let division: SectionDivision
-    private let section: SectionShare
+    /// The one below the line.
+    let section: SectionShare
 
     fileprivate init(division: SectionDivision, section: SectionShare) {
         self.division = division

@@ -301,7 +301,6 @@ extension WindowTests {
         #expect(try !app.panelTexts().contains(hint))
         let before = try app.panelHeadings()
         try #require(before.map(\.name) == sections)
-        try #require(app.panelTriangles().count == 3)
         try app.pressPanelTriangle(1)
         // macOS slides the rows away.
         await waitUntil { (try? app.panelTexts().contains("Add Boats")) == false }

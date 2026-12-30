@@ -124,6 +124,7 @@ extension HostedApp {
     func choose(_ title: String) async throws {
         let menus = [
             NSHostingMenu(rootView: AnyView(GridMenuItems(model: model))),
+            NSHostingMenu(rootView: AnyView(PanelSizeMenuItems(model: model))),
             NSHostingMenu(rootView: AnyView(SelectionMenuItems(model: model))),
         ]
         menus.forEach { $0.update() }

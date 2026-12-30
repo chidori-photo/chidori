@@ -441,24 +441,13 @@ extension HostedApp {
         return tops.map { (name: $0.key, top: $0.value) }.sorted { $0.top > $1.top }
     }
 
-    /// The triangles that open and close the panel's sections, from top to bottom.
-    func panelTriangles() throws -> [NSButton] {
-        try panelLists().flatMap { list in
-            (0..<list.numberOfRows).compactMap { row in
-                list.rowView(atRow: row, makeIfNecessary: true).flatMap { view in
-                    views(NSButton.self, in: view).first { $0.identifier == NSOutlineView.showHideButtonIdentifier }
-                }
-            }
-        }
-    }
-
-    /// Does what a click on one of them does. Not with `performClick`: if the window is on the
-    /// screen, the run loop of the main thread stops once it is closed, which ends the test
-    /// process. The app has a run loop of its own and never calls it.
+    /// Opens or closes a section of the panel, counted from the top, as a click on its heading does.
     func pressPanelTriangle(_ number: Int) throws {
-        let triangles = try panelTriangles()
-        try #require(triangles.indices.contains(number))
-        try #require(triangles[number].sendAction(triangles[number].action, to: triangles[number].target))
+        let name = ["Keywording", "Recent Keywords", "Keyword List"][number]
+        let button = try #require(panelElements().first {
+            ["Hide \(name)", "Show \(name)"].contains($0.value(forKey: "accessibilityLabel") as? String)
+        })
+        _ = button.perform(Selector(("accessibilityPerformPress")))
     }
 
     func panelTexts() throws -> Set<String> {

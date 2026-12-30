@@ -71,7 +71,7 @@ macOS's own system type (San Francisco) at the sizes of its text styles, with ta
 - **macOS draws** the window's title and subtitle, buttons and menus itself, in sizes of its own.
 - **Symbols and marks aren't text,** so they have the size that fits their place.
 - **The text size set in macOS** (Accessibility > Display) changes nothing here: macOS 27 applies it only to Apple's own apps ([how we know](docs/swift-guide/app.md#text-sizes)). So the fixed heights below photos cut nothing off because of it.
-- **Not there yet:** headings, which are bold or small ([#800](https://github.com/chidori-photo/chidori/issues/800)), explanations in Settings ([#801](https://github.com/chidori-photo/chidori/issues/801)), and texts that shrink in a narrow window ([#802](https://github.com/chidori-photo/chidori/issues/802)).
+- **Not there yet:** explanations in Settings ([#801](https://github.com/chidori-photo/chidori/issues/801)), and texts that shrink in a narrow window ([#802](https://github.com/chidori-photo/chidori/issues/802)).
 
 ### Named Rules
 **The Ten Point Rule.** No text is smaller than 10 points, and only the filmstrip's is that small.
