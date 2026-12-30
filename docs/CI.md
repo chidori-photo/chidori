@@ -210,7 +210,7 @@ Dependabot alerts report known security problems, and secret scanning with push 
 
 ## Build cache
 
-Each job of a `CI` run saves `.build` and the SwiftPM cache as soon as its build is complete, before the tests. So the next run has this build also when tests fail. The key is made of the Xcode build, the job's part, the `Package.resolved` hash and the commit, and the next run restores the newest entry for its Xcode build and part, but never one from another branch than its own or `main`. GitHub keeps 10 GB for the whole repository and removes what was used longest ago. On 2026-12-30 one entry took about 1.1 GB, so with two for each run, those of about the last five runs fit. `just local-check` uses no build cache.
+Each job of a `CI` run saves `.build` and the SwiftPM cache as soon as its build is complete, before the tests. So the next run has this build also when tests fail. The key is made of the Xcode build, the job's part, the `Package.resolved` hash and the commit, and the next run restores the newest entry for its Xcode build and part, but never one from another branch than its own or `main`. GitHub keeps 10 GB for the whole repository and removes what was used longest ago. On 2026-12-30 an entry took up to 1.3 GB, so with two for each run, those of about the last four runs fit. `just local-check` uses no build cache.
 
 ## Test reports
 

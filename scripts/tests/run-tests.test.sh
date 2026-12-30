@@ -387,6 +387,8 @@ sed -nE 's/^\[[0-9]\][^ ]+ Test ([^ ]+) (passed|skipped).*/\1/p' "$work/together
 sed -E 's#/[^/]*\.swift:[0-9]+:[0-9]+$##; s#.*[./]##' "$work/tests" | LC_ALL=C sort > "$work/each"
 check "the parts in ci.yml run each test exactly once together" diff "$work/each" "$work/output"
 check "the workflow asks for its part" grep -Fq -- 'just test --part "$PART"' "$root/.github/workflows/ci.yml"
+runs_when=$(awk '/^ +- name: Test$/ { inside = 1 } inside && /^ +if:/ { print; exit }' "$root/.github/workflows/ci.yml")
+check "each part runs its tests" test "$runs_when" = "        if: \${{ !cancelled() && steps.build.outcome == 'success' }}"
 check "they run in as many processes as without parts" test "$(grep -c . "$work/arguments")" -eq "$processes"
 check "one test at a time in each" test "$(grep -Fc -- "--no-parallel " "$work/arguments")" -eq "$processes"
 tests "isLost"

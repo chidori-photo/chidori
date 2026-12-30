@@ -56,7 +56,8 @@ jobs:
           fi
           printf '### Toolchain\n\n%s\n\n%s\n' "$version" "$(swift --version 2>&1)" >> "$GITHUB_STEP_SUMMARY"
 
-      # The newest build of this part for this Xcode build. Without one, everything is built.
+      # The newest build of this part for this Xcode build. Without one, everything is built. The last
+      # line finds those from before there were parts; remove it once each part has its own on main.
       - name: Restore the build cache
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -68,6 +69,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ matrix.part }}-${{ hashFiles('Package.resolved') }}-
             ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ matrix.part }}-
+            ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ hashFiles('Package.resolved') }}-
 
       - name: Install just
         run: |
