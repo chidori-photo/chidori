@@ -194,6 +194,35 @@ struct CatalogBackupsTests {
         #expect(status.iCloud.failure == nil)
     }
 
+    /// The NAS doesn't notice that the file is too short: sending it fails before its end, or no backup goes there.
+    @Test(arguments: [true, false])
+    func iCloudDriveGetsNoShortFileThatTheNASDidNotRefuse(usesFolder: Bool) async throws {
+        let lab = try BackupLab()
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        await backups.setBacksUpToFolder(usesFolder)
+        lab.files.intercept { [directory = lab.temporaryDirectory] call, count in
+            guard usesFolder ? call == .write && count == 1 : call == .temporaryFileSize && count == 2 else { return }
+            for folder in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+                let file = try FileHandle(forUpdating: folder.appendingPathComponent("catalog.sqlite"))
+                try file.truncate(atOffset: 70_000)
+                try file.close()
+            }
+            if usesFolder { throw CatalogBackupError.nasFull }
+        }
+
+        #expect(await !backups.backUp())
+
+        #expect(lab.iCloudNames().isEmpty)
+        let status = await backups.status()
+        #expect(status.failure == (usesFolder ? .nasFull : nil))
+        #expect(status.iCloud.failure == .catalog(.catalogNotCopied))
+
+        lab.files.intercept(nil)
+        await backups.backUp()
+        #expect(lab.iCloudNames().count == 1)
+    }
+
     /// Quitting ends every step at once, so nothing after it happens, not even
     /// tidying up.
     @Test func quittingAtAnyMomentDoesNoHarm() async throws {
