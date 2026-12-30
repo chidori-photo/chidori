@@ -28,24 +28,22 @@ extension CatalogDatabase {
         return try writeCatalog { db in
             // As they are now, because the window can be behind.
             let items = try Self.fetchItemsStillInPlace(db, shown)
-            // The item says whether it can get a rating; nil means it cannot and is left out.
-            let reached = items.compactMap { item in item.withRating(rating).map { (item, $0) } }
-            let changed = reached.filter { $0.0.rating != rating }
+            let reached = rating == .unrated ? items : items.filter(\.canGetRating)
+            let changed = reached.filter { $0.rating != rating }
             let photos = changed.map {
                 RatingChange.Photo(
-                    itemID: $0.0.id, fileSize: $0.0.fileSize, modifiedAt: $0.0.modifiedAt,
-                    before: $0.0.rating, after: rating
+                    itemID: $0.id, fileSize: $0.fileSize, modifiedAt: $0.modifiedAt,
+                    before: $0.rating, after: rating
                 )
             }
             try Self.saveRatings(db, photos)
-            noteGiven(to: changed.map(\.0), rating: rating)
+            noteGiven(to: changed, rating: rating)
             noteWork(db, photos.count)
-            let updated = Dictionary(uniqueKeysWithValues: reached.map { ($0.0.id, $0.1) })
             return (
-                items.map { updated[$0.id] ?? $0 },
+                items.map { $0.withRating(rating) ?? $0 },
                 RatingChange(
                     photos: photos, matchCount: matchCount, leftOutCount: items.count - reached.count,
-                    otherCount: changed.count { !$0.0.canGetRating })
+                    otherCount: changed.count { !$0.canGetRating })
             )
         }
     }

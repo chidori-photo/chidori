@@ -593,20 +593,6 @@ private extension LargeFolder {
         model.loadItemsIfNeeded(ids: [id])
         await waitUntil { model.folderContents?.loadedItems.needsReading(id) == false }
     }
-
-    /// Reads the open folder again, and does this once its photos are read but not shown yet.
-    func refresh(meanwhile doNext: () async throws -> Void) async throws {
-        // Saving the selection reads the paths of its photos with the same probe.
-        await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
-        let gate = ReadGate()
-        defer { gate.release() }
-        pageProbe.afterNextItemsRead { gate.pass() }
-        let refresh = Task { await model.refreshLibrary() }
-        await waitUntil { gate.didEnter }
-        try await doNext()
-        gate.release()
-        await refresh.value
-    }
 }
 
 @MainActor

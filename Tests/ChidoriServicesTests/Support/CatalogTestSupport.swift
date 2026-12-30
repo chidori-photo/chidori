@@ -91,10 +91,11 @@ extension CatalogDatabase {
 extension MediaItem {
     /// The same item, apart from what is given here.
     func copy(
-        path: RelativePath? = nil, contentFingerprint: ContentFingerprint? = nil, isProvisional: Bool? = nil
+        path: RelativePath? = nil, contentFingerprint: ContentFingerprint? = nil, isMissing: Bool? = nil,
+        isProvisional: Bool? = nil
     ) throws -> MediaItem {
         try MediaItem(
-            stored: id,
+            id: id,
             volumeID: volumeID,
             folderID: folderID,
             kind: kind,
@@ -104,7 +105,7 @@ extension MediaItem {
             modifiedAt: modifiedAt,
             dateAdded: dateAdded,
             contentFingerprint: contentFingerprint ?? self.contentFingerprint,
-            isMissing: isMissing,
+            isMissing: isMissing ?? self.isMissing,
             isProvisional: isProvisional ?? self.isProvisional,
             colorLabel: colorLabel,
             rating: rating,

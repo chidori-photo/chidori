@@ -88,7 +88,7 @@ func cellItem(
     case .unsupported: .unsupported
     }
     return try MediaItem(
-        stored: 1,
+        id: 1,
         volumeID: 1,
         folderID: 1,
         kind: kind,

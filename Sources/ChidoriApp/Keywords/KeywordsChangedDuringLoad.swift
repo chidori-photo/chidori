@@ -32,7 +32,7 @@ struct KeywordsChangedDuringLoad {
     func updated(_ item: MediaItem) -> MediaItem? {
         switch kinds[item.id] {
         case nil: item
-        case .added: item.withKeywords(true)
+        case .added: item.withStoredKeywords(true)
         case .removed: nil
         }
     }

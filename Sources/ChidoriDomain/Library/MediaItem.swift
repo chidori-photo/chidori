@@ -12,7 +12,9 @@
 ///
 /// The throwing initializer keeps invalid combinations unrepresentable:
 /// positive IDs, non-negative size, metadata matching `kind`, and a fingerprint
-/// whose size matches the item's size.
+/// whose size matches the item's size. It takes a rating or keywords on an unsupported file,
+/// because the catalog's rows can have them from when it was a photo. Only a change asks whether
+/// the item can get them (`withRating(_:)`, `withKeywords(_:)`).
 public struct MediaItem: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
@@ -36,8 +38,6 @@ public struct MediaItem: Hashable, Sendable {
     /// there was just one, and always nil while the item is missing.
     public private(set) var otherName: String?
 
-    /// Builds a new item, refusing a rating or keywords that an unsupported file cannot get.
-    /// A stored row can still carry them from before; only `init(stored:...)` accepts that.
     public init(
         id: Int64,
         volumeID: Int64,
@@ -55,64 +55,6 @@ public struct MediaItem: Hashable, Sendable {
         rating: Rating = .unrated,
         hasKeywords: Bool = false,
         otherName: String? = nil
-    ) throws {
-        try self.init(
-            id: id, volumeID: volumeID, folderID: folderID, kind: kind, path: path, metadata: metadata,
-            fileSize: fileSize, modifiedAt: modifiedAt, dateAdded: dateAdded,
-            contentFingerprint: contentFingerprint, isMissing: isMissing, isProvisional: isProvisional,
-            colorLabel: colorLabel, rating: rating, hasKeywords: hasKeywords, otherName: otherName,
-            allowsLegacyAnnotations: false
-        )
-    }
-
-    /// Rebuilds an item from a catalog row. Unlike `init`, this keeps a rating or keywords that
-    /// an unsupported file has from when it was a photo. Changes still go through `withRating(_:)`
-    /// and `withKeywords(_:)`, which refuse new ones.
-    public init(
-        stored id: Int64,
-        volumeID: Int64,
-        folderID: Int64,
-        kind: MediaKind,
-        path: RelativePath,
-        metadata: TechnicalMetadata,
-        fileSize: Int64,
-        modifiedAt: Int64,
-        dateAdded: Int64,
-        contentFingerprint: ContentFingerprint?,
-        isMissing: Bool = false,
-        isProvisional: Bool = false,
-        colorLabel: Label? = nil,
-        rating: Rating = .unrated,
-        hasKeywords: Bool = false,
-        otherName: String? = nil
-    ) throws {
-        try self.init(
-            id: id, volumeID: volumeID, folderID: folderID, kind: kind, path: path, metadata: metadata,
-            fileSize: fileSize, modifiedAt: modifiedAt, dateAdded: dateAdded,
-            contentFingerprint: contentFingerprint, isMissing: isMissing, isProvisional: isProvisional,
-            colorLabel: colorLabel, rating: rating, hasKeywords: hasKeywords, otherName: otherName,
-            allowsLegacyAnnotations: true
-        )
-    }
-
-    private init(
-        id: Int64,
-        volumeID: Int64,
-        folderID: Int64,
-        kind: MediaKind,
-        path: RelativePath,
-        metadata: TechnicalMetadata,
-        fileSize: Int64,
-        modifiedAt: Int64,
-        dateAdded: Int64,
-        contentFingerprint: ContentFingerprint?,
-        isMissing: Bool,
-        isProvisional: Bool,
-        colorLabel: Label?,
-        rating: Rating,
-        hasKeywords: Bool,
-        otherName: String?,
-        allowsLegacyAnnotations: Bool
     ) throws {
         // A second name that doesn't fit is dropped, as in `Folder`, and an empty file can't be told
         // from other empty ones, so it is never provisional. Correcting both is harmless and keeps
@@ -122,9 +64,6 @@ public struct MediaItem: Hashable, Sendable {
             throw CatalogError.invalidMediaItem
         }
         if let contentFingerprint, contentFingerprint.fileSize != fileSize {
-            throw CatalogError.invalidMediaItem
-        }
-        if !allowsLegacyAnnotations, kind == .unsupported, rating != .unrated || hasKeywords {
             throw CatalogError.invalidMediaItem
         }
 
@@ -173,43 +112,44 @@ public struct MediaItem: Hashable, Sendable {
     /// can't get one only does if it has one from before.
     public var countsForRatings: Bool { canGetRating || rating != .unrated }
 
-    /// Returns a copy with this rating, or nil if an unsupported file cannot get one.
-    /// `.unrated` is allowed for every item, to clear a rating that an unsupported file has from before.
+    /// Returns a copy that the user gives this rating, or nil if it can't get one. Taking a rating
+    /// away (`.unrated`) always works, because the item can have one from before.
     public func withRating(_ rating: Rating) -> MediaItem? {
-        guard rating == .unrated || canGetRating else {
-            return nil
-        }
-        if rating == self.rating {
-            return self
-        }
+        rating == .unrated || canGetRating ? withStoredRating(rating) : nil
+    }
+
+    /// Returns a copy with the rating that the catalog says it has. Undo can put one back on a
+    /// file that couldn't get it now, so this doesn't ask.
+    public func withStoredRating(_ rating: Rating) -> MediaItem {
         var copy = self
         copy.rating = rating
         return copy
     }
 
-    /// Returns a copy carrying the supplied color label; nil clears it. Every item can get a label.
+    /// Returns a copy carrying the supplied color label; nil clears it.
     public func withColorLabel(_ label: Label?) -> MediaItem {
         var copy = self
         copy.colorLabel = label
         return copy
     }
 
-    /// Returns a copy that has keywords, or none, or nil if an unsupported file cannot get them.
-    /// Removing them is allowed for every item, so a file that has them from before can lose them.
+    /// Returns a copy that the user gives keywords, or nil if it can't get any. Taking them away
+    /// always works, as with a rating.
     public func withKeywords(_ hasKeywords: Bool) -> MediaItem? {
-        guard !hasKeywords || canGetKeywords else {
-            return nil
-        }
-        if hasKeywords == self.hasKeywords {
-            return self
-        }
+        !hasKeywords || canGetKeywords ? withStoredKeywords(hasKeywords) : nil
+    }
+
+    /// Returns a copy that has keywords, or none, as the catalog says. Like `withStoredRating(_:)`,
+    /// this doesn't ask whether the item could get them now.
+    public func withStoredKeywords(_ hasKeywords: Bool) -> MediaItem {
         var copy = self
         copy.hasKeywords = hasKeywords
         return copy
     }
 
     /// Returns a copy with what the user gave `other` instead of this item, or with
-    /// nothing if there is no other one.
+    /// nothing if there is no other one. The user gave it before, so this doesn't ask
+    /// whether the item could get it now.
     public func withAnnotations(of other: MediaItem?) -> MediaItem {
         var copy = self
         copy.colorLabel = other?.colorLabel
@@ -257,14 +197,14 @@ public struct MediaItem: Hashable, Sendable {
     /// This missing item once it has taken over the place and the file of `newItem`,
     /// because both turned out to be the same photo (D7, D17). The new item is removed then.
     ///
-    /// Preconditions: this item is missing, `newItem` is present, and both have the same content
-    /// fingerprint. It keeps its ID, volume and date added, and what the user gave either of the
-    /// two. It is an ordinary item afterwards, because its photo is known.
+    /// It keeps its ID, volume and date added, and what the user gave either of the two. It
+    /// is an ordinary item afterwards, because its photo is known.
     ///
-    /// Returns nil if a precondition doesn't hold, or if the two have different labels or ratings:
-    /// then both stay as they are.
+    /// Returns nil if this item isn't missing, the new one is, or their fingerprints
+    /// differ. Also if the two have different labels or ratings. Then both stay as they are.
     public func takingOver(_ newItem: MediaItem) -> MediaItem? {
-        guard isMissing, !newItem.isMissing, contentFingerprint == newItem.contentFingerprint else {
+        guard isMissing, !newItem.isMissing,
+              contentFingerprint == newItem.contentFingerprint else {
             return nil
         }
         guard canTakeOverLabel(of: newItem), canTakeOverRating(of: newItem) else {
@@ -280,7 +220,6 @@ public struct MediaItem: Hashable, Sendable {
         item.metadata = newItem.metadata
         item.fileSize = newItem.fileSize
         item.modifiedAt = newItem.modifiedAt
-        item.contentFingerprint = newItem.contentFingerprint
         item.isMissing = false
         item.isProvisional = false
         item.colorLabel = colorLabel ?? newItem.colorLabel
