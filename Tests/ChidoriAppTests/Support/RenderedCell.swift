@@ -66,12 +66,14 @@ func loadedThumbnail(
 }
 
 /// - Parameters:
+///   - milliseconds: How long a video is.
 ///   - pixels: The size of the photo or video as the catalog has it. Without one, only its thumbnail
 ///     says which shape it has.
 ///   - orientation: How the photo is turned from there to be upright.
 func cellItem(
     named name: String = "beach.jpg",
     kind: MediaKind = .photo,
+    milliseconds: Int64? = 42_000,
     pixels: (width: Int, height: Int)? = nil,
     orientation: PhotoOrientation = .up,
     isMissing: Bool = false,
@@ -82,7 +84,7 @@ func cellItem(
     let metadata: TechnicalMetadata = switch kind {
     case .photo: .photo(try PhotoMetadata(
         captureDate: 100, width: pixels?.width, height: pixels?.height, orientation: orientation))
-    case .video: .video(try VideoMetadata(width: pixels?.width, height: pixels?.height, durationMilliseconds: 1_000))
+    case .video: .video(try VideoMetadata(width: pixels?.width, height: pixels?.height, durationMilliseconds: milliseconds))
     case .unsupported: .unsupported
     }
     return try MediaItem(

@@ -24,7 +24,7 @@ Feature: Filmstrip
     When I look at them in the filmstrip
     Then the line below the video is the same as the one below the photo
     And at the smallest size, it has room for five stars with the whole name of each color
-    And the badge over its thumbnail tells the video from the photo (badges.feature)
+    And the pill over its thumbnail tells the video from the photo (badges.feature)
 
   @ui
   Scenario: Items without a thumbnail say why

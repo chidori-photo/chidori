@@ -64,8 +64,8 @@ macOS's own system type (San Francisco) at the sizes of its text styles, with ta
 | Heading | 13 points, semibold | Sections of the sidebar and the right panel, sheets |
 | Text | 13 points (`body`) | Names, lists, menus |
 | Explanation | 12 points (`callout`) | Notes, messages, toolbars |
-| Small | 11 points (`subheadline`) | Below photos in the grid; counts and details in lists |
-| Smallest | 10 points (`caption`) | Below photos in the filmstrip, and nowhere else |
+| Small | 11 points (`subheadline`) | Below photos in the grid, and the length of a video there; counts and details in lists |
+| Smallest | 10 points (`caption`) | Below photos in the filmstrip, and the length of a video there, and nowhere else |
 
 - **In the code,** each role has one name for SwiftUI and AppKit, `TextRole`, and views use it instead of a size.
 - **macOS draws** the window's title and subtitle, buttons and menus itself, in sizes of its own.
@@ -135,7 +135,7 @@ Exact spacing rhythm is **[to be resolved during implementation]**.
 
 **The Active Photo Rule.** Every selected photo has the same outline, and among several, the active one also has a filled name, or in the filmstrip a filled line. ([in full](docs/design/grid.md#the-active-photo-rule))
 
-**The Badge Rule.** A badge is a small symbol over the lower right corner of a thumbnail that says what can't be seen in it: keywords, a video or a missing photo. ([in full](docs/design/grid.md#the-badge-rule))
+**The Badge Rule.** A badge is a small symbol over a lower corner of a thumbnail that says what can't be seen in it: keywords or a missing photo at the right, and at the left a video, with its length. ([in full](docs/design/grid.md#the-badge-rule))
 
 **The Rating Rule.** The rating is the first thing in the line below a photo, and a rejected photo is also dimmed in the grid and the filmstrip, but never in Loupe view. ([in full](docs/design/grid.md#the-rating-rule))
 

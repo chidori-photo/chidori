@@ -21,7 +21,7 @@ enum PlaceholderSymbol {
     case rejectedInText, rejectedInSmallestText
     /// The one on the badge of a photo with keywords.
     case keywordsOnBadge
-    /// The one on the badge of a video.
+    /// The one on the pill of a video, before its length.
     case videoOnBadge
     /// The one on the badge of a missing photo that still has its thumbnail.
     case missingOnBadge
@@ -49,7 +49,7 @@ enum PlaceholderSymbol {
         case .unsupported: "doc"
         case .rejectedInText, .rejectedInSmallestText: RatingText.rejectedSymbol
         case .keywordsOnBadge: "tag.fill"
-        case .videoOnBadge: "video.fill"
+        case .videoOnBadge: "play.fill"
         case .missingOnBadge: "exclamationmark.triangle.fill"
         }
     }

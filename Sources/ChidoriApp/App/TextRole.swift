@@ -16,9 +16,9 @@ enum TextRole: CaseIterable {
     case text
     /// Notes, messages and toolbars. 12 points.
     case explanation
-    /// The line below a photo in the grid, counts and details in lists. 11 points.
+    /// The line below a photo in the grid, the length of a video there, counts and details in lists. 11 points.
     case small
-    /// The line below a photo in the filmstrip. 10 points: nothing may be smaller.
+    /// The line below a photo in the filmstrip, and the length of a video there. 10 points: nothing may be smaller.
     case smallest
 }
 

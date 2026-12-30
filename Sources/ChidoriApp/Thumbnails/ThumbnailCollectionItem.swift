@@ -188,35 +188,31 @@ private final class ThumbnailSquareView: NSImageView {
         return badge
     }
 
-    /// The badge of a video, or nil if this is none.
-    var videoBadge: ThumbnailBadge? { madeVideoBadge?.isHidden == false ? madeVideoBadge : nil }
+    /// Nil if this isn't a video.
+    var videoPill: VideoPill? { madeVideoPill?.isHidden == false ? madeVideoPill : nil }
 
-    private var madeVideoBadge: ThumbnailBadge?
+    /// Made for the first video in this cell, so photos have no view for it.
+    private var madeVideoPill: VideoPill?
+    /// How large the length is.
+    private var lengthRole = TextRole.small
 
-    func showVideoBadge(_ isShown: Bool) {
-        guard isShown else {
-            madeVideoBadge?.isHidden = true
-            return
-        }
-        let badge = madeVideoBadge ?? Self.makeVideoBadge()
-        madeVideoBadge = badge
-        badge.isHidden = false
-        if badge.superview == nil {
-            addSubview(badge)
+    /// - Parameter length: Nil if nobody knows it.
+    func showVideoPill(_ length: VideoLength?, _ role: TextRole) {
+        let pill = madeVideoPill ?? VideoPill()
+        madeVideoPill = pill
+        pill.isHidden = false
+        pill.length = length
+        lengthRole = role
+        if pill.superview == nil {
+            addSubview(pill)
         }
         // Also for the next video in the same cell, whose picture can have another shape.
         needsLayout = true
     }
 
-    private static func makeVideoBadge() -> ThumbnailBadge {
-        let badge = ThumbnailBadge(.videoOnBadge)
-        badge.toolTip = videoBadgeText
-        // VoiceOver says it with the video and doesn't stop at the badge.
-        badge.setAccessibilityLabel(videoBadgeText)
-        return badge
+    func hideVideoPill() {
+        madeVideoPill?.isHidden = true
     }
-
-    static let videoBadgeText = "Video"
 
     override func layout() {
         super.layout()
@@ -245,9 +241,13 @@ private final class ThumbnailSquareView: NSImageView {
         view.frame = frame
     }
 
-    /// The first one is at the right (The Badge Rule).
+    /// From the corner to the left (The Badge Rule).
+    private var badgesAtRight: [ThumbnailBadge] {
+        [keywordBadge, missingBadge].compactMap(\.self)
+    }
+
     private var shownBadges: [ThumbnailBadge] {
-        [keywordBadge, videoBadge, missingBadge].compactMap(\.self)
+        badgesAtRight + [videoPill].compactMap(\.self)
     }
 
     private func layOutBadges(on photo: NSRect) {
@@ -255,17 +255,18 @@ private final class ThumbnailSquareView: NSImageView {
         guard !badges.isEmpty else {
             return
         }
-        let (side, inset) = (ThumbnailBadge.side, ThumbnailBadge.inset)
-        let step = side + ThumbnailBadge.gap
-        let width = step * CGFloat(badges.count) - ThumbnailBadge.gap
+        videoPill?.fit(onPhotoOfWidth: photo.width, badgesAtRight: badgesAtRight.count, lengthRole)
+        let (side, inset, gap) = (ThumbnailBadge.side, ThumbnailBadge.inset, ThumbnailBadge.gap)
+        let width = badges.reduce(-gap) { $0 + $1.frame.width + gap }
         // Where the photo is too narrow or low for the badges and their margins, as a panorama in the
-        // filmstrip, they are in the middle and reach as far beyond the photo on both sides.
+        // filmstrip, they are one row in the middle and reach as far beyond the photo on both sides.
         let (x, y) = (min(inset, (photo.width - width) / 2), min(inset, (photo.height - side) / 2))
-        for (index, badge) in badges.enumerated() {
-            // Whole points, so that no pixel is only half covered.
+        // Whole points, so that no pixel is only half covered.
+        let bottom = (isFlipped ? photo.maxY - side - y : photo.minY + y).rounded()
+        videoPill?.setFrameOrigin(NSPoint(x: (photo.minX + x).rounded(), y: bottom))
+        for (index, badge) in badgesAtRight.enumerated() {
             badge.setFrameOrigin(NSPoint(
-                x: (photo.maxX - side - x).rounded() - step * CGFloat(index),
-                y: (isFlipped ? photo.maxY - side - y : photo.minY + y).rounded()))
+                x: (photo.maxX - side - x).rounded() - (side + gap) * CGFloat(index), y: bottom))
         }
     }
 
@@ -430,7 +431,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     var missingBadge: ThumbnailBadge? { thumbnailView.missingBadge }
 
     /// Nil if the item isn't a video.
-    var videoBadge: ThumbnailBadge? { thumbnailView.videoBadge }
+    var videoPill: VideoPill? { thumbnailView.videoPill }
 
     /// Whether this place in the window is on the badge for keywords.
     func isOnKeywordBadge(_ point: NSPoint) -> Bool {
@@ -655,8 +656,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         if let keywordBadge, contains(keywordBadge) {
             return keywordBadge.tooltipText
         }
-        if let videoBadge, contains(videoBadge) {
-            return ThumbnailSquareView.videoBadgeText
+        if let videoPill, contains(videoPill) {
+            return videoPill.tooltipText
         }
         if let labelTooltip, captionToolTipArea.contains(stateLabel.convert(point, from: view)) {
             return labelTooltip
@@ -748,7 +749,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailView.showLoadingArea(nil)
         thumbnailView.showMissingBadge(false)
         thumbnailView.showKeywordBadge(of: nil, namesFrom: nil)
-        thumbnailView.showVideoBadge(false)
+        thumbnailView.hideVideoPill()
         nameLabel.stringValue = ""
         setCaption(detail: "", label: nil)
         view.setAccessibilityElement(true)
@@ -778,7 +779,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailView.show(.failed)
         thumbnailView.showMissingBadge(false)
         thumbnailView.showKeywordBadge(of: nil, namesFrom: nil)
-        thumbnailView.showVideoBadge(false)
+        thumbnailView.hideVideoPill()
         nameLabel.stringValue = "Unavailable"
         setCaption(detail: showsName ? "" : "Unavailable", label: nil)
         view.setAccessibilityElement(true)
@@ -816,7 +817,12 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         updateSelectionAppearance()
         showPicture(of: item, state, fadesIn: fadesIn && wasWaiting)
         thumbnailView.showKeywordBadge(of: item.hasKeywords ? item.id : nil, namesFrom: model)
-        thumbnailView.showVideoBadge(item.kind == .video)
+        if case .video(let video) = item.metadata {
+            thumbnailView.showVideoPill(
+                VideoLength(milliseconds: video.durationMilliseconds), showsName ? .small : .smallest)
+        } else {
+            thumbnailView.hideVideoPill()
+        }
 
         // Nothing about loading, which would come and go below every photo.
         let detail = if item.isMissing {
