@@ -90,7 +90,7 @@ extension CatalogDatabase {
         let displayPath = folder.path.displayPath + "/" + displayName
         let path: RelativePath
         do {
-            path = try RelativePath(displayPath)
+            path = try RelativePath(displayPath, inside: folder.path)
         } catch {
             throw CatalogError.invalidStoredData
         }
