@@ -267,6 +267,7 @@ extension PreviewFixtures {
             mediaItemActionPerformer: PreviewMediaItemActionPerformer(),
             indexer: indexer,
             thumbnailService: thumbnailService,
+            getStatistics: GetStatistics(catalog: database),
             smartCollections: SmartCollections(catalog: database, writer: database),
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,

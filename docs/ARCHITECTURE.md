@@ -46,6 +46,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `OrderingSessions` | The order of the open view if it is shuffled (decision [0019](decisions/0019-shuffle-strategies.md)) or sorted together with subfolders (decision [0022](decisions/0022-photos-in-subfolders.md)) or as a smart collection (decision [0023](decisions/0023-smart-collections.md)): starting, reshuffling, refreshing and canceling | M3 |
 | `UndoableChanges` | Changes the labels, ratings and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `EventLog` | Remembers what chidori did and what the user changed, for 180 days. `record` returns at once and can't fail, and the actor saves in batches (decision [0030](decisions/0030-event-log.md)) | 0.3 |
+| `GetStatistics` | Works out what the charts of the statistics window show from one catalog read | Later |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
 | `CatalogBackups` | Copies the catalog to the NAS and to iCloud Drive, each if it is switched on, once a day, after a lot of work or on request, checks what arrived on the NAS and keeps all of the current day, the newest of each of the four days before and the one with the most labels, ratings, keywords and smart collections. Says how far a running backup is, to whoever asks. Finds the newest one for restoring, also if the catalog can't be opened. Checks the catalog itself for damage after each launch (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
@@ -65,6 +66,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `MatchHistory` | Which labels, ratings and keywords came to a photo through a match, so that undo leaves them | Keywords |
 | `UndoRule` | What an undo or redo gives back, and which photos it leaves out and why, for labels, ratings and keywords. The catalog reads, asks it and writes, all in one transaction | Keywords |
 | `RuleTree`, `CollectionUses` | The rules of a smart collection, checked, and which collections use which others without loops; persistence stores them (decision [0023](decisions/0023-smart-collections.md)) | 0.2 |
+| `ParetoSeries`, `FileSizeTally`, `FileSizeStatistics` | Shares, how many categories reach 80%, and the curve over all of them, for the statistics window; file sizes counted one after the other, and their log-scale histogram, mean, median and standard deviation | Later |
 | `CollectionTree` | Which collection folders and smart collections are inside which folder, which names are taken there, and what deleting a folder deletes (decision [0023](decisions/0023-smart-collections.md#7-folders)) | 0.2 |
 | `CommonFolder` | The folder that all of some photos are in, or in folders below it | 0.3 |
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | 0.5 |
@@ -90,6 +92,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `MoveReadinessCatalog` | Says whether a folder can be moved outside chidori without losing a label, a rating or keywords (`MoveReadinessCount` has the rules) | GRDB + SQLite (WAL) |
 | `LabelNameCatalog` | Reads the user's names for the color labels. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `SmartCollectionCatalog` | Reads smart collections and their folders, and finds the items of a collection. `CatalogWriter` changes collections and folders | GRDB + SQLite (WAL) |
+| `StatisticsCatalog` | Reads the totals, keyword and folder counts and file-size statistics of the statistics window, all as of one moment | GRDB + SQLite (WAL) |
 | `ShuffleCatalog` | Reads a whole population for an ordering session, as numbers for a shuffle or as sorted IDs | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
@@ -112,7 +115,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Adapter | Implements |
 |---|---|
-| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `PhotoCountCatalog`, `MoveReadinessCatalog`, `SmartCollectionCatalog`, `LabelNameCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
+| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `PhotoCountCatalog`, `MoveReadinessCatalog`, `SmartCollectionCatalog`, `StatisticsCatalog`, `LabelNameCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
 | `EventLogDatabase` | `EventLogStore`; the only database besides the thumbnail index that is replaced when it is damaged |
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
@@ -152,12 +155,12 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 | Target | Subfolders |
 |---|---|
-| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Collections/`, `Backups/`, `Editing/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
-| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, `UserWaits` and `ConnectionChecker`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer`, rescans and `ChangeChecks`), `Backups/`, `EventLog/`, `LargePhotos/`, `Shuffle/` and `Thumbnails/` |
+| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Collections/`, `Backups/`, `Editing/`, `Thumbnails/`, `Statistics/`; `CatalogError.swift` sits at the target root |
+| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, `UserWaits` and `ConnectionChecker`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer`, rescans and `ChangeChecks`), `Backups/`, `EventLog/`, `LargePhotos/`, `Shuffle/`, `Statistics/` and `Thumbnails/` |
 | `Sources/ChidoriPersistence/` | `Catalog/` for `CatalogDatabase.swift` and its `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database; `EventLog/` for the event log's own file |
 | `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
 | `Sources/ChidoriImaging/` | `Decoding/`, `Editing/`, `Files/` (reading originals), `LargePhotos/`, `Metadata/`, `Thumbnails/`, `Process/` |
-| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `EventLog/`, `Onboarding/`, `Browser/`, `Collections/`, `Filter/`, `KeyList/`, `Keywords/`, `LargePhotos/`, `Loupe/`, `Ratings/`, `Thumbnails/`, `Outline/` (trees), `Sections/` (their headings, and how they share a side of the window), `Undo/`, `PreviewSupport/` |
+| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `EventLog/`, `Onboarding/`, `Browser/`, `Collections/`, `Filter/`, `KeyList/`, `Keywords/`, `LargePhotos/`, `Loupe/`, `Ratings/`, `Statistics/`, `Thumbnails/`, `Outline/` (trees), `Sections/` (their headings, and how they share a side of the window), `Undo/`, `PreviewSupport/` |
 | `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Sources/CatalogNumber/` | Executable for `just release` that prints the catalog number |
 | `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`. `CatalogDefaults/` is a module for tests and benchmarks: simple answers for small catalog stores; `LibraryShape/` is one too and decides what made-up libraries look like; `TestSupport/` has the one fake of a port that the tests of several modules share; test names carry the BDD scenario tags |

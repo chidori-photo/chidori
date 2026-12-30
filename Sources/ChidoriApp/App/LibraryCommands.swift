@@ -61,7 +61,9 @@ struct LibraryMenuItems: View {
         // Also without the window, because nothing else says what is wrong with the library.
         .disabled(!model.hasLibrary)
         // Also without a library or its window, because the log is a file of its own.
-        EventLogButton("Event Log")
+        OpenWindowButton("Event Log", windowID: EventLogView.windowID)
+        // Without a library, the window says that there is none.
+        OpenWindowButton(StatisticsView.title, windowID: StatisticsView.windowID)
         Divider()
         collectionItems
             .disabled(model.isWindowClosed)
