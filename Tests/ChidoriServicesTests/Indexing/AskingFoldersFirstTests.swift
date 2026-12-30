@@ -2,6 +2,7 @@
 // features/app/changed-folders.feature. `RandomLabelSafetyTests` tries the rules with random changes.
 import Foundation
 import GRDB
+import Synchronization
 import Testing
 import ChidoriDomain
 import TestSupport
@@ -348,6 +349,107 @@ private extension MoveLibrary {
     try await copies.check()
     #expect(try library.missingPaths() == [original, "Library/C/red.jpg"])
     #expect(try library.presentWithLabel() == [])
+}
+
+/// Another labeled photo is in the place of one that wasn't looked up. It is recognized in the same check.
+@Test func aPhotoThatIsFoundRightBeforeALabelMovesKeepsItsOwnLabel() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let library = copies.library
+    try await library.labelAndRead(other)
+    try await library.labelAndRead("Library/Z/1.jpg")
+    copies.before(asking: "Library/C") {
+        $0.move(other, to: "Library/Z/moved.jpg")
+        $0.move("Library/Z/1.jpg", to: original)
+    }
+    try await copies.check()
+    #expect(try library.presentWithLabel() == [original, "Library/Z/moved.jpg"])
+}
+
+/// The labeled photo took the place of its twin, which only reading that shows. When its label is about to
+/// move there, a second file like it is already in the place of a photo that wasn't looked up.
+@Test func aLabelThatTurnsOutToMoveLateWaitsForTheOtherPhotos() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    let twin = "Library/C/twin.jpg"
+    nas.addFile(twin, size: 700, content: "c")
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    try await library.labelAndRead(other)
+    library.clock.advance(by: 10 * minute)
+    copies.before(asking: "Library/C") {
+        $0.addFile("Library/A/arriving", size: 700, content: "b")
+        $0.move("Library/A/arriving", to: original)
+        $0.move(other, to: twin)
+    }
+    try await copies.check()
+    #expect(try library.item(original).fileSize == 700)
+    #expect(try library.presentWithLabel() == [])
+    #expect(try library.missingWithLabel() == [other])
+}
+
+/// Its folder was listed, but whether the photo is gone couldn't be found out then.
+@Test func aPhotoAboutWhichListingItsFolderDecidedNothingIsLookedUp() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    let id = try library.item(original).id
+    nas.rememberFolderTime(nas.folderTime("Library/A"), of: "Library/A")
+    nas.remove(original)
+    nas.failLookup(of: original, .permissionDenied)
+    nas.setAfterListing { [nas] name in
+        // By then, A was listed and its photo looked up.
+        if name == "Library/Z" { nas.failLookup(of: original, nil) }
+    }
+    nas.setFolderTime(5_000, of: "Library/Z")
+    let folder = FirstFolder(id: try library.folder("Library/A").id, includesSubfolders: false)
+    var check = ScheduledRescan(beginningWith: folder)
+    try await library.indexer.rescanScheduledFolders(&check)
+    // So the copy is the photo that is gone.
+    #expect(try library.item(copy).id == id)
+}
+
+/// The user opens folders while labels wait to be moved. Each time, asking the same folders once more would
+/// take seconds.
+@Test func foldersThatWereAskedAgainStayKnownWhileACheckMakesWay() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    try await library.labelAndRead(other)
+    nas.move(other, to: "Library/Z/moved.jpg")
+    var check = ScheduledRescan()
+    try await library.indexer.goOn(with: &check, stoppingAtLookup: 2, of: other, on: nas)
+    var asked: [Int] = []
+    for _ in 1...3 {
+        try await library.indexer.goOn(with: &check, stoppingAtLookup: 1, of: other, on: nas)
+        asked.append(nas.foldersAsked.count { $0 == "Library/A" })
+    }
+    #expect(asked[2] == asked[1], "\(asked)")
+    #expect(try library.presentWithLabel() == [])
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
+private extension CatalogIndexer {
+    /// Runs a check until a photo is looked up for this many times, and expects that it ends there.
+    nonisolated func goOn(
+        with check: inout ScheduledRescan, stoppingAtLookup number: Int, of path: String, on nas: FakeNAS
+    ) async throws {
+        let task = Mutex<Task<ScheduledRescan, Never>?>(nil)
+        let count = Mutex(0)
+        nas.setBeforeLookup { name in
+            guard name == path, count.withLock({ $0 += 1; return $0 }) == number else { return }
+            task.withLock { $0?.cancel() }
+        }
+        let running = task.withLock { task in
+            let new = Task { [check] in
+                var check = check
+                await #expect(throws: CancellationError.self) { try await self.rescanScheduledFolders(&check) }
+                return check
+            }
+            task = new
+            return new
+        }
+        check = await running.value
+        nas.setBeforeLookup(nil)
+    }
 }
 
 /// The catalog refuses the first try, because nothing was looked up for a label. Another label that moves has
