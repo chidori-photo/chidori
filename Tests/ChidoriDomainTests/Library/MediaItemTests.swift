@@ -114,8 +114,6 @@ private func validPhotoItem(
     ).otherName == "Cafe\u{0301}.jpg")
 
     for otherName in ["", "other.jpg", "IMG_0001.JPG", "2024/IMG_0001.JPG"] {
-        #expect(throws: CatalogError.invalidMediaItem) {
-            _ = try validPhotoItem(otherName: otherName)
-        }
+        #expect(try validPhotoItem(otherName: otherName).otherName == nil)
     }
 }

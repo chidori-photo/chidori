@@ -139,6 +139,33 @@ func foldersReadRejectsFactsThatContradictEachOther(damage: String) throws {
     #expect(item.fileSize == 0 && !item.isProvisional)
 }
 
+/// A second name is only shown and compared. So one that doesn't fit is left out, and everything stays readable.
+@Test(arguments: ["A", "zzz"])
+func storedSecondNameThatDoesNotFitHidesNoFolderOrPhoto(folderName: String) throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: "UPDATE folders SET other_name = ? WHERE id = 2", arguments: [folderName])
+        try insertMediaItem(db, folderID: 2)
+        try db.execute(
+            sql: "UPDATE media_items SET other_name = iif(?, display_name, 'zzz')", arguments: [folderName == "A"])
+    }
+    #expect(try database.folders().map(\.otherName) == [nil, nil])
+    #expect(try database.mediaItems(inFolder: 2).map(\.otherName) == [nil])
+    #expect(try database.nameConflicts() == [])
+}
+
+/// The folder as it is read has no second name either, so nothing seems to have changed.
+@Test func aFolderThatComesBackLeavesItsOldSecondNameBehind() throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: "UPDATE folders SET is_missing = 1, index_state = 'stale', other_name = 'a' WHERE id = 2")
+    }
+    _ = try database.upsertFolder(
+        volumeID: 1, parentID: 1, path: try RelativePath("Library/A"), otherName: nil, foundBy: .other)
+    #expect(try database.folder(id: 2)?.isMissing == false)
+    #expect(try database.nameConflicts() == [])
+}
+
 @Test func storedAutomaticJobForEverythingIsInvalidStoredData() throws {
     let database = try makeLibrary()
     try database.write { db in

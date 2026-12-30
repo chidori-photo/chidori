@@ -70,7 +70,8 @@ private func folder(
     #expect(renamed.otherName == "trip")
     let known = try folder(otherName: "trip")
     for otherName in ["", "other", "Trip", "Library/trip"] {
-        #expect(throws: CatalogError.invalidFolder) { try folder(otherName: otherName) }
+        // Dropped, not refused: with one such row in the catalog, no folder could be read.
+        #expect(try folder(otherName: otherName).otherName == nil)
         var folder = known
         #expect(throws: CatalogError.invalidFolder) {
             try folder.updateNames(path: known.path, otherName: otherName)
