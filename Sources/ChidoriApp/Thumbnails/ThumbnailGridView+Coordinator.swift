@@ -97,6 +97,8 @@ extension ThumbnailGridView {
             return visible.isEmpty ? itemIDsBeforeReload : visible
         }
 
+        /// - Parameter placeChanges: Those that belong to these photos and this selection, or nil if nothing
+        ///   can have changed in the model since.
         func update(
             source: PhotoSource,
             snapshot: MediaIDSnapshot,
@@ -106,8 +108,10 @@ extension ThumbnailGridView {
             selection: MediaSelection,
             thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
             accessibilityLabel: String,
-            scrollRestore: BrowserScrollRestore? = nil
+            scrollRestore: BrowserScrollRestore? = nil,
+            placeChanges: PlaceChanges? = nil
         ) {
+            let placeChanges = placeChanges ?? model.placeChanges
             let revisionChanged = self.snapshotRevision != snapshotRevision
             let sourceChanged = self.source != source
             let countChanged = itemIDs.count != snapshot.count
@@ -124,10 +128,10 @@ extension ThumbnailGridView {
             )
             let sideChanged = thumbnailSide != newSide
             let change = PlaceChange(
-                photos: !reloads ? nil : sourceChanged ? .newView : model.placeChanges.photosCause(since: seenChanges),
+                photos: !reloads ? nil : sourceChanged ? .newView : placeChanges.photosCause(since: seenChanges),
                 isAnotherSize: sideChanged,
-                activePhoto: activeItemChanged ? model.placeChanges.activePhotoCause(since: seenChanges) : nil)
-            seenChanges = model.placeChanges.count
+                activePhoto: activeItemChanged ? placeChanges.activePhotoCause(since: seenChanges) : nil)
+            seenChanges = placeChanges.count
             // Measured before the photos and their size change.
             let before = place.before(change)
             thumbnailSide = newSide

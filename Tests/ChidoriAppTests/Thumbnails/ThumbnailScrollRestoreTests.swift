@@ -149,6 +149,41 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     #expect(cell.frame.minY - PlaceKeeper.uncoveredRect(of: scrollView).minY == 10)
 }
 
+/// On a busy Mac, the active photo can go while SwiftUI is about to show what was there before. The grid
+/// then learns of it with the next update, and still has to know that the user didn't choose it.
+@MainActor
+@Test(arguments: [ActivePhotoCause.app, .user])
+func theGridGoesToAnotherActivePhotoOnlyIfIChoseIt(cause: ActivePhotoCause) throws {
+    let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
+    let items = try (1...400).map { try scrollTestItem(id: Int64($0)) }
+    func grid(active: Int64, name: String) throws -> ThumbnailGridView {
+        ThumbnailGridView(
+            model: model, source: .folder(1), snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: items.map(\.id)),
+            loadedItems: LoadedMediaItems(items), accessibilityLabel: name,
+            selection: MediaSelection([active], activeID: active))
+    }
+    let host = NSHostingView(rootView: try grid(active: 1, name: "Items"))
+    let window = PretendWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 400, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = host
+    window.layoutIfNeeded()
+    func find(_ view: NSView) -> ThumbnailScrollView? {
+        view as? ThumbnailScrollView ?? view.subviews.lazy.compactMap(find).first
+    }
+    let clipView = try #require(find(host)).contentView
+    let before = clipView.bounds.minY
+
+    // An update that still has the photo from before, for another reason.
+    host.rootView = try grid(active: 1, name: "Items in Trip")
+    model.placeChanges.noteActivePhoto(by: cause)
+    window.layoutIfNeeded()
+    host.rootView = try grid(active: 400, name: "Items in Trip")
+    window.layoutIfNeeded()
+    #expect((clipView.bounds.minY == before) == (cause == .app))
+}
+
 /// The same if AppKit has given the grid its size already, but hasn't laid it out yet.
 @MainActor
 @Test func aPlaceThatIsStillToBeShownIsNotLostWhenAMessageComes() throws {
