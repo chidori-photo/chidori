@@ -606,14 +606,16 @@ extension WindowTests {
         await waitUntil { area.inLiveResize || widths.count > 1 }
         // Another size while it slides, and time to load the photo for it too early.
         await app.resize(to: NSSize(width: windowSize.width - 50, height: windowSize.height))
-        // With a display, the slide can be over by now.
-        if area.inLiveResize {
+        // With a display, AppKit slides it alone. That can be over by now, and if the Mac was busy, it
+        // skipped all steps between the first and the last.
+        let isStillSliding = area.inLiveResize
+        if isStillSliding {
             for width in [200.0, 100] { try app.slideSidebar(to: width) }
             try app.finishSliding()
         }
         await waitUntil { app.drawnImage != nil && Set(loader.decodedSizes) != before && !area.inLiveResize }
         await app.settle()
-        #expect(widths.count > 2, "it slides")
+        #expect(widths.count > (isStillSliding ? 2 : 1), "it slides")
         #expect(area.convert(area.bounds, to: nil).minX <= 4, "beside the edge of the window")
         let scale = app.window.backingScaleFactor
         let box = try #require(PixelSize(width: Int(area.frame.width * scale), height: Int(area.frame.height * scale)))
