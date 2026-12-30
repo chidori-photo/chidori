@@ -249,6 +249,18 @@ private func draft(
     return try MediaItemDraft(file ?? listed(), as: reading, owner: owner, in: folder, dateAdded: 8)
 }
 
+/// Scenario: Nothing is there inside a missing folder. The catalog refuses it too
+/// (`MissingFolderContractTests`).
+@Test func aDraftForAListedFileIsRefusedWhenItsFolderIsMissing() throws {
+    var missing = try Folder(
+        id: 7, volumeID: 3, parentID: 1, path: RelativePath("Library"), indexState: .indexed, lastCheckedAt: 1
+    )
+    try missing.markMissing(hasItems: true)
+    #expect(throws: CatalogError.folderMissing(missing.id)) {
+        _ = try MediaItemDraft(listed(), as: read(), owner: nil, in: missing, dateAdded: 8)
+    }
+}
+
 @Test func aNewFileIsSavedAsItWasListedAndRead() throws {
     let (photo, a) = (TechnicalMetadata.photo(try PhotoMetadata(width: 2)), try hash("a"))
     #expect(try draft(of: listed(otherName: "A.jpg"), read(photo, a)) == MediaItemDraft(

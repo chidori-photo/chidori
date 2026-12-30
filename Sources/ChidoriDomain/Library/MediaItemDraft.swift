@@ -64,6 +64,9 @@ public struct MediaItemDraft: Hashable, Sendable {
 
     /// Describes an item whose file didn't change, but whose name is spelled
     /// differently now.
+    ///
+    /// Only for an item that its folder's listing shows as present. It is saved like any
+    /// draft, so the catalog refuses it too if the folder is missing by then.
     public init(unchanged item: MediaItem, path: RelativePath, otherName: String?) throws {
         try self.init(
             volumeID: item.volumeID,
@@ -83,9 +86,12 @@ public struct MediaItemDraft: Hashable, Sendable {
     ///
     /// Every new item is provisional until matching has compared it, and so is one
     /// that takes over another file. One that keeps its photo keeps its mark.
+    ///
+    /// - Throws: `CatalogError.folderMissing` if the folder can't hold present contents.
     public init(
         _ file: ListedFile, as reading: FileReading, owner: MediaItem?, in folder: Folder, dateAdded: Int64
     ) throws {
+        try folder.checkContentsCanBePresent()
         let isUnchanged = owner.map(file.isFile) ?? false
         let isAnnotated = owner?.isAnnotated == true
         // An item with a label or keywords takes over a time that differs by less than a second once

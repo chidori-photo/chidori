@@ -72,6 +72,8 @@ extension CatalogDatabase {
                         throw CatalogError.folderNotFound(draft.folderID)
                     }
                     let decoded = try Self.decodeFolder(row)
+                    // The folder can have gone missing since the draft was made, for example while
+                    // its files were read. So the catalog asks in the transaction that writes.
                     try decoded.checkContentsCanBePresent()
                     checkedFolders[draft.folderID] = decoded
                     folder = decoded
