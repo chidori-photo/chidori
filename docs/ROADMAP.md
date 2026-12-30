@@ -112,6 +112,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - Move photos and folders to another folder, on the same volume only and only into indexed folders, on the foundation of 0.5.
 - Moves pause index jobs and checks.
 - Missing-file handling: list, relink, remove from catalog.
+- Delete rejected and selected photos, and folders, in this order and independent of the rest, from the NAS and from the catalog ([#1226](https://github.com/nledford/chidori/issues/1226), [decision 0032](decisions/0032-deleting-photos-and-folders.md)).
 - **Exit:** the same proof as in 0.5, with moves.
 
 ## 0.7: Photos look right
@@ -155,6 +156,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 ## Decisions
 
 ### Made
+- chidori gets commands that delete photos, videos and folders, from the NAS and from the catalog, by the maintainer on 2026-12-30: [decision 0032](decisions/0032-deleting-photos-and-folders.md). Until then S1 said that it never deletes any.
 - The catalog's schema stays. A fresh one would save a sixth of the space for a short time, and moving everything the user added is the riskiest step there is, by the maintainer on 2026-12-30: [decision 0031](decisions/0031-the-schema-stays.md).
 - The promises of 0.3 and 0.4 keep only what they need. Exact copies, an own order for smart collections and the comfort of index jobs come in between or later, by the agent on 2026-12-29 with the maintainer's permission: [Summary](#summary).
 - Until 1.0, changes that can lose or misplace what the user added get the full rigor, and what is only looked at doesn't; merges test what a change affects, by the maintainer on 2026-12-28: [decision 0029](decisions/0029-two-lanes-until-1-0.md).
@@ -173,7 +175,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - Shuffle strategies that balance folders, dates, labels or kinds, requested by the maintainer ahead of the milestone order: [decision 0019](decisions/0019-shuffle-strategies.md), [plan](plans/shuffle.md). Its section 8, subfolders only in random order, is replaced by [decision 0022](decisions/0022-photos-in-subfolders.md). Since 2026-12-24 there is one shuffle seed for the whole app, so a reshuffle changes every folder, and since 2026-12-28 each launch makes a new one. Since 2026-12-27 the toolbar offers the five strategies themselves, and there are no presets.
 - Photos of all subfolders in every sort order, with one switch for the whole app in the toolbar and the View menu, requested by the maintainer: [decision 0022](decisions/0022-photos-in-subfolders.md).
 - Photos without a capture date get a separate Date Modified sort order instead of mixing file dates into Capture Date: [decision 0024](decisions/0024-date-modified-sort.md).
-- Photo files are never modified or deleted ([S1](ARCHITECTURE.md#system-invariants)); no XMP; no user metadata imported from files (technical EXIF only: capture date, dimensions, orientation).
+- Photo files are never modified ([S1](ARCHITECTURE.md#system-invariants)), and are deleted only when the user orders it ([decision 0032](decisions/0032-deleting-photos-and-folders.md), not built yet); no XMP; no user metadata imported from files (technical EXIF only: capture date, dimensions, orientation).
 - On-demand thumbnails with a user-set cache cap.
 - Moves and renames limited to the same volume.
 - No offline browsing.

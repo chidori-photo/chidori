@@ -55,7 +55,7 @@ Quiet, fast and trustworthy. A tool that stays out of the way of the photos.
 
 ## Design Principles
 1. **The catalog is the source of truth for everything the user adds.** Labels, keywords, ratings, collections and edits live only in the database.
-2. **Originals are read-only.** File operations change where files live and what they're called, never what's in them.
+2. **Originals are read-only.** File operations change where files live and what they're called, never what's in them. chidori deletes a file only when I order it, which it can't do yet.
 3. **Speed at scale first.** Every view is designed for 3.5M items: ID snapshots, recycled cells, indexed queries.
 4. **Keyboard first.** Every labeling action has a shortcut and applies to the whole selection.
 5. **Familiar layout, deliberate deviations.** Follow Lightroom Classic's Library layout; explain every place the app departs from it.
@@ -107,7 +107,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - **0.3, what I add stays:** labels, ratings and keywords survive renamed folders, replaced files and outages; changes outside chidori are noticed within minutes
 - **0.4, I find anything:** search in the whole library by label, rating, keyword, capture date and text; exact copies; Back and Forward
 - **0.5, I can rename safely:** photos and folders, with the matching rename on disk; undo through an operation journal; collision, case-only and Unicode handling; recovery after a crash; a check that compares the catalog to the disk
-- **0.6, I can move safely:** photos and folders on the same volume, with the matching move on disk; missing files can be listed, relinked and removed from the catalog
+- **0.6, I can move safely:** photos and folders on the same volume, with the matching move on disk; missing files can be listed, relinked and removed from the catalog; photos and folders can be deleted
 - **0.7, photos look right:** four one-click fixes (Auto Levels, Auto Contrast, Auto Colors and Auto White Balance), rotate and flip, without changing a file; reset
 - **0.8, I can crop:** crop as a mode in Loupe view
 
