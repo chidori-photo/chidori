@@ -23,7 +23,7 @@ extension CatalogDatabase {
         _ shown: [MediaItem], rating: Rating
     ) throws -> (items: [MediaItem], change: RatingChange) {
         guard !shown.isEmpty else {
-            return ([], RatingChange(photos: []))
+            return ([], RatingChange(photos: [], matchCount: 0))
         }
         return try writeCatalog { db in
             // As they are now, because the window can be behind.

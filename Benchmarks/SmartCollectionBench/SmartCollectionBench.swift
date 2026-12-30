@@ -279,12 +279,12 @@ private struct Bench {
             .init(itemID: 1, fileSize: 1, modifiedAt: 1, before: before, after: after)
         }
         let changes: [(String, AnnotationChange)] = [
-            ("Red for a photo without a label", .colorLabels(ColorLabelChange(photos: [photo(nil, .red)]))),
-            ("Blue instead of red", .colorLabels(ColorLabelChange(photos: [photo(.red, .blue)]))),
-            ("4 stars for an unrated photo", .ratings(RatingChange(photos: [photo(.unrated, .stars(.four))]))),
-            ("4 stars instead of 3", .ratings(RatingChange(photos: [photo(.stars(.three), .stars(.four))]))),
+            ("Red for a photo without a label", .colorLabels(ColorLabelChange(photos: [photo(nil, .red)], matchCount: 0))),
+            ("Blue instead of red", .colorLabels(ColorLabelChange(photos: [photo(.red, .blue)], matchCount: 0))),
+            ("4 stars for an unrated photo", .ratings(RatingChange(photos: [photo(.unrated, .stars(.four))], matchCount: 0))),
+            ("4 stars instead of 3", .ratings(RatingChange(photos: [photo(.stars(.three), .stars(.four))], matchCount: 0))),
             ("A keyword", .keywords(KeywordChange(
-                .added, photos: [.init(itemID: 1, fileSize: 1, modifiedAt: 1, keywordIDs: [1_999])]))),
+                .added, photos: [.init(itemID: 1, fileSize: 1, modifiedAt: 1, keywordIDs: [1_999])], matchCount: 0))),
         ]
         for (name, change) in changes {
             print("| \(name) | \(bases.count { $0.mayChange(after: ChangedAnnotations(change)) }) |")

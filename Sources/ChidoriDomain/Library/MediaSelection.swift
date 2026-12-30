@@ -48,7 +48,7 @@ public struct MediaSelection: Equatable, Sendable {
             itemIDs.insert(itemID)
             activeID = activeID ?? itemID
         } else if activeID == itemID {
-            activeID = nearest(to: itemID, in: order)
+            activeID = nearest(to: itemID, in: order) ?? firstSelected(in: order) ?? itemIDs.min()
         }
     }
 
@@ -217,7 +217,7 @@ public struct MediaSelection: Equatable, Sendable {
             rangeEndID = nil
         }
         if let active = activeID, gone.contains(active) {
-            activeID = nearest(to: active, in: order)
+            activeID = nearest(to: active, in: order) ?? firstSelected(in: order) ?? itemIDs.min()
             rangeEndID = nil
         }
     }

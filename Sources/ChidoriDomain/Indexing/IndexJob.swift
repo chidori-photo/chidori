@@ -66,7 +66,12 @@ public struct IndexJob: Hashable, Sendable {
         scope: IndexScope,
         status: IndexJobStatus,
         isAutomatic: Bool = false
-    ) {
+    ) throws {
+        // Only the user can choose to index everything. An automatic job covers chosen
+        // folders, so it can't have the whole root as its scope.
+        guard !isAutomatic || !scope.isEverything else {
+            throw CatalogError.invalidIndexScope
+        }
         self.id = id
         self.rootID = rootID
         self.scope = scope

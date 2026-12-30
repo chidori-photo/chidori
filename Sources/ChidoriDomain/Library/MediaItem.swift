@@ -31,8 +31,9 @@ public struct MediaItem: Hashable, Sendable {
     /// Whether the item has any keywords. Which ones only `KeywordCatalog` says,
     /// because nothing that handles many items needs to know.
     public private(set) var hasKeywords: Bool
-    /// A second name for this file in its folder's last listing, which differs
-    /// only by case or Unicode form. Nil if there was just one.
+    /// A second name for this file in its folder's last listing, which is another
+    /// spelling of the same name, differing only by case or Unicode form. Nil if
+    /// there was just one, and always nil while the item is missing.
     public private(set) var otherName: String?
 
     public init(
@@ -53,7 +54,12 @@ public struct MediaItem: Hashable, Sendable {
         hasKeywords: Bool = false,
         otherName: String? = nil
     ) throws {
-        guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0, metadata.kind == kind else {
+        // A missing item has no listing that could show a second name, and an empty file
+        // can't be told from other empty ones, so it is never provisional. Correcting both
+        // is harmless and keeps stored rows readable.
+        let otherName = isMissing ? nil : otherName
+        guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0, metadata.kind == kind,
+              path.isAnotherSpelling(otherName) else {
             throw CatalogError.invalidMediaItem
         }
         if let contentFingerprint, contentFingerprint.fileSize != fileSize {
@@ -71,7 +77,7 @@ public struct MediaItem: Hashable, Sendable {
         self.dateAdded = dateAdded
         self.contentFingerprint = contentFingerprint
         self.isMissing = isMissing
-        self.isProvisional = isProvisional
+        self.isProvisional = isProvisional && fileSize > 0
         self.colorLabel = colorLabel
         self.rating = rating
         self.hasKeywords = hasKeywords

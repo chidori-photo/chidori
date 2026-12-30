@@ -55,7 +55,7 @@ extension CatalogDatabase {
         _ shown: [MediaItem], label: Label?
     ) throws -> (items: [MediaItem], change: ColorLabelChange) {
         guard !shown.isEmpty else {
-            return ([], ColorLabelChange(photos: []))
+            return ([], ColorLabelChange(photos: [], matchCount: 0))
         }
         return try writeCatalog { db in
             let items = try Self.fetchItemsStillInPlace(db, shown)
