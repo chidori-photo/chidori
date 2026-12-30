@@ -30,7 +30,7 @@ Two transitions are new:
 - `indexing → notIndexed`: indexing stopped before a folder that was never completely indexed got any items. If it has items or was completely indexed before, it becomes `stale` instead. This is the **stop rule** below.
 - `stale → indexed`: a rescan succeeded.
 
-**Rescans** accept folders that are not missing, are `indexed` or `stale`, and were completely indexed before. So folders recover without user action, and a rescan never indexes a folder itself: that is always the work of an index job. A disconnect, a stop or quitting the app leaves the state of a rescanned folder unchanged. Only a failure of the folder itself makes it `stale`.
+**Rescans** accept folders that are not missing, are `indexed` or `stale`, and were completely indexed before. So folders recover without user action, and a rescan never indexes a folder itself: that is always the work of an index job. A disconnect, a stop or quitting the app leaves the state of a rescanned folder unchanged. Only a failure of the folder itself makes it `stale`. If the catalog refuses to save that, for example because the Mac's disk is full, the check ends with the catalog's error. It would refuse the next folder as well, and the folder doesn't count as checked ([#1248](https://github.com/chidori-photo/chidori/issues/1248)).
 
 A paused index job doesn't block rescans; only a running one does. Folders that a queued or paused job still has to index are left to it, though. A rescan would mark them `indexed` without reading every file again, and resuming would then skip them.
 

@@ -96,7 +96,7 @@ Feature: Folder rescan for external changes
     And the catalog can't be changed because <reason>
     When I open the folder, check it for changes or check all folders
     Then the check ends and says that it failed
-    And the folder counts neither as checked nor as one that couldn't be read
+    And the folder doesn't count as checked
     And nothing starts again by itself for a day
     When the catalog can be changed again and I check for changes
     Then the folder is stale

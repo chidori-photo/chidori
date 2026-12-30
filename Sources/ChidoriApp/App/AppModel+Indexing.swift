@@ -391,7 +391,7 @@ extension AppModel {
                 return .tooManyFolderFailures
             case .imageDecoderUnavailable:
                 return .decoderUnavailable
-            case .interruptionFailed, .staleUpdateFailed:
+            case .interruptionFailed:
                 return .interruptionFailed
             case .fileSystemFailure:
                 return .failed
