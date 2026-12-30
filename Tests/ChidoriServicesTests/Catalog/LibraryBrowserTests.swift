@@ -1,4 +1,5 @@
 import Testing
+import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
@@ -80,26 +81,42 @@ private func addFolder(
         _ = try GetLibraryFolders(store: catalog).execute()
     }
 
-    let duplicates = FakeCatalog()
-    let duplicateRoot = try AddRootFolder(store: duplicates, writer: duplicates).execute(
-        AddRootFolderCommand(
-            volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
-            rootPath: try RelativePath("Library")
-        )
-    )
-    _ = try duplicates.seedFolder(
+    // Two paths with the same key, which the catalog itself refuses to save.
+    let duplicates = try CatalogDatabase(path: ":memory:")
+    let duplicateRoot = try addRoot(to: duplicates)
+    let photos = try duplicates.seedFolder(
         parentID: duplicateRoot.id,
         path: "Library/Photos",
         indexState: .notIndexed
     )
-    _ = try duplicates.seedFolder(
+    let store = AddedFolderStore(base: duplicates, added: try Folder(
+        id: photos.id + 1,
+        volumeID: photos.volumeID,
         parentID: duplicateRoot.id,
-        path: "Library/photos",
+        path: try RelativePath("Library/photos"),
         indexState: .notIndexed
-    )
+    ))
     #expect(throws: CatalogError.invalidStoredData) {
-        _ = try GetLibraryFolders(store: duplicates).execute()
+        _ = try GetLibraryFolders(store: store).execute()
     }
+}
+
+/// The real catalog, but with one more folder than it has.
+private struct AddedFolderStore: CatalogStore {
+    let base: CatalogDatabase
+    let added: Folder
+
+    func folders() throws -> [Folder] { try base.folders() + [added] }
+
+    func rootFolder() throws -> RootFolder? { try base.rootFolder() }
+    func volume(matching identity: VolumeIdentity) throws -> Volume? { try base.volume(matching: identity) }
+    func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
+    func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
+    func folderIndexStateCounts() throws -> [IndexState: Int] { try base.folderIndexStateCounts() }
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] { try base.chosenFolderIndexStateCounts() }
+    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] { try base.mediaItems(inFolder: folderID) }
+    func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] { try base.mediaItemIDs(inFolder: folderID) }
+    func activeIndexJob() throws -> IndexJob? { try base.activeIndexJob() }
 }
 
 private func photoDraft(

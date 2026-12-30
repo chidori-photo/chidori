@@ -4,16 +4,14 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding
-
 /// A library whose top folder was listed, with the indexed folder Travel.
 private struct LeftLibrary {
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let root: RootFolder
     let travel: Folder
 
-    init(_ kind: CatalogKind, isListed: Bool = true) throws {
-        catalog = try #require(try kind.make() as? any Catalog)
+    init(isListed: Bool = true) throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")))
@@ -66,9 +64,8 @@ private struct LeftLibrary {
 }
 
 /// Whether anything is directly in it is known only once it is indexed.
-@Test(arguments: CatalogKind.allCases)
-func theTopFolderIsNeverLeftToChoose(kind: CatalogKind) throws {
-    let library = try LeftLibrary(kind)
+@Test func theTopFolderIsNeverLeftToChoose() throws {
+    let library = try LeftLibrary()
     #expect(try library.left == .onlyDirectlyInRoot(name: "Library"))
     // An abandoned job stored a part of it.
     try library.begin(.everything)
@@ -81,18 +78,16 @@ func theTopFolderIsNeverLeftToChoose(kind: CatalogKind) throws {
 }
 
 /// Only listing it shows which folders are in it.
-@Test(arguments: CatalogKind.allCases)
-func beforeTheTopFolderIsListedFoldersMayBeLeft(kind: CatalogKind) throws {
-    let library = try LeftLibrary(kind, isListed: false)
+@Test func beforeTheTopFolderIsListedFoldersMayBeLeft() throws {
+    let library = try LeftLibrary(isListed: false)
     #expect(try library.left == .folders)
     try library.finish(.everything)
     #expect(try library.left == .nothing)
 }
 
 /// An abandoned one is `stale` if some of its photos were stored, or else `notIndexed`.
-@Test(arguments: CatalogKind.allCases)
-func aFolderThatWasNeverFinishedIsLeftToChoose(kind: CatalogKind) throws {
-    let library = try LeftLibrary(kind)
+@Test func aFolderThatWasNeverFinishedIsLeftToChoose() throws {
+    let library = try LeftLibrary()
     let work = try library.add("Work")
     #expect(try library.left == .folders)
     try library.begin(.folders([work.id]))
@@ -106,9 +101,8 @@ func aFolderThatWasNeverFinishedIsLeftToChoose(kind: CatalogKind) throws {
     #expect(try library.left == .onlyDirectlyInRoot(name: "Library"))
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aFolderWithAProblemIsNotLeftToChoose(kind: CatalogKind) throws {
-    let library = try LeftLibrary(kind)
+@Test func aFolderWithAProblemIsNotLeftToChoose() throws {
+    let library = try LeftLibrary()
     // It may have changed since it was indexed.
     _ = try library.catalog.markFolderStale(folderID: library.travel.id)
     #expect(try library.left == .onlyProblems)
@@ -124,9 +118,8 @@ func aFolderWithAProblemIsNotLeftToChoose(kind: CatalogKind) throws {
 }
 
 /// The top folder itself can have a problem too.
-@Test(arguments: CatalogKind.allCases)
-func aTopFolderWithAProblemIsNotCalledIndexed(kind: CatalogKind) throws {
-    let library = try LeftLibrary(kind)
+@Test func aTopFolderWithAProblemIsNotCalledIndexed() throws {
+    let library = try LeftLibrary()
     try library.begin(.everything)
     _ = try library.catalog.recordFolderFailure(folderID: library.root.id, failure: .timedOut)
     _ = try library.catalog.completeActiveIndexJob()
@@ -138,9 +131,8 @@ func aTopFolderWithAProblemIsNotCalledIndexed(kind: CatalogKind) throws {
     #expect(try library.left == .onlyProblems)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aNewLibraryIsNotIndexed(kind: CatalogKind) throws {
-    let catalog = try #require(try kind.make() as? any Catalog)
+@Test func aNewLibraryIsNotIndexed() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")))

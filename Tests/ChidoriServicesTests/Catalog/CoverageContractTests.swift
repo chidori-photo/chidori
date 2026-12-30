@@ -17,9 +17,8 @@ private func addCoverageRoot(
     )
 }
 
-private func assertCoverageContract(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogSatisfiesCoverageContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     #expect(try catalog.folderIndexStateCounts().isEmpty)
     #expect(throws: CatalogError.rootFolderNotFound) {
         _ = try GetIndexCoverage(store: catalog).execute()
@@ -186,12 +185,4 @@ private struct MismatchedJobStore: CatalogStore {
     #expect(throws: CatalogError.invalidStoredData) {
         _ = try GetIndexCoverage(store: store).execute()
     }
-}
-
-@Test func fakeCatalogSatisfiesCoverageContract() throws {
-    try assertCoverageContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesCoverageContract() throws {
-    try assertCoverageContract(try CatalogDatabase(path: ":memory:"))
 }

@@ -1,13 +1,12 @@
-// Covers what the catalog keeps for features/app/changed-folders.feature, in both catalogs.
+// Covers what the catalog keeps for features/app/changed-folders.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
 /// Whatever makes a folder another one than indexed has the next check list it.
-@Test(arguments: CatalogKind.allCases)
-func aFolderKeepsItsTimeOnlyWhileItIsIndexed(kind: CatalogKind) throws {
-    let catalog = try kind.make()
+@Test func aFolderKeepsItsTimeOnlyWhileItIsIndexed() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")))
@@ -35,9 +34,8 @@ func aFolderKeepsItsTimeOnlyWhileItIsIndexed(kind: CatalogKind) throws {
     } == 5_000)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func theCatalogKnowsWhenTheLastCompleteCheckEnded(kind: CatalogKind) throws {
-    let catalog = try kind.make()
+@Test func theCatalogKnowsWhenTheLastCompleteCheckEnded() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")))

@@ -4,22 +4,17 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & MediaTestSeeding
-
 private func bytes(_ text: String?) -> [UInt8]? {
     text.map { Array($0.utf8) }
 }
 
 /// A catalog with the root folder `Library`.
 private struct Library {
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let root: RootFolder
 
-    init(_ kind: CatalogKind) throws {
-        switch kind {
-        case .fake: catalog = FakeCatalog()
-        case .grdb: catalog = try CatalogDatabase(path: ":memory:")
-        }
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -67,9 +62,8 @@ private struct Library {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func newFolderSpellingReachesEverythingBelowIt(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func newFolderSpellingReachesEverythingBelowIt() throws {
+    let library = try Library()
     let catalog = library.catalog
     let trips = try library.folder("Library/Trips", in: library.root.id, by: .indexJob)
     _ = try catalog.markFolderIndexed(folderID: trips.id, checkedAt: 1_234)
@@ -127,9 +121,8 @@ func newFolderSpellingReachesEverythingBelowIt(kind: CatalogKind) throws {
     })
 }
 
-@Test(arguments: CatalogKind.allCases)
-func newUnicodeFormOfAFolderIsStoredExactly(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func newUnicodeFormOfAFolderIsStoredExactly() throws {
+    let library = try Library()
     let cafe = try library.folder("Library/Caf\u{00E9}", in: library.root.id)
     try library.catalog.upsertMediaItems([
         library.draft("Library/Caf\u{00E9}/a.jpg", in: cafe.id),
@@ -145,9 +138,8 @@ func newUnicodeFormOfAFolderIsStoredExactly(kind: CatalogKind) throws {
 }
 
 /// The new spelling must still fit the folder above it, as for a new folder.
-@Test(arguments: CatalogKind.allCases)
-func newSpellingBelowAnotherParentIsRejected(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func newSpellingBelowAnotherParentIsRejected() throws {
+    let library = try Library()
     let trips = try library.folder("Library/Trips", in: library.root.id)
     #expect(throws: CatalogError.invalidFolder) {
         try library.folder("LIBRARY/TRIPS", in: library.root.id)
@@ -158,9 +150,8 @@ func newSpellingBelowAnotherParentIsRejected(kind: CatalogKind) throws {
     #expect(try library.catalog.folder(id: trips.id)?.path.displayPath == "Library/Trips")
 }
 
-@Test(arguments: CatalogKind.allCases)
-func secondNamesAreListedUntilTheyAreGone(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func secondNamesAreListedUntilTheyAreGone() throws {
+    let library = try Library()
     let catalog = library.catalog
     let trip = try library.folder("Library/Trip", in: library.root.id, otherName: "trip")
     try catalog.upsertMediaItems([
@@ -188,18 +179,17 @@ func secondNamesAreListedUntilTheyAreGone(kind: CatalogKind) throws {
     #expect(try catalog.nameConflicts().isEmpty)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func pairsInAMissingFolderAreNotListed(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func pairsInAMissingFolderAreNotListed() throws {
+    let library = try Library()
     let trip = try library.folder("Library/Trip", in: library.root.id, otherName: "trip")
     #expect(try library.catalog.nameConflicts().count == 1)
     _ = try library.catalog.markFolderMissing(folderID: trip.id)
     #expect(try library.catalog.nameConflicts().isEmpty)
 }
 
-@Test(arguments: CatalogKind.allCases, [Int64(100), 200])
-func fileInANewSpellingKeepsItsIdentity(kind: CatalogKind, newSize: Int64) throws {
-    let library = try Library(kind)
+@Test(arguments: [Int64(100), 200])
+func fileInANewSpellingKeepsItsIdentity(newSize: Int64) throws {
+    let library = try Library()
     let catalog = library.catalog
     let rootID = library.root.id
     try catalog.upsertMediaItems([library.draft("Library/IMG.JPG", in: rootID, number: 7)])
@@ -227,9 +217,8 @@ func fileInANewSpellingKeepsItsIdentity(kind: CatalogKind, newSize: Int64) throw
     #expect(item.contentFingerprint == (newSize == 100 ? hash : nil))
 }
 
-@Test(arguments: CatalogKind.allCases)
-func missingFileComesBackInItsNewSpelling(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func missingFileComesBackInItsNewSpelling() throws {
+    let library = try Library()
     let catalog = library.catalog
     let rootID = library.root.id
     try catalog.upsertMediaItems([library.draft("Library/IMG.JPG", in: rootID)])
@@ -245,9 +234,8 @@ func missingFileComesBackInItsNewSpelling(kind: CatalogKind) throws {
 }
 
 /// An adopted item takes the names of the file it now stands for.
-@Test(arguments: CatalogKind.allCases)
-func adoptedItemTakesOverTheSecondName(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func adoptedItemTakesOverTheSecondName() throws {
+    let library = try Library()
     let catalog = library.catalog
     let rootID = library.root.id
     try catalog.upsertMediaItems([

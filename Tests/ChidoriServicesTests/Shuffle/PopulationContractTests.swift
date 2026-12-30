@@ -6,9 +6,6 @@ import Testing
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & ShuffleCatalog
-    & FolderTestSeeding & DamagedTreeSeeding
-
 /// 2024-12-31 23:59 and 2025-01-01 00:01, and noon one and 40 days later, as local
 /// clock times in milliseconds.
 private let beforeMidnight: Int64 = 1_735_689_540_000
@@ -19,7 +16,7 @@ private let nextMonth: Int64 = 1_739_188_800_000
 /// A library with folders at several levels. Items are named by letters, so that
 /// a test can say which of them it expects.
 private struct Library {
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let root: Int64
     let trip: Int64
     let day: Int64
@@ -28,11 +25,8 @@ private struct Library {
     let gone: Int64
     let ids: [String: Int64]
 
-    init(_ kind: CatalogKind) throws {
-        let catalog: any Catalog = switch kind {
-        case .fake: FakeCatalog()
-        case .grdb: try CatalogDatabase(path: ":memory:")
-        }
+    init() throws {
+        let catalog = try CatalogDatabase(path: ":memory:")
         self.catalog = catalog
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
@@ -103,9 +97,8 @@ private struct Library {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aPopulationHasTheItemsOfAFolderOrOfEverythingBelowIt(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aPopulationHasTheItemsOfAFolderOrOfEverythingBelowIt() async throws {
+    let library = try Library()
     for (folderID, own, ownMissing, all, allMissing) in [
         (library.root, "r", "", "abcders", "fg"),
         (library.trip, "abc", "", "abcde", "fg"),
@@ -133,9 +126,8 @@ func aPopulationHasTheItemsOfAFolderOrOfEverythingBelowIt(kind: CatalogKind) asy
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aPopulationIsReadWithTheGroupsOfEveryCriterion(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aPopulationIsReadWithTheGroupsOfEveryCriterion() async throws {
+    let library = try Library()
     let whole = Population(folderID: library.root, includesSubfolders: true)
     // Folders are in the order of their IDs, dates from old to new, and items
     // without a date or label come first.
@@ -161,9 +153,8 @@ func aPopulationIsReadWithTheGroupsOfEveryCriterion(kind: CatalogKind) async thr
     #expect(library.groups(branches.input) == ["abc", "de"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aHierarchicalShuffleGetsTheFoldersFromTheOpenOneDown(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aHierarchicalShuffleGetsTheFoldersFromTheOpenOneDown() async throws {
+    let library = try Library()
     let trip = Population(folderID: library.trip, includesSubfolders: true)
 
     let hierarchy = try #require(try await library.read(trip, .hierarchical()).input.hierarchy)
@@ -177,9 +168,8 @@ func aHierarchicalShuffleGetsTheFoldersFromTheOpenOneDown(kind: CatalogKind) asy
     #expect(own.input.hierarchy?.tree.folderIDs == [library.trip])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func foldersThatContainEachOtherAreRefusedOrReadOnce(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func foldersThatContainEachOtherAreRefusedOrReadOnce() async throws {
+    let library = try Library()
     try library.catalog.putFolder(library.trip, inside: library.day)
     let trip = Population(folderID: library.trip, includesSubfolders: true)
 
@@ -196,9 +186,8 @@ func foldersThatContainEachOtherAreRefusedOrReadOnce(kind: CatalogKind) async th
     #expect(library.names(try await library.read(whole, .hierarchical()).input.itemIDs) == "rs")
 }
 
-@Test(arguments: CatalogKind.allCases)
-func onlyNewerItemsOfThePopulationAreRead(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func onlyNewerItemsOfThePopulationAreRead() async throws {
+    let library = try Library()
     let whole = Population(folderID: library.root, includesSubfolders: true)
     let trip = Population(folderID: library.trip, includesSubfolders: true)
     let d = try #require(library.ids["d"])
@@ -213,9 +202,8 @@ func onlyNewerItemsOfThePopulationAreRead(kind: CatalogKind) async throws {
     #expect(try await newer(trip, than: last) == PopulationItemIDs(itemIDs: [], lastItemID: last))
 }
 
-@Test(arguments: CatalogKind.allCases)
-func anUnknownFolderHasNoPopulation(kind: CatalogKind) async throws {
-    let catalog = try Library(kind).catalog
+@Test func anUnknownFolderHasNoPopulation() async throws {
+    let catalog = try Library().catalog
     let unknown = CatalogError.folderNotFound(999)
     for includesSubfolders in [false, true] {
         let population = Population(folderID: 999, includesSubfolders: includesSubfolders)
@@ -230,9 +218,8 @@ func anUnknownFolderHasNoPopulation(kind: CatalogKind) async throws {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func readingAPopulationCanBeCanceled(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func readingAPopulationCanBeCanceled() async throws {
+    let library = try Library()
     let whole = Population(folderID: library.root, includesSubfolders: true)
     let cancel: @Sendable () throws -> Void = { throw CancellationError() }
     await #expect(throws: CancellationError.self) {

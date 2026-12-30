@@ -4,8 +4,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-// Test-only fake: single-threaded use in tests; the real adapter uses GRDB's
-
 private func makeCommand(
     server: String = "NAS.LOCAL",
     share: String = "Photos",
@@ -16,7 +14,8 @@ private func makeCommand(
     return AddRootFolderCommand(volumeIdentity: identity, rootPath: rootPath)
 }
 
-private func assertCatalogContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func grdbCatalogSatisfiesContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     #expect(try catalog.rootFolder() == nil)
     let command = try makeCommand()
     #expect(try catalog.volume(matching: command.volumeIdentity) == nil)
@@ -52,7 +51,8 @@ private func assertCatalogContract(_ catalog: any CatalogStore & CatalogWriter) 
     #expect(try catalog.lastScheduledRescanAt(volumeID: root.volumeID) == 12_345)
 }
 
-private func assertLocalVolumeContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func grdbCatalogLocalVolumeSatisfiesContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let uuid = "A1B2C3D4-E5F6-4789-9ABC-DEF012345678"
     let identity = try #require(VolumeIdentity(localUUID: uuid))
     let root = try catalog.addRootFolder(
@@ -62,20 +62,4 @@ private func assertLocalVolumeContract(_ catalog: any CatalogStore & CatalogWrit
     #expect(volume.id == root.volumeID)
     #expect(volume.identity.kind == .local)
     #expect(volume.identity.canonicalKey == uuid.lowercased())
-}
-
-@Test func fakeCatalogSatisfiesContract() throws {
-    try assertCatalogContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesContract() throws {
-    try assertCatalogContract(try CatalogDatabase(path: ":memory:"))
-}
-
-@Test func fakeCatalogLocalVolumeSatisfiesContract() throws {
-    try assertLocalVolumeContract(FakeCatalog())
-}
-
-@Test func grdbCatalogLocalVolumeSatisfiesContract() throws {
-    try assertLocalVolumeContract(try CatalogDatabase(path: ":memory:"))
 }

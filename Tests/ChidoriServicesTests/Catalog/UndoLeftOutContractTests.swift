@@ -1,14 +1,13 @@
 // Covers "The file of a photo has changed since" in features/labeling/undo.feature.
-// What is left out and why is tested in UndoRuleTests, and here that both catalogs ask it.
+// What is left out and why is tested in UndoRuleTests, and here that the catalog asks it.
 import Testing
 import ChidoriDomain
 import ChidoriServices
 
 /// The time can lose what is below a second. An undo keeps the one from the change, so that a
 /// step means the same file however often it is undone and redone.
-@Test(arguments: CatalogKind.allCases)
-func anUndoKeepsTheFileOfTheChange(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func anUndoKeepsTheFileOfTheChange() async throws {
+    let test = try UndoTest()
     try await test.label(.red, 1)
     let rome = try #require(try await test.add("Rome", to: 1).newKeywords.first)
     try test.rewrite(1, modifiedAt: 1_999)

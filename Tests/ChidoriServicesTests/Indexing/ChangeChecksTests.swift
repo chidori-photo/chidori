@@ -3,6 +3,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import ChidoriPersistence
 @testable import ChidoriServices
 
 private let hour: Int64 = 60 * 60 * 1_000
@@ -47,7 +48,7 @@ func aCheckIsDueOnceIOpenChidoriAndEveryFourHours(mountPath: String) async throw
 @Test(.timeLimit(.minutes(1)))
 func withoutARootFolderNoCheckIsDue() async throws {
     let library = try await CheckedLibrary()
-    let checks = library.open(store: FakeCatalog())
+    let checks = try library.open(store: CatalogDatabase(path: ":memory:"))
     #expect(await checks.dueCheck() == nil)
 }
 

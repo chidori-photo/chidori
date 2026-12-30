@@ -5,7 +5,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private func assertCountsPhotosAndVideos(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func databaseCountsPhotosAndVideos() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library")))
@@ -34,12 +35,4 @@ private func assertCountsPhotosAndVideos(_ catalog: any CatalogStore & CatalogWr
     #expect(try catalog.photoAndVideoCount(inFolders: [travel.id, rome.id]) == 3)
     #expect(try catalog.photoAndVideoCount(inFolders: [root.id]) == 0)
     #expect(try catalog.photoAndVideoCount(inFolders: []) == 0)
-}
-
-@Test func fakeCatalogCountsPhotosAndVideos() throws {
-    try assertCountsPhotosAndVideos(FakeCatalog())
-}
-
-@Test func databaseCountsPhotosAndVideos() throws {
-    try assertCountsPhotosAndVideos(try CatalogDatabase(path: ":memory:"))
 }

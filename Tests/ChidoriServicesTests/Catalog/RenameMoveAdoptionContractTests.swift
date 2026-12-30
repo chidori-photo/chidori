@@ -26,7 +26,8 @@ private func makeAdoptionDraft(
     )
 }
 
-private func assertRenameMoveAdoptionContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func grdbCatalogSatisfiesRenameMoveAdoptionContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -128,15 +129,8 @@ private func assertRenameMoveAdoptionContract(_ catalog: any CatalogStore & Cata
     #expect(adopted.contentFingerprint == fingerprint)
 }
 
-@Test func fakeCatalogSatisfiesRenameMoveAdoptionContract() throws {
-    try assertRenameMoveAdoptionContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesRenameMoveAdoptionContract() throws {
-    try assertRenameMoveAdoptionContract(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertProvisionalSpellingContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func grdbCatalogAdoptsOverAProvisionalItemInAnotherSpelling() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -186,12 +180,4 @@ private func assertProvisionalSpellingContract(_ catalog: any CatalogStore & Cat
     #expect(items.map(\.id) == [missing.id])
     #expect(items.first?.path.displayPath == "Library/case.jpg")
     #expect(items.first?.isMissing == false)
-}
-
-@Test func fakeCatalogAdoptsOverAProvisionalItemInAnotherSpelling() throws {
-    try assertProvisionalSpellingContract(FakeCatalog())
-}
-
-@Test func grdbCatalogAdoptsOverAProvisionalItemInAnotherSpelling() throws {
-    try assertProvisionalSpellingContract(try CatalogDatabase(path: ":memory:"))
 }

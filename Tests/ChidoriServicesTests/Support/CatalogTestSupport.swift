@@ -4,24 +4,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-// Test-only fake: single-threaded use in tests; the real adapter uses GRDB's
-
-/// Test-only helper for adding folders directly to either catalog adapter.
-protocol FolderTestSeeding {
-    func seedFolder(parentID: Int64?, path: String, indexState: IndexState) throws -> Folder
-}
-
-
-protocol MediaTestSeeding {
-    func setContentFingerprint(
-        folderID: Int64,
-        canonicalKey: String,
-        fingerprint: ContentFingerprint
-    ) throws
-}
-
-
-extension CatalogDatabase: MediaTestSeeding {
+/// States that tests write directly into the catalog.
+extension CatalogDatabase {
     func setContentFingerprint(
         folderID: Int64,
         canonicalKey: String,
@@ -41,9 +25,17 @@ extension CatalogDatabase: MediaTestSeeding {
             )
         }
     }
-}
 
-extension CatalogDatabase: FolderTestSeeding {
+    /// Puts a folder inside another one without checking anything. No command of the catalog can
+    /// cause that.
+    func putFolder(_ folderID: Int64, inside parentID: Int64) throws {
+        try write { db in
+            try db.execute(
+                sql: "UPDATE folders SET parent_id = ? WHERE id = ?", arguments: [parentID, folderID])
+        }
+    }
+
+    /// Adds a folder in any state.
     func seedFolder(parentID: Int64?, path: String, indexState: IndexState) throws -> Folder {
         let relative = try RelativePath(path)
         return try write { db in
@@ -93,5 +85,31 @@ extension CatalogDatabase: FolderTestSeeding {
                 lastCheckedAt: lastCheckedAt
             )
         }
+    }
+}
+
+extension MediaItem {
+    /// The same item, apart from what is given here.
+    func copy(
+        path: RelativePath? = nil, contentFingerprint: ContentFingerprint? = nil, isProvisional: Bool? = nil
+    ) throws -> MediaItem {
+        try MediaItem(
+            id: id,
+            volumeID: volumeID,
+            folderID: folderID,
+            kind: kind,
+            path: path ?? self.path,
+            metadata: metadata,
+            fileSize: fileSize,
+            modifiedAt: modifiedAt,
+            dateAdded: dateAdded,
+            contentFingerprint: contentFingerprint ?? self.contentFingerprint,
+            isMissing: isMissing,
+            isProvisional: isProvisional ?? self.isProvisional,
+            colorLabel: colorLabel,
+            rating: rating,
+            hasKeywords: hasKeywords,
+            otherName: otherName
+        )
     }
 }

@@ -1,4 +1,4 @@
-// Covers my changes in features/app/event-log.feature, with the real catalog and its fake.
+// Covers my changes in features/app/event-log.feature, with the real catalog.
 import Testing
 import TestSupport
 import ChidoriDomain
@@ -12,8 +12,8 @@ private struct ChangesTest {
     let photos: UndoTest
     var changes: UndoableChanges { photos.changes }
 
-    init(_ kind: CatalogKind) throws {
-        photos = try UndoTest(kind, eventLog: log.log)
+    init() throws {
+        photos = try UndoTest(eventLog: log.log)
         let harbor = try photos.catalog.seedHarbor(in: photos.root)
         for name in ["e", "f"] {
             try photos.catalog.upsertMediaItems([MediaItemDraft(
@@ -55,9 +55,8 @@ private func changed(
 private let threeStars = Rating.stars(.three)
 
 @Suite struct LoggedChangesTests {
-    @Test(arguments: CatalogKind.allCases)
-    func aChangeIsOneEntryWithItsFolder(kind: CatalogKind) async throws {
-        let test = try ChangesTest(kind)
+    @Test func aChangeIsOneEntryWithItsFolder() async throws {
+        let test = try ChangesTest()
         try await test.label(.red, 1, 2, 3)
         try await test.label(.blue, 4)
         test.log.clock.advance(by: 6 * minute)
@@ -70,9 +69,8 @@ private let threeStars = Rating.stars(.three)
         ])
     }
 
-    @Test(arguments: CatalogKind.allCases)
-    func whatChangedNothingOrWasRefusedIsNoEntry(kind: CatalogKind) async throws {
-        let test = try ChangesTest(kind)
+    @Test func whatChangedNothingOrWasRefusedIsNoEntry() async throws {
+        let test = try ChangesTest()
         try await test.label(nil, 1, 2)
         let shown = try test.photos.items(1)
         try test.photos.rewrite(1, size: 200)
@@ -81,9 +79,8 @@ private let threeStars = Rating.stars(.three)
         #expect(await test.log.events().isEmpty)
     }
 
-    @Test(arguments: CatalogKind.allCases)
-    func anUndoAndARedoNameTheirChange(kind: CatalogKind) async throws {
-        let test = try ChangesTest(kind)
+    @Test func anUndoAndARedoNameTheirChange() async throws {
+        let test = try ChangesTest()
         try await test.rate(threeStars, 5, 6)
         try await test.label(.red, 1, 2)
         try test.photos.rewrite(2, size: 200)
@@ -104,9 +101,8 @@ private let threeStars = Rating.stars(.three)
         ])
     }
 
-    @Test(arguments: CatalogKind.allCases)
-    func changesOfKeywordsAreEntriesWithTheirNames(kind: CatalogKind) async throws {
-        let test = try ChangesTest(kind)
+    @Test func changesOfKeywordsAreEntriesWithTheirNames() async throws {
+        let test = try ChangesTest()
         let lake = try #require(try await test.photos.add("Lake", to: 1, 2).newKeywords.first)
         _ = try await test.changes.removeKeyword(lake.id, from: test.photos.items(1))
         _ = try await test.changes.renameKeyword(lake.id, to: "Sea")
@@ -127,7 +123,7 @@ private let threeStars = Rating.stars(.three)
     // MARK: - One entry for many changes
 
     @Test func goingThroughPhotosIsOneEntryUntilTheyAreLeftAlone() async throws {
-        let test = try ChangesTest(.fake)
+        let test = try ChangesTest()
         for (photo, stars) in [(1, .three), (2, .three), (2, .four), (3, .three)] as [(Int64, Rating.Stars)] {
             try await test.rate(.stars(stars), photo)
             // Saved in between, as in real life, or not.
@@ -148,7 +144,7 @@ private let threeStars = Rating.stars(.three)
     }
 
     @Test func theSameActionStaysInTheEntry() async throws {
-        let test = try ChangesTest(.fake)
+        let test = try ChangesTest()
         for photo in 1...3 as ClosedRange<Int64> { try await test.rate(.rejected, photo) }
         #expect(await test.log.events() == [
             .ratings(changed(.rate(.rejected), 3, test.library, 1, to: 3, changes: 3)),
@@ -156,7 +152,7 @@ private let threeStars = Rating.stars(.three)
     }
 
     @Test func anotherKindOrViewIsAnotherEntryAndBothGoOn() async throws {
-        let test = try ChangesTest(.fake)
+        let test = try ChangesTest()
         for photo in 1...2 as ClosedRange<Int64> {
             try await test.rate(threeStars, photo)
             try await test.label(.red, photo)
@@ -170,7 +166,7 @@ private let threeStars = Rating.stars(.three)
     }
 
     @Test func photosOfManyFoldersAreOneEntryWithTheFolderAboveThem() async throws {
-        let test = try ChangesTest(.fake)
+        let test = try ChangesTest()
         try await test.rate(threeStars, 5)
         await test.log.log.waitUntilSaved()
         try await test.rate(threeStars, 1)
@@ -181,7 +177,7 @@ private let threeStars = Rating.stars(.three)
     }
 
     @Test func anUndoEndsTheEntry() async throws {
-        let test = try ChangesTest(.fake)
+        let test = try ChangesTest()
         try await test.rate(threeStars, 1)
         _ = try await test.changes.undo()
         try await test.rate(threeStars, 1)
@@ -242,7 +238,7 @@ private let threeStars = Rating.stars(.three)
     /// a log that hangs doesn't go on before the end.
     @Test(arguments: ["can't be opened", "can't be written", "hangs", "is damaged again and again"])
     func labelsAreSavedAndUndoneWhateverIsWrongWithTheLog(trouble: String) async throws {
-        let test = try ChangesTest(.grdb)
+        let test = try ChangesTest()
         switch trouble {
         case "can't be opened": test.log.failToOpen(.failed(code: "14"), .failed(code: "14"), .failed(code: "14"))
         case "can't be written": test.log.first.setError(.failed(code: "13"))
@@ -252,7 +248,7 @@ private let threeStars = Rating.stars(.three)
         // Before the first change, so that the trouble is there already.
         test.log.log.record(.quit)
         if trouble == "hangs" { await test.log.first.waitUntilItHangs() }
-        let plain = try UndoTest(.grdb)
+        let plain = try UndoTest()
         var states: [[[String]]] = [[], []]
         for (index, changes) in [plain.changes, test.changes].enumerated() {
             let catalog = index == 0 ? plain : test.photos

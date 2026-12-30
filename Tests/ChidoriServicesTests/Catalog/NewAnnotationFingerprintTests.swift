@@ -4,9 +4,8 @@ import Testing
 import ChidoriDomain
 import ChidoriServices
 
-@Test(arguments: CatalogKind.allCases)
-func newLabelsAskForFingerprints(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func newLabelsAskForFingerprints() async throws {
+    let test = try UndoTest()
     try await test.label(.red, 1)
     #expect(test.newlyAnnotated.take() == [[1]])
     // Photo 1 is red already.
@@ -27,9 +26,8 @@ func newLabelsAskForFingerprints(kind: CatalogKind) async throws {
     #expect(test.newlyAnnotated.take() == [[2]])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func newKeywordsAskForFingerprints(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func newKeywordsAskForFingerprints() async throws {
+    let test = try UndoTest()
     let rome = try #require(try await test.add("Rome", to: 1).newKeywords.first)
     #expect(test.newlyAnnotated.take() == [[1]])
     try await test.add("Rome", to: 1, 2)
@@ -48,9 +46,8 @@ func newKeywordsAskForFingerprints(kind: CatalogKind) async throws {
     #expect(test.newlyAnnotated.take() == [[2]], "a deleted keyword came back")
 }
 
-@Test(arguments: CatalogKind.allCases)
-func refusedChangesAskForNoFingerprints(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func refusedChangesAskForNoFingerprints() async throws {
+    let test = try UndoTest()
     let shown = try test.items(1, 2)
     try test.save("b", size: 500)
     await #expect(throws: CatalogError.self) { try await test.changes.setColorLabels(shown, label: .red) }

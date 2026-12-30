@@ -4,9 +4,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & KeywordCatalog
-    & ShuffleCatalog & FilterCatalog
-
 /// Photos are named by letters, so that a test can say which of them it expects:
 ///
 /// - Library: `r`, red
@@ -17,14 +14,14 @@ private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & K
 ///
 /// Rome is nested in Italy, Forum in Rome, and Paris in France.
 private struct Library {
-    let catalog: any Catalog
+    let catalog: CatalogDatabase
     let root: Int64
     let trip: Int64
     let items: [String: MediaItem]
     let keywords: [String: Int64]
 
-    init(_ kind: CatalogKind) throws {
-        catalog = try #require(try kind.make() as? any Catalog)
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")
@@ -80,9 +77,8 @@ private struct Library {
     var whole: Population { Population(folderID: root, includesSubfolders: true) }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aFilterFindsPhotosByKeywordsAndLabels(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aFilterFindsPhotosByKeywordsAndLabels() async throws {
+    let library = try Library()
     let cases: [(keywords: [String], labels: Set<Label?>, own: String, all: String)] = [
         // A keyword also finds those nested in it, at any depth, but not the other way.
         (["Italy"], [], "abc", "abcef"),
@@ -115,9 +111,8 @@ func aFilterFindsPhotosByKeywordsAndLabels(kind: CatalogKind) async throws {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aFilterCoversWhatTheViewShows(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aFilterCoversWhatTheViewShows() async throws {
+    let library = try Library()
     for folderID in [library.root, library.trip] {
         for includesSubfolders in [false, true] {
             let population = Population(folderID: folderID, includesSubfolders: includesSubfolders)
@@ -131,9 +126,8 @@ func aFilterCoversWhatTheViewShows(kind: CatalogKind) async throws {
 }
 
 /// No photo has it anymore, whatever else the filter asks for.
-@Test(arguments: CatalogKind.allCases)
-func aKeywordThatIsGoneFindsNothing(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aKeywordThatIsGoneFindsNothing() async throws {
+    let library = try Library()
     #expect(try await library.matches(MediaFilter(keywordIDs: [999]), in: library.whole) == "")
     var filter = try library.filter(["Italy"], [.red])
     #expect(try await library.matches(filter, in: library.whole) == "c")
@@ -142,9 +136,8 @@ func aKeywordThatIsGoneFindsNothing(kind: CatalogKind) async throws {
 }
 
 /// The window only has to ask again with the snapshot it has.
-@Test(arguments: CatalogKind.allCases)
-func aChangeShowsWhenTheViewIsFilteredAgain(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aChangeShowsWhenTheViewIsFilteredAgain() async throws {
+    let library = try Library()
     let catalog = library.catalog
     let photoKeywords = PhotoKeywords(catalog: catalog, writer: catalog)
     func ids(_ names: String) -> [Int64] { names.compactMap { library.items[String($0)]?.id } }
@@ -168,11 +161,9 @@ func aChangeShowsWhenTheViewIsFilteredAgain(kind: CatalogKind) async throws {
 }
 
 /// Scenario: Filtering by rating. A smart collection made of the filter finds the same.
-@Test(arguments: CatalogKind.allCases)
-func aFilterFindsPhotosByRating(kind: CatalogKind) async throws {
-    let library = try Library(kind)
+@Test func aFilterFindsPhotosByRating() async throws {
+    let library = try Library()
     let catalog = library.catalog
-    let collections = try #require(catalog as? any SmartCollectionCatalog)
     // f is missing, u can't get a rating, and b, d, g and u have none.
     for (rating, names) in [
         (Rating.rejected, "ae"), (.stars(.one), "c"), (.stars(.three), "f"), (.stars(.five), "r"),
@@ -196,7 +187,7 @@ func aFilterFindsPhotosByRating(kind: CatalogKind) async throws {
         // What Save Filter as Smart Collection… saves.
         let collection = try catalog.createSmartCollection(
             named: CollectionName("\(filter)".prefix(100).description), rules: RuleTree(filter, in: library.whole))
-        let ids = Set(try await collections.itemIDs(inSmartCollection: collection.id))
+        let ids = Set(try await catalog.itemIDs(inSmartCollection: collection.id))
         #expect(library.items.filter { ids.contains($0.value.id) }.keys.sorted().joined() == names, "\(filter)")
         try catalog.deleteSmartCollection(collection.id)
     }

@@ -4,8 +4,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private func addSnapshotCatalogRoot<C: CatalogStore & CatalogWriter>(
-    _ catalog: C
+private func addSnapshotCatalogRoot(
+    _ catalog: CatalogDatabase
 ) throws -> RootFolder {
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     return try AddRootFolder(store: catalog, writer: catalog).execute(
@@ -32,9 +32,8 @@ private func snapshotDraft(
     )
 }
 
-private func assertIDSnapshotContract<C: CatalogStore & CatalogWriter & FolderTestSeeding>(
-    _ catalog: C
-) throws {
+@Test func grdbCatalogSatisfiesIDSnapshotContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try addSnapshotCatalogRoot(catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/Child", indexState: .indexed)
     let rootFolder = try Folder(
@@ -70,14 +69,6 @@ private func assertIDSnapshotContract<C: CatalogStore & CatalogWriter & FolderTe
     #expect(throws: CatalogError.folderNotFound(999_999)) {
         _ = try GetFolderIDSnapshot(store: catalog).execute(folderID: 999_999)
     }
-}
-
-@Test func fakeCatalogSatisfiesIDSnapshotContract() throws {
-    try assertIDSnapshotContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesIDSnapshotContract() throws {
-    try assertIDSnapshotContract(try CatalogDatabase(path: ":memory:"))
 }
 
 private struct CorruptIDStore: CatalogStore {

@@ -8,9 +8,8 @@ private func state(of folderID: Int64, in catalog: any CatalogStore) throws -> I
     try catalog.folders().first(where: { $0.id == folderID })?.indexState
 }
 
-private func assertIndexScopeContract(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogSatisfiesIndexScopeContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let choose = ChooseIndexScope(store: catalog, writer: catalog)
     #expect(throws: CatalogError.rootFolderNotFound) {
         _ = try choose.execute(.everything)
@@ -83,17 +82,8 @@ private func assertIndexScopeContract(
     #expect(try state(of: live.id, in: catalog) == .indexing)
 }
 
-@Test func fakeCatalogSatisfiesIndexScopeContract() throws {
-    try assertIndexScopeContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesIndexScopeContract() throws {
-    try assertIndexScopeContract(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertPlanConflictRollsBack(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogPlanConflictRollsBack() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -122,17 +112,8 @@ private func assertPlanConflictRollsBack(
     #expect(try catalog.activeIndexJob() == nil)
 }
 
-@Test func fakeCatalogPlanConflictRollsBack() throws {
-    try assertPlanConflictRollsBack(FakeCatalog())
-}
-
-@Test func grdbCatalogPlanConflictRollsBack() throws {
-    try assertPlanConflictRollsBack(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertIllegalPlanTransitionIsRejected(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogRejectsIllegalPlanTransition() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -150,17 +131,8 @@ private func assertIllegalPlanTransitionIsRejected(
     #expect(try state(of: root.id, in: catalog) == .notIndexed)
 }
 
-@Test func fakeCatalogRejectsIllegalPlanTransition() throws {
-    try assertIllegalPlanTransitionIsRejected(FakeCatalog())
-}
-
-@Test func grdbCatalogRejectsIllegalPlanTransition() throws {
-    try assertIllegalPlanTransitionIsRejected(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertPlanErrorPrecedence(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogUsesTransitionErrorPrecedence() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let missingIllegal = IndexScopePlan(
         coveredFolderIDs: [999],
         changes: [
@@ -188,17 +160,8 @@ private func assertPlanErrorPrecedence(
     #expect(try state(of: indexed.id, in: catalog) == .indexed)
 }
 
-@Test func fakeCatalogUsesTransitionErrorPrecedence() throws {
-    try assertPlanErrorPrecedence(FakeCatalog())
-}
-
-@Test func grdbCatalogUsesTransitionErrorPrecedence() throws {
-    try assertPlanErrorPrecedence(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertMalformedPlanRejected(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
-) throws {
+@Test func grdbCatalogRejectsMalformedPlans() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -238,12 +201,4 @@ private func assertMalformedPlanRejected(
 
     #expect(try state(of: root.id, in: catalog) == .notIndexed)
     #expect(try state(of: child.id, in: catalog) == .notIndexed)
-}
-
-@Test func fakeCatalogRejectsMalformedPlans() throws {
-    try assertMalformedPlanRejected(FakeCatalog())
-}
-
-@Test func grdbCatalogRejectsMalformedPlans() throws {
-    try assertMalformedPlanRejected(try CatalogDatabase(path: ":memory:"))
 }

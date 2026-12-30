@@ -23,9 +23,8 @@ private extension UndoTest {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func severalPhotosAreRatedRejectedAndUnratedAtOnce(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func severalPhotosAreRatedRejectedAndUnratedAtOnce() async throws {
+    let test = try UndoTest()
     try await test.label(.red, 1)
     try await test.add("Rome", to: 2)
     let others = try test.state()
@@ -41,9 +40,9 @@ func severalPhotosAreRatedRejectedAndUnratedAtOnce(kind: CatalogKind) async thro
     #expect(try test.catalog.setMediaItemRatings([], rating: .rejected).items.isEmpty)
 }
 
-@Test(arguments: CatalogKind.allCases, ["changed", "gone"])
-func ifOnePhotoIsAnotherOneNoRatingChanges(kind: CatalogKind, what: String) async throws {
-    let test = try UndoTest(kind)
+@Test(arguments: ["changed", "gone"])
+func ifOnePhotoIsAnotherOneNoRatingChanges(what: String) async throws {
+    let test = try UndoTest()
     try await test.rate(.stars(.two), 1)
     var shown = try test.items(1, 2)
     let error: CatalogError
@@ -61,9 +60,9 @@ func ifOnePhotoIsAnotherOneNoRatingChanges(kind: CatalogKind, what: String) asyn
     #expect(await test.changes.state.undo == .rate(.stars(.two)))
 }
 
-@Test(arguments: CatalogKind.allCases, [Rating.rejected, .stars(.one)])
-func filesThatCannotBeShownGetNoRating(kind: CatalogKind, rating: Rating) async throws {
-    let test = try UndoTest(kind)
+@Test(arguments: [Rating.rejected, .stars(.one)])
+func filesThatCannotBeShownGetNoRating(rating: Rating) async throws {
+    let test = try UndoTest()
     // The window still shows a photo there.
     let shown = try test.items(1, 2)
     try test.save(2, as: .unsupported)
@@ -78,9 +77,8 @@ func filesThatCannotBeShownGetNoRating(kind: CatalogKind, rating: Rating) async 
     #expect(await test.changes.state.isAfterEmptyChange)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aPhotoThatCannotBeShownForAWhileKeepsItsRating(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aPhotoThatCannotBeShownForAWhileKeepsItsRating() async throws {
+    let test = try UndoTest()
     try await test.rate(.stars(.four), 1, 2)
     try test.save(1, as: .unsupported)
     #expect(try test.ratings().prefix(2) == [.stars(.four), .stars(.four)])
@@ -96,9 +94,8 @@ func aPhotoThatCannotBeShownForAWhileKeepsItsRating(kind: CatalogKind) async thr
     #expect(other.change.itemIDs == [2] && other.leftOutCount == 1 && other.leftOutOtherCount == 1)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func undoGivesEachPhotoBackTheRatingItHad(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func undoGivesEachPhotoBackTheRatingItHad() async throws {
+    let test = try UndoTest()
     try await test.rate(.stars(.three), 1)
     try await test.rate(.rejected, 2)
     let before = try test.ratings()
@@ -117,9 +114,9 @@ func undoGivesEachPhotoBackTheRatingItHad(kind: CatalogKind) async throws {
     }
 }
 
-@Test(arguments: CatalogKind.allCases, ["file", "rating"])
-func aPhotoThatChangedSinceKeepsItsRating(kind: CatalogKind, what: String) async throws {
-    let test = try UndoTest(kind)
+@Test(arguments: ["file", "rating"])
+func aPhotoThatChangedSinceKeepsItsRating(what: String) async throws {
+    let test = try UndoTest()
     try await test.rate(.stars(.four), 1, 2)
     if what == "file" {
         try test.rewrite(1, size: 200)
@@ -133,9 +130,9 @@ func aPhotoThatChangedSinceKeepsItsRating(kind: CatalogKind, what: String) async
 }
 
 /// Photo 1 is missing, and the new item 5 at another place turns out to be the same one.
-@Test(arguments: CatalogKind.allCases, [Rating.rejected, .stars(.two), .unrated])
-func aMatchBringsTheRatingAlongAndUndoLeavesIt(kind: CatalogKind, onBoth: Rating) async throws {
-    let test = try UndoTest(kind)
+@Test(arguments: [Rating.rejected, .stars(.two), .unrated])
+func aMatchBringsTheRatingAlongAndUndoLeavesIt(onBoth: Rating) async throws {
+    let test = try UndoTest()
     try test.catalog.upsertMediaItems([MediaItemDraft(
         volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
         metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
@@ -156,9 +153,8 @@ func aMatchBringsTheRatingAlongAndUndoLeavesIt(kind: CatalogKind, onBoth: Rating
     #expect(try test.items(1).map(\.rating) == [.rejected])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func newRatingsAskForFingerprints(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func newRatingsAskForFingerprints() async throws {
+    let test = try UndoTest()
     try await test.rate(.rejected, 1)
     #expect(test.newlyAnnotated.take() == [[1]])
     try await test.rate(.unrated, 1, 2)
@@ -168,9 +164,8 @@ func newRatingsAskForFingerprints(kind: CatalogKind) async throws {
 }
 
 /// The catalog and not the item says which photos have to be read (`DueReads`).
-@Test(arguments: CatalogKind.allCases)
-func theFirstRatingMakesAReadDue(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func theFirstRatingMakesAReadDue() async throws {
+    let test = try UndoTest()
     func due() throws -> Set<Int64> { try test.catalog.itemIDsWithDueRead(among: [1, 2]) }
     try await test.rate(.rejected, 1)
     try await test.rate(.stars(.five), 1)
@@ -190,9 +185,9 @@ func theFirstRatingMakesAReadDue(kind: CatalogKind) async throws {
 }
 
 /// A rated photo is annotated for every query that looks for such photos.
-@Test(arguments: CatalogKind.allCases, [Rating.rejected, .stars(.one)])
-func theCatalogFindsRatedPhotosAsAnnotated(kind: CatalogKind, rating: Rating) async throws {
-    let test = try UndoTest(kind)
+@Test(arguments: [Rating.rejected, .stars(.one)])
+func theCatalogFindsRatedPhotosAsAnnotated(rating: Rating) async throws {
+    let test = try UndoTest()
     try await test.rate(rating, 1, 2)
     #expect(try test.catalog.annotatedItemIDsWithoutFingerprint(inFolders: [test.root.id]) == [1, 2])
     let hash = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
@@ -203,9 +198,8 @@ func theCatalogFindsRatedPhotosAsAnnotated(kind: CatalogKind, rating: Rating) as
 }
 
 /// Scenario: The ratings of many photos are found at once, in features/labeling/rate-with-one-key.feature.
-@Test(arguments: CatalogKind.allCases)
-func theDifferentRatingsOfSeveralItemsAreFound(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func theDifferentRatingsOfSeveralItemsAreFound() async throws {
+    let test = try UndoTest()
     let store = test.catalog
     try await test.rate(.rejected, 1)
     try await test.rate(.stars(.four), 2)

@@ -6,14 +6,11 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 private struct Library {
-    let catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+    let catalog: CatalogDatabase
     let root: RootFolder
 
-    init(_ kind: CatalogKind) throws {
-        switch kind {
-        case .fake: catalog = FakeCatalog()
-        case .grdb: catalog = try CatalogDatabase(path: ":memory:")
-        }
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -76,9 +73,8 @@ private struct Library {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func queuingAScopeChoosesTheFoldersInIt(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func queuingAScopeChoosesTheFoldersInIt() throws {
+    let library = try Library()
     let a = try library.find("Library/A")
     try library.find("Library/A/B", in: a)
     let gone = try library.find("Library/A/Gone", in: a)
@@ -106,17 +102,15 @@ func queuingAScopeChoosesTheFoldersInIt(kind: CatalogKind) throws {
     #expect(try library.chosen == ["A", "B", "Gone", "Inside", "New", "Found"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func queuingWhatRemainsAlsoChoosesFoldersThatAreIndexed(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func queuingWhatRemainsAlsoChoosesFoldersThatAreIndexed() throws {
+    let library = try Library()
     _ = try library.catalog.seedFolder(parentID: 1, path: "Library/Indexed", indexState: .indexed)
     _ = try library.choose.executeRemaining()
     #expect(try library.chosen == ["Library", "Indexed"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func choosingASubfolderDoesNotChooseTheFoldersAboveIt(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func choosingASubfolderDoesNotChooseTheFoldersAboveIt() throws {
+    let library = try Library()
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     _ = try ChooseIndexSubtrees(store: library.catalog, writer: library.catalog).execute([
         FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/A/B")),
@@ -126,9 +120,9 @@ func choosingASubfolderDoesNotChooseTheFoldersAboveIt(kind: CatalogKind) throws 
 
 /// It makes no difference when the folder comes back. During the job, the job
 /// indexes it; afterwards, chidori does so by itself.
-@Test(arguments: CatalogKind.allCases, [false, true])
-func missingFolderInsideAChosenOneIsIndexedOnceItIsBack(kind: CatalogKind, duringTheJob: Bool) throws {
-    let library = try Library(kind)
+@Test(arguments: [false, true])
+func missingFolderInsideAChosenOneIsIndexedOnceItIsBack(duringTheJob: Bool) throws {
+    let library = try Library()
     let a = try library.find("Library/A")
     let gone = try library.find("Library/A/Gone", in: a)
     _ = try library.catalog.markFolderMissing(folderID: gone)
@@ -146,9 +140,8 @@ func missingFolderInsideAChosenOneIsIndexedOnceItIsBack(kind: CatalogKind, durin
     #expect(try library.names(.indexing) == ["Gone"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func abandoningKeepsOnlyFinishedFoldersChosen(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func abandoningKeepsOnlyFinishedFoldersChosen() throws {
+    let library = try Library()
     let catalog = library.catalog
     let a = try library.find("Library/A")
     let partial = try library.find("Library/A/Partial", in: a)
@@ -182,9 +175,8 @@ func abandoningKeepsOnlyFinishedFoldersChosen(kind: CatalogKind) throws {
     #expect(try catalog.activeIndexJob() == nil)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func automaticJobCoversOnlyFoldersThatStillNeedTheirFirstIndexing(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func automaticJobCoversOnlyFoldersThatStillNeedTheirFirstIndexing() throws {
+    let library = try Library()
     let catalog = library.catalog
     let a = try library.find("Library/A")
     let outdated = try library.find("Library/A/Outdated", in: a)
@@ -225,9 +217,8 @@ func automaticJobCoversOnlyFoldersThatStillNeedTheirFirstIndexing(kind: CatalogK
     #expect(try library.names(.indexing) == ["Gone"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func nothingInsideAFailedFolderIsQueuedAutomatically(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func nothingInsideAFailedFolderIsQueuedAutomatically() throws {
+    let library = try Library()
     let catalog = library.catalog
     let a = try library.find("Library/A")
     let bad = try library.find("Library/A/Bad", in: a)
@@ -251,9 +242,8 @@ func nothingInsideAFailedFolderIsQueuedAutomatically(kind: CatalogKind) throws {
 
 /// The user abandoned indexing a folder inside one that chidori still has to
 /// index by itself.
-@Test(arguments: CatalogKind.allCases)
-func automaticJobLeavesOutAbandonedAndFailedFoldersInsideItsOwn(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func automaticJobLeavesOutAbandonedAndFailedFoldersInsideItsOwn() throws {
+    let library = try Library()
     let catalog = library.catalog
     let a = try library.find("Library/A")
     try library.queue(a)
@@ -279,9 +269,9 @@ func automaticJobLeavesOutAbandonedAndFailedFoldersInsideItsOwn(kind: CatalogKin
     #expect(try library.folder(bad).failure == .permissionDenied)
 }
 
-@Test(arguments: CatalogKind.allCases, [IndexJobStatus.queued, .running, .interrupted])
-func automaticJobWaitsForTheUsersJob(kind: CatalogKind, status: IndexJobStatus) throws {
-    let library = try Library(kind)
+@Test(arguments: [IndexJobStatus.queued, .running, .interrupted])
+func automaticJobWaitsForTheUsersJob(status: IndexJobStatus) throws {
+    let library = try Library()
     let catalog = library.catalog
     let a = try library.find("Library/A")
     try library.queue(a)
@@ -317,10 +307,10 @@ enum UserChoice: CaseIterable {
     case subtree
 }
 
-@Test(arguments: CatalogKind.allCases, UserChoice.allCases)
-func usersJobReplacesAnAutomaticOne(kind: CatalogKind, choice: UserChoice) throws {
+@Test(arguments: UserChoice.allCases)
+func usersJobReplacesAnAutomaticOne(choice: UserChoice) throws {
     for isPaused in [false, true] {
-        let library = try Library(kind)
+        let library = try Library()
         let catalog = library.catalog
         let a = try library.find("Library/A")
         try library.queue(a)
@@ -365,9 +355,8 @@ func usersJobReplacesAnAutomaticOne(kind: CatalogKind, choice: UserChoice) throw
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func automaticJobIsNotReplacedWhileItRunsOrByAnInvalidChoice(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func automaticJobIsNotReplacedWhileItRunsOrByAnInvalidChoice() throws {
+    let library = try Library()
     let catalog = library.catalog
     let a = try library.find("Library/A")
     try library.queue(a)
@@ -390,9 +379,8 @@ func automaticJobIsNotReplacedWhileItRunsOrByAnInvalidChoice(kind: CatalogKind) 
     #expect(try catalog.activeIndexJob()?.status == .running)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func onlyTheUsersOwnJobIsReportedAsTheirs(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func onlyTheUsersOwnJobIsReportedAsTheirs() throws {
+    let library = try Library()
     let coverage = GetIndexCoverage(store: library.catalog)
     let a = try library.find("Library/A")
     #expect(try !coverage.execute().hasUserJob)
@@ -405,9 +393,8 @@ func onlyTheUsersOwnJobIsReportedAsTheirs(kind: CatalogKind) throws {
     #expect(try !coverage.execute().hasUserJob)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func coverageIsCompleteWhenWhatIChoseIsIndexed(kind: CatalogKind) throws {
-    let library = try Library(kind)
+@Test func coverageIsCompleteWhenWhatIChoseIsIndexed() throws {
+    let library = try Library()
     let chosen = try library.find("Library/A")
     let inside = try library.find("Library/A/B", in: chosen)
     try library.find("Library/C")

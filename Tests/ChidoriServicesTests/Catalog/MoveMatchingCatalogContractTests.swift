@@ -8,12 +8,12 @@ import ChidoriServices
 /// Two folders and a third one that was never read to its end, and photos whose size, time and
 /// capture date follow from their content: photo "a" is the same file everywhere.
 private struct MatchCatalog {
-    let catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+    let catalog: CatalogDatabase
     let root: RootFolder
     let folders: [String: Folder]
 
-    init(_ kind: CatalogKind) throws {
-        catalog = try kind.make()
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -102,8 +102,8 @@ private struct ItemsToMatch {
     let test: MatchCatalog
     let late, ordinary, first, second, unhashed, gone, larger: MediaItem
 
-    init(_ kind: CatalogKind) throws {
-        test = try MatchCatalog(kind)
+    init() throws {
+        test = try MatchCatalog()
         late = try test.save("A/late.jpg", "c", isProvisional: true, fileSize: 500)
         ordinary = try test.save("A/ordinary.jpg", "a", fileSize: 500)
         first = try test.save("B/1.jpg", "a", isProvisional: true, fileSize: 500)
@@ -118,9 +118,8 @@ private struct ItemsToMatch {
 }
 
 /// More items have the same size than are read at once, and one in the same place is missing.
-@Test(arguments: CatalogKind.allCases)
-func theItemInThePlaceOfAnotherOneIsFoundByItsSize(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func theItemInThePlaceOfAnotherOneIsFoundByItsSize() throws {
+    let test = try MatchCatalog()
     let gone = try test.save("A/1.jpg", "a", fileSize: 500)
     try test.catalog.markMediaItemsMissing(ids: [gone.id])
     for number in 0..<501 { try test.save("B/\(number).jpg", "z", isHashed: false, fileSize: 500) }
@@ -133,9 +132,8 @@ func theItemInThePlaceOfAnotherOneIsFoundByItsSize(kind: CatalogKind) throws {
     #expect(try test.catalog.presentItem(inPlaceOf: last, fileSize: 500)?.id == last.id)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func itemsOfASizeAreReadInSteps(kind: CatalogKind) throws {
-    let items = try ItemsToMatch(kind)
+@Test func itemsOfASizeAreReadInSteps() throws {
+    let items = try ItemsToMatch()
     let catalog = items.test.catalog
     let ids = [items.late, items.ordinary, items.first, items.second, items.unhashed, items.gone].map(\.id)
 
@@ -145,9 +143,8 @@ func itemsOfASizeAreReadInSteps(kind: CatalogKind) throws {
     #expect(try catalog.mediaItems(fileSize: 501, afterID: 0, limit: 4).isEmpty)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func presentItemsWithSomeFingerprintsAreReadInSteps(kind: CatalogKind) throws {
-    let items = try ItemsToMatch(kind)
+@Test func presentItemsWithSomeFingerprintsAreReadInSteps() throws {
+    let items = try ItemsToMatch()
     let test = items.test
     // "d" is only on a missing item, and `larger` has "a" with another size.
     let some = try ["a", "d"].map { try test.fingerprint($0, fileSize: 500) }
@@ -164,9 +161,8 @@ func presentItemsWithSomeFingerprintsAreReadInSteps(kind: CatalogKind) throws {
     #expect(try read([]).isEmpty)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func sizesWithItemsToMatchAreFoundOneAfterTheOther(kind: CatalogKind) throws {
-    let catalog = try ItemsToMatch(kind).test.catalog
+@Test func sizesWithItemsToMatchAreFoundOneAfterTheOther() throws {
+    let catalog = try ItemsToMatch().test.catalog
     #expect(try catalog.nextFileSizeToMatch(after: 0) == 500)
     #expect(try catalog.nextFileSizeToMatch(after: 500) == 700)
     #expect(try catalog.nextFileSizeToMatch(after: 700) == nil)
@@ -190,9 +186,9 @@ private enum OfTheSameSize: CaseIterable {
     }
 }
 
-@Test(arguments: CatalogKind.allCases, OfTheSameSize.allCases)
-private func aSizeWithNothingToDecideOrLookUpHasToWait(kind: CatalogKind, others: OfTheSameSize) throws {
-    let test = try MatchCatalog(kind)
+@Test(arguments: OfTheSameSize.allCases)
+private func aSizeWithNothingToDecideOrLookUpHasToWait(others: OfTheSameSize) throws {
+    let test = try MatchCatalog()
     func save(
         _ path: String, _ photo: Character, isProvisional: Bool = false, isHashed: Bool = true
     ) throws -> MediaItem {
@@ -229,9 +225,8 @@ private func aSizeWithNothingToDecideOrLookUpHasToWait(kind: CatalogKind, others
         == [SizeToMatch(fileSize: 500, hasToWait: others.hasToWait)])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func sizesThatHaveToWaitAreFoundUpToTheFirstOther(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func sizesThatHaveToWaitAreFoundUpToTheFirstOther() throws {
+    let test = try MatchCatalog()
     for size: Int64 in 1...6 {
         try test.save("A/new \(size).jpg", "a", isProvisional: true, fileSize: size)
         guard size != 4 else { continue }
@@ -256,9 +251,9 @@ func sizesThatHaveToWaitAreFoundUpToTheFirstOther(kind: CatalogKind) throws {
     #expect(try [1, 2, 3, 4, 5].map { try read(after: 0, itemLimit: $0) } == [[1], [1], [1, 2], [1, 2], [1, 2, 3]])
 }
 
-@Test(arguments: CatalogKind.allCases, [1, 2, 3, 10])
-func itemsToMatchAreReadInStepsByFingerprint(kind: CatalogKind, limit: Int) throws {
-    let items = try ItemsToMatch(kind)
+@Test(arguments: [1, 2, 3, 10])
+func itemsToMatchAreReadInStepsByFingerprint(limit: Int) throws {
+    let items = try ItemsToMatch()
     let catalog = items.test.catalog
     var read: [MediaItem] = []
     for _ in 0..<4 {
@@ -269,9 +264,8 @@ func itemsToMatchAreReadInStepsByFingerprint(kind: CatalogKind, limit: Int) thro
     #expect(read == [items.first, items.second, items.late])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func itemsToMatchAreCountedByFingerprint(kind: CatalogKind) throws {
-    let items = try ItemsToMatch(kind)
+@Test func itemsToMatchAreCountedByFingerprint() throws {
+    let items = try ItemsToMatch()
     let test = items.test
     let a = try test.fingerprint("a", fileSize: 500)
     let c = try test.fingerprint("c", fileSize: 500)
@@ -282,17 +276,15 @@ func itemsToMatchAreCountedByFingerprint(kind: CatalogKind) throws {
     #expect(try test.catalog.countsOfItemsToMatch([]).isEmpty)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func itemsToMatchAreCountedBySize(kind: CatalogKind) throws {
-    let catalog = try ItemsToMatch(kind).test.catalog
+@Test func itemsToMatchAreCountedBySize() throws {
+    let catalog = try ItemsToMatch().test.catalog
     #expect(try [500, 600, 650, 700].map { try catalog.countOfItemsToMatch(fileSize: $0) } == [3, 0, 0, 1])
 }
 
 // MARK: - Compared items
 
-@Test(arguments: CatalogKind.allCases)
-func comparedItemsBecomeOrdinaryAndNothingElseChanges(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func comparedItemsBecomeOrdinaryAndNothingElseChanges() throws {
+    let test = try MatchCatalog()
     let first = try test.save("A/1.jpg", "a", isProvisional: true)
     let copy = try test.save("B/2.jpg", "a", isProvisional: true)
     let other = try test.save("A/3.jpg", "b", isProvisional: true)
@@ -306,7 +298,7 @@ func comparedItemsBecomeOrdinaryAndNothingElseChanges(kind: CatalogKind) throws 
     try test.catalog.markCompared([first, copy])
 
     let after = try #require(try test.item(first.id))
-    #expect(after == (try before.withFingerprint(before.contentFingerprint, isProvisional: false)))
+    #expect(after == (try before.copy(isProvisional: false)))
     #expect(after.colorLabel == .red && after.displayName == "1.JPG")
     #expect(try test.item(copy.id)?.isProvisional == false)
     #expect(try test.item(other.id) == other)
@@ -317,9 +309,9 @@ enum SinceCompared: CaseIterable {
 }
 
 /// What is there now wasn't compared, so it stays as it is. The others of the same call were.
-@Test(arguments: CatalogKind.allCases, SinceCompared.allCases)
-func whatChangedSinceItWasComparedStaysNew(kind: CatalogKind, change: SinceCompared) throws {
-    let test = try MatchCatalog(kind)
+@Test(arguments: SinceCompared.allCases)
+func whatChangedSinceItWasComparedStaysNew(change: SinceCompared) throws {
+    let test = try MatchCatalog()
     // The names order the folders and items, so that neither ends up first by accident.
     let isHashed = change != .noFingerprint
     var compared = try test.save("A/IMG.jpg", "a", isProvisional: true, isHashed: isHashed)
@@ -328,8 +320,8 @@ func whatChangedSinceItWasComparedStaysNew(kind: CatalogKind, change: SinceCompa
     case .otherSize: try test.save("A/IMG.jpg", "a", isProvisional: true, fileSize: 500)
     case .otherTime: try test.save("A/IMG.jpg", "a", isProvisional: true, modifiedAt: 1)
     case .otherFingerprint:
-        compared = try compared.withFingerprint(
-            ContentFingerprint(fileSize: compared.fileSize, sha256: String(repeating: "c", count: 64)))
+        compared = try compared.copy(
+            contentFingerprint: ContentFingerprint(fileSize: compared.fileSize, sha256: String(repeating: "c", count: 64)))
     case .noFingerprint: break
     case .otherName: compared = try compared.copy(path: RelativePath("Library/A/other.jpg"))
     case .otherFolder:
@@ -355,9 +347,8 @@ func whatChangedSinceItWasComparedStaysNew(kind: CatalogKind, change: SinceCompa
 }
 
 /// An index job has read the item before it became new again.
-@Test(arguments: CatalogKind.allCases)
-func savingAFileNeverMakesItsItemOrdinary(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func savingAFileNeverMakesItsItemOrdinary() throws {
+    let test = try MatchCatalog()
     let item = try test.save("A/IMG.jpg", "a", isProvisional: true)
     #expect(try test.save("A/IMG.jpg", "a") == item)
     try test.catalog.markCompared([item])
@@ -370,9 +361,9 @@ func savingAFileNeverMakesItsItemOrdinary(kind: CatalogKind) throws {
 // MARK: - A file that another one replaced
 
 /// Whatever the new file is, unless its fingerprint says that it is the same photo.
-@Test(arguments: CatalogKind.allCases, ["hashed", "not hashed", "only another time", "unreadable", "unknown before"])
-func labeledItemGoesMissingWhenItsFileIsReplaced(kind: CatalogKind, new: String) throws {
-    let test = try MatchCatalog(kind)
+@Test(arguments: ["hashed", "not hashed", "only another time", "unreadable", "unknown before"])
+func labeledItemGoesMissingWhenItsFileIsReplaced(new: String) throws {
+    let test = try MatchCatalog()
     try test.label(try test.save("A/IMG.jpg", "a", isHashed: new != "unknown before"), .red)
     let old = try #require(try test.all().first)
     let saved = switch new {
@@ -394,9 +385,8 @@ func labeledItemGoesMissingWhenItsFileIsReplaced(kind: CatalogKind, new: String)
     #expect(saved.isProvisional)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func labeledItemKeepsAFileWithTheSameFingerprint(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func labeledItemKeepsAFileWithTheSameFingerprint() throws {
+    let test = try MatchCatalog()
     let old = try test.save("A/IMG.jpg", "a")
     try test.label(old, .red)
     let after = try test.save("A/IMG.jpg", "a", modifiedAt: 1)
@@ -407,9 +397,9 @@ func labeledItemKeepsAFileWithTheSameFingerprint(kind: CatalogKind) throws {
     #expect(try test.all().count == 1)
 }
 
-@Test(arguments: CatalogKind.allCases, [true, false])
-func unlabeledItemTakesOverTheNewFile(kind: CatalogKind, isHashed: Bool) throws {
-    let test = try MatchCatalog(kind)
+@Test(arguments: [true, false])
+func unlabeledItemTakesOverTheNewFile(isHashed: Bool) throws {
+    let test = try MatchCatalog()
     let old = try test.save("A/IMG.jpg", "a")
     let after = try test.save("A/IMG.jpg", "b", isProvisional: true, isHashed: isHashed)
     #expect(after.id == old.id)
@@ -420,9 +410,9 @@ func unlabeledItemTakesOverTheNewFile(kind: CatalogKind, isHashed: Bool) throws 
 }
 
 /// The missing item fits, so it takes its place back.
-@Test(arguments: CatalogKind.allCases, [nil, .blue] as [Label?])
-func returningPhotoTakesItsPlaceBack(kind: CatalogKind, label: Label?) throws {
-    let test = try MatchCatalog(kind)
+@Test(arguments: [nil, .blue] as [Label?])
+func returningPhotoTakesItsPlaceBack(label: Label?) throws {
+    let test = try MatchCatalog()
     let first = try test.save("A/IMG.jpg", "a")
     try test.label(first, .red)
     let second = try test.save("A/IMG.jpg", "b", isProvisional: true)
@@ -435,9 +425,8 @@ func returningPhotoTakesItsPlaceBack(kind: CatalogKind, label: Label?) throws {
     #expect(all.map(\.isMissing) == (label == nil ? [false] : [false, true]))
 }
 
-@Test(arguments: CatalogKind.allCases)
-func missingItemKeepsItsDetails(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func missingItemKeepsItsDetails() throws {
+    let test = try MatchCatalog()
     let item = try test.save("A/IMG.jpg", "a")
     try test.catalog.markMediaItemsMissing(ids: [item.id])
     #expect(try test.item(item.id)?.metadata == item.metadata)
@@ -446,9 +435,8 @@ func missingItemKeepsItsDetails(kind: CatalogKind) throws {
 // MARK: - Adoption
 
 /// The user changes one of the labels after the indexer has read both items.
-@Test(arguments: CatalogKind.allCases)
-func adoptionUsesTheLabelsOfNow(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func adoptionUsesTheLabelsOfNow() throws {
+    let test = try MatchCatalog()
     let missing = try test.save("A/IMG.jpg", "a")
     try test.catalog.markMediaItemsMissing(ids: [missing.id])
     let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
@@ -466,9 +454,8 @@ func adoptionUsesTheLabelsOfNow(kind: CatalogKind) throws {
     #expect(try test.all() == adopted)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func adoptionNeedsTheFileThatWasMatched(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func adoptionNeedsTheFileThatWasMatched() throws {
+    let test = try MatchCatalog()
     let missing = try test.save("A/IMG.jpg", "a")
     try test.catalog.markMediaItemsMissing(ids: [missing.id])
     let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
@@ -481,9 +468,8 @@ func adoptionNeedsTheFileThatWasMatched(kind: CatalogKind) throws {
 }
 
 /// Without fingerprints, only the size tells these two files apart.
-@Test(arguments: CatalogKind.allCases)
-func adoptionNeedsTheSameSize(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func adoptionNeedsTheSameSize() throws {
+    let test = try MatchCatalog()
     let missing = try test.save("A/IMG.jpg", "a", isHashed: false)
     try test.catalog.markMediaItemsMissing(ids: [missing.id])
     let new = try test.save("B/IMG.jpg", "a", isProvisional: true, isHashed: false, modifiedAt: 1)
@@ -494,9 +480,9 @@ func adoptionNeedsTheSameSize(kind: CatalogKind) throws {
 // MARK: - Labels for what the window shows
 
 /// One item of a selection has another place or file by now, so none is labeled.
-@Test(arguments: CatalogKind.allCases, ["moved", "renamed", "replaced"])
-func labelsAreRefusedForItemsThatChangedSinceTheyWereShown(kind: CatalogKind, change: String) throws {
-    let test = try MatchCatalog(kind)
+@Test(arguments: ["moved", "renamed", "replaced"])
+func labelsAreRefusedForItemsThatChangedSinceTheyWereShown(change: String) throws {
+    let test = try MatchCatalog()
     var shown = try test.save("A/IMG.jpg", "a")
     let other = try test.save("A/other.jpg", "c")
     switch change {
@@ -517,9 +503,8 @@ func labelsAreRefusedForItemsThatChangedSinceTheyWereShown(kind: CatalogKind, ch
     #expect(try test.all() == before)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func labelsAreSetWhenOnlyTheSpellingOrFingerprintChanged(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
+@Test func labelsAreSetWhenOnlyTheSpellingOrFingerprintChanged() throws {
+    let test = try MatchCatalog()
     let shown = try test.save("A/IMG.jpg", "a", isHashed: false)
     try test.save("A/img.JPG", "a")
     let labeled = try test.catalog.setMediaItemColorLabels([shown], label: .blue).items

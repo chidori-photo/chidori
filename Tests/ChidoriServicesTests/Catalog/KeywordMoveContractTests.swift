@@ -25,9 +25,8 @@ private extension UndoTest {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aMovedKeywordKeepsItsPhotosAndWhatIsInsideIt(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aMovedKeywordKeepsItsPhotosAndWhatIsInsideIt() async throws {
+    let test = try UndoTest()
     try await test.add("Japan > Kyoto", to: 1)
     try await test.add("Japan", to: 2)
     try test.catalog.markMediaItemsMissing(ids: [2])
@@ -59,9 +58,8 @@ func aMovedKeywordKeepsItsPhotosAndWhatIsInsideIt(kind: CatalogKind) async throw
 }
 
 /// All in one step: Japan and Food go into new keywords, and what the photo gets is inside one of them.
-@Test(arguments: CatalogKind.allCases)
-func severalMovesAreOneStep(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func severalMovesAreOneStep() async throws {
+    let test = try UndoTest()
     try await test.add("Japan, Italy > Food, Travel", to: 1)
     let before = try test.state()
     let (japan, food, travel) = (try test.id("Japan"), try test.id("Italy > Food"), try test.id("Travel"))
@@ -82,9 +80,8 @@ func severalMovesAreOneStep(kind: CatalogKind) async throws {
     #expect(try test.state() == after)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aKeywordThatIsThereAlreadyIsNotMoved(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aKeywordThatIsThereAlreadyIsNotMoved() async throws {
+    let test = try UndoTest()
     try await test.add("Travel > Japan", to: 1)
     let (japan, travel) = (try test.id("Travel > Japan"), try test.id("Travel"))
     let change = try await test.changes.addKeywords(
@@ -93,9 +90,8 @@ func aKeywordThatIsThereAlreadyIsNotMoved(kind: CatalogKind) async throws {
     #expect(await test.changes.state.undo == .addKeywords(count: 1))
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aPlaceThatAKeywordCannotGetChangesNothing(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aPlaceThatAKeywordCannotGetChangesNothing() async throws {
+    let test = try UndoTest()
     try await test.add("Japan > Kyoto > Temple, Travel > japan", to: 1)
     let before = try test.state()
     let undo = await test.changes.state
@@ -131,9 +127,8 @@ func aPlaceThatAKeywordCannotGetChangesNothing(kind: CatalogKind) async throws {
 }
 
 /// Both reasons hold, and the first says more: it would also be refused under another name.
-@Test(arguments: CatalogKind.allCases)
-func aKeywordIsRefusedInsideItselfWhateverHasItsNameThere(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aKeywordIsRefusedInsideItselfWhateverHasItsNameThere() async throws {
+    let test = try UndoTest()
     try await test.add("Japan > Kyoto", to: 1)
     let (japan, kyoto) = (try test.id("Japan"), try test.id("Japan > Kyoto"))
     for parent in [japan, kyoto] { try test.createForGood(path("japan"), inside: parent) }
@@ -148,9 +143,8 @@ func aKeywordIsRefusedInsideItselfWhateverHasItsNameThere(kind: CatalogKind) asy
 }
 
 /// Undo couldn't tell which of its places was the one before.
-@Test(arguments: CatalogKind.allCases)
-func oneStepMovesAKeywordOnlyOnce(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func oneStepMovesAKeywordOnlyOnce() async throws {
+    let test = try UndoTest()
     try await test.add("Asia > Japan, Travel", to: 1)
     let (before, undo) = (try test.state(), await test.changes.state)
     let (asia, japan, travel) = (try test.id("Asia"), try test.id("Asia > Japan"), try test.id("Travel"))
@@ -165,9 +159,8 @@ func oneStepMovesAKeywordOnlyOnce(kind: CatalogKind) async throws {
 }
 
 /// Otherwise nothing would say that the keyword is still where it was.
-@Test(arguments: CatalogKind.allCases)
-func aMoveWithoutKeywordsOrPhotosIsRefused(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aMoveWithoutKeywordsOrPhotosIsRefused() async throws {
+    let test = try UndoTest()
     try await test.add("Japan, Travel", to: 1)
     let before = try test.state()
     let (japan, travel) = (try test.id("Japan"), try test.id("Travel"))
@@ -183,9 +176,8 @@ func aMoveWithoutKeywordsOrPhotosIsRefused(kind: CatalogKind) async throws {
 }
 
 /// The photos still lose what the step gave them.
-@Test(arguments: CatalogKind.allCases)
-func aMovedKeywordStaysIfItsPlaceIsTaken(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aMovedKeywordStaysIfItsPlaceIsTaken() async throws {
+    let test = try UndoTest()
     try await test.add("Japan", to: 1)
     let japan = try test.id("Japan")
     _ = try await test.changes.addKeywords(
@@ -204,10 +196,9 @@ func aMovedKeywordStaysIfItsPlaceIsTaken(kind: CatalogKind) async throws {
 }
 
 /// Asia can't leave Japan, because another Asia has its place. So Japan can't go back into it.
-@Test(arguments: CatalogKind.allCases)
-func aMovedKeywordStaysIfItsPlaceIsInsideItOrGone(kind: CatalogKind) async throws {
+@Test func aMovedKeywordStaysIfItsPlaceIsInsideItOrGone() async throws {
     for isGone in [false, true] {
-        let test = try UndoTest(kind)
+        let test = try UndoTest()
         try await test.add("Asia > Japan", to: 1)
         let (asia, japan) = (try test.id("Asia"), try test.id("Asia > Japan"))
         _ = try await test.changes.addKeywords(
@@ -232,9 +223,8 @@ func aMovedKeywordStaysIfItsPlaceIsInsideItOrGone(kind: CatalogKind) async throw
 }
 
 /// The photo keeps the keyword in its old place, because nobody knows what its file is now.
-@Test(arguments: CatalogKind.allCases)
-func aPhotoReplacedSinceTheMoveIsLeftOut(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aPhotoReplacedSinceTheMoveIsLeftOut() async throws {
+    let test = try UndoTest()
     try await test.add("Japan", to: 1)
     let japan = try test.id("Japan")
     _ = try await test.changes.addKeywords(
@@ -246,9 +236,8 @@ func aPhotoReplacedSinceTheMoveIsLeftOut(kind: CatalogKind) async throws {
 
 // MARK: - Moving a keyword by itself
 
-@Test(arguments: CatalogKind.allCases)
-func aKeywordMovesWithoutGoingToAPhoto(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aKeywordMovesWithoutGoingToAPhoto() async throws {
+    let test = try UndoTest()
     try await test.add("Japan > Kyoto, Travel", to: 1)
     try await test.add("Japan", to: 2)
     try test.catalog.markMediaItemsMissing(ids: [2])
@@ -281,9 +270,8 @@ func aKeywordMovesWithoutGoingToAPhoto(kind: CatalogKind) async throws {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aKeywordIsRefusedWhereItCannotGoByItself(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aKeywordIsRefusedWhereItCannotGoByItself() async throws {
+    let test = try UndoTest()
     try await test.add("Japan > Kyoto > Temple, Travel > japan", to: 1)
     // A typed name alone would mean the one in Kyoto.
     try test.createForGood(path("temple"))
@@ -304,9 +292,8 @@ func aKeywordIsRefusedWhereItCannotGoByItself(kind: CatalogKind) async throws {
     #expect(await test.changes.state == undo)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aMoveToWhereTheKeywordIsLeavesNoStep(kind: CatalogKind) async throws {
-    let test = try UndoTest(kind)
+@Test func aMoveToWhereTheKeywordIsLeavesNoStep() async throws {
+    let test = try UndoTest()
     try await test.add("Travel > Japan", to: 1)
     let (before, travel) = (try test.state(), try test.id("Travel"))
     for (id, parentID) in [(try test.id("Travel > Japan"), travel), (travel, nil)] as [(Int64, Int64?)] {
@@ -385,8 +372,8 @@ private struct RandomMoves {
     private var lastPlace: Keyword?
     var (moved, refused, undone, stayed) = (0, 0, 0, 0)
 
-    init(_ kind: CatalogKind, seed: UInt64, isDisturbed: Bool) throws {
-        test = try UndoTest(kind)
+    init(seed: UInt64, isDisturbed: Bool) throws {
+        test = try UndoTest()
         self.seed = seed
         random = SplitMix64(seed: seed)
         self.isDisturbed = isDisturbed
@@ -584,11 +571,11 @@ private struct RandomMoves {
 }
 
 /// Every seed is one fixed series of steps, so a failure can be repeated.
-@Test(arguments: CatalogKind.allCases, [false, true])
-func randomMovesNeverChangeWhichKeywordsAPhotoHas(kind: CatalogKind, isDisturbed: Bool) async throws {
+@Test(arguments: [false, true])
+func randomMovesNeverChangeWhichKeywordsAPhotoHas(isDisturbed: Bool) async throws {
     var (moved, refused, undone, stayed) = (0, 0, 0, 0)
     for seed in UInt64(1)...100 {
-        var moves = try RandomMoves(kind, seed: seed, isDisturbed: isDisturbed)
+        var moves = try RandomMoves(seed: seed, isDisturbed: isDisturbed)
         for _ in 1...50 { try await moves.step() }
         moved += moves.moved
         refused += moves.refused
@@ -621,11 +608,10 @@ private extension KeywordTree {
 
 /// Types random texts, answers whatever is asked, and compares the catalog with what the
 /// questions said.
-@Test(arguments: CatalogKind.allCases)
-func typedTextsDoWhatTheirQuestionsSaid(kind: CatalogKind) async throws {
+@Test func typedTextsDoWhatTheirQuestionsSaid() async throws {
     var (moved, second, several, repeated) = (0, 0, 0, 0)
     for seed in UInt64(1)...150 {
-        let test = try UndoTest(kind)
+        let test = try UndoTest()
         var random = SplitMix64(seed: seed)
         func roll(_ count: Int) -> Int { Int.random(in: 0..<count, using: &random) }
         for step in 1...12 {

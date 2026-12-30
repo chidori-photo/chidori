@@ -6,11 +6,11 @@ import ChidoriServices
 
 /// Two folders of photos, some of them with the same size and time.
 private struct Twins {
-    let catalog: any CatalogStore & CatalogWriter
+    let catalog: CatalogDatabase
     let folders: [Folder]
 
-    init(_ kind: CatalogKind) throws {
-        catalog = try kind.make()
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         let root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -56,9 +56,8 @@ private struct Twins {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func twinsHaveTheSameSizeAndSecondButNotTheSameContent(kind: CatalogKind) throws {
-    let twins = try Twins(kind)
+@Test func twinsHaveTheSameSizeAndSecondButNotTheSameContent() throws {
+    let twins = try Twins()
     let a = try twins.add("a.jpg", at: 1_000, hash: "a")
     let b = try twins.add("b.jpg", in: 1, at: 1_999, hash: "b")
     let size = try twins.add("size.jpg", size: 101, at: 1_000, hash: "c")
@@ -85,17 +84,15 @@ func twinsHaveTheSameSizeAndSecondButNotTheSameContent(kind: CatalogKind) throws
 }
 
 /// The photo of one that is missing can be in the place of the other.
-@Test(arguments: CatalogKind.allCases)
-func aMissingItemIsATwinToo(kind: CatalogKind) throws {
-    let twins = try Twins(kind)
+@Test func aMissingItemIsATwinToo() throws {
+    let twins = try Twins()
     let present = try twins.add("a.jpg", hash: "a")
     let missing = try twins.add("b.jpg", in: 1, hash: "b", isMissing: true)
     #expect(try twins.catalog.itemIDsWithTwins(among: [present, missing], includingCopies: false) == [present, missing])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func onlyThePresentTwinsOfMissingItemsAreFound(kind: CatalogKind) throws {
-    let twins = try Twins(kind)
+@Test func onlyThePresentTwinsOfMissingItemsAreFound() throws {
+    let twins = try Twins()
     let missing = try twins.add("missing.jpg", hash: "a", isMissing: true)
     let other = try twins.add("other.jpg", hash: "b", isMissing: true)
     let present = [
@@ -115,9 +112,8 @@ func onlyThePresentTwinsOfMissingItemsAreFound(kind: CatalogKind) throws {
     #expect(try found([]).isEmpty)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func labeledItemsWithAFingerprintAreFoundByFolder(kind: CatalogKind) throws {
-    let twins = try Twins(kind)
+@Test func labeledItemsWithAFingerprintAreFoundByFolder() throws {
+    let twins = try Twins()
     let present = try twins.add("a.jpg", hash: "a", label: .red)
     let missing = try twins.add("b.jpg", hash: "b", label: .red, isMissing: true)
     let elsewhere = try twins.add("c.jpg", in: 1, hash: "c", label: .blue)
@@ -139,9 +135,8 @@ func labeledItemsWithAFingerprintAreFoundByFolder(kind: CatalogKind) throws {
 }
 
 /// Every way in which an item can go missing or come back.
-@Test(arguments: CatalogKind.allCases)
-func aMissingItemIsFollowedUntilOneCompleteRescanEnded(kind: CatalogKind) throws {
-    let twins = try Twins(kind)
+@Test func aMissingItemIsFollowedUntilOneCompleteRescanEnded() throws {
+    let twins = try Twins()
     let catalog = twins.catalog
     let folder = twins.folders[0]
     let id = try twins.add("a.jpg", hash: "a", label: .red)

@@ -24,7 +24,8 @@ private func makeDraft(
     )
 }
 
-private func assertDraftFingerprintContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+@Test func grdbCatalogSatisfiesDraftFingerprintContract() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -109,12 +110,4 @@ private func assertDraftFingerprintContract(_ catalog: any CatalogStore & Catalo
     #expect(replaced.contentFingerprint == third)
     #expect(replaced.id == other.id)
     #expect(replaced.dateAdded == other.dateAdded)
-}
-
-@Test func fakeCatalogSatisfiesDraftFingerprintContract() throws {
-    try assertDraftFingerprintContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesDraftFingerprintContract() throws {
-    try assertDraftFingerprintContract(try CatalogDatabase(path: ":memory:"))
 }

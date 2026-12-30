@@ -7,11 +7,11 @@ import ChidoriDomain
 
 /// What the catalog does with an item whose file has to be read once more (`DueReads`).
 private struct Shelf {
-    let catalog: any CatalogStore & CatalogWriter
+    let catalog: CatalogDatabase
     let folder: Folder
 
-    init(_ kind: CatalogKind) throws {
-        catalog = try kind.make()
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         let root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -49,9 +49,8 @@ private struct Shelf {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func onlyTheFirstLabelOrKeywordMakesAReadDue(kind: CatalogKind) throws {
-    let shelf = try Shelf(kind)
+@Test func onlyTheFirstLabelOrKeywordMakesAReadDue() throws {
+    let shelf = try Shelf()
     #expect(try !shelf.isDue("a"))
     try shelf.label("a", .red)
     try shelf.give("Rome", "b")
@@ -76,9 +75,8 @@ func onlyTheFirstLabelOrKeywordMakesAReadDue(kind: CatalogKind) throws {
 
 /// It was labeled, and its file left before it was read. What it gets then is for the photo that
 /// it had, also when that is back.
-@Test(arguments: CatalogKind.allCases)
-func aLabelForAMissingItemEndsItsDueRead(kind: CatalogKind) throws {
-    let shelf = try Shelf(kind)
+@Test func aLabelForAMissingItemEndsItsDueRead() throws {
+    let shelf = try Shelf()
     try shelf.label("a", .red)
     let item = try shelf.item("a")
     try shelf.catalog.markMediaItemsMissing(ids: [item.id])
@@ -90,9 +88,8 @@ func aLabelForAMissingItemEndsItsDueRead(kind: CatalogKind) throws {
 }
 
 /// If one of several photos has moved, none of them gets the label.
-@Test(arguments: CatalogKind.allCases)
-func aLabelThatIsRefusedMakesNoReadDue(kind: CatalogKind) throws {
-    let shelf = try Shelf(kind)
+@Test func aLabelThatIsRefusedMakesNoReadDue() throws {
+    let shelf = try Shelf()
     let (a, b) = try (shelf.item("a"), shelf.item("b"))
     try shelf.save("b", "b", at: 9_000)
     #expect(throws: CatalogError.mediaItemMoved(b.id)) {
@@ -103,9 +100,9 @@ func aLabelThatIsRefusedMakesNoReadDue(kind: CatalogKind) throws {
 
 /// The item keeps its ID and what it was given, and counts as new. Where the catalog had that
 /// photo until now, another one is as well.
-@Test(arguments: CatalogKind.allCases, [true, false])
-func anItemWithADueReadTakesTheOtherPhoto(kind: CatalogKind, isOtherLabeled: Bool) throws {
-    let shelf = try Shelf(kind)
+@Test(arguments: [true, false])
+func anItemWithADueReadTakesTheOtherPhoto(isOtherLabeled: Bool) throws {
+    let shelf = try Shelf()
     try shelf.save("later", "b", at: 2_000)
     if isOtherLabeled {
         try shelf.label("b", .blue)
@@ -131,9 +128,9 @@ private enum WhyNot: CaseIterable {
     case itWasRead, itGotSomethingOlderBack, theFileIsFromAnotherTime
 }
 
-@Test(arguments: CatalogKind.allCases, WhyNot.allCases)
-private func anyOtherLabeledItemLeavesItsPlaceToAnotherPhoto(kind: CatalogKind, why: WhyNot) throws {
-    let shelf = try Shelf(kind)
+@Test(arguments: WhyNot.allCases)
+private func anyOtherLabeledItemLeavesItsPlaceToAnotherPhoto(why: WhyNot) throws {
+    let shelf = try Shelf()
     let id = try shelf.item("a").id
     if why == .itGotSomethingOlderBack {
         try shelf.label("a", .red)
@@ -156,9 +153,8 @@ private func anyOtherLabeledItemLeavesItsPlaceToAnotherPhoto(kind: CatalogKind, 
 
 /// The keyword is from before, although the user adds it once more. So it may not go to another
 /// photo that is in the item's place by now.
-@Test(arguments: CatalogKind.allCases)
-func addingAKeywordThatAnItemHadDoesNotMakeItNew(kind: CatalogKind) throws {
-    let shelf = try Shelf(kind)
+@Test func addingAKeywordThatAnItemHadDoesNotMakeItNew() throws {
+    let shelf = try Shelf()
     let id = try shelf.item("a").id
     let keyword = try #require(try shelf.give("Rome", "a").newKeywords.first)
     shelf.catalog.endDueReads(of: [id])

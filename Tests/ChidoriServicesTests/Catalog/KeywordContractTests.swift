@@ -6,13 +6,12 @@ import ChidoriServices
 
 /// Four photos in the root folder, `a.jpg` to `d.jpg`, with the IDs 1 to 4.
 private struct KeywordCatalogTest {
-    let catalog: any CatalogStore & CatalogWriter & KeywordCatalog
+    let catalog: CatalogDatabase
     let root: RootFolder
     let keywords: PhotoKeywords
 
-    init(_ kind: CatalogKind) throws {
-        // Both kinds have the keywords too.
-        catalog = try #require(try kind.make() as? any CatalogStore & CatalogWriter & KeywordCatalog)
+    init() throws {
+        catalog = try CatalogDatabase(path: ":memory:")
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
@@ -44,9 +43,8 @@ private struct KeywordCatalogTest {
     }
 }
 
-@Test(arguments: CatalogKind.allCases)
-func typedKeywordsAreCreatedAndGivenToAllPhotos(kind: CatalogKind) throws {
-    let test = try KeywordCatalogTest(kind)
+@Test func typedKeywordsAreCreatedAndGivenToAllPhotos() throws {
+    let test = try KeywordCatalogTest()
     let change = try test.keywords.add(typed: "Italy > Rome, Family", to: test.items(1, 2))
 
     #expect(change.kind == .added)
@@ -62,9 +60,8 @@ func typedKeywordsAreCreatedAndGivenToAllPhotos(kind: CatalogKind) throws {
     #expect(try test.items(1, 2, 3).map(\.hasKeywords) == [true, true, false])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aChangeReturnsOnlyWhatItReallyChanged(kind: CatalogKind) throws {
-    let test = try KeywordCatalogTest(kind)
+@Test func aChangeReturnsOnlyWhatItReallyChanged() throws {
+    let test = try KeywordCatalogTest()
     let rome = try #require(try test.keywords.add(typed: "Rome", to: test.items(1)).newKeywords.first)
 
     let second = try test.keywords.add(typed: "rome, Family, ROME", to: test.items(1, 2))
@@ -87,9 +84,8 @@ func aChangeReturnsOnlyWhatItReallyChanged(kind: CatalogKind) throws {
     #expect(try test.items(1).map(\.hasKeywords) == [false])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func removingANestedKeywordLeavesItsParent(kind: CatalogKind) throws {
-    let test = try KeywordCatalogTest(kind)
+@Test func removingANestedKeywordLeavesItsParent() throws {
+    let test = try KeywordCatalogTest()
     let rome = try #require(try test.keywords.add(typed: "Italy > Rome", to: test.items(1)).newKeywords.last)
     _ = try test.keywords.add(typed: "Italy", to: test.items(1))
     #expect(try test.names(1) == ["Italy", "Italy > Rome"])
@@ -97,9 +93,8 @@ func removingANestedKeywordLeavesItsParent(kind: CatalogKind) throws {
     #expect(try test.names(1) == ["Italy"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aTypedNameFindsTheKeywordWhereverItIs(kind: CatalogKind) throws {
-    let test = try KeywordCatalogTest(kind)
+@Test func aTypedNameFindsTheKeywordWhereverItIs() throws {
+    let test = try KeywordCatalogTest()
     _ = try test.keywords.add(typed: "Italy > Food", to: test.items(1))
     #expect(try test.keywords.add(typed: "food", to: test.items(2)).newKeywords.isEmpty)
     #expect(try test.names(2) == ["Italy > Food"])
@@ -124,18 +119,16 @@ func aTypedNameFindsTheKeywordWhereverItIs(kind: CatalogKind) throws {
     #expect(try test.names(4) == ["Family", "Italy > Food > Pizza", "Food"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aNameCreatedEarlierInTheSameTextIsUsed(kind: CatalogKind) throws {
-    let test = try KeywordCatalogTest(kind)
+@Test func aNameCreatedEarlierInTheSameTextIsUsed() throws {
+    let test = try KeywordCatalogTest()
     let change = try test.keywords.add(typed: "Italy > Rome, rome, Rome > Forum", to: test.items(1))
     #expect(change.newKeywords.map(\.name.text) == ["Italy", "Rome", "Forum"])
     #expect(try test.names(1) == ["Italy > Rome", "Italy > Rome > Forum"])
 }
 
 /// Both lists were made before either keyword existed.
-@Test(arguments: CatalogKind.allCases)
-func aNewKeywordThatExistsByNowIsUsed(kind: CatalogKind) throws {
-    let test = try KeywordCatalogTest(kind)
+@Test func aNewKeywordThatExistsByNowIsUsed() throws {
+    let test = try KeywordCatalogTest()
     let change = try test.keywords.add(typed: "Italy > Rome, ITALY > Pisa", to: test.items(1))
     #expect(change.newKeywords.map(\.name.text) == ["Italy", "Rome", "Pisa"])
     #expect(try test.names(1) == ["Italy > Rome", "Italy > Pisa"])
@@ -144,9 +137,8 @@ func aNewKeywordThatExistsByNowIsUsed(kind: CatalogKind) throws {
     #expect(try test.names(2) == ["Italy > Rome"])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func nothingIsCreatedWithoutPhotosOrFromInvalidText(kind: CatalogKind) throws {
-    let test = try KeywordCatalogTest(kind)
+@Test func nothingIsCreatedWithoutPhotosOrFromInvalidText() throws {
+    let test = try KeywordCatalogTest()
     let before = try test.state()
     #expect(try test.keywords.add(typed: "Rome", to: []) == KeywordChange(.added))
     #expect(try test.keywords.add(typed: " , ", to: test.items(1)) == KeywordChange(.added))
@@ -162,9 +154,9 @@ func nothingIsCreatedWithoutPhotosOrFromInvalidText(kind: CatalogKind) throws {
 }
 
 /// One photo of a selection isn't the one that the window showed.
-@Test(arguments: CatalogKind.allCases, ["other size", "other time", "renamed", "gone"])
-func aChangeIsRefusedForAllPhotosIfOneIsNotTheSame(kind: CatalogKind, change: String) throws {
-    let test = try KeywordCatalogTest(kind)
+@Test(arguments: ["other size", "other time", "renamed", "gone"])
+func aChangeIsRefusedForAllPhotosIfOneIsNotTheSame(change: String) throws {
+    let test = try KeywordCatalogTest()
     let rome = try #require(try test.keywords.add(typed: "Rome", to: test.items(1)).newKeywords.first)
     var shown = try test.items(1, 2)
     var expected = CatalogError.mediaItemMoved(2)
@@ -189,9 +181,8 @@ func aChangeIsRefusedForAllPhotosIfOneIsNotTheSame(kind: CatalogKind, change: St
 }
 
 /// It still stands for its photo.
-@Test(arguments: CatalogKind.allCases)
-func aMissingPhotoCanGetAndLoseKeywords(kind: CatalogKind) throws {
-    let test = try KeywordCatalogTest(kind)
+@Test func aMissingPhotoCanGetAndLoseKeywords() throws {
+    let test = try KeywordCatalogTest()
     let shown = try test.items(1)
     try test.catalog.markMediaItemsMissing(ids: [1])
     let rome = try #require(try test.keywords.add(typed: "Rome", to: shown).newKeywords.first)

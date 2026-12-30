@@ -1,14 +1,11 @@
-// Covers what counts in features/labeling/move-a-folder.feature, in both catalogs.
+// Covers what counts in features/labeling/move-a-folder.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & MoveReadinessCatalog & SmartCollectionCatalog
-
-@Test(arguments: CatalogKind.allCases)
-func aCatalogFindsWhatStandsInTheWayOfAMove(kind: CatalogKind) async throws {
-    let catalog = try #require(try kind.make() as? any Catalog)
+@Test func aCatalogFindsWhatStandsInTheWayOfAMove() async throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")
@@ -90,9 +87,8 @@ func aCatalogFindsWhatStandsInTheWayOfAMove(kind: CatalogKind) async throws {
     #expect(try await readiness(other.id).photos == [.missingCopy: 1])
 }
 
-@Test(arguments: CatalogKind.allCases)
-func aCatalogFindsTheSmartCollectionsThatAMoveConcerns(kind: CatalogKind) async throws {
-    let catalog = try #require(try kind.make() as? any Catalog)
+@Test func aCatalogFindsTheSmartCollectionsThatAMoveConcerns() async throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")

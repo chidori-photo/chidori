@@ -53,7 +53,7 @@ private struct ActionFixture {
 }
 
 private func makeActionFixture(
-    _ catalog: any CatalogStore & CatalogWriter
+    _ catalog: CatalogDatabase
 ) throws -> ActionFixture {
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
@@ -95,9 +95,8 @@ private func makeActionFixture(
     )
 }
 
-private func assertActionResolutionContract(
-    _ catalog: any CatalogStore & CatalogWriter
-) async throws {
+@Test func grdbCatalogSatisfiesMediaItemActionResolutionContract() async throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let fixture = try makeActionFixture(catalog)
     let paths = [
         "/Volumes/Test/Library/photo.jpg",
@@ -204,16 +203,9 @@ private func assertActionResolutionContract(
         == "/Library/photo.jpg")
 }
 
-@Test func fakeCatalogSatisfiesMediaItemActionResolutionContract() async throws {
-    try await assertActionResolutionContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesMediaItemActionResolutionContract() async throws {
-    try await assertActionResolutionContract(try CatalogDatabase(path: ":memory:"))
-}
-
 /// In `ActionFileProbe`, a path that ends with "/" is a folder.
-private func assertFolderResolutionContract(_ catalog: any CatalogStore & CatalogWriter) async throws {
+@Test func grdbCatalogSatisfiesRevealFolderResolutionContract() async throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try #require(try catalog.folder(id: makeActionFixture(catalog).photo.folderID))
     let folderID = try catalog.upsertFolder(
         volumeID: root.volumeID, parentID: root.id, path: RelativePath("Library/Trip"), foundBy: .other
@@ -253,14 +245,6 @@ private func assertFolderResolutionContract(_ catalog: any CatalogStore & Catalo
         try await resolver(probe: unused).findFolder(id: folderID)
     }
     #expect(unused.checkedPaths.isEmpty)
-}
-
-@Test func fakeCatalogSatisfiesRevealFolderResolutionContract() async throws {
-    try await assertFolderResolutionContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesRevealFolderResolutionContract() async throws {
-    try await assertFolderResolutionContract(try CatalogDatabase(path: ":memory:"))
 }
 
 /// Finds every file. While the stall lasts, lookups block first.

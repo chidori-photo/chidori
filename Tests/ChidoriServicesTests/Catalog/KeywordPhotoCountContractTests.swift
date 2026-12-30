@@ -4,11 +4,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & KeywordCatalog & PhotoCountCatalog
-
-@Test(arguments: CatalogKind.allCases)
-func aKeywordCountsThePhotosAndVideosThatAreThere(kind: CatalogKind) async throws {
-    let catalog = try #require(try kind.make() as? any Catalog)
+@Test func aKeywordCountsThePhotosAndVideosThatAreThere() async throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let keywords = PhotoKeywords(catalog: catalog, writer: catalog)
     let count = CountPhotosOfKeywords(catalog: catalog)
     #expect(try await count.execute().isEmpty)

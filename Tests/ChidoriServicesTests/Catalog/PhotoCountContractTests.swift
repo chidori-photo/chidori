@@ -4,8 +4,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & PhotoCountCatalog
-
 private func draft(_ name: String, _ kind: MediaKind, in folder: Folder) throws -> MediaItemDraft {
     let metadata: TechnicalMetadata = switch kind {
     case .photo: .photo(try PhotoMetadata())
@@ -18,9 +16,8 @@ private func draft(_ name: String, _ kind: MediaKind, in folder: Folder) throws 
         metadata: metadata, fileSize: 1, modifiedAt: 1, dateAdded: 1)
 }
 
-@Test(arguments: CatalogKind.allCases)
-func photosAndVideosThatAreThereCount(kind: CatalogKind) async throws {
-    let catalog = try #require(try kind.make() as? any Catalog)
+@Test func photosAndVideosThatAreThereCount() async throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")

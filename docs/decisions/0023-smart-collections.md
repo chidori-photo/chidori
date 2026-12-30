@@ -142,7 +142,7 @@ At first, this decision suggested no folders, and names that are unique among al
     - **It is refused while a collection outside uses one inside,** for the same reason as in [section 4](#4-deleting-what-a-rule-names). The error names those outside, as when deleting a single one. This is looked at first, because agreeing to something else wouldn't help.
     - **Collections inside can use each other,** across all folders in it. SQLite refuses to delete one while another still uses it, also within one statement. So they go one by one, each before those that it uses, and then the folders from the inside out.
 
-`CollectionTree` in the domain has all of these rules, for the catalog and for the fake in the tests. Each change reads all names and places again in its own transaction. There are at most hundreds, so that costs nothing worth saving.
+`CollectionTree` in the domain has all of these rules, and the catalog asks it. Each change reads all names and places again in its own transaction. There are at most hundreds, so that costs nothing worth saving.
 
 **SQLite checks again** what the domain has decided, in case of a mistake: a trigger refuses a folder inside itself, `RESTRICT` a folder that isn't empty, and equal names are refused by an index for each of the two tables and by triggers that compare one with the other. For this, each name is stored a second time in the form for comparing, which `CollectionTree` uses too. Whoever changes a name by hand has to change both.
 
