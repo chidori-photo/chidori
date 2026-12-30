@@ -20,7 +20,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 | Release | Promise |
 |---|---|
 | **0.1** (MVP, released on 2026-12-24) | I can browse and keyword |
-| **0.2** (released on 2026-12-29) | chidori is my only photo app |
+| **0.2** (released on 2026-12-28) | chidori is my only photo app |
 | **0.3** (current) | What I add stays, whatever happens outside |
 | **0.4** | I find anything |
 | **0.5** | I can rename safely |
