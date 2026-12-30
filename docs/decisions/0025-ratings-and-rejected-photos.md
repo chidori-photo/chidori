@@ -16,7 +16,7 @@
 
 A photo is unrated, is rejected, or has one to five stars. The maintainer knows this from Photo Supreme, where a rejected photo has the rating -1.
 
-- **Rejected means "to be deleted later".** chidori deletes no file (system invariant [S1](../ARCHITECTURE.md#system-invariants)). There are no other flags.
+- **Rejected means "to be deleted later".** chidori deletes no file until the user can order it ([decision 0032](0032-deleting-photos-and-folders.md), 2026-12-30). There are no other flags.
 - **It replaces the stars,** and undo brings them back.
 - **In the domain it is a case of its own and not a number** (`Rating`). So nothing can include it by mistake, such as a rule "at most 2 stars". Only `Rating.Stars` can be compared.
 
