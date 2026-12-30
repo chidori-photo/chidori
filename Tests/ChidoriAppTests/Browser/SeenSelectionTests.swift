@@ -212,6 +212,28 @@ extension WindowTests {
         #expect(model.labelError == nil)
     }
 
+    /// The grid has the new photos before it has cells for them.
+    @Test func aKeyLabelsNothingBeforeThePhotosHaveCells() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let (model, photo) = (browser.model, browser.shown[3])
+        model.selectItem(browser.shown[2])
+        let app = await HostedApp.open(model)
+        defer { app.close() }
+        try app.focusPhotos()
+        let grid = try #require(app.photoGrid)
+        model.selection = MediaSelection(photo)
+        grid.reloadData()
+        grid.coordinator?.showed(model.selection, revision: model.selectionRevision)
+        try app.pressAtOnce(.eight)
+        await model.newestChange?.value
+        #expect(try browser.item(photo).colorLabel == nil)
+        await app.settle()
+        try app.pressAtOnce(.eight)
+        await model.newestChange?.value
+        #expect(try browser.item(photo).colorLabel == .green)
+    }
+
     /// I open or leave Loupe view myself, so a key right after that is for what I go to.
     @Test func aLabelKeyRightAfterOpeningLoupeViewIsForItsPhoto() async throws {
         let browser = try await ShuffledBrowser(order: .filename)

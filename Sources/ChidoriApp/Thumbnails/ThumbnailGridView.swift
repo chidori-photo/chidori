@@ -27,6 +27,8 @@ struct ThumbnailGridView: NSViewRepresentable {
     /// before, so these numbers stand for them.
     private let itemChangeCount: Int
     private let thumbnailChangeCount: Int
+    /// Tells whose change of `selection` the window shows (`SeenSelection`).
+    private let selectionRevision: Int
     let unavailableItemIDs: Set<Int64>
     let selection: MediaSelection
     let layout: ThumbnailGridViewLayout
@@ -63,6 +65,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.loadedItems = loadedItems
         itemChangeCount = loadedItems.changeCount
         thumbnailChangeCount = model.thumbnails.changeCount
+        selectionRevision = model.selectionRevision
         self.unavailableItemIDs = unavailableItemIDs
         self.selection = selection
         self.layout = layout
@@ -123,6 +126,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         // `updateNSView`, which follows, adds what changes at the upper edge.
         scrollView.additionalSafeAreaInsets.bottom = coveredAtBottom
         context.coordinator.collectionView = collectionView
+        if layout == .grid {
+            model.seenPhotos.selection.noteComing(of: ObjectIdentifier(context.coordinator))
+        }
         context.coordinator.place.observeScroll(in: scrollView)
         collectionView.coordinator = context.coordinator
         context.coordinator.update(
@@ -136,6 +142,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             accessibilityLabel: accessibilityLabel,
             scrollRestore: scrollRestore
         )
+        context.coordinator.showed(selection, revision: selectionRevision)
         return scrollView
     }
 
@@ -155,6 +162,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             accessibilityLabel: accessibilityLabel,
             scrollRestore: scrollRestore
         )
+        context.coordinator.showed(selection, revision: selectionRevision)
     }
 
     static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {

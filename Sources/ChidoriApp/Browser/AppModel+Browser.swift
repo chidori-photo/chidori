@@ -99,7 +99,7 @@ extension AppModel {
                 // Until it is read, what the user saw stands in for it. `showReadItems` then
                 // notices if it is another photo.
                 openContents?.loadedItems.insertUntilRead(seen)
-                selectItem(seen.id)
+                selectItem(seen.id, isLater: true)
             }
             await finishOpening(using: environment)
         }
