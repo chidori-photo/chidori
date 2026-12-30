@@ -117,9 +117,12 @@ final class PretendWindow: NSWindow {
         if !isVisible {
             animationBehavior = .none
             setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-            alphaValue = 1
             orderBack(nil)
         }
+        // The window server moves it on its own time too. Shown before that, it flashes in the corner of
+        // the user's screen.
+        await waitUntil { self.isFarAway }
+        alphaValue = 1
         // The window server draws on its own time and doesn't say when it is done, so this
         // waits until the frames no longer change. Elsewhere, something may move all the time.
         var last: [Double] = []
@@ -140,6 +143,15 @@ final class PretendWindow: NSWindow {
             last = contrasts
         }
         throw Timeout()
+    }
+
+    /// Whether the window server has it away from every screen.
+    private var isFarAway: Bool {
+        guard let known = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(windowNumber)),
+              let info = (known as? [[String: Any]])?.first,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+              let place = CGRect(dictionaryRepresentation: bounds) else { return false }
+        return place.maxX < -10_000
     }
 
     private struct Timeout: Error, CustomStringConvertible {
