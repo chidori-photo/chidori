@@ -72,6 +72,12 @@ if [[ "${VTOOL_FAIL:-}" == yes ]]; then echo "vtool failed" >&2; exit 1; fi
 printf '      cmd LC_BUILD_VERSION\n platform MACOS\n    minos %s\n      sdk %s\n' \
   "${VTOOL_MINOS:-26.0}" "${VTOOL_SDK:-27.3}"
 SH
+# The commit in the fake app and symbols stands for their UUID.
+fake dwarfdump <<'SH'
+#!/usr/bin/env bash
+[[ -f $2 ]] || exit 1
+echo "UUID: $(awk '{ print $NF }' "$2") (arm64) $2"
+SH
 for name in ffmpeg ffprobe; do
   fake "$name" <<SH
 #!/usr/bin/env bash
@@ -132,7 +138,7 @@ value=$(sed -n "/<key>$2<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "${@: 
 SH
 fi
 
-for name in just swift sw_vers xcodebuild xcrun vtool ffmpeg ffprobe codesign security lsappinfo gh plutil git sqlite3 mv id; do
+for name in just swift sw_vers xcodebuild xcrun vtool dwarfdump ffmpeg ffprobe codesign security lsappinfo gh plutil git sqlite3 mv id; do
   if [[ -e "$work/fakes/$name" ]]; then real="$work/fakes/$name"; else real=$(command -v "$name"); fi
   cat > "$work/bin/$name" <<SH
 #!/usr/bin/env bash
@@ -281,6 +287,10 @@ refuses() {
 # --- Releasing --------------------------------------------------------------
 
 start 0.0.1
+# symbols_from DSYM COMMIT — these crash symbols are of that commit, with nothing else inside.
+symbols_from() {
+  grep -Fxq "symbols from $(git rev-parse "$2")" "$1/Contents/Resources/DWARF/Chidori" && [[ "$(ls "$1")" == Contents ]]
+}
 current_symbols() { [[ -f "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM/Contents/Resources/DWARF/Chidori" ]]; }
 first_release() {
   is_installed 0.0.1 && kept "" && is_released 0.0.1 && nothing_left && current_symbols &&
@@ -491,10 +501,6 @@ fails "the backup is damaged" "sqlite3*integrity_check*" "backup is damaged"
 EMPTY_BACKUP=yes refuses "the backup is empty" "backup is damaged" 0.0.5
 fails "keeping the old app fails" "mv $app *" "mv failed"
 PARTIAL=yes fails "keeping the old app fails halfway" "mv $app *" "mv failed"
-fails "keeping the old crash symbols fails" "mv $CHIDORI_RELEASE_SUPPORT/Chidori.dSYM *" "mv failed"
-PARTIAL=yes fails "keeping the old crash symbols fails halfway" "mv $CHIDORI_RELEASE_SUPPORT/Chidori.dSYM *" "mv failed"
-fails "installing the new crash symbols fails" "mv $TMPDIR/*.app.dSYM*" "mv failed"
-PARTIAL=yes fails "installing the new crash symbols fails halfway" "mv $TMPDIR/*.app.dSYM*" "mv failed"
 fails "installing the new app fails" "mv $TMPDIR/*/Chidori.app $app" "mv failed"
 PARTIAL=yes fails "installing the new app fails halfway" "mv $TMPDIR/*/Chidori.app $app" "mv failed"
 
@@ -561,21 +567,38 @@ land
 AFTER="mv $TMPDIR/*/Chidori.app $app" run 0.0.2
 interrupted_after_new_app() {
   [[ $status != 0 ]] && is_installed 0.0.2 && plist_has "$releases/0.0.1/Chidori.app" 0.0.1 &&
-    grep -Fxq "symbols from $(git rev-parse HEAD~1)" "$releases/0.0.1/Chidori.app.dSYM/Contents/Resources/DWARF/Chidori" &&
-    grep -Fxq "symbols from $(git rev-parse HEAD)" "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM/Contents/Resources/DWARF/Chidori" &&
-    ! git show-ref --quiet refs/tags/v0.0.2 && nothing_left
+    ls "$releases/0.0.1/"*.sqlite >/dev/null && ! git show-ref --quiet refs/tags/v0.0.2 && nothing_left
 }
-check "a stop just after moving the new app keeps the old version and both symbols" interrupted_after_new_app
+check "a stop just after moving the new app keeps the old version" interrupted_after_new_app
 
 start 0.0.1
+mkdir -p "$releases"
 land
-AFTER="mv $CHIDORI_RELEASE_SUPPORT/Chidori.dSYM *" run 0.0.2
-interrupted_after_old_dsym() {
-  [[ $status != 0 ]] && is_installed 0.0.1 && [[ ! -e "$releases/0.0.1" ]] &&
-    grep -Fxq "symbols from $(git rev-parse HEAD~1)" "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM/Contents/Resources/DWARF/Chidori" &&
-    ! git show-ref --quiet refs/tags/v0.0.2 && nothing_left
+AFTER="mv $app *" refuses "a stop just after moving the old app" "" 0.0.2
+
+# Crash symbols are worth less than an installation: without them it goes on.
+symbols="$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM"
+released_without_symbols() {
+  [[ $status == 0 && "$output" == *"$1"* ]] && is_installed 0.0.2 && is_released 0.0.2 && nothing_left &&
+    plist_has "$releases/0.0.1/Chidori.app" 0.0.1 && ls "$releases/0.0.1/"*.sqlite >/dev/null
 }
-check "a stop just after moving the old crash symbols restores them" interrupted_after_old_dsym
+for step in "mv $symbols *" "mv $TMPDIR/*.app.dSYM*"; do
+  start 0.0.1
+  land
+  PARTIAL=yes FAIL=$step run 0.0.2
+  check "'${step//$work\//}' fails halfway" released_without_symbols "Couldn't keep all crash symbols"
+  check "'${step//$work\//}' fails halfway: no symbols inside others" eval '[[ ! -e "$symbols/Chidori.app.dSYM" ]]'
+  land
+  run 0.0.3
+  check "the release after '${step//$work\//}' failed keeps its symbols" symbols_from "$symbols" HEAD
+done
+start 0.0.1
+land
+FAIL="dwarfdump*" run 0.0.2
+unknown_symbols() {
+  released_without_symbols "Removed $symbols" && [[ ! -e "$releases/0.0.1/Chidori.app.dSYM" ]] && symbols_from "$symbols" HEAD
+}
+check "crash symbols whose version can't be read aren't kept" unknown_symbols
 
 start 0.0.1
 land
@@ -750,13 +773,51 @@ run 0.0.13
 my_file_stays() { [[ $status == 0 && "$(ls "$releases/0.0.9")" == mine ]]; }
 check "a file I put beside an old version stays" my_file_stays
 
-# Crash symbols of two versions where the same one is looked for must not be nested.
-start 0.0.1 0.0.2
-mkdir -p "$releases/0.0.2"
-mv "$app" "$releases/0.0.2/"
-mv "$releases/0.0.1/Chidori.app" "$app"
+# Crash symbols that are left over when chidori was never installed or is gone.
+start
+mkdir -p "$symbols/Contents/Resources/DWARF"
+echo "symbols from elsewhere" > "$symbols/Contents/Resources/DWARF/Chidori"
 land
-refuses "crash symbols of two versions in the same places" "crash symbols of two versions" 0.0.3
+FAIL="mv $TMPDIR/*/Chidori.app $app" refuses "a failure installing beside left over crash symbols" "mv failed" 0.0.1
+run 0.0.1
+left_over_symbols() { first_release && symbols_from "$symbols" HEAD && [[ "$output" == *"Removed $symbols"* ]]; }
+check "left over crash symbols are replaced" left_over_symbols
+
+# Going back by hand from 0.0.2 to 0.0.1 without moving any crash symbols.
+go_back_with_the_app_only() {
+  start 0.0.1 0.0.2
+  first=$(git rev-parse HEAD~1)
+  mkdir "$releases/0.0.2"
+  mv "$app" "$releases/0.0.2/"
+  mv "$releases/0.0.1/Chidori.app" "$app"
+  land
+}
+go_back_with_the_app_only
+run 0.0.3
+own_symbols_stay() {
+  [[ $status == 0 && "$output" == *"Removed $symbols"* ]] && is_installed 0.0.3 &&
+    symbols_from "$releases/0.0.1/Chidori.app.dSYM" "$first" && symbols_from "$symbols" HEAD
+}
+check "crash symbols of another version don't replace the right ones" own_symbols_stay
+
+go_back_with_the_app_only
+rm -r "$releases/0.0.1/Chidori.app.dSYM"
+run 0.0.3
+no_wrong_symbols() {
+  [[ $status == 0 && "$output" == *"Removed $symbols"* ]] && is_installed 0.0.3 &&
+    plist_has "$releases/0.0.1/Chidori.app" 0.0.1 && [[ ! -e "$releases/0.0.1/Chidori.app.dSYM" ]] && symbols_from "$symbols" HEAD
+}
+check "crash symbols of another version aren't kept beside the app" no_wrong_symbols
+
+start 0.0.1
+mkdir -p "$releases/0.0.1/Chidori.app.dSYM/Contents"
+land
+run 0.0.2
+symbols_not_nested() {
+  [[ $status == 0 && "$output" != *"Removed $symbols"* ]] &&
+    symbols_from "$releases/0.0.1/Chidori.app.dSYM" HEAD~1 && symbols_from "$symbols" HEAD
+}
+check "the right crash symbols replace a folder that is in their place" symbols_not_nested
 
 # Going back as docs/RELEASING.md says, from 0.0.4 to the oldest kept version.
 start 0.0.1 0.0.2 0.0.3 0.0.4

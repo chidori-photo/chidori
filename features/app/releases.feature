@@ -94,3 +94,10 @@ Feature: Releases
     Given I went back to the oldest kept version
     When I release a newer version
     Then the version I went back to is kept with a new backup and its crash symbols
+
+  @scripts
+  Scenario: Crash symbols of another version
+    Given the crash symbols kept for the installed version belong to another one
+    When I release a newer version
+    Then it is installed, and tells me that it removed those crash symbols
+    And the version it replaced is kept without them
