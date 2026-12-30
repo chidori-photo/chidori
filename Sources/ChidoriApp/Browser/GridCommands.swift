@@ -72,7 +72,8 @@ struct GridMenuItems: View {
         }
         .keyboardShortcut(.f7, modifiers: [])
         .disabled(model.isSidebarHidden == nil)
-        SidebarDivisionMenuItems(division: model.sidebar, isShown: model.isSidebarHidden == false)
+        SidebarDivisionMenuItems(
+            line: model.sections.sidebar.line(above: .collections), isShown: model.isSidebarHidden == false)
         Button(model.showsFilmstrip ? "Hide Filmstrip" : "Show Filmstrip") {
             SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleFilmstrip() }
         }
@@ -167,23 +168,23 @@ private struct FilmstripSizeMenuItems: View {
 /// What dragging the line between the folders and the collections does, and a double-click on it.
 /// They have no key either.
 private struct SidebarDivisionMenuItems: View {
-    let division: SidebarDivision
-    /// Whether the sidebar is. The line knows only about the collections.
+    let line: SectionLine
+    /// Whether the sidebar is. The line knows only about the sections in it.
     let isShown: Bool
 
     var body: some View {
         Button("More Room for Collections") {
-            division.step(1)
+            line.step(1)
         }
-        .disabled(!isShown || !division.canStep(1))
+        .disabled(!isShown || !line.canStep(1))
         Button("More Room for Folders") {
-            division.step(-1)
+            line.step(-1)
         }
-        .disabled(!isShown || !division.canStep(-1))
+        .disabled(!isShown || !line.canStep(-1))
         Button("Share Sidebar Automatically") {
-            division.reset()
+            line.reset()
         }
-        .disabled(!isShown || division.available == nil || !division.canReset)
+        .disabled(!isShown || line.limits == nil || !line.canReset)
     }
 }
 

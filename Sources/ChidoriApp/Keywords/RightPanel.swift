@@ -3,7 +3,9 @@ import SwiftUI
 /// The panel on the right, with collapsible sections as in Lightroom Classic. It is the
 /// same next to the grid and next to Loupe view.
 ///
-/// The Keyword List scrolls by itself, and the sections above it together (`PanelDivision`).
+/// The Keyword List scrolls by itself, and the sections above it together. How high both are depends only
+/// on which are open. Otherwise a keyword more on the photos would move the rows of the list, and a second
+/// click at the same place would be on another keyword.
 struct RightPanel: View {
     static let width: CGFloat = 240
 
@@ -16,9 +18,10 @@ struct RightPanel: View {
         @Bindable var model = model
         // This reads nothing that changes with each selected photo or typed letter. SwiftUI
         // would go through all rows of the lists again, and there can be thousands.
-        return PanelDivision(
-            isAboveOpen: model.expandsKeywording || model.expandsRecentKeywords, isListOpen: model.expandsKeywordList
-        ) {
+        return SectionLayout(sections: [
+            ShownSection(share: .keywording, isOpen: model.expandsKeywording || model.expandsRecentKeywords),
+            ShownSection(share: .keywordList, isOpen: model.expandsKeywordList),
+        ]) {
             ScrollViewReader { scrolling in
                 List {
                     Section(isExpanded: $model.expandsKeywording) {
@@ -75,6 +78,17 @@ struct RightPanel: View {
             // To the left edge of the rows, which the list puts a little further to the right.
             .padding(.leading, 2)
     }
+}
+
+extension SectionShare {
+    /// Keywording and Recent Keywords, which scroll together.
+    static let keywording = SectionShare(
+        name: "Keywording", closedHeight: 2 * closedHeight, leastHeight: 2 * closedHeight)
+    static let keywordList = SectionShare(
+        name: "Keyword List", key: "keywordListHeight", closedHeight: closedHeight, leastHeight: closedHeight)
+
+    /// The room for the heading of a closed section, with the space around it.
+    private static let closedHeight = 30.0
 }
 
 private extension View {

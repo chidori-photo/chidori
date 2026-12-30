@@ -232,7 +232,7 @@ extension AppModel {
                 await model.readCollections()
                 model.closeEditor(editor)
                 model.collections.unopenable.remove(saved.id)
-                model.sidebar.showsCollections = true
+                model.expandsCollections = true
                 if edited == nil {
                     model.collections.showNew(.collection(saved.id))
                     model.say(CollectionText.saved(name.text, inFolder: saved.folderID, in: model.collections.tree))

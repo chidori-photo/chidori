@@ -184,11 +184,11 @@ extension WindowTests {
         let row = CollectionRowID.collection(try #require(model.collections.tree?.collections[159]).id)
         model.collections.highlighted = row
         await app.settle()
-        model.sidebar.showsCollections = false
+        model.expandsCollections = false
         await app.settle()
         try await model.rename(row, to: "Collection 1160 again")
         await app.settle()
-        try #require(model.sidebar.showsCollections)
+        try #require(model.expandsCollections)
         let list = try #require(app.views(NSOutlineView.self).first { $0.accessibilityLabel() == "Collections" })
         #expect(list.selectedRow == 159)
         #expect(list.visibleRect.contains(list.rect(ofRow: 159)))

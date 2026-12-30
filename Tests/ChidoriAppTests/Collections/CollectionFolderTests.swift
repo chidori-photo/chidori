@@ -56,7 +56,7 @@ func aNewFolderIsMadeAndShown(way: String) async throws {
     #expect(sheet.spokenNames(.staticText).contains(
         "It will be \(place). It can hold smart collections and other collection folders."))
 
-    model.sidebar.showsCollections = false
+    model.expandsCollections = false
     try await model.enterFolderName(" Family  photos ")
     #expect(model.collections.naming == nil)
     #expect(model.collectionRows == (way == "context menu"
@@ -64,7 +64,7 @@ func aNewFolderIsMadeAndShown(way: String) async throws {
     let made = try #require(model.collections.tree?.folders.first { $0.name?.text == "Family photos" })
     #expect(model.collections.revealed?.id == .folder(made.id))
     #expect(model.collections.highlighted == nil, "the user didn't choose it")
-    #expect(model.sidebar.showsCollections)
+    #expect(model.expandsCollections)
     #expect(model.spokenText?.text == "Made the collection folder “Family photos” \(place)")
     #expect(model.folderContents?.snapshot == shown, "the photos stay")
 }
@@ -703,7 +703,7 @@ extension WindowTests {
 
         // Nor does a list that is hidden take it.
         #expect(model.collections.hasKeyboard)
-        model.sidebar.showsCollections = false
+        model.expandsCollections = false
         await app.settle()
         #expect(!model.collections.hasKeyboard)
     }
@@ -721,10 +721,10 @@ extension WindowTests {
         func hideAndShow(_ change: () -> Void = {}) async throws -> NSOutlineView {
             let before = try app.collectionList()
             if what == "the list" {
-                model.sidebar.showsCollections = false
+                model.expandsCollections = false
                 await app.settle()
                 change()
-                model.sidebar.showsCollections = true
+                model.expandsCollections = true
             } else {
                 app.closeForGood()
                 change()
@@ -810,7 +810,7 @@ extension WindowTests {
         var list = try app.collectionList()
         switch before {
         case "closed": list.collapseItem(list.item(atRow: 0))
-        case "hidden": model.sidebar.showsCollections = false
+        case "hidden": model.expandsCollections = false
         // To the end that the new row isn't at.
         default:
             list.expandItem(list.item(atRow: 0))

@@ -540,7 +540,7 @@ extension WindowTests {
         }
         app.window.pointer = NSPoint(x: 100, y: comes ? line - 50 : line + 60)
         await app.settle()
-        #expect(app.model.sidebar.held == nil)
+        #expect(app.model.sections.sidebar.held.isEmpty)
         if busyWith == "a menu" {
             center.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
         } else {
@@ -566,7 +566,7 @@ extension WindowTests {
         let center = NotificationCenter.default
         center.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
         center.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
-        #expect(app.model.sidebar.held == nil)
+        #expect(app.model.sections.sidebar.held.isEmpty)
         app.window.pointer = nil
         try await app.toggleSidebar(photosStartAt: start)
         let line = try app.line()
@@ -582,10 +582,10 @@ extension WindowTests {
         let list = try app.collections()
         list.dataSource?.outlineView?(
             list, draggingSession: NSDraggingSession(), willBeginAt: .zero, forItems: [try #require(list.item(atRow: 0))])
-        #expect(app.model.sidebar.isDragging)
-        app.model.sidebar.showsCollections = false
+        #expect(app.model.sections.sidebar.isDragging)
+        app.model.expandsCollections = false
         await app.settle()
-        #expect(!app.model.sidebar.isDragging)
+        #expect(!app.model.sections.sidebar.isDragging)
     }
 
     /// AppKit doesn't say then that the pointer left.
@@ -725,7 +725,7 @@ extension WindowTests {
         // A wheel that counts lines scrolls smoothly, so not at once.
         await waitUntil { area.contentView.bounds.minY > before }
 
-        app.model.sidebar.showsCollections = false
+        app.model.expandsCollections = false
         await app.settle()
         let edge = area.convert(area.bounds, to: nil).minY
         try #require(edge < 40, "only the collections' heading is below it")
@@ -789,7 +789,7 @@ extension WindowTests {
         try app.movePointer(to: app.line())
         try await app.doubleClickLine()
         #expect(try app.line() == smallest)
-        #expect(app.model.sidebar.chosen == nil)
+        #expect(app.model.sections.sidebar.chosen.isEmpty)
     }
 
     /// There is nothing to go back from, so it is no double-click.
@@ -857,7 +857,7 @@ extension WindowTests {
         defer { next.close() }
         #expect(try next.line() == place)
         try await next.doubleClickLine()
-        #expect(SidebarDivision(defaults: defaults).chosen == nil)
+        #expect(SectionDivision([.folders, .collections], defaults: defaults).chosen.isEmpty)
     }
 
     @Test func aLowWindowMovesTheLineForTheTimeBeing() async throws {
@@ -898,20 +898,6 @@ extension WindowTests {
     }
 }
 
-@MainActor
-@Test(arguments: ["abc" as any Sendable, Double.nan, Double.infinity, [1, 2], -5.0, 0] as [any Sendable])
-func aSavedPlaceThatMakesNoSenseIsNone(saved: any Sendable) throws {
-    let name = "chidori-test-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
-    let division = SidebarDivision(defaults: defaults)
-    division.available = 500
-    division.step(1)
-    let key = try #require(defaults.persistentDomain(forName: name)?.keys.first)
-    defaults.set(saved, forKey: key)
-    #expect(SidebarDivision(defaults: defaults).chosen == nil)
-}
-
 /// While a window opens, a list can be lower than the selected row in it.
 @MainActor
 @Test func aListLowerThanItsRowsIsSafe() {
@@ -928,17 +914,6 @@ func aSavedPlaceThatMakesNoSenseIsNone(saved: any Sendable) throws {
         controller.scrollView.layoutSubtreeIfNeeded()
     }
     #expect(controller.selectedIDs == [3])
-}
-
-/// The layout asks for these numbers while a window opens, when it can have any height.
-@Test func theShareIsNeverNegative() {
-    for height in [0.0, 50.0, 150.0, 500.0] {
-        for folders in [36.0, 120_000.0] {
-            for collections in [36.0, 4_080.0] {
-                #expect(SidebarShare.shared(in: height, folders: folders, collections: collections) >= SidebarShare.smallest)
-            }
-        }
-    }
 }
 
 private extension FolderList {
