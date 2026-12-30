@@ -77,7 +77,7 @@ private final class MadeUpCounts: PhotoCountCatalog, @unchecked Sendable {
 
 private let red = ChangedAnnotations(.colorLabels(ColorLabelChange(photos: [
     .init(itemID: 1, fileSize: 1, modifiedAt: 1, before: nil, after: .red),
-])))
+], matchCount: 0)))
 
 /// Smart collections 1 to 4, of which 1 asks for red, 2 for blue, 3 uses 1, and 4 asks for videos. They have
 /// 10, 20, 30 and 40 photos.
@@ -365,7 +365,7 @@ private final class PauseAction {
     try new.catalog.set(1, 12, [1: .label(.red)])
     let rating = ChangedAnnotations(.ratings(RatingChange(photos: [
         .init(itemID: 1, fileSize: 1, modifiedAt: 1, before: .unrated, after: .rejected),
-    ])))
+    ], matchCount: 0)))
     #expect(try await new.counted { new.counts.annotationsChanged(rating) } == ["1"])
     #expect(new.numbers[1] == 12)
 }

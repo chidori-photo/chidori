@@ -122,6 +122,38 @@ func foldersReadRejectsFactsThatContradictEachOther(damage: String) throws {
     #expect(try database.folders().map(\.indexState) == [.indexing, .indexing])
 }
 
+@Test func storedEmptyProvisionalAndMissingSecondNamesAreCorrectedOnRead() throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: "UPDATE folders SET is_missing = 1, other_name = 'a' WHERE id = 2")
+        try insertMediaItem(db, folderID: 2)
+        try db.execute(sql: """
+            UPDATE media_items SET file_size = 0, is_provisional = 1, is_missing = 1,
+                other_name = 'img_0001.jpg'
+            """)
+    }
+    let folder = try #require(try database.folder(id: 2))
+    #expect(folder.isMissing && folder.otherName == nil)
+    let item = try #require(try database.mediaItems(inFolder: 2).first)
+    #expect(item.isMissing && item.otherName == nil)
+    #expect(item.fileSize == 0 && !item.isProvisional)
+}
+
+@Test func storedAutomaticJobForEverythingIsInvalidStoredData() throws {
+    let database = try makeLibrary()
+    try database.write { db in
+        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(sql: """
+            INSERT INTO index_jobs (scope_kind, status, is_automatic)
+            VALUES ('everything', 'queued', 1)
+            """)
+        try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.activeIndexJob()
+    }
+}
+
 @Test func volumeRemembersItsLastRescan() throws {
     let database = try makeLibrary()
     let time = try database.write { db in

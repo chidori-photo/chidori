@@ -197,8 +197,8 @@ func aKeywordIsNotOfferedAPlaceInsideItself(typed: String, target: Int64) throws
     let travel = try keyword(9, "Travel")
     let change = KeywordChange(.added, newKeywords: [travel], moves: [
         .init(keywordID: 1, before: nil, after: 8), .init(keywordID: 1, before: 8, after: 9),
-    ])
+    ], matchCount: 0)
     #expect(tree.changed(by: change).path(of: 3).map(\.name.text) == ["Travel", "Japan", "Kyoto", "Temple"])
-    let wrong = KeywordChange(.added, moves: [.init(keywordID: 1, before: nil, after: 3)])
+    let wrong = KeywordChange(.added, moves: [.init(keywordID: 1, before: nil, after: 3)], matchCount: 0)
     #expect(tree.changed(by: wrong) == tree)
 }

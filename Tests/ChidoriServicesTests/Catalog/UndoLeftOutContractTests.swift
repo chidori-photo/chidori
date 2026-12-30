@@ -13,7 +13,7 @@ import ChidoriServices
     try test.rewrite(1, modifiedAt: 1_999)
     #expect(try await test.changes.undo()?.undone.change == .keywords(KeywordChange(
         .removed, photos: [.init(itemID: 1, fileSize: 100, modifiedAt: 1_000, keywordIDs: [rome.id])],
-        deletedKeywords: [rome])))
+        deletedKeywords: [rome], matchCount: 0)))
     #expect(try await test.changes.undo()?.undone.change == .colorLabels(ColorLabelChange(
-        photos: [.init(itemID: 1, fileSize: 100, modifiedAt: 1_000, before: .red, after: nil)])))
+        photos: [.init(itemID: 1, fileSize: 100, modifiedAt: 1_000, before: .red, after: nil)], matchCount: 0)))
 }

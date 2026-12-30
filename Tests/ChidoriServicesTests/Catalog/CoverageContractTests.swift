@@ -176,7 +176,7 @@ private struct MismatchedJobStore: CatalogStore {
     }
 
     func activeIndexJob() throws -> IndexJob? {
-        IndexJob(id: 1, rootID: rootID + 1, scope: .everything, status: .queued)
+        try IndexJob(id: 1, rootID: rootID + 1, scope: .everything, status: .queued)
     }
 }
 

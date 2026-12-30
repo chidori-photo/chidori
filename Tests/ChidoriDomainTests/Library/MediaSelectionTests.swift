@@ -41,6 +41,24 @@ private func selection(_ ids: Set<Int64>, active: Int64) -> MediaSelection {
     #expect(toggled == MediaSelection())
 }
 
+@Test func removingTheActiveItemOutsideTheOrderLeavesAnActiveOne() {
+    var toggled = selection([3, 7, 4], active: 7)
+    toggled.toggle(7, in: [10, 3, 4])
+    #expect(toggled.itemIDs == [3, 4] && toggled.activeID == 3)
+
+    var removed = selection([3, 7, 4], active: 7)
+    removed.remove([7], in: [10])
+    #expect(removed.itemIDs == [3, 4] && removed.activeID == 3)
+
+    var outside = selection([7, 4], active: 7)
+    outside.toggle(7, in: [10])
+    #expect(outside.itemIDs == [4] && outside.activeID == 4)
+
+    var empty = selection([7], active: 7)
+    empty.toggle(7, in: [10])
+    #expect(empty == MediaSelection())
+}
+
 @Test func aRangeFollowsTheOrderInBothDirections() {
     var range = MediaSelection(7)
     range.extend(to: 9, in: order)
@@ -313,11 +331,18 @@ func aRangeGoesOnWhileItsItemsStayTogether(new: [Int64], shorter: Set<Int64>) {
         try #require(followed.itemIDs == expected, "round \(round)")
         try #require(followed.activeID == expectedActive, "round \(round)")
 
-        // Taking the active one out goes to the nearest one left in the same way.
+        // Taking the active one out goes to the nearest one left in the same way. If the
+        // order doesn't hold it, the first selected one in the order follows, or else any.
         let left = ids.subtracting([active])
         let index = old.firstIndex(of: active)
-        let nearest = index.flatMap { old[$0...].first(where: left.contains) }
-            ?? index.flatMap { old[..<$0].last(where: left.contains) }
+        let nearest: Int64?
+        if let index {
+            nearest = old[index...].first(where: left.contains)
+                ?? old[..<index].last(where: left.contains)
+                ?? left.min()
+        } else {
+            nearest = old.first(where: left.contains) ?? left.min()
+        }
         var toggled = selection(ids, active: active)
         toggled.toggle(active, in: old)
         try #require(toggled.itemIDs == left && toggled.activeID == nearest, "round \(round)")

@@ -21,8 +21,9 @@ private func coverage(
         indexingFolderCount: 0,
         staleFolderCount: 0,
         notIndexedFolderCount: notIndexed,
-        activeJob: job.map {
-            IndexJob(id: 1, rootID: 1, scope: .everything, status: $0, isAutomatic: isAutomatic)
+        activeJob: try job.map {
+            let scope: IndexScope = isAutomatic ? try .folders([2]) : .everything
+            return try IndexJob(id: 1, rootID: 1, scope: scope, status: $0, isAutomatic: isAutomatic)
         },
         failedFolders: failedFolders,
         chosenFolderCounts: [.indexed: indexed, .notIndexed: notIndexed],

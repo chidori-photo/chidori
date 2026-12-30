@@ -54,7 +54,7 @@ import Testing
     #expect(unfinished.onlyStaleFolderCount == 1)
 
     #expect(try !coverage([:]).isComplete)
-    let job = IndexJob(id: 9, rootID: 1, scope: .everything, status: .interrupted)
+    let job = try IndexJob(id: 9, rootID: 1, scope: .everything, status: .interrupted)
     #expect(try !coverage([.indexed: 4], job: job).isComplete)
 }
 
@@ -101,7 +101,7 @@ func coverageRejectsInvalidChosenCounts(chosen: [IndexState: Int]) {
 }
 
 @Test func coverageWithActiveJobIsNotCompleteEvenWhenAllFoldersAreIndexed() throws {
-    let job = IndexJob(id: 9, rootID: 1, scope: .everything, status: .interrupted)
+    let job = try IndexJob(id: 9, rootID: 1, scope: .everything, status: .interrupted)
     let coverage = try IndexCoverage(
         rootID: 1,
         indexedFolderCount: 2,
@@ -146,7 +146,7 @@ func coverageRejectsInvalidChosenCounts(chosen: [IndexState: Int]) {
             indexingFolderCount: 0,
             staleFolderCount: 0,
             notIndexedFolderCount: 0,
-            activeJob: IndexJob(id: 1, rootID: 2, scope: .everything, status: .queued)
+            activeJob: try IndexJob(id: 1, rootID: 2, scope: .everything, status: .queued)
         )
     }
     #expect(throws: CatalogError.invalidIndexCoverage) {

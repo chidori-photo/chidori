@@ -18,7 +18,7 @@ struct IndexJobWorkTests {
     private func work(_ folders: [Folder], slow slowFolderIDs: Set<Int64> = []) throws -> IndexJobWork {
         let root = folders.contains(where: \.isRoot) ? [] : [try folder(1, "Library", .indexed)]
         return try IndexJobWork(
-            of: IndexJob(id: 1, rootID: 1, scope: .everything, status: .running),
+            of: try IndexJob(id: 1, rootID: 1, scope: .everything, status: .running),
             folders: root + folders, slowFolderIDs: slowFolderIDs)
     }
 

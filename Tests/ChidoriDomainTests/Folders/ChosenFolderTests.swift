@@ -67,7 +67,7 @@ func onlyAnAutomaticJobThatIsNotRunningCanBeReplaced(
     status: IndexJobStatus,
     isAutomatic: Bool,
     expected: Bool
-) {
-    let job = IndexJob(id: 1, rootID: 1, scope: .everything, status: status, isAutomatic: isAutomatic)
+) throws {
+    let job = try IndexJob(id: 1, rootID: 1, scope: .folders([2]), status: status, isAutomatic: isAutomatic)
     #expect(job.canBeReplaced == expected)
 }

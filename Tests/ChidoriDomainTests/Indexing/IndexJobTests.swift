@@ -58,7 +58,7 @@ private func library(
 
 @Test func jobChangesItsStatusOnlyInALegalOrder() throws {
     let folders = try library()
-    var job = IndexJob(id: 1, rootID: 1, scope: .everything, status: .queued)
+    var job = try IndexJob(id: 1, rootID: 1, scope: .everything, status: .queued)
     #expect(throws: CatalogError.invalidIndexJobTransition(from: .queued, to: .completed)) {
         try job.complete(in: folders)
     }
@@ -78,7 +78,7 @@ private func library(
 }
 
 @Test func jobIsNotCompleteWhileOneOfItsFoldersIsStillBeingIndexed() throws {
-    let running = IndexJob(id: 1, rootID: 1, scope: try .folders([2]), status: .running)
+    let running = try IndexJob(id: 1, rootID: 1, scope: .folders([2]), status: .running)
 
     var job = running
     #expect(throws: CatalogError.indexScopeIncomplete) {
@@ -91,12 +91,24 @@ private func library(
 }
 
 @Test func automaticJobDoesNotWaitForFoldersThatAreNotChosen() throws {
-    var job = IndexJob(id: 1, rootID: 1, scope: try .folders([2]), status: .running, isAutomatic: true)
+    var job = try IndexJob(id: 1, rootID: 1, scope: .folders([2]), status: .running, isAutomatic: true)
     #expect(throws: CatalogError.indexScopeIncomplete) {
         try job.complete(in: library(inner: .indexing))
     }
     try job.complete(in: library(inner: .indexing, chosen: [2]))
     #expect(job.status == .completed)
+}
+
+@Test func automaticJobCannotCoverTheWholeRoot() throws {
+    #expect(throws: CatalogError.invalidIndexScope) {
+        _ = try IndexJob(id: 1, rootID: 1, scope: .everything, status: .queued, isAutomatic: true)
+    }
+    #expect(try !IndexJob(id: 1, rootID: 1, scope: .everything, status: .queued).isAutomatic)
+    let folders = try IndexScope.folders([2])
+    let automatic = try IndexJob(
+        id: 1, rootID: 1, scope: folders, status: .queued, isAutomatic: true
+    )
+    #expect(automatic.isAutomatic && automatic.scope == folders)
 }
 
 @Test func jobTransitionMutationHelperMatchesCanTransition() {
