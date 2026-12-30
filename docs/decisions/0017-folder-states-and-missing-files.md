@@ -283,7 +283,7 @@ Decided on 2026-12-30 ([#1180](https://github.com/nledford/chidori/issues/1180))
 
 1. It has no label, rating or keyword, and neither has any new photo like it.
 2. Its folder said the stored time in this check. So nothing in it was created, deleted, renamed or moved.
-3. So did the folder of every new photo like it. So each of those was there before the time that is stored, which was at least five minutes old when it was stored. Had the photo been moved there, its old folder would have another time by now, and the Mac's cache keeps times for 10 seconds only.
+3. So did the folder of every new photo like it. So each of those was there before the time that is stored, which was at least five minutes old when it was stored. Had the photo been moved there, its old folder would have another time by now, and the Mac's cache keeps times for 10 seconds only. These five minutes compare the NAS's clock, which a folder's time is from, with the Mac's, so they hold only as long as the two nearly agree. Those of point 4 are by the Mac's clock alone.
 4. chidori itself saved no photo in these folders from five minutes before they were asked until now, and their times weren't forgotten since. Opening a folder can be interrupted after it has saved a new photo, and then the time in the catalog is still the old one.
 
 **How long ago a folder was asked doesn't matter within a check,** also if it made way for hours: what the times rule out happened before the first folder was asked. Whatever came later is in a folder that was listed since, and point 4 excludes that. But each check asks anew, also one that goes on after an outage or quitting.
@@ -303,7 +303,11 @@ Decided on 2026-12-30 ([#1180](https://github.com/nledford/chidori/issues/1180))
 
 **Why no label can go to another photo.** A label still moves only between equal fingerprints, only after its old place was found empty, and only if the catalog agrees. What a time can't show is a file that was overwritten in place. That photo has no label, so none is on the wrong one because of this. If the new content is that of a labeled photo that is gone, a copy elsewhere can get the label. It has the same content, and it is the same case as a [copy that nobody has seen yet](#unchanged-is-checked).
 
-**What it gives up:** if a copy was made first and the original, without any label, is deleted while the check goes on, the copy counts as a new photo and not as the moved one. That was so before if the original was deleted a moment after its lookup.
+**What it gives up:** a move of a photo without a label, rating or keyword can be missed, and in these cases for good. The photo then goes missing in its old place, and the file in the new place counts as a new photo. Nothing that the user added is affected, because photos with any of that are always looked up.
+
+- **The original is deleted while the check goes on,** after a copy of it was made. The copy counts as a new photo and not as the moved one. That was so before if the original was deleted a moment after its lookup.
+- **The original is moved over its own copy** after its folder was asked in this check. The copy's place looks as before, and the original isn't looked up anymore. Before, this could happen only after its lookup. Now it can at any time until the end of matching, also hours later if the check made way.
+- **The clock of the NAS is more than about 4.5 minutes behind the Mac's,** and the photo moves while SMB still shows the old listing. The new time of its old folder then looks old enough to be stored, although the listing still had the photo. If the new photo is compared only by a later check, for example because another one of its size had no fingerprint yet, both folders say their stored times by then, and nothing looks up the old place.
 
 **Not chosen**
 
