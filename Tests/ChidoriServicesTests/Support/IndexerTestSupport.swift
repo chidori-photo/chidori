@@ -198,6 +198,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private let lock = NSLock()
     private var batches: [Int] = []
     private var interruptFailure = false
+    private var staleFailure: CatalogError?
     private var mediaFailure: CatalogError?
     private var writesLeft: Int?
     private var refusals = 0
@@ -405,8 +406,16 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         return adopted
     }
 
+    /// Makes marking folders stale fail, or work again.
+    func setStaleFailure(_ error: CatalogError?) {
+        lock.withLock { staleFailure = error }
+    }
+
     func markFolderStale(folderID: Int64) throws -> Folder {
-        try base.markFolderStale(folderID: folderID)
+        if let failure = lock.withLock({ staleFailure }) {
+            throw failure
+        }
+        return try base.markFolderStale(folderID: folderID)
     }
 
     func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder {
