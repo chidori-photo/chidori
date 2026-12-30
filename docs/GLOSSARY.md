@@ -59,6 +59,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Event log | What chidori did, in entries that stay for 180 days, in a small file of its own beside the catalog. It only watches: nothing chidori does or decides depends on it (S10, decision [0030](decisions/0030-event-log.md)). Never a *journal*, which is the record that moving files will need. |
 | Event | One thing that the event log tells, such as a change of labels or that chidori was opened. Facts, not a sentence: the app makes the text from them. |
 | Entry | One row of the event log, with an event, its time and how much it matters. It can grow: while I go through photos and rate them one by one, all of that is one entry. |
+| Statistics window | A window of its own, Window > Statistics, that calculates totals, charts of keywords and folders and a file-size histogram from one read of the catalog. It stores nothing. |
 | Undo history | The changes to labels, ratings and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. A change that changed nothing is none. |
 | Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label, rating or keyword since. `UndoRule` decides it. Also said of an unsupported file in a selection that gets a keyword or rating. |
 | Collection | (0.2) A saved set of items. |

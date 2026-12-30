@@ -65,3 +65,16 @@ Measured on 2026-12-29 for [#1101](https://github.com/chidori-photo/chidori/issu
 
 - **Counting** meets its goals of 0.5 seconds. It is even a little faster, probably because the index is smaller without the dates (91 instead of 110 MB).
 - **Changing 1,000 photos** takes 1.7 times as long, and opening a folder twice as long. Nobody notices either.
+
+## The Statistics window
+
+How long the one read of the Statistics window takes, with everything that is worked out from it ([#1169](https://github.com/nledford/chidori/issues/1169)). Measured on 2026-12-30 with a program for this one time: release build, the catalog of `just bench-photo-counts` with 48,000 folders, 100 keywords, and file sizes around 0.4 MB. **Other builds and tests ran meanwhile,** so the times say no more than the order of size: the same run took up to twice as long a minute later. The memory is the most that the process ever had.
+
+| Photos and videos | Every size in a list | Sizes counted one after the other |
+|---|---:|---:|
+| 1,000,000, fastest of 12 | 1,004 ms, 90 MB | 834 ms, 62 MB |
+| 3,500,000, fastest of 12 | 2,672 ms, 186 MB | 2,760 ms, 63 MB |
+
+- **Three queries,** all in `CatalogDatabase+Statistics.swift`, and all read an index that has everything they ask for and is in the order in which they group: `idx_media_items_shuffle` for the folders, photos, videos and labeled ones, `idx_media_items_file_size` for the sizes, `idx_media_item_keywords_keyword` for the keywords.
+- **The median is exact:** the sizes come from the smallest to the largest, so it is the one in the middle, and nobody has to keep them (`FileSizeTally`).
+- **Grouping by powers of 4 in SQLite** instead reads the rows of all photos and sorts them: 0.84 seconds for a million in SQLite's own tool, and still without the median. The query for the sizes takes 0.3 there.
