@@ -36,12 +36,7 @@ private extension AppModel {
         let old = try #require(selectedItem)
         let folder = old.path.displayPath.split(separator: "/").dropLast().joined(separator: "/")
         let writer = try #require(environment?.catalogStore as? any CatalogWriter)
-        _ = try writer.applyRenameMoveAdoptions(markingMissingIDs: [old.id], adoptions: [
-            RenameMoveAdoption(item: try MediaItem(
-                id: old.id, volumeID: old.volumeID, folderID: old.folderID, kind: old.kind,
-                path: try RelativePath("\(folder)/\(name)"), metadata: old.metadata, fileSize: old.fileSize,
-                modifiedAt: old.modifiedAt, dateAdded: old.dateAdded, contentFingerprint: old.contentFingerprint)),
-        ])
+        try writer.move(old, to: old.folderID, at: "\(folder)/\(name)")
     }
 }
 

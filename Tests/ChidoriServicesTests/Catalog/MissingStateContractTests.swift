@@ -230,8 +230,8 @@ private func makeMissingDraft(
     }
 
     // Adopting into a different folder updates the folder and keeps identity.
-    let hash = String(repeating: "b", count: 64)
-    let fingerprint = try ContentFingerprint(fileSize: 250, sha256: hash)
+    let hash = String(repeating: "d", count: 64)
+    let fingerprint = try ContentFingerprint(fileSize: beforeAdopt.fileSize, sha256: hash)
     let adoptedCandidate = try MediaItem(
         id: beforeAdopt.id,
         volumeID: beforeAdopt.volumeID,
@@ -245,7 +245,7 @@ private func makeMissingDraft(
             durationMilliseconds: 2_000,
             codec: "h264"
         )),
-        fileSize: 250,
+        fileSize: beforeAdopt.fileSize,
         modifiedAt: 1_750,
         dateAdded: beforeAdopt.dateAdded,
         contentFingerprint: fingerprint

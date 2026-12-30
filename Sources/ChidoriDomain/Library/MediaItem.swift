@@ -12,7 +12,9 @@
 ///
 /// The throwing initializer keeps invalid combinations unrepresentable:
 /// positive IDs, non-negative size, metadata matching `kind`, and a fingerprint
-/// whose size matches the item's size.
+/// whose size matches the item's size. It takes a rating or keywords on an unsupported file,
+/// because the catalog's rows can have them from when it was a photo. Only a change asks whether
+/// the item can get them (`withRating(_:)`, `withKeywords(_:)`).
 public struct MediaItem: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
@@ -110,8 +112,15 @@ public struct MediaItem: Hashable, Sendable {
     /// can't get one only does if it has one from before.
     public var countsForRatings: Bool { canGetRating || rating != .unrated }
 
-    /// Returns a copy with this rating.
-    public func withRating(_ rating: Rating) -> MediaItem {
+    /// Returns a copy that the user gives this rating, or nil if it can't get one. Taking a rating
+    /// away (`.unrated`) always works, because the item can have one from before.
+    public func withRating(_ rating: Rating) -> MediaItem? {
+        rating == .unrated || canGetRating ? withStoredRating(rating) : nil
+    }
+
+    /// Returns a copy with the rating that the catalog says it has. Undo can put one back on a
+    /// file that couldn't get it now, so this doesn't ask.
+    public func withStoredRating(_ rating: Rating) -> MediaItem {
         var copy = self
         copy.rating = rating
         return copy
@@ -124,15 +133,23 @@ public struct MediaItem: Hashable, Sendable {
         return copy
     }
 
-    /// Returns a copy that has keywords, or none.
-    public func withKeywords(_ hasKeywords: Bool) -> MediaItem {
+    /// Returns a copy that the user gives keywords, or nil if it can't get any. Taking them away
+    /// always works, as with a rating.
+    public func withKeywords(_ hasKeywords: Bool) -> MediaItem? {
+        !hasKeywords || canGetKeywords ? withStoredKeywords(hasKeywords) : nil
+    }
+
+    /// Returns a copy that has keywords, or none, as the catalog says. Like `withStoredRating(_:)`,
+    /// this doesn't ask whether the item could get them now.
+    public func withStoredKeywords(_ hasKeywords: Bool) -> MediaItem {
         var copy = self
         copy.hasKeywords = hasKeywords
         return copy
     }
 
     /// Returns a copy with what the user gave `other` instead of this item, or with
-    /// nothing if there is no other one.
+    /// nothing if there is no other one. The user gave it before, so this doesn't ask
+    /// whether the item could get it now.
     public func withAnnotations(of other: MediaItem?) -> MediaItem {
         var copy = self
         copy.colorLabel = other?.colorLabel
@@ -183,8 +200,13 @@ public struct MediaItem: Hashable, Sendable {
     /// It keeps its ID, volume and date added, and what the user gave either of the two. It
     /// is an ordinary item afterwards, because its photo is known.
     ///
-    /// Returns nil if the two have different labels or ratings: then both stay as they are.
+    /// Returns nil if this item isn't missing, the new one is, or their fingerprints aren't known
+    /// to be the same. Also if the two have different labels or ratings. Then both stay as they are.
     public func takingOver(_ newItem: MediaItem) -> MediaItem? {
+        guard isMissing, !newItem.isMissing,
+              let contentFingerprint, contentFingerprint == newItem.contentFingerprint else {
+            return nil
+        }
         guard canTakeOverLabel(of: newItem), canTakeOverRating(of: newItem) else {
             return nil
         }
@@ -198,7 +220,6 @@ public struct MediaItem: Hashable, Sendable {
         item.metadata = newItem.metadata
         item.fileSize = newItem.fileSize
         item.modifiedAt = newItem.modifiedAt
-        item.contentFingerprint = newItem.contentFingerprint
         item.isMissing = false
         item.isProvisional = false
         item.colorLabel = colorLabel ?? newItem.colorLabel

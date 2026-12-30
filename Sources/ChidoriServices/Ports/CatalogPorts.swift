@@ -363,7 +363,8 @@ public protocol CatalogWriter: Sendable {
     /// names; unknown IDs fail.
     func markMediaItemsMissing(ids: [Int64]) throws
     /// Replaces a missing item's path/state/metadata with a validated present item. A
-    /// missing folder is refused with `CatalogError.folderMissing`.
+    /// missing folder is refused with `CatalogError.folderMissing`, and an item without the
+    /// fingerprint of the missing one with `CatalogError.invalidMediaItem`.
     func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem
     /// Atomically marks IDs missing, removes matched provisional items and
     /// adopts missing items at their new paths, all or nothing. A missing folder is
@@ -372,9 +373,9 @@ public protocol CatalogWriter: Sendable {
     /// Color labels, ratings and keywords come from the catalog, never from the given items.
     /// The adopted item gets the keywords of both. If the labels or ratings
     /// of the two items can't be merged (`MediaItem.takingOver(_:)`), one of them has any although
-    /// the caller didn't expect that (`RenameMoveAdoption.mayMoveAnnotations`), or
-    /// the provisional item no longer has the given file, both stay as they are,
-    /// and the result leaves that adoption out.
+    /// the caller didn't expect that (`RenameMoveAdoption.mayMoveAnnotations`), or the missing
+    /// item no longer has the given fingerprint or the provisional one the given file, both
+    /// stay as they are, and the result leaves that adoption out.
     func applyRenameMoveAdoptions(
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]

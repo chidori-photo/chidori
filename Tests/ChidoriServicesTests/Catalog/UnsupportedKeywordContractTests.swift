@@ -20,13 +20,15 @@ private struct UnsupportedKeywordTest {
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")
         ))
-        try save("a", .photo)
-        try save("b", .video)
-        try save("c", .unsupported)
+        try save("a", .photo, fingerprint: "a")
+        try save("b", .video, fingerprint: "b")
+        try save("c", .unsupported, fingerprint: "c")
     }
 
     /// Saves the same file as before, as a check of the folder does, or one with another size.
-    func save(_ name: String, _ kind: MediaKind, size: Int64 = 100, isProvisional: Bool = false) throws {
+    func save(
+        _ name: String, _ kind: MediaKind, size: Int64 = 100, isProvisional: Bool = false, fingerprint: Character? = nil
+    ) throws {
         let metadata: TechnicalMetadata = switch kind {
         case .photo: .photo(try PhotoMetadata(width: 10, height: 20))
         case .video: .video(try VideoMetadata(width: 10, height: 20, durationMilliseconds: 1_000, codec: "h264"))
@@ -34,7 +36,11 @@ private struct UnsupportedKeywordTest {
         }
         try catalog.upsertMediaItems([MediaItemDraft(
             volumeID: root.volumeID, folderID: root.id, kind: kind, path: RelativePath("Library/\(name)"),
-            metadata: metadata, fileSize: size, modifiedAt: 1_000, dateAdded: 1, isProvisional: isProvisional
+            metadata: metadata, fileSize: size, modifiedAt: 1_000, dateAdded: 1,
+            contentFingerprint: try fingerprint.map {
+                try ContentFingerprint(fileSize: size, sha256: String(repeating: $0, count: 64))
+            },
+            isProvisional: isProvisional
         )])
     }
 
@@ -175,12 +181,13 @@ private struct UnsupportedKeywordTest {
 @Test func aMovedUnsupportedFileTakesItsKeywordsAlong() throws {
     let test = try UnsupportedKeywordTest()
     _ = try test.keywords.add(typed: "Rome", to: test.items(1))
-    try test.save("a", .unsupported)
+    try test.save("a", .unsupported, fingerprint: "f")
     // Found in its new place before chidori recognized it, and given another keyword there.
-    try test.save("z", .photo, isProvisional: true)
+    try test.save("z", .photo, isProvisional: true, fingerprint: "f")
     let new = try #require(try test.catalog.mediaItems(inFolder: test.root.id).first { $0.displayName == "z" })
     _ = try test.keywords.add(typed: "Family", to: [new])
-    try test.save("z", .unsupported, isProvisional: true)
+    try test.save("z", .unsupported, isProvisional: true, fingerprint: "f")
+    try test.catalog.markMediaItemsMissing(ids: [1])
     let old = try #require(try test.items(1).first)
     let provisional = try #require(try test.catalog.mediaItems(ids: [new.id]).first)
     let moved = try #require(old.takingOver(provisional))

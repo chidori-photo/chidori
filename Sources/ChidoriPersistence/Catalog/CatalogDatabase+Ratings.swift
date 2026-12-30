@@ -39,9 +39,8 @@ extension CatalogDatabase {
             try Self.saveRatings(db, photos)
             noteGiven(to: changed, rating: rating)
             noteWork(db, photos.count)
-            let reachedIDs = Set(reached.map(\.id))
             return (
-                items.map { reachedIDs.contains($0.id) ? $0.withRating(rating) : $0 },
+                items.map { $0.withRating(rating) ?? $0 },
                 RatingChange(
                     photos: photos, matchCount: matchCount, leftOutCount: items.count - reached.count,
                     otherCount: changed.count { !$0.canGetRating })

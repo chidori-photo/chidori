@@ -40,23 +40,29 @@ struct UndoTest {
         for name in ["a", "b", "c", "d"] { try save(name) }
     }
 
+    func fingerprint(_ digit: Character = "a", size: Int64 = 100) throws -> ContentFingerprint {
+        try ContentFingerprint(fileSize: size, sha256: String(repeating: digit, count: 64))
+    }
+
     func save(_ name: String, size: Int64 = 100, modifiedAt: Int64 = 1_000) throws {
         try catalog.upsertMediaItems([MediaItemDraft(
             volumeID: root.volumeID, folderID: root.id, kind: .photo, path: RelativePath("Library/\(name).jpg"),
-            metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: size, modifiedAt: modifiedAt, dateAdded: 1
+            metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: size, modifiedAt: modifiedAt, dateAdded: 1,
+            contentFingerprint: try fingerprint(Character(name), size: size)
         )])
     }
 
     /// Gives an item the same file with another size or time. Only an item without
-    /// a label or keywords takes that over in a rescan, so this uses the fingerprint.
+    /// a label or keywords takes that over in a rescan, so this writes it into the catalog. As the
+    /// file has changed, nobody has read its fingerprint yet.
     func rewrite(_ id: Int64, size: Int64? = nil, modifiedAt: Int64? = nil) throws {
         let item = try #require(try catalog.mediaItems(ids: [id]).first)
-        try catalog.markMediaItemsMissing(ids: [id])
-        _ = try catalog.adoptMissingMediaItem(MediaItem(
-            id: id, volumeID: item.volumeID, folderID: item.folderID, kind: item.kind, path: item.path,
-            metadata: item.metadata, fileSize: size ?? item.fileSize, modifiedAt: modifiedAt ?? item.modifiedAt,
-            dateAdded: item.dateAdded, contentFingerprint: nil
-        ))
+        try catalog.write { db in
+            try db.execute(
+                sql: "UPDATE media_items SET file_size = ?, modified_at = ?, quick_hash = NULL WHERE id = ?",
+                arguments: [size ?? item.fileSize, modifiedAt ?? item.modifiedAt, id]
+            )
+        }
     }
 
     func items(_ ids: Int64...) throws -> [MediaItem] { try catalog.mediaItems(ids: ids) }
@@ -325,7 +331,7 @@ func photosWithAnotherFileAreLeftOutAndCounted(file: (size: Int64, modifiedAt: I
     try test.catalog.upsertMediaItems([MediaItemDraft(
         volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
         metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
-        isProvisional: true
+        contentFingerprint: try test.fingerprint("a"), isProvisional: true
     )])
     let moved = try #require(try test.items(1).first).copy(path: RelativePath("Library/new.jpg"))
     try await test.label(.red, 5)
@@ -354,7 +360,7 @@ func aMatchThatMayMoveNothingIsRefusedOnceThereIsSomething(gift: String) async t
         try test.catalog.upsertMediaItems([MediaItemDraft(
             volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
             metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
-            isProvisional: true
+            contentFingerprint: try test.fingerprint("a"), isProvisional: true
         )])
         let moved = try #require(try test.items(1).first).copy(path: RelativePath("Library/new.jpg"))
         try test.catalog.markMediaItemsMissing(ids: [1])
@@ -379,7 +385,7 @@ func aMatchThatMayMoveNothingIsRefusedOnceThereIsSomething(gift: String) async t
     try test.catalog.upsertMediaItems([MediaItemDraft(
         volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
         metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
-        isProvisional: true
+        contentFingerprint: try test.fingerprint("a"), isProvisional: true
     )])
     let before = try test.state()
     try await test.add("Rome", to: 5)
@@ -389,7 +395,7 @@ func aMatchThatMayMoveNothingIsRefusedOnceThereIsSomething(gift: String) async t
     let moved = try MediaItem(
         id: 1, volumeID: old.volumeID, folderID: old.folderID, kind: old.kind, path: RelativePath("Library/new.jpg"),
         metadata: old.metadata, fileSize: old.fileSize, modifiedAt: old.modifiedAt, dateAdded: old.dateAdded,
-        contentFingerprint: nil)
+        contentFingerprint: old.contentFingerprint)
     let unknown = try MediaItem(
         id: 99, volumeID: old.volumeID, folderID: old.folderID, kind: old.kind, path: RelativePath("Library/z.jpg"),
         metadata: old.metadata, fileSize: 1, modifiedAt: 1, dateAdded: 1, contentFingerprint: nil)

@@ -16,6 +16,8 @@ private func validPhotoItem(
     fingerprint: ContentFingerprint? = nil,
     isMissing: Bool = false,
     isProvisional: Bool = false,
+    rating: Rating = .unrated,
+    hasKeywords: Bool = false,
     otherName: String? = nil
 ) throws -> MediaItem {
     let resolvedMetadata = try metadata ?? .photo(PhotoMetadata(width: 100, height: 50))
@@ -32,6 +34,8 @@ private func validPhotoItem(
         contentFingerprint: fingerprint,
         isMissing: isMissing,
         isProvisional: isProvisional,
+        rating: rating,
+        hasKeywords: hasKeywords,
         otherName: otherName
     )
 }
@@ -95,6 +99,37 @@ private func validPhotoItem(
     let item = try validPhotoItem()
     #expect(try validPhotoItem(path: "Library/2024/img_0001.jpg").isSameFile(as: item))
     #expect(try !validPhotoItem(path: "Library/2024/IMG_0002.JPG").isSameFile(as: item))
+}
+
+/// An unsupported file can keep a rating or keywords from when it was a photo, but can't get a new one.
+@Test func anUnsupportedItemRefusesANewRatingOrKeywordButCanLoseALegacyOne() throws {
+    let plain = try validPhotoItem(kind: .unsupported, metadata: .unsupported)
+    #expect(plain.rating == .unrated && !plain.hasKeywords)
+    #expect(plain.withRating(.stars(.three)) == nil)
+    #expect(plain.withRating(.rejected) == nil)
+    #expect(plain.withKeywords(true) == nil)
+    #expect(plain.withRating(.unrated)?.rating == .unrated)
+    #expect(plain.withKeywords(false)?.hasKeywords == false)
+
+    let legacy = try validPhotoItem(
+        kind: .unsupported, metadata: .unsupported, rating: .stars(.two), hasKeywords: true
+    )
+    #expect(legacy.withRating(.stars(.three)) == nil)
+    #expect(legacy.withRating(.rejected) == nil)
+    #expect(legacy.withKeywords(true) == nil)
+    #expect(legacy.withRating(.unrated)?.rating == .unrated)
+    #expect(legacy.withKeywords(false)?.hasKeywords == false)
+}
+
+/// Undo and matching put back what the user gave it before.
+@Test func anUnsupportedItemTakesWhatTheCatalogSaysItHas() throws {
+    let plain = try validPhotoItem(kind: .unsupported, metadata: .unsupported)
+    let photo = try validPhotoItem(rating: .stars(.two), hasKeywords: true)
+    let both = try validPhotoItem(
+        kind: .unsupported, metadata: .unsupported, rating: .stars(.two), hasKeywords: true
+    )
+    #expect(plain.withStoredRating(.stars(.two)).withStoredKeywords(true) == both)
+    #expect(plain.withAnnotations(of: photo) == both)
 }
 
 @Test func emptyFileIsNeverProvisional() throws {

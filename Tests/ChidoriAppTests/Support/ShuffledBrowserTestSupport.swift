@@ -353,15 +353,7 @@ final class ShuffledBrowser {
             try fileSystem.listDirectory(atPath: new) + [FileEntry(
                 name: name, kind: .regularFile, fileSize: file.fileSize, modifiedAt: file.modifiedAt)],
             at: new)
-        let writer = try #require(store.base as? any CatalogWriter)
-        _ = try writer.applyRenameMoveAdoptions(markingMissingIDs: [id], adoptions: [
-            RenameMoveAdoption(item: try MediaItem(
-                id: id, volumeID: item.volumeID, folderID: folder.id, kind: item.kind,
-                path: try RelativePath("\(folder.path.displayPath)/\(name)"),
-                metadata: file.metadata, fileSize: file.fileSize,
-                modifiedAt: file.modifiedAt, dateAdded: item.dateAdded,
-                contentFingerprint: other?.contentFingerprint)),
-        ])
+        try writer.move(item, to: folder.id, at: "\(folder.path.displayPath)/\(name)", withFileOf: other)
     }
 
     func remove() {
@@ -446,6 +438,7 @@ extension ShuffledBrowser {
         try writer.markMediaItemsMissing(ids: [itemID])
         try save(number, as: name, in: folder, isProvisional: true)
         let found = try #require(try ids(in: folder).map { try item($0) }.first { $0.displayName == name })
+        try writer.setFingerprint(try #require(found.contentFingerprint), ofItem: itemID)
         let adoption = RenameMoveAdoption(
             item: try MediaItem(
                 id: old.id, volumeID: old.volumeID, folderID: found.folderID, kind: found.kind,
@@ -454,7 +447,8 @@ extension ShuffledBrowser {
                 contentFingerprint: found.contentFingerprint),
             removeProvisionalID: found.id)
         return (found.id, {
-            _ = try? writer.applyRenameMoveAdoptions(markingMissingIDs: [], adoptions: [adoption])
+            let moved = try? writer.applyRenameMoveAdoptions(markingMissingIDs: [], adoptions: [adoption])
+            #expect(moved?.count == 1)
         })
     }
 

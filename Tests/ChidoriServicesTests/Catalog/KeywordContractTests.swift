@@ -23,7 +23,8 @@ private struct KeywordCatalogTest {
     func save(_ name: String, size: Int64 = 100, modifiedAt: Int64 = 1_000) throws {
         try catalog.upsertMediaItems([MediaItemDraft(
             volumeID: root.volumeID, folderID: root.id, kind: .photo, path: RelativePath("Library/\(name).jpg"),
-            metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: size, modifiedAt: modifiedAt, dateAdded: 1
+            metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: size, modifiedAt: modifiedAt, dateAdded: 1,
+            contentFingerprint: try ContentFingerprint(fileSize: size, sha256: String(repeating: name, count: 64))
         )])
     }
 

@@ -253,6 +253,17 @@ Feature: Undoing and redoing labels and keywords
     Then they show the labels they had before
 
   @ui
+  Scenario Outline: A file that chidori can't show anymore gets back what it had
+    Given an unsupported file whose <mark> from when it was a photo I removed
+    When I undo that while its folder loads
+    Then the window shows its <mark>
+
+    Examples:
+      | mark    |
+      | rating  |
+      | keyword |
+
+  @ui
   Scenario: The window says how many photos were left out
     Given I removed the label of two photos, and one of them has another file since
     When I undo that

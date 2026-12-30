@@ -413,6 +413,59 @@ func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
     #expect(browser.shownLabels([id]) == [nil])
 }
 
+/// The refresh read the file before that. The window goes by what the catalog has saved since, although
+/// the file couldn't get it now.
+@MainActor
+@Test(arguments: [UndoDirection.undo, .redo])
+func aRatingComesBackToAnUnsupportedFileWhileItsFolderLoads(direction: UndoDirection) async throws {
+    let (folder, id) = try await folderWithAnUnsupportedFile { await $0.rate(.stars(.two)) }
+    defer { folder.remove() }
+    let model = folder.model
+    if direction == .undo { await model.rate(.unrated) } else { await model.takeBack(.undo).value }
+    #expect(folder.item(id)?.rating == .unrated)
+    try await folder.refresh { await model.takeBack(direction).value }
+    #expect(folder.item(id)?.rating == .stars(.two))
+    #expect(try model.savedRatings([id]) == [.stars(.two)])
+}
+
+@MainActor
+@Test(arguments: [UndoDirection.undo, .redo])
+func aKeywordComesBackToAnUnsupportedFileWhileItsFolderLoads(direction: UndoDirection) async throws {
+    let (folder, id) = try await folderWithAnUnsupportedFile { await $0.addKeywords("Boats") }
+    defer { folder.remove() }
+    let model = folder.model
+    if direction == .undo {
+        model.changeSelectedKeyword(.remove(try model.keywordID("Boats")))
+        await model.newestChange?.value
+    } else {
+        await model.takeBack(.undo).value
+    }
+    #expect(folder.item(id)?.hasKeywords == false)
+    try await folder.refresh {
+        // As in a large folder, where the window lets go of the details of photos far away.
+        model.folderContents?.loadedItems.remove(id)
+        await model.takeBack(direction).value
+    }
+    #expect(folder.item(id)?.hasKeywords == true)
+    #expect(try model.savedKeywords(ofItem: id) == ["Boats"])
+}
+
+/// A folder with one selected file that got something as a photo, and that chidori can't show since.
+@MainActor
+private func folderWithAnUnsupportedFile(
+    after change: (AppModel) async -> Void
+) async throws -> (folder: LargeFolder, id: Int64) {
+    let folder = try await LargeFolder(names: ["1.jpg"])
+    let model = folder.model
+    let id = try #require(folder.item(named: "1.jpg")).id
+    model.selectItem(id)
+    await change(model)
+    try model.save("1.jpg", as: .unsupported)
+    await model.refreshLibrary()
+    await waitUntil { folder.item(id)?.kind == .unsupported }
+    return (folder, id)
+}
+
 @MainActor
 @Test func photosThatChangedSinceAreLeftOutAndCounted() async throws {
     let browser = try await ShuffledBrowser.opened()

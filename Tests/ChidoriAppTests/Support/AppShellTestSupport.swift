@@ -1,9 +1,11 @@
 import Foundation
+import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
 import TestSupport
 @testable import ChidoriApp
+@testable import ChidoriPersistence
 
 final class FakeFileSystem: FileSystem, @unchecked Sendable {
     private let lock = NSLock()
@@ -236,6 +238,38 @@ final class FakeDockIcon: DockIcon {
     private(set) var bars: [DockBar?] = []
 
     func show(_ bar: DockBar?) { bars.append(bar) }
+}
+
+extension CatalogWriter {
+    /// Moves an item in the catalog, as after a check that recognized its photo there: it keeps its ID.
+    ///
+    /// A check recognizes a photo by its fingerprint, so the item gets that of the file first.
+    ///
+    /// - Parameter other: Has the file that the item stands for afterward, if that is another one.
+    func move(_ item: MediaItem, to folderID: Int64, at path: String, withFileOf other: MediaItem? = nil) throws {
+        let file = other ?? item
+        let fingerprint = try file.contentFingerprint
+            ?? ContentFingerprint(fileSize: file.fileSize, sha256: String(repeating: "a", count: 64))
+        try setFingerprint(fingerprint, ofItem: item.id)
+        let moved = try applyRenameMoveAdoptions(markingMissingIDs: [item.id], adoptions: [
+            RenameMoveAdoption(item: MediaItem(
+                id: item.id, volumeID: item.volumeID, folderID: folderID, kind: file.kind,
+                path: RelativePath(path), metadata: file.metadata, fileSize: file.fileSize,
+                modifiedAt: file.modifiedAt, dateAdded: item.dateAdded, contentFingerprint: fingerprint)),
+        ])
+        #expect(moved.map(\.id) == [item.id])
+    }
+
+    /// Makes an item stand for the photo with this fingerprint, whatever it stood for before. With
+    /// SQL, because an item with a label never takes over another photo.
+    func setFingerprint(_ fingerprint: ContentFingerprint, ofItem itemID: Int64) throws {
+        let catalog = try #require(self as? CatalogDatabase)
+        try catalog.write {
+            try $0.execute(
+                sql: "UPDATE media_items SET file_size = ?, quick_hash = ? WHERE id = ?",
+                arguments: [fingerprint.fileSize, CatalogDatabase.quickHash(of: fingerprint), itemID])
+        }
+    }
 }
 
 extension ContentFingerprint {

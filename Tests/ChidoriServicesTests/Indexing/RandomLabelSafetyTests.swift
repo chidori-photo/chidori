@@ -1803,7 +1803,7 @@ private final class RandomLibrary: @unchecked Sendable {
         changeEvents()
         let new = marks(ofItem: id)
         for wish in wishes(ofItem: id) { change(wish, by: 1) }
-        known[id] = known[id]?.withColorLabel(new.label).withRating(new.rating)
+        known[id] = known[id]?.withColorLabel(new.label).withStoredRating(new.rating)
         knownKeywords[id] = new.keywords
         return old != new
     }

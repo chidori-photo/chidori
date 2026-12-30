@@ -312,7 +312,7 @@ extension AppModel {
             opened: opened,
             snapshot: contents.snapshot,
             items: contents.items.compactMap(keywordsChangedDuringLoad.updated).map { item in
-                let item = ratingsSetDuringLoad[item.id].map(item.withRating) ?? item
+                let item = ratingsSetDuringLoad[item.id].map { item.withStoredRating($0) } ?? item
                 guard let label = labelsSetDuringLoad[item.id] else {
                     return item
                 }

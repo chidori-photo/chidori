@@ -129,19 +129,59 @@ private func makeAdoptionDraft(
     #expect(adopted.contentFingerprint == fingerprint)
 }
 
+/// A check found the match, and until it was saved, another photo took the place of the missing item.
+/// The two are no longer the same photo, so the label stays where it is.
+@Test func grdbCatalogDoesNotAdoptAnItemThatStandsForAnotherPhotoByNow() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let root = try catalog.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    let fingerprint = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "b", count: 64))
+    try catalog.upsertMediaItems([
+        try makeAdoptionDraft(
+            volumeID: root.volumeID, folderID: root.id, path: "Library/old.jpg", dateAdded: 5_000,
+            fingerprint: fingerprint, isProvisional: false
+        ),
+        try makeAdoptionDraft(
+            volumeID: root.volumeID, folderID: root.id, path: "Library/new.jpg", dateAdded: 6_000,
+            fingerprint: fingerprint, isProvisional: true
+        ),
+    ])
+    let seeded = try catalog.mediaItems(inFolder: root.id)
+    let old = try #require(seeded.first { $0.displayName == "old.jpg" })
+    let new = try #require(seeded.first { $0.displayName == "new.jpg" })
+    _ = try catalog.setMediaItemColorLabels([old], label: .red)
+    try catalog.markMediaItemsMissing(ids: [old.id])
+    let match = RenameMoveAdoption(item: try old.copy(path: new.path), removeProvisionalID: new.id)
+    try catalog.setContentFingerprint(
+        folderID: root.id, canonicalKey: old.path.canonicalKey,
+        fingerprint: ContentFingerprint(fileSize: 100, sha256: String(repeating: "c", count: 64))
+    )
+    let before = try catalog.mediaItems(ids: [old.id, new.id])
+
+    #expect(try catalog.applyRenameMoveAdoptions(markingMissingIDs: [], adoptions: [match]).isEmpty)
+    #expect(throws: CatalogError.invalidMediaItem) {
+        try catalog.adoptMissingMediaItem(old.copy(path: RelativePath("Library/other.jpg")))
+    }
+    #expect(try catalog.mediaItems(ids: [old.id, new.id]) == before)
+    #expect(before.map(\.colorLabel) == [.red, nil])
+}
+
 @Test func grdbCatalogAdoptsOverAProvisionalItemInAnotherSpelling() throws {
     let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
     )
+    let fingerprint = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "b", count: 64))
     try catalog.upsertMediaItems([
         try makeAdoptionDraft(
             volumeID: root.volumeID,
             folderID: root.id,
             path: "Library/old.jpg",
             dateAdded: 5_000,
-            fingerprint: nil,
+            fingerprint: fingerprint,
             isProvisional: false
         ),
         try makeAdoptionDraft(
@@ -149,7 +189,7 @@ private func makeAdoptionDraft(
             folderID: root.id,
             path: "Library/Case.jpg",
             dateAdded: 6_000,
-            fingerprint: nil,
+            fingerprint: fingerprint,
             isProvisional: true
         ),
     ])
@@ -168,7 +208,7 @@ private func makeAdoptionDraft(
         fileSize: missing.fileSize,
         modifiedAt: missing.modifiedAt,
         dateAdded: missing.dateAdded,
-        contentFingerprint: nil
+        contentFingerprint: fingerprint
     )
     _ = try catalog.applyRenameMoveAdoptions(
         markingMissingIDs: [],

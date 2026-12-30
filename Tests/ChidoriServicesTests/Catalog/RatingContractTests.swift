@@ -136,7 +136,7 @@ func aMatchBringsTheRatingAlongAndUndoLeavesIt(onBoth: Rating) async throws {
     try test.catalog.upsertMediaItems([MediaItemDraft(
         volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
         metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
-        isProvisional: true)])
+        contentFingerprint: try test.fingerprint("a"), isProvisional: true)])
     let moved = try #require(try test.items(1).first).copy(path: RelativePath("Library/new.jpg"))
     try await test.rate(.rejected, 5)
     if onBoth != .unrated { try await test.rate(onBoth, 1) }
@@ -188,6 +188,8 @@ func aMatchBringsTheRatingAlongAndUndoLeavesIt(onBoth: Rating) async throws {
 @Test(arguments: [Rating.rejected, .stars(.one)])
 func theCatalogFindsRatedPhotosAsAnnotated(rating: Rating) async throws {
     let test = try UndoTest()
+    // A file that was just written again has none yet.
+    for id in [1, 2] as [Int64] { try test.rewrite(id) }
     try await test.rate(rating, 1, 2)
     #expect(try test.catalog.annotatedItemIDsWithoutFingerprint(inFolders: [test.root.id]) == [1, 2])
     let hash = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
