@@ -174,7 +174,16 @@ extension CatalogDatabase {
                 FROM folders ORDER BY id
                 """
         )
-        return try rows.map { try decodeFolder($0) }
+        // A folder is saved after the one it is in, so the path of that one is known already. If
+        // it ever isn't, `decodeFolder` only takes longer.
+        var paths: [Int64: RelativePath] = [:]
+        paths.reserveCapacity(rows.count)
+        return try rows.map { row in
+            let parentID: Int64? = row["parent_id"]
+            let folder = try decodeFolder(row, parentPath: parentID.flatMap { paths[$0] })
+            paths[folder.id] = folder.path
+            return folder
+        }
     }
 
     /// Persists a folder's already-validated index state, last check, failure and
@@ -256,7 +265,9 @@ extension CatalogDatabase {
     }
 
     /// Validates and decodes one stored folder row.
-    static func decodeFolder(_ row: Row) throws -> Folder {
+    /// - Parameter parentPath: The path of the folder it is in, if that is known. It only saves time:
+    ///   the row gets the same checks without it.
+    static func decodeFolder(_ row: Row, parentPath: RelativePath? = nil) throws -> Folder {
         let id: Int64 = row["id"]
         let volumeID: Int64 = row["volume_id"]
         let parentID: Int64? = row["parent_id"]
@@ -275,7 +286,11 @@ extension CatalogDatabase {
 
         let path: RelativePath
         do {
-            path = try RelativePath(displayPath)
+            path = if let parentPath {
+                try RelativePath(displayPath, inside: parentPath)
+            } else {
+                try RelativePath(displayPath)
+            }
         } catch {
             throw CatalogError.invalidStoredData
         }

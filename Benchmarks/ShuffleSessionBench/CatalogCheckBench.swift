@@ -40,6 +40,7 @@ extension Bench {
         for isChecking in [false, true] {
             let ending = isChecking ? ", during the check" : ""
             var first: [Double] = []
+            var again: [Double] = []
             var opened: [Double] = []
             var labeled: [Double] = []
             // Each round is a launch after a restart of the Mac.
@@ -50,6 +51,8 @@ extension Bench {
                     try await Task.sleep(for: .milliseconds(50))
                     let open = GetFolderContentsPage(store: clone)
                     first.append(milliseconds(try clock.measure { _ = try clone.folders() }))
+                    // Now macOS has them in memory, as for each later check or index job.
+                    again.append(milliseconds(try clock.measure { _ = try clone.folders() }))
                     // Folders in all parts of the tree, others in each round.
                     for id in stride(from: Int64(round + 1), to: Int64(SyntheticCatalog.folderCount), by: 499) {
                         opened.append(milliseconds(try clock.measure { _ = try open.execute(folderID: id) }))
@@ -61,6 +64,7 @@ extension Bench {
                 }
             }
             show("Reading all folders" + ending, first)
+            show("Reading all folders again" + ending, again)
             show("Opening a folder" + ending, opened)
             show("Changing the label of a folder" + ending, labeled)
         }

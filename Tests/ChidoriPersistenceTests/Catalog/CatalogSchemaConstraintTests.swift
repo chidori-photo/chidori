@@ -455,6 +455,47 @@ func mediaItemsReadRejectsCorruptStoredRows(corruption: String) throws {
     }
 }
 
+/// Reading all folders takes a short way for a folder whose parent was read before (#1218), and
+/// reading one doesn't. Both have to see the same damage.
+@Test(arguments: [
+    ("display_name = 'Trip'", true),
+    ("display_name = 'Wrong'", false),
+    ("canonical_key = 'library/wrong'", false),
+    ("canonical_key = 'library/Trip'", false),
+    ("canonical_key = 'wrong/trip'", false),
+    ("display_path = 'Library/Wrong'", false),
+    ("display_path = 'Library//Trip'", false),
+    ("display_path = 'Library/Trip/'", false),
+    ("display_path = 'Library/..', display_name = '..', canonical_key = 'library/..'", false),
+    ("display_path = 'Library/', display_name = '', canonical_key = 'library/'", false),
+    ("display_path = 'LibraryTrip'", false),
+    // Paths that fit their own names, but not those of the parent. Nobody refuses them here.
+    ("display_path = 'LIBRARY/Trip'", true),
+    ("display_path = 'Elsewhere/Trip', canonical_key = 'elsewhere/trip'", true),
+    ("display_path = 'Library/In/Trip', canonical_key = 'library/in/trip'", true),
+])
+func allFoldersAreCheckedLikeOne(change: String, isRead: Bool) throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try db.execute(sql: """
+            INSERT INTO folders (id, volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+            VALUES (2, 1, 1, 'Trip', 'Library/Trip', 'library/trip', 'notIndexed')
+            """)
+        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(sql: "UPDATE folders SET \(change) WHERE id = 2")
+        try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
+    }
+    if isRead {
+        let one = try #require(try database.folder(id: 2))
+        #expect(try database.folders().last == one)
+    } else {
+        #expect(throws: CatalogError.invalidStoredData) { try database.folder(id: 2) }
+        #expect(throws: CatalogError.invalidStoredData) { try database.folders() }
+    }
+}
+
 @Test func folderIndexStateCountsRejectsUnknownStoredState() throws {
     let database = try makeDatabase()
     try database.write { db in
