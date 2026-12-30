@@ -15,7 +15,31 @@ Measured on 2026-12-25 in a test folder on the NAS (Samba on ext4, over Wi-Fi). 
 
 `aFolderHasANewTimeAfterWhatHappensDirectlyInIt` checks the same for folders on the Mac.
 
-**The Mac's cache:** after a change on the NAS, a repeated look still gave the old time after 1 s and the new one after 10 s. A repeated listing was still old after 10 s and new after 40 s.
+## What the Mac remembers
+
+After a change on the NAS, the Mac can still give the old answer. Measured on 2026-12-30 on the real share ([#1245](https://github.com/chidori-photo/chidori/issues/1245)), with made-up files that were changed on the NAS itself, three times each. The time counts from the last question before the change, not from the change: with 0, 5 or 20 s between the two, it was nearly the same.
+
+| The Mac asked before | and asks after the change | Old for |
+|---|---|---|
+| for the size and time of a file (`lstat`), or listed its folder | the same (`lstat`): the file was replaced or deleted | **about 30 s** (30.3 to 31.3) |
+| listed a folder | the same listing | about 30 s |
+| listed the folder above | whether the folder is there: it was deleted | about 30 s |
+| for a name that isn't there | the same | about 3 s |
+| for a folder's time, also after listing it or the folder above | the same | about 3 s |
+| with `lstat`, or a listing | opens the file: size, time and content (`open`, `fstat`, `pread`) | never old, also right away |
+| for a name that isn't there, or a file that was deleted | opens it | never old |
+| **read a file** | reads another one in its place with the **same size and time**, without `F_NOCACHE` | **the old content**, for at least 12 s; nobody measured when it ends |
+| the same | the same, with `F_NOCACHE` | never old |
+| nothing: the Mac itself renames or deletes | anything | never old |
+
+So in these tries, opening a file always told the truth about its size and time, `lstat` didn't, and reading it did so only with `F_NOCACHE`: 12 of 12 tries gave the old content without it, and none of 12 with it. That is why chidori reads photos with it since [#1246](https://github.com/chidori-photo/chidori/issues/1246).
+
+- **How the files were replaced isn't recorded** in #1245, only that it happened on the NAS itself: by renaming another file over them, or by writing into them.
+- **Only from Apple's source, not measured:** with `F_NOCACHE`, macOS's SMB client asks the NAS whatever the Mac has in its memory, wherever the part begins and ends, and it closes the file on the NAS at once. Without it, the client can put off closing, and give the still open file to whoever opens it next. That is from [the published source](https://github.com/apple-oss-distributions/SMBClient/blob/main/kernel/smbfs/smbfs_vnops.c) (`smbfs_vnop_read`, `smbfs_close` and `smbfs_open`), read on 2026-12-30; it can differ from the macOS on this Mac.
+- **Two exceptions follow from that source:** a file that a program on this Mac holds open with an exclusive lock is read through the Mac's memory also with `F_NOCACHE`, and if closing a file was put off before another one was renamed over it on the NAS, opening the name can still give the old file.
+- **The Mac's own disk is different.** There, a read with `F_NOCACHE` leaves nothing in the Mac's memory, but still answers from what is in it already, also for whole pages. So only a NAS can show the fault.
+
+Not measured: a stalled connection, and videos, which ffprobe and ffmpeg read without `F_NOCACHE`.
 
 ## How long it takes
 

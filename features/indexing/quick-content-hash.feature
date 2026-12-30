@@ -36,6 +36,14 @@ Feature: Quick content fingerprint and rename/move matching
       | takes its place before it is read   |
       | is written into it while it is read |
 
+  # Only a real NAS shows this. The tests look at whether reading uses the Mac's memory.
+  @filesystem @imaging
+  Scenario: A photo that took the place of another is never taken for the old one
+    Given chidori has read a photo on my NAS
+    And another photo with the same size and modification time has taken its place there
+    When chidori reads that photo again
+    Then its fingerprint, its details and its picture are those of the photo that is there now
+
   @domain
   Scenario: Rename and move matching only adopts unambiguous one-to-one matches
     Given missing media items and new paths with quick fingerprints

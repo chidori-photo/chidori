@@ -1,10 +1,12 @@
-// Covers features/indexing/unchanged-status-time.feature.
+// Covers features/indexing/unchanged-status-time.feature, and reading past the Mac's memory in
+// features/indexing/quick-content-hash.feature.
 import Darwin
 import Foundation
 import ImageIO
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriImaging
 
 /// How much of a photo is read, and what happens when that goes wrong. That the result is the
@@ -220,6 +222,32 @@ struct PartlyReadPhotoTests {
                 try ImageIOThumbnailGenerator().thumbnailJPEG(
                     atPath: file.path, spec: .current, cancellation: cancellation)
             }
+        }
+    }
+
+    // MARK: - Past the Mac's memory
+
+    /// The Mac's memory can still have the content of a photo that another one with the same size
+    /// and time has replaced. That only happens on the NAS. What shows here as well is whether
+    /// reading uses that memory: then the file is in it afterwards.
+    @Test func readingLeavesNothingOfAPhotoInTheMacsMemory() throws {
+        try withFile(PhotoFile.webP.content()) { file in
+            func expectNothing(sourceLocation: SourceLocation = #_sourceLocation, after read: () throws -> Void) throws {
+                try MacMemory.forget(fileAtPath: file.path)
+                try #require(try MacMemory.pages(ofFileAtPath: file.path) == 0)
+                try read()
+                #expect(try MacMemory.pages(ofFileAtPath: file.path) == 0, sourceLocation: sourceLocation)
+            }
+            let decoder = ChidoriImageDecoder()
+            try expectNothing { _ = try decoder.photoMetadata(atPath: file.path) }
+            try expectNothing {
+                _ = try decoder.thumbnailJPEG(
+                    atPath: file.path, kind: .photo, spec: .current, cancellation: ReadCancellation())
+            }
+            try expectNothing { _ = try ImageIOLargePhotoLoader().readFile(atPath: file.path, isCanceled: { false }) }
+            // An ordinary read shows that this can tell.
+            _ = try Data(contentsOf: file)
+            #expect(try MacMemory.pages(ofFileAtPath: file.path) > 0)
         }
     }
 

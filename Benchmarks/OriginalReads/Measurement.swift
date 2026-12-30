@@ -1,19 +1,26 @@
 import Darwin
 import Foundation
 import ChidoriDomain
+import ChidoriFileSystem
 import ChidoriImaging
 import ChidoriServices
 
 /// Compares reading by path with what chidori does now: bytes and time per photo.
 ///
-/// No file is read twice, and the Mac doesn't keep in memory what it writes here, so each read
-/// comes from the disk or the NAS. 16 files are read at once, as while indexing.
+/// The Mac doesn't keep in memory what it writes here, and no file is read twice, so each read
+/// comes from the disk or the NAS. Only for "just read", chidori has read the file in the same way
+/// right before. What that leaves behind on the Mac, such as content in its memory or a file that
+/// the SMB client hasn't closed yet, is then as in the app. 16 files are read at once, as while
+/// indexing.
 struct Measurement {
     let folder: URL
     let copies: Int
+    /// The only photo to measure, or nil for all.
+    let photo: String?
 
     private struct Way {
         let name: String
+        var isJustRead = false
         let read: @Sendable (String) -> Bool
     }
 
@@ -25,7 +32,25 @@ struct Measurement {
             (try? ChidoriImageDecoder().thumbnailJPEG(
                 atPath: $0, kind: .photo, spec: spec, cancellation: ReadCancellation())) != nil
         },
+        Way(name: "fingerprint", read: fingerprint),
+        // As for a new photo. The time is for both, and for a lookup that indexing does without.
+        Way(name: "details, then fingerprint") { path in
+            (try? ChidoriImageDecoder().photoMetadata(atPath: path)) != nil && fingerprint(path)
+        },
+        Way(name: "fingerprint, just read", isJustRead: true, read: fingerprint),
+        Way(name: "large photo's file", read: largePhoto),
+        Way(name: "large photo's file, just read", isJustRead: true, read: largePhoto),
     ]
+
+    private static let fingerprint: @Sendable (String) -> Bool = { path in
+        guard let entry = try? LocalFileSystem().entry(atPath: path),
+              let size = entry.fileSize, let time = entry.modifiedAt else { return false }
+        return (try? FileContentHasher().quickFingerprint(atPath: path, size: size, modifiedAt: time)) != nil
+    }
+    private static let largePhoto: @Sendable (String) -> Bool = { path in
+        (try? ImageIOLargePhotoLoader().readFile(atPath: path, isCanceled: { false })) != nil
+    }
+
     private static let rounds = 8
 
     private struct Total {
@@ -39,7 +64,7 @@ struct Measurement {
         print("\(copies) copies of each photo in each way, in \(Self.rounds) rounds\n")
         print("| Photo | Size | Way | Photos per second | One read, median | From the disk | From the network |")
         print("|---|---:|---|---:|---:|---:|---:|")
-        for file in try MadeUpFiles.all() where !file.isVideo {
+        for file in try MadeUpFiles.all() where !file.isVideo && photo.map({ $0 == file.name }) != false {
             var totals = Array(repeating: Total(), count: Self.ways.count)
             for round in 0..<Self.rounds {
                 // Another one is first in each round.
@@ -66,6 +91,7 @@ struct Measurement {
         let paths = try (0..<max(1, copies / Self.rounds)).map { number in
             let path = place.appending(path: "\(number)-\(file.name)").path
             try write(file.content, to: path)
+            if way.isJustRead, !way.read(path) { throw Problem(what: "\(way.name) failed") }
             return path
         }
         let reader = NASReader()

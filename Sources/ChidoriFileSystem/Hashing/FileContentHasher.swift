@@ -11,6 +11,12 @@ import ChidoriServices
 /// are rejected with `O_NOFOLLOW`; `O_NONBLOCK` prevents opening a FIFO from
 /// hanging, and only regular files are accepted after `fstat`. Reads can block,
 /// so they must go through `NASReader`.
+///
+/// It reads past the Mac's memory (`F_NOCACHE`). That can still have the content
+/// of an earlier file for one that took its place with the same size and time,
+/// and then a label would stay with the wrong photo
+/// (docs/benchmarks/folder-times.md). On the NAS, that works for any part of a
+/// file, so the samples may begin and end anywhere.
 public struct FileContentHasher: ContentHasher, Sendable {
     static let sampleSize = 65_536
 
@@ -47,6 +53,11 @@ public struct FileContentHasher: ContentHasher, Sendable {
         }
         guard isExpected(info) else {
             throw ContentHashingError.fileChanged
+        }
+        // No fingerprint is better than one that may be of another photo: the next
+        // check tries again.
+        guard fcntl(descriptor, F_NOCACHE, 1) != -1 else {
+            throw Self.mapErrno(errno)
         }
 
         var hasher = SHA256()

@@ -7,8 +7,10 @@ import ChidoriServices
 ///
 /// Its calls can block, so they must go through `NASReader`.
 public struct SystemVolumeConnection: VolumeConnection, Sendable {
-    /// Enough to make the NAS answer. A multiple of the memory page size, as
-    /// `F_NOCACHE` can't bypass the cache for part of a page.
+    /// Enough to make the NAS answer. A multiple of the memory page size, because
+    /// on the Mac's own disk, `F_NOCACHE` can't bypass the cache for part of a page.
+    /// On the NAS, any size would do
+    /// (docs/benchmarks/folder-times.md#what-the-mac-remembers).
     private static let readSize = 16_384
 
     private let mountResolver: any VolumeMountResolver

@@ -86,11 +86,19 @@ Measured on 2026-12-28 on the real NAS, while the Mac was also running tests: 24
 
 The numbers vary a lot. Since December 29, 2026, backups have the usual priority and make way for what the user waits for, one of 8 parts for two seconds at most ([decision 0016](../decisions/0016-nas-connection-checks.md)). For 170 parts sent and read back, that is at most 88 seconds. This is counted, and a test holds it, but nobody has measured it on the NAS.
 
-**Open, to be measured on the real NAS before and after that change:**
+**On the real NAS**, 2026-12-30, 2:12 to 2:44 PM, over Wi-Fi with chidori closed: 64 copies, 8 at once, two runs before and two after, in turns, with the command as it is now. Builds and tests ran on the Mac meanwhile.
 
-- A whole backup beside a check for changes: how long sending and reading back take.
-- Whether a low priority slowed down writing and `fsync` too. Only reading was measured.
-- A whole backup while the user scrolls all the time, and how much later the thumbnails come while up to 8 parts follow each other.
+| Way | One read before, median | after | A second before | after | From the network before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| fingerprint | 89 to 92 ms | 83 to 93 ms | 70 to 71 | 66 to 76 | 227 KB | 205 KB |
+| details, then fingerprint | 105 to 115 ms | 116 to 119 ms | 59 to 62 | 55 to 58 | 295 KB | 343 KB |
+| thumbnail | 217 to 222 ms | 249 to 267 ms | 28 | 26 to 28 | 4.5 MB | 4.5 MB |
+| large photo's file | 218 to 222 ms | 203 to 221 ms | 30 to 31 | 30 to 32 | 4.5 MB | 4.5 MB |
+| fingerprint, just read | 51 to 66 ms | 77 to 88 ms | 91 to 103 | 70 to 75 | 1 KB | 205 KB |
+| large photo's file, just read | 48 to 50 ms | 203 to 226 ms | 100 to 103 | 29 to 32 | 1 KB | 4.5 MB |
+
+- **Checks take as long as before,** and indexing new photos about 7% longer.
+- **Loupe view waits longer only for a photo that it has just read,** when it needs it in another size: it is read again, like the first time. That is the price for never showing the photo that was there before.
 
 ## Not measured
 

@@ -1,9 +1,11 @@
+// Covers features/indexing/quick-content-hash.feature.
 import CryptoKit
 import Darwin
 import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriFileSystem
 
 private func sha256Hex(_ data: Data) -> String {
@@ -110,6 +112,69 @@ private func makeTempDirectory() throws -> URL {
     gapMutation[tailOffset - 10] ^= 0xFF
     try gapMutation.write(to: url)
     #expect(try hasher.quickFingerprint(atPath: url.path) == expected)
+}
+
+// MARK: - The same for good
+
+/// Sizes around the memory pages of 16 KiB, the samples of 64 KiB and the 192 KiB up to which the
+/// whole file is read. In the larger ones, the samples in the middle and at the end begin at odd
+/// places. The hashes are those of the version from before the hasher went past the Mac's memory
+/// (#1246). The catalog is full of them, so they may never change.
+private let fingerprints: [(size: Int, sha256: String)] = [
+    (1, "d4f09e5c5af99a24c7e304ca7997d26cb00901697de08a49be0d46ab5839b614"),
+    (16_383, "aea6743df9117a713de9b9713aa6241a1f80103bb919a971e5fa2f1de9dc97d4"),
+    (16_384, "8faa7d74eef4215b947267a47a7777e7c2b3c4c6dcc50ca143bf24ff4b576cb8"),
+    (16_385, "7a64e9d2a657393c9cfbd78008545c426df7337f33b014c7ce7c992d3f1e06f0"),
+    (65_535, "7261eb339c45b70ae6d82dd47d6062a0e7eabae976c0aad9f926c0ef159f3cda"),
+    (65_536, "e2605ecbb92706df85391e62a36c01c968f32dca2ed49f7b5c37a2d10bed964b"),
+    (65_537, "565db7a8b2025b96d6c12abc08ac11c9a28013a76c48ef9ad085c897394e527d"),
+    (81_920, "171a6be53aa7f65a3b799d48c6a029a64d339fcb4eaafe798d68282513d1e192"),
+    (131_071, "958942493741a206fa088c1a391097f53d2cdb760367b01c1e399780a2eb906f"),
+    (131_072, "ab9d431bfd1ff142cee63695795dd7e151666cd9eb4880923900850c320882de"),
+    (131_073, "e50ccc401fd39d912b7a9c2a44f01893919d872b798e1b4b3a028dfb13281372"),
+    (196_607, "0c96fa97a0cadb0c13f42c32cec0b8dac16de4e93338f6d080e55178ce858c5e"),
+    (196_608, "db69c0d46c413b913ae513d1d4c94c99d9934f0d92b0107ad9f9832dd75177e2"),
+    (196_609, "9cd99d4b377e7d14a75bca87df933b496b0edd7c80c6562815e078487392ef35"),
+    (196_610, "8341972b4997f53c053680d83baedceaba30c3b35b78ba28f4edfa7e618ded07"),
+    (196_611, "f9302b452fb4e2c3c58e77c6ef8717832d117d52435d299f6f569665b88d2c3e"),
+    (212_993, "dd98b2a12497c8b48c0efa75fe54f73f1c390d5334f1af3e7ee8960d13f069f6"),
+    (229_376, "8adb343472e8f9ce0bf9e0f814368c476d35108eb74160482732ecd37b41effc"),
+    (262_144, "852a18c168fa6a8dcb06335fe69d5c9d14d590c4f18698f25c4ca0ee41d25595"),
+    (1_000_123, "b882499d788c4853ce11419dbee25ea69cc14a2227ef17182d228f5157b75bb9"),
+    (1_048_576, "9f78da112781882eb44af4be8d627c9315050f0ac185f097100ea93ecb79428f"),
+]
+
+@Test func fingerprintsStayTheSameForGood() throws {
+    let directory = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("photo.jpg")
+    // No part of it is like another, so a sample from another place would show.
+    let content = Data((0..<(fingerprints.map(\.size).max() ?? 0)).map { number in
+        UInt8(truncatingIfNeeded: (UInt64(number + 1) &* 0x9E37_79B9_7F4A_7C15) >> 53)
+    })
+    for (size, sha256) in fingerprints {
+        try content.prefix(size).write(to: file)
+        #expect(try FileContentHasher().quickFingerprint(atPath: file.path).sha256 == sha256, "\(size) bytes")
+    }
+}
+
+// The Mac's memory can still have the content of a photo that another one with the same size and
+// time has replaced. That only happens on the NAS. What shows here as well is whether the hasher
+// uses that memory: then the file is in it afterwards.
+@Test func fingerprintLeavesNothingOfAPhotoInTheMacsMemory() throws {
+    let directory = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("photo.jpg")
+    for size in [100_000, 1_000_123] {
+        try Data(repeating: 7, count: size).write(to: file)
+        try MacMemory.forget(fileAtPath: file.path)
+        try #require(try MacMemory.pages(ofFileAtPath: file.path) == 0)
+        _ = try FileContentHasher().quickFingerprint(atPath: file.path)
+        #expect(try MacMemory.pages(ofFileAtPath: file.path) == 0)
+        // An ordinary read shows that this can tell.
+        _ = try Data(contentsOf: file)
+        #expect(try MacMemory.pages(ofFileAtPath: file.path) > 0)
+    }
 }
 
 // Listings get times from Foundation and the hasher from `fstat`. If they
