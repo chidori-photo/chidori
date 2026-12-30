@@ -448,7 +448,7 @@ extension ThumbnailGridView {
             isTornDown = true
             waiting.stop()
             place.stop()
-            model.seenPhotos.selection.noteGoing(of: ObjectIdentifier(self))
+            model.photosGo(from: self)
             let model = self.model
             let ownerID = self.ownerID
             Task { @MainActor in

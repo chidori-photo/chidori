@@ -52,7 +52,7 @@ struct LoupePhotoArea: NSViewRepresentable {
 
     /// As in `ThumbnailGridView`: once it is gone, nothing may find it in the window.
     static func dismantleNSView(_ view: LoupeScrollView, coordinator: ()) {
-        view.photo.model.seenPhotos.selection.noteGoing(of: ObjectIdentifier(view))
+        view.photo.model.photosGo(from: view)
         view.removeFromSuperview()
     }
 }

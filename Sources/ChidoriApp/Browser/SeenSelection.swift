@@ -14,11 +14,13 @@ import ChidoriDomain
 /// `AppModel.photosNow` asks this once for every key, press and menu.
 struct SeenSelection {
     /// Set while the user's own key or click changes the selection (`AppModel.changeSelection`). Every other
-    /// change counts as one that he hasn't seen yet, also one that nobody thought of here.
+    /// change counts as one that he hasn't seen yet. What goes on after an `await` has to say that it isn't
+    /// his key anymore (`isLater`).
     var isByUser = false
     /// `AppModel.selectionRevision` of the last change that the user didn't make himself.
     private var changedByApp = 0
-    /// What a label goes to now.
+    /// All that is selected now, also in Loupe view. A label goes only to the photo shown there, and going back
+    /// to the grid would look like a change otherwise.
     private var latest = MediaSelection()
     /// The grid or the large photo, whichever came into the window last. Nil while there are no photos, such as
     /// during the progress of a folder that opens.
@@ -34,7 +36,7 @@ struct SeenSelection {
     /// Mac started, as events have it.
     private var appChangeShownAt: TimeInterval = 0
 
-    /// - Parameter selection: What a label goes to from now on.
+    /// Call it whenever `AppModel.selection` was set.
     mutating func noteChange(to selection: MediaSelection, revision: Int) {
         // Each refresh sets the selection, mostly to what it is already. That makes no difference to him.
         if !isByUser, !Self.looksSame(selection, latest) {
@@ -43,7 +45,6 @@ struct SeenSelection {
         latest = selection
     }
 
-    /// If the grid and Loupe view take each other's place, the new one comes before the other one goes.
     mutating func noteComing(of view: ObjectIdentifier) {
         if self.view == nil {
             isFirstToCome = true
@@ -51,7 +52,8 @@ struct SeenSelection {
         self.view = view
     }
 
-    mutating func noteGoing(of view: ObjectIdentifier) {
+    /// Call it once another view had time to take its place (`AppModel.photosGo`).
+    mutating func noteGone(_ view: ObjectIdentifier) {
         if self.view == view {
             self.view = nil
         }
@@ -95,6 +97,15 @@ extension AppModel {
             selection, revision: revision, in: ObjectIdentifier(view), at: ProcessInfo.processInfo.systemUptime)
     }
 
+    /// The grid or the large photo has left the window.
+    ///
+    /// If the user goes from one to the other, SwiftUI makes the new one before or after this, but in the
+    /// same turn. He sees photos all the time then, so only the next turn finds out whether they are gone.
+    func photosGo(from view: AnyObject) {
+        // Holds on to the view until then, because another one could get its identifier.
+        Task { seenPhotos.selection.noteGone(ObjectIdentifier(view)) }
+    }
+
     /// Whether what is selected now looked so when the user pressed the key or the mouse button that the
     /// app is handling.
     var looksSelected: Bool {
@@ -102,7 +113,7 @@ extension AppModel {
         guard let panels, panels.window != nil else {
             return true
         }
-        return seenPhotos.selection.looked(itemsToLabel, at: Self.pressTime)
+        return panels.photos != nil && seenPhotos.selection.looked(itemsToLabel, at: Self.pressTime)
     }
 
     private static var pressTime: TimeInterval? {
