@@ -36,7 +36,7 @@ just check-status-time /Volumes/share/scratch "stat -f '%Fc %N' /Volumes/share-1
 
 ## What it costs
 
-Command: `just measure-original-reads <folder> [copies]`. 64 copies of each photo in each way, 16 at once, in 8 rounds with another way first in each. No file is read twice, and the Mac doesn't keep them in memory. "From the disk" is what macOS counts for the process. On the NAS, the last column of the output counts what the Mac received instead.
+Command: `just measure-original-reads <folder> [copies [photo]]`, with a name from the table for only that photo. 64 copies of each photo in each way, 16 at once, in 8 rounds with another way first in each. Since 2026-12-30 it also reads fingerprints and the files of large photos, not in this table ([results](fingerprint-reads.md#past-the-macs-memory)). No file is read twice, and the Mac doesn't keep them in memory. "From the disk" is what macOS counts for the process. On the NAS, the last column of the output counts what the Mac received instead.
 
 | Photo | Size | Way | Photos per second | One read, median | From the disk |
 |---|---:|---|---:|---:|---:|

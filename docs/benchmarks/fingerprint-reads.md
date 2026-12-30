@@ -92,6 +92,25 @@ The numbers vary a lot. Since December 29, 2026, backups have the usual priority
 - Whether a low priority slowed down writing and `fsync` too. Only reading was measured.
 - A whole backup while the user scrolls all the time, and how much later the thumbnails come while up to 8 parts follow each other.
 
+## Past the Mac's memory
+
+Since [#1246](https://github.com/chidori-photo/chidori/issues/1246), chidori reads photos with `F_NOCACHE` ([why](folder-times.md#what-the-mac-remembers)). Command: `just measure-original-reads <folder> 256 photo.jpg`. Measured on 2026-12-30 with a made-up JPEG of 4.3 MB on the Mac's own disk, 16 at once, three runs before and three after, in turns. "Just read" means that another program's kind of read, `Data(contentsOf:)`, had read the whole file right before. A fingerprint includes looking up the file.
+
+| Way | One read before, median | after | A second before | after |
+|---|---:|---:|---:|---:|
+| fingerprint | 0.4 ms | 0.4 ms | 6,411 to 8,839 | 6,944 to 11,651 |
+| fingerprint, just read | 0.2 ms | 0.2 ms | 31,580 to 32,886 | 30,868 to 32,122 |
+| details | 0.4 ms | 0.4 ms | 15,631 to 25,086 | 15,294 to 22,643 |
+| thumbnail | 34.2 to 34.6 ms | 34.7 to 36.4 ms | 424 to 437 | 397 to 431 |
+| large photo's file | 3.7 ms | 3.8 to 3.9 ms | 3,507 to 4,047 | 3,811 to 3,951 |
+| large photo's file, just read | 0.9 to 1.0 ms | 0.9 to 1.0 ms | 11,724 to 12,257 | 11,674 to 12,031 |
+
+- **On the Mac's own disk, it costs little:** in the median, fingerprints and details take as long as before, thumbnails 0 to 6% longer, and a large photo's file 3 to 5%. The numbers a second before and after overlap in every row.
+- **"Just read" in this table says nothing about the NAS.** With such a first read, the Mac's own disk still answers from memory. The NAS is now asked again, for example for the thumbnail of a photo whose details were just read, or when Loupe view needs another size of the same photo.
+- **The command has changed since:** for "just read", chidori itself now reads the file first, in the same way. Before the change, that left what it read in the Mac's memory, and the SMB client could put off closing the file. Now it does neither. "Details, then fingerprint" is new too: both reads of a new photo, one after the other, with a lookup in between that indexing does without. Neither is in the table.
+
+**Open, to be measured on the real NAS before and after that change:** the same command with a folder there and 64 copies, which reads 8 at once like a check, and writes about 2.5 GB.
+
 ## Not measured
 
 - **chidori on the real NAS** with the usual priority and thumbnails beside it, and index jobs, which read 16 at once.
