@@ -3,7 +3,7 @@ import Foundation
 /// The order of a folder's photos that the user can choose.
 ///
 /// The raw values are kept in the settings, so they must not change.
-public enum FolderSortOrder: String, CaseIterable, Hashable, Sendable {
+public enum FolderSortOrder: String, CaseIterable, Codable, Hashable, Sendable {
     case filename
     case captureDate
     case dateModified
