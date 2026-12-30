@@ -351,7 +351,8 @@ private extension MoveLibrary {
     #expect(try library.presentWithLabel() == [])
 }
 
-/// Another labeled photo is in the place of one that wasn't looked up. It is recognized in the same check.
+/// Another labeled photo is in the place of one that wasn't looked up. It is recognized at once, and
+/// not only by the next round.
 @Test func aPhotoThatIsFoundRightBeforeALabelMovesKeepsItsOwnLabel() async throws {
     let copies = try await CopyLibrary(waits: true)
     let library = copies.library
@@ -361,7 +362,9 @@ private extension MoveLibrary {
         $0.move(other, to: "Library/Z/moved.jpg")
         $0.move("Library/Z/1.jpg", to: original)
     }
-    try await copies.check()
+    // Only its first part, because the rest matches everything once more.
+    var check = ScheduledRescan()
+    try await library.indexer.checkChangedFolders(&check)
     #expect(try library.presentWithLabel() == [original, "Library/Z/moved.jpg"])
 }
 
