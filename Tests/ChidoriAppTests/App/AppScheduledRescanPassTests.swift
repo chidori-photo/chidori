@@ -1,6 +1,7 @@
 // Covers what the window does with checks in features/app/scheduled-rescans.feature.
 // `RunningChangeChecksTests` has the rules for running one.
 import Foundation
+import Synchronization
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -100,7 +101,8 @@ private struct RescanLibrary {
     init(
         listing: [String: [FileEntry]],
         indexed: [String],
-        hasher: any ContentHasher
+        hasher: any ContentHasher,
+        clock: FakeClock = FakeClock(1_234)
     ) async throws {
         directory = try makeTemporaryDirectory()
         let fullListing = Dictionary(uniqueKeysWithValues: listing.map {
@@ -116,7 +118,8 @@ private struct RescanLibrary {
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
             mountResolver: mountResolver,
-            hasher: hasher
+            hasher: hasher,
+            clock: clock
         )
         environment = openedEnvironment
         try addLibraryRoot(to: openedEnvironment)
@@ -833,39 +836,47 @@ func labelForAPhotoThatMovedMeanwhileIsRefusedAndTheWindowCatchesUp(open: String
     #expect(library.model.folderContents?.snapshot.itemIDs.contains(original.id) == (open == "Library/B"))
 }
 
-/// An earlier check was interrupted before it compared the moved photo, so the next
-/// one recognizes it first. Then it hashes for a long time.
+/// An earlier check was interrupted before it compared the moved photo. The next one recognizes it before it lists
+/// any folder, unless one seems to have changed: a copy could be there, so its label waits until those were listed.
+/// Neither waits for the other folders.
 @MainActor
-@Test(.timeLimit(.minutes(5)))
-func whatACheckMatchedAtItsStartIsShownWhileItGoesOn() async throws {
-    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [3])
+@Test(.timeLimit(.minutes(5)), arguments: [false, true])
+func aLabeledPhotoThatWasLeftOverIsShownWhileTheCheckGoesOn(hasOldFolderChanged: Bool) async throws {
     let library = try await RescanLibrary(
         listing: [
             "Library/A": [rescanEntry("a.jpg")],
             "Library/B": [rescanEntry("other.jpg", size: 200)],
+            "Library/C": [rescanEntry("later.jpg", size: 300)],
         ],
-        indexed: ["Library/A", "Library/B"],
-        hasher: hasher
+        indexed: ["Library/A", "Library/B", "Library/C"],
+        hasher: BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: []),
+        // Late enough for the times of the folders and files to be old.
+        clock: FakeClock(1_000_000_000)
     )
+    let (openFolder, laterFolder) = (library.absolute("Library/B"), library.absolute("Library/C"))
+    let gates = [openFolder: AppTestGate(), laterFolder: AppTestGate()]
     defer {
-        hasher.openAll()
+        gates.values.forEach { $0.open() }
         library.remove()
     }
     let model = library.model
+    let store = library.environment.catalogStore
+    // C never says its time, so it is listed each time, after those that seem changed.
+    for name in ["Library/A", "Library/B"] { library.fileSystem.setFolderTime(1_000, at: library.absolute(name)) }
     #expect(await model.rescanIndexedFolders())
     let folderA = try library.folder("Library/A")
-    let folderB = try library.folder("Library/B")
-    let original = try #require(try library.environment.catalogStore.mediaItems(inFolder: folderA.id).first)
-    // The new one is what takes long.
-    library.fileSystem.setListing([rescanEntry("new.jpg", size: 300)], at: library.absolute("Library/A"))
+    #expect(folderA.listedModifiedAt == 1_000, "otherwise this shows nothing")
+    let original = try #require(try store.mediaItems(inFolder: folderA.id).first)
+    let writer = try #require(store as? any CatalogWriter)
+    _ = try writer.setMediaItemColorLabels([original], label: .blue)
+    library.fileSystem.setListing([], at: library.absolute("Library/A"))
     library.fileSystem.setListing(
-        [rescanEntry("a.jpg"), rescanEntry("other.jpg", size: 200)],
-        at: library.absolute("Library/B")
+        [rescanEntry("a.jpg"), rescanEntry("other.jpg", size: 200)], at: library.absolute("Library/B")
     )
-    await model.selectFolder(folderB.id)
+    if hasOldFolderChanged { library.fileSystem.setFolderTime(2_000, at: library.absolute("Library/A")) }
+    await model.selectFolder(try library.folder("Library/B").id)
     let new = try #require(model.folderContents?.items.first { $0.displayName == "a.jpg" })
     #expect(new.id != original.id)
-    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
     try writer.upsertMediaItems([MediaItemDraft(
         volumeID: new.volumeID, folderID: new.folderID, kind: new.kind, path: new.path,
         metadata: new.metadata, fileSize: new.fileSize, modifiedAt: new.modifiedAt,
@@ -873,15 +884,28 @@ func whatACheckMatchedAtItsStartIsShownWhileItGoesOn() async throws {
     )])
     model.selectItem(new.id)
 
+    let reached = Mutex<Set<String>>([])
+    library.fileSystem.setBeforeListing { path in
+        guard let gate = gates[path] else { return }
+        reached.withLock { _ = $0.insert(path) }
+        gate.blockUntilOpen()
+    }
     let check = Task { await model.rescanIndexedFolders() }
-    await waitUntil { hasher.isBlocked(on: 3) }
+    // The check begins with the open folder.
+    await waitUntil { reached.withLock { $0.contains(openFolder) } }
+    if hasOldFolderChanged {
+        #expect(try store.mediaItems(ids: [new.id]).map(\.colorLabel) == [nil], "its label waits")
+        gates[openFolder]?.open()
+        await waitUntil { reached.withLock { $0.contains(laterFolder) } }
+    }
     await waitUntil { model.selectedItem?.id == original.id }
+    #expect(model.selectedItem?.colorLabel == .blue)
     #expect(model.isScheduledRescanning)
     await model.setSelectedItemLabel(.red)
     #expect(model.labelError == nil)
-    #expect(try library.environment.catalogStore.mediaItems(ids: [original.id]).map(\.colorLabel) == [.red])
+    #expect(try store.mediaItems(ids: [original.id]).map(\.colorLabel) == [.red])
 
-    hasher.openAll()
+    gates.values.forEach { $0.open() }
     #expect(await check.value)
     #expect(model.selectedItem?.colorLabel == .red)
 }

@@ -251,7 +251,13 @@ private extension CatalogIndexer {
     nas.move(other, to: "Library/Z/a.jpg")
     nas.addFile("Library/Z/b.jpg", size: 900)
     nas.setBeforeMetadata { if $0 == "Library/Z/b.jpg" { nas.setConnected(false) } }
-    await #expect(throws: (any Error).self) { try await library.rescan("Library/Z", policy: .folderOpen) }
+    let error = await #expect(throws: IndexingError.self) {
+        try await library.rescan("Library/Z", policy: .folderOpen)
+    }
+    guard case .volumeDisconnected = error else {
+        Issue.record("\(String(describing: error))")
+        return
+    }
     nas.setBeforeMetadata(nil)
     nas.setConnected(true)
     #expect(try library.item("Library/Z/a.jpg").id != id)
@@ -788,7 +794,15 @@ private func aLabelStillWaitsForTheChangedFoldersAfterAnInterruption(_ interrupt
     let task = running.withLock { running in
         let new = Task { [check, indexer = library.indexer] in
             var check = check
-            await #expect(throws: (any Error).self) { try await indexer.checkChangedFolders(&check) }
+            if interruption == .losesTheNAS {
+                let error = await #expect(throws: IndexingError.self) { try await indexer.checkChangedFolders(&check) }
+                guard case .volumeDisconnected = error else {
+                    Issue.record("\(String(describing: error))")
+                    return check
+                }
+            } else {
+                await #expect(throws: CancellationError.self) { try await indexer.checkChangedFolders(&check) }
+            }
             return check
         }
         running = new
@@ -812,6 +826,30 @@ private func aLabelStillWaitsForTheChangedFoldersAfterAnInterruption(_ interrupt
     #expect(try library.presentWithLabel() == [])
     try await library.indexer.checkChangedFolders(&check)
     #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
+/// A folder that came back is listed at once and asked for its time only by the next part of the check. That is a
+/// new time, but nothing is left to list, so the library isn't compared once more than needed.
+@Test func aFolderThatIsListedAlreadyHoldsUpNothing() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    // So each matching looks it up once. A daily check would also read it, because the unread one is its twin.
+    try await library.labelAndRead(original)
+    nas.remove("Library/C")
+    try await library.settle(copies)
+    #expect(try library.folder("Library/C").isMissing)
+    let later = try library.folder("Library/Other")
+    _ = try library.catalog.database.recordFolderCheck(
+        folderID: later.id, checkedAt: try #require(later.lastCheckedAt), listedModifiedAt: nil)
+    nas.addFolders("Library/C")
+    nas.addFile(other, size: 700, content: "b")
+    var check = ScheduledRescan(isDaily: false)
+    try await library.indexer.checkChangedFolders(&check)
+    #expect(try !library.folder("Library/C").isMissing)
+    let (asked, lookedUp) = (nas.foldersAsked.count, nas.lookups.count)
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(nas.foldersAsked[asked...] == ["Library/C"], "otherwise this shows nothing")
+    #expect(nas.lookups[lookedUp...].count { $0 == original } == 1, "only at the end")
 }
 
 // MARK: - What else turns up right before a label moves

@@ -500,11 +500,22 @@ Feature: Scheduled rescans
 
   @services @ui
   Scenario: Moved photos that a check recognizes at its start are shown at once
-    Given a moved photo that an earlier check didn't get to compare
+    Given a moved photo with a color label that an earlier check didn't get to compare
+    And no folder seems to have changed since
     And I selected the photo in its new folder
     When all folders are checked for changes
     Then the photo is still selected and has its earlier color label
     And I can label it while the check goes on
+
+  @services @ui
+  Scenario: A moved photo gets its label back once the changed folders were listed
+    Given a moved photo with a color label that an earlier check didn't get to compare
+    And its old folder seems to have changed since
+    And I selected the photo in its new folder
+    When all folders are checked for changes
+    Then the photo has no color label until the folders that seem changed were listed
+    But then it is still selected and has its earlier color label
+    And I can label it while the check goes on with the other folders
 
   @services @ui
   Scenario: What a check found doesn't hold up the folder I open
