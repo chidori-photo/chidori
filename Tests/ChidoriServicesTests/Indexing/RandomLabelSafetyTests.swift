@@ -241,6 +241,8 @@ private final class RandomLibrary: @unchecked Sendable {
     /// asked for their times or listed. The count begins after `folder` was asked, or at once without one.
     private var copyRandom: SplitMix64
     private var changeAfterAsking: (folder: String?, count: Int, action: () -> Void)?
+    /// The same for a folder that alone is still in the Mac's cache then.
+    private var cacheRandom: SplitMix64
     /// Whether the NAS says them.
     private let tellsFolderTimes: Bool
     /// Whether their times and listings come late from the Mac's cache.
@@ -454,6 +456,12 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many of those said another time than before, so that photos in them were looked up after all, before
     /// anything moved.
     private(set) var foldersLookedUpAfterAll = 0
+    /// How many folders were asked again while the Mac's cache still had their old time, as after a question
+    /// right before the change, or would have been without a wait. Other folders said their new times already.
+    private(set) var cachedFoldersAskedAgain = 0
+    /// How many labeled photos took the place of another one while a copy of them appeared elsewhere, and were
+    /// in neither place after the check.
+    private(set) var undecidedMoves = 0
     /// How many lookups there had been at each match and after each listing.
     private var lookupCounts: [Int] = []
     /// How many folders kept their old time after a change, or got one in the future.
@@ -483,6 +491,7 @@ private final class RandomLibrary: @unchecked Sendable {
         batchSize = [200, 1, 2, 3][Int(seed % 4)]
         timeRandom = SplitMix64(seed: seed &+ 12_000_000)
         copyRandom = SplitMix64(seed: seed &+ 13_000_000)
+        cacheRandom = SplitMix64(seed: seed &+ 14_000_000)
         tellsFolderTimes = seed / 4 % 4 != 0
         // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
         // many of the cases that this test is about wouldn't happen.
@@ -591,6 +600,8 @@ private final class RandomLibrary: @unchecked Sendable {
     /// it asks the folders for their times, or a bit later, one of these photos moves, or a labeled one
     /// takes its place. That overwrites it, which its folder's time doesn't show, or replaces it as Finder does,
     /// by deleting it first. Steps in random order rarely do that.
+    ///
+    /// Sometimes the Mac's cache keeps the old time of only this folder, because it was asked before the change.
     private func changeBesideWaitingCopies() async throws {
         guard tellsFolderTimes, check == nil else { return }
         let time = newTime()
@@ -635,6 +646,9 @@ private final class RandomLibrary: @unchecked Sendable {
         let kind = isBetween ? 3 : Int.random(in: 0..<5, using: &copyRandom)
         let count = isBetween ? 0 : Int.random(in: 0...allFolders.count + 2, using: &copyRandom)
         let asked = library.nas.foldersAsked.count
+        let isCached = isBetween && Bool.random(using: &cacheRandom)
+        let markedItem = known.values.first { !$0.isMissing && place($0) == marked && isSame(files[place($0)], version(of: $0)) }
+        var newPlaces: [String] = []
         changeAfterAsking = (isBetween ? home : nil, count, { [self] in
             guard let old = files[original] else { return }
             // Then the check finds the new photo right away, where it can.
@@ -643,7 +657,9 @@ private final class RandomLibrary: @unchecked Sendable {
             let elsewhere = (others.filter { !done.contains($0) }.randomElement(using: &copyRandom)
                 ?? others.randomElement(using: &copyRandom)).map { "\($0)/moved\(time).jpg" }
             if let marked, let labeled = files[marked], kind < 4 {
-                steps.append("  \(marked) takes the place of \(original), kind \(kind)")
+                steps.append("  \(marked) takes the place of \(original), kind \(kind)\(isCached ? ", cached" : "")")
+                if isCached { library.nas.cacheFolderTime(of: spelled(home)) }
+                if isBetween, let elsewhere { newPlaces = [original, elsewhere] }
                 delete(marked)
                 if kind == 1 || kind == 3 { delete(original) }
                 put(labeled, original)
@@ -657,6 +673,28 @@ private final class RandomLibrary: @unchecked Sendable {
         })
         defer { changeAfterAsking = nil }
         try await rescan(limit: 50_000, interrupted: !isBetween && Int.random(in: 0..<4, using: &copyRandom) == 0)
+        guard !newPlaces.isEmpty else { return }
+        if library.nas.foldersAsked[asked...].count(where: { $0.lowercased() == home }) > 1 {
+            if isCached { cachedFoldersAskedAgain += 1 }
+            // So a label was about to move, and the check had to find the photo in the place of the original
+            // before. If it has found the copy too, nobody can tell which of them is the one that was moved. It
+            // hasn't if that folder still said its old time (`cachesFolders`), and it can't know about the original
+            // if the NAS refused to look that up.
+            let time = markedItem.map { $0.modifiedAt / 1_000 }
+            if problem == nil, let markedItem, let item = known[markedItem.id], isMarked(item),
+               !unknownPaths.contains(original), newPlaces.allSatisfy({ files[$0]?.time == time }),
+               known.values.contains(where: {
+                   !$0.isMissing && place($0) == newPlaces.last && $0.modifiedAt / 1_000 == time
+               }) {
+                if item.isMissing {
+                    undecidedMoves += 1
+                } else if newPlaces.contains(place(item)) {
+                    problem = "item \(item.id) moved to \(place(item)), although it can be any of \(newPlaces)"
+                }
+            }
+        }
+        // Or the next steps would find other folders in the cache than those of `cachesFolders`.
+        if isCached { library.clock.advance(by: 10_000) }
     }
 
     private func someMarkedFile(notIn folder: String) -> String? {
@@ -2730,7 +2768,9 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "Checks left out \(total(\.foldersLeftOut)) folders, \(total(\.changesWhileListing)) changes happened while",
           "one was asked or listed, and \(total(\.wrongFolderTimes)) got a wrong time.",
           "\(total(\.foldersAskedAgain)) folders were asked once more before a label moved, and",
-          "\(total(\.foldersLookedUpAfterAll)) of them said another time, so their photos were looked up.")
+          "\(total(\.foldersLookedUpAfterAll)) of them said another time, so their photos were looked up.",
+          "\(total(\.cachedFoldersAskedAgain)) were asked again although the Mac's cache had just kept their old time.",
+          "\(total(\.undecidedMoves)) moved photos had a copy, so their labels, ratings and keywords stayed.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
     print("Checks went on after:", goneOn)
     let byLevel = results.reduce(into: [:]) { $0.merge($1.folderChangesByLevel, uniquingKeysWith: +) }
@@ -2792,6 +2832,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.wrongFolderTimes) > 100)
     #expect(total(\.foldersAskedAgain) > 3)
     #expect(total(\.foldersLookedUpAfterAll) > 0)
+    #expect(total(\.cachedFoldersAskedAgain) > 0)
+    #expect(total(\.undecidedMoves) > 0)
     for level in 1...3 {
         #expect(byLevel["renamed at level \(level)", default: 0] > 30, "\(level)")
         #expect(byLevel["moved at level \(level)", default: 0] > 30, "\(level)")
