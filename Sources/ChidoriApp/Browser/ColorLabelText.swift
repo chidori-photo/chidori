@@ -119,17 +119,6 @@ struct ColorLabelText: Equatable, Sendable {
 }
 
 extension ChidoriDomain.Label {
-    /// SwiftUI swatch used in the color-label menu.
-    var displayColor: Color {
-        switch self {
-        case .red: return .red
-        case .yellow: return .yellow
-        case .green: return .green
-        case .blue: return .blue
-        case .purple: return .purple
-        }
-    }
-
     /// AppKit color of the label's dot.
     var nsColor: NSColor {
         switch self {

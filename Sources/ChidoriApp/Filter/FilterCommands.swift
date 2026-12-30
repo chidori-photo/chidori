@@ -22,9 +22,7 @@ struct FilterMenuItems: View {
         // Each choice does what a click in the bar does. The bar stays hidden if it is,
         // because the row in its place names the filter.
         Menu("Filter by Color Label") {
-            let chosen = model.filtering.chosen.labels
-            ColorLabelMenuItems(
-                text: model.labelText, isChecked: chosen.contains, onSelect: model.toggleFilterLabel)
+            FilterLabelItems(model: model)
         }
         .disabled(!model.canFilter)
         Menu("Filter by Rating") {

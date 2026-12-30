@@ -49,6 +49,9 @@ enum FilterText {
         }
     }
 
+    static let labelsName = "Color labels"
+    static let anyLabel = "Any label"
+
     static let ratingName = "Rating"
     static let anyRating = "Any rating"
 

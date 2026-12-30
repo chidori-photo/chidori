@@ -62,6 +62,13 @@ extension AppModel {
         setFilter(filter)
     }
 
+    /// Any label, or none. The rest of the filter stays.
+    func clearFilterLabels() {
+        var filter = filtering.chosen
+        filter.labels = []
+        setFilter(filter)
+    }
+
     /// Nil for any rating.
     func chooseFilterRating(_ rating: RatingFilter?) {
         var filter = filtering.chosen
