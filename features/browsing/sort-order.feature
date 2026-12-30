@@ -18,10 +18,10 @@ Feature: Folder sort orders
     Then the query plan uses the matching folder index without a temporary sort
 
   @services
-  Scenario: Fake and GRDB adapters return the same order for every sort
+  Scenario: A folder's IDs and its pages have the same order for every sort
     Given a folder with items and a child folder with its own items
     When folder IDs and paged contents are requested in each sort order
-    Then both adapters return the same deterministic order
+    Then both have the same deterministic order
     And files with missing capture dates sort last by capture date
 
   @ui
