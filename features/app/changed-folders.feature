@@ -111,6 +111,28 @@ Feature: Changed folders
     Then the label goes to neither of the two, because nobody can tell which one was moved
 
   @services
+  Scenario: The Mac still says the old time of a folder
+    Given a check that hasn't looked up a photo, because its folder said its old time
+    When a labeled photo is moved over that one, and a copy of it appears elsewhere
+    And the Mac goes on saying the folder's old time for some seconds
+    Then the check waits until that is over before a label moves
+    And the label goes to neither of the two
+    But if I open a folder meanwhile, that doesn't wait
+
+  @services
+  Scenario: Another labeled photo moves right before a label follows its photo
+    Given a check that asks folders once more, because a label is about to follow its photo
+    When another labeled photo is moved over one in a folder that was just asked, and a copy of it appears elsewhere
+    Then the first label follows its photo
+    But the second label goes to neither of the two
+
+  @services
+  Scenario: A labeled photo takes the place of any photo in a folder that is asked once more
+    Given a check that asks a folder once more, because it hasn't looked up a photo in it
+    When a labeled photo was moved over another photo in that folder, and a copy of it appeared elsewhere
+    Then the label goes to neither of the two
+
+  @services
   Scenario: Labeled twins are read every day
     Given two labeled photos with the same size and time in folders that say their old times
     When they change places outside chidori

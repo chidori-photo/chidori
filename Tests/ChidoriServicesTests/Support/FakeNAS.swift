@@ -149,6 +149,15 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         }
     }
 
+    /// For 10 seconds, this folder alone says the time that it has now, whatever changes in it. So it is on the
+    /// Mac after anything, such as Finder, has asked for it.
+    func cacheFolderTime(of path: String) {
+        lock.withLock {
+            guard let folderClock, let time = folderTimes[path] else { return }
+            cachedTimes[path] = (time, folderClock.nowMilliseconds() + 10_000)
+        }
+    }
+
     /// Call it before the change. Only for use while the lock is held.
     private func touchFolder(of path: String) {
         guard let folderClock, let slash = path.lastIndex(of: "/") else { return }

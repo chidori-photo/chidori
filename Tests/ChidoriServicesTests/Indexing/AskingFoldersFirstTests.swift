@@ -332,6 +332,89 @@ private extension MoveLibrary {
     #expect(try library.missingWithLabel() == [other])
 }
 
+/// The same, but the Mac still knows the old time of the folder from a moment before the change, for example
+/// because Finder has just asked for it. The other folders already say their new ones.
+@Test func aPhotoIsFoundBeforeALabelMovesAlsoIfTheMacStillSaysTheOldTimeOfItsFolder() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let library = copies.library
+    try await library.labelAndRead(other)
+    copies.before(asking: "Library/C") {
+        $0.cacheFolderTime(of: "Library/A")
+        $0.move(other, to: original)
+        $0.addFile("Library/Z/copy.jpg", size: 700, content: "b")
+    }
+    try await copies.check()
+    #expect(try library.item(original).fileSize == 700)
+    #expect(try library.presentWithLabel() == [])
+    #expect(try library.missingWithLabel() == [other])
+}
+
+/// The same with a photo that is like no new one, so nothing would have looked it up. But its folder is asked
+/// once more because of another photo, and then says that something in it has changed.
+@Test func aPhotoInThePlaceOfAnyOtherInAChangedFolderIsFoundBeforeALabelMoves() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let library = copies.library
+    let plain = "Library/A/plain.jpg"
+    copies.nas.addFile(plain, size: 600, content: "e")
+    // The first check finds it, and the second one stores the time of its folder.
+    for _ in 1...2 {
+        library.clock.advance(by: 10 * minute)
+        try await copies.check()
+    }
+    try library.makeNew(copy)
+    try library.makeNew(unread, isRead: false)
+    library.clock.advance(by: 10 * minute)
+    try await library.labelAndRead(other)
+    copies.before(asking: "Library/C") {
+        $0.move(other, to: plain)
+        $0.addFile("Library/Z/copy.jpg", size: 700, content: "b")
+    }
+    try await copies.check()
+    #expect(try library.item(plain).fileSize == 700)
+    #expect(try library.presentWithLabel() == [])
+    #expect(try library.missingWithLabel() == [other])
+}
+
+/// A label is about to move, so the folders of the photos that weren't looked up are asked once more. Between
+/// two of them, another labeled photo takes the place of one in the first, and a copy of it that of one in the
+/// second. So only the second folder shows that this photo is gone, and the first was asked too early for it.
+///
+/// The next round must look there also if the copy in B is done by then (`waits` is false). For that, the
+/// first label has to be about to move already before any folder is listed, as after opening both folders.
+@Test(arguments: [false, true])
+func aLabeledPhotoThatIsFoundWhileFoldersAreAskedAgainWaitsUntilAllWereAskedOnceMore(waits: Bool) async throws {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    let (second, late) = ("Library/Other/second.jpg", "Library/Z/1.jpg")
+    nas.addFile(second, size: 500, content: "a")
+    if waits { nas.addFile(unread, size: 500, content: "c") }
+    // The first check finds them, and the second one stores the times of their folders.
+    for _ in 1...2 {
+        library.clock.advance(by: 10 * minute)
+        try await copies.check()
+    }
+    try library.makeNew(copy)
+    if waits { try library.makeNew(unread, isRead: false) }
+    try await library.labelAndRead(other, late)
+    library.clock.advance(by: 10 * minute)
+    nas.move(other, to: "Library/Z/moved.jpg")
+    if !waits {
+        for folder in ["Library/C", "Library/Z"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+    }
+    let timesAsked = Mutex(0)
+    nas.setBeforeFolderTime { [nas] name in
+        guard name == "Library/Other", timesAsked.withLock({ $0 += 1; return $0 }) == 2 else { return }
+        nas.addFile("Library/Other/arriving", size: 801, content: "d")
+        nas.move("Library/Other/arriving", to: second)
+        nas.move(late, to: original)
+    }
+    try await copies.check()
+    #expect(timesAsked.withLock { $0 } >= 2, "otherwise this shows nothing")
+    #expect(try library.item(original).fileSize == 801)
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+    #expect(try library.missingWithLabel() == [late])
+}
+
 /// A second photo with the same content is gone too, but its folder doesn't show that. So either can be the
 /// new one.
 @Test func photosLikeALabeledOneAreLookedUpWhateverTheirFoldersSay() async throws {
