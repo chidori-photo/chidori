@@ -238,9 +238,9 @@ private final class RandomLibrary: @unchecked Sendable {
     /// The same for the times of folders.
     private var timeRandom: SplitMix64
     /// The same for copies that wait to be compared, and a change that comes once this many more folders were
-    /// asked for their times.
+    /// asked for their times or listed. The count begins after `folder` was asked, or at once without one.
     private var copyRandom: SplitMix64
-    private var changeAfterAsking: (count: Int, action: () -> Void)?
+    private var changeAfterAsking: (folder: String?, count: Int, action: () -> Void)?
     /// Whether the NAS says them.
     private let tellsFolderTimes: Bool
     /// Whether their times and listings come late from the Mac's cache.
@@ -451,6 +451,11 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many folders a check asked once more before a label, rating or keyword moved, because it hadn't
     /// looked up photos in them.
     private(set) var foldersAskedAgain = 0
+    /// How many of those said another time than before, so that photos in them were looked up after all, before
+    /// anything moved.
+    private(set) var foldersLookedUpAfterAll = 0
+    /// How many lookups there had been at each match and after each listing.
+    private var lookupCounts: [Int] = []
     /// How many folders kept their old time after a change, or got one in the future.
     private(set) var wrongFolderTimes = 0
     /// How many items took the photo that was in their place, when that was read.
@@ -563,10 +568,13 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     /// Right after a folder was listed, or right before it says its time.
-    private func changeWhileListed() {
+    private func changeWhileListed(asking name: String? = nil) {
         lock.withLock {
-            if let change = changeAfterAsking {
-                changeAfterAsking = change.count > 0 ? (change.count - 1, change.action) : nil
+            if name == nil { lookupCounts.append(library.nas.lookups.count) }
+            if let change = changeAfterAsking, let folder = change.folder {
+                if name?.lowercased() == folder { changeAfterAsking?.folder = nil }
+            } else if let change = changeAfterAsking {
+                changeAfterAsking = change.count > 0 ? (nil, change.count - 1, change.action) : nil
                 if change.count == 0 {
                     changesWhileListing += 1
                     change.action()
@@ -581,20 +589,31 @@ private final class RandomLibrary: @unchecked Sendable {
     /// A photo without any label and a copy of it wait to be compared, because nobody has read a third one of
     /// their size, as after a first index. Their folder is unchanged, so a check doesn't look them up. While
     /// it asks the folders for their times, or a bit later, one of these photos moves, or a labeled one
-    /// takes its place. Steps in random order rarely do that.
+    /// takes its place. That overwrites it, which its folder's time doesn't show, or replaces it as Finder does,
+    /// by deleting it first. Steps in random order rarely do that.
     private func changeBesideWaitingCopies() async throws {
         guard tellsFolderTimes, check == nil else { return }
         let time = newTime()
+        // Only if the change comes between both questions does the folder say another time to the second one.
+        // A check asks outer folders first, so one of those leaves others in which it then finds the new photo.
+        let isBetween = Bool.random(using: &copyRandom)
         look()
         let found = known.values.filter {
             !$0.isMissing && !isMarked($0) && !isTwin($0) && $0.contentFingerprint != nil
                 && folders.contains(folder(of: place($0))) && isSame(files[place($0)], version(of: $0))
-        }.sorted { $0.id < $1.id }.randomElement(using: &copyRandom)
-        guard problem == nil, let found, let file = files[place(found)] else { return }
+        }.sorted { $0.id < $1.id }.shuffled(using: &copyRandom)
+        func depth(_ item: MediaItem) -> Int { place(item).count { $0 == "/" } }
+        let chosen = isBetween ? found.min { depth($0) < depth($1) } : found.first
+        guard problem == nil, let found = chosen, let file = files[place(found)] else { return }
         let original = place(found)
         let home = folder(of: original)
         let (copy, unread) = ("\(home)/copy\(time).jpg", "\(home)/unread\(time).jpg")
         steps.append("copies of \(original) wait")
+        if isBetween {
+            // With a wrong time, or none, a folder can't say another one later.
+            library.nas.forgetRememberedFolderTimes()
+            for folder in allFolders { library.nas.failFolderTime(of: spelled(folder), nil) }
+        }
         put(file, copy)
         put(File(content: file.content / 16 * 16 + (file.content + 1) % 16, time: time), unread)
         // The first one finds them, and the second one stores the time of their folder.
@@ -613,14 +632,20 @@ private final class RandomLibrary: @unchecked Sendable {
         }
         look()
         let marked = someMarkedFile(notIn: home)
-        let elsewhere = folders.filter { $0 != home }.randomElement(using: &copyRandom).map { "\($0)/moved\(time).jpg" }
-        let kind = Int.random(in: 0..<5, using: &copyRandom)
-        let count = Int.random(in: 0...allFolders.count + 2, using: &copyRandom)
-        changeAfterAsking = (count, { [self] in
+        let kind = isBetween ? 3 : Int.random(in: 0..<5, using: &copyRandom)
+        let count = isBetween ? 0 : Int.random(in: 0...allFolders.count + 2, using: &copyRandom)
+        let asked = library.nas.foldersAsked.count
+        changeAfterAsking = (isBetween ? home : nil, count, { [self] in
             guard let old = files[original] else { return }
+            // Then the check finds the new photo right away, where it can.
+            let done = isBetween ? Set(library.nas.foldersAsked[asked...].map { $0.lowercased() }) : []
+            let others = folders.filter { $0 != home }.sorted()
+            let elsewhere = (others.filter { !done.contains($0) }.randomElement(using: &copyRandom)
+                ?? others.randomElement(using: &copyRandom)).map { "\($0)/moved\(time).jpg" }
             if let marked, let labeled = files[marked], kind < 4 {
                 steps.append("  \(marked) takes the place of \(original), kind \(kind)")
                 delete(marked)
+                if kind == 1 || kind == 3 { delete(original) }
                 put(labeled, original)
                 if kind == 0 { put(old, marked) }
                 if kind > 1, let elsewhere { put(labeled, elsewhere) }
@@ -631,7 +656,7 @@ private final class RandomLibrary: @unchecked Sendable {
             }
         })
         defer { changeAfterAsking = nil }
-        try await rescan(limit: 50_000, interrupted: Int.random(in: 0..<4, using: &copyRandom) == 0)
+        try await rescan(limit: 50_000, interrupted: !isBetween && Int.random(in: 0..<4, using: &copyRandom) == 0)
     }
 
     private func someMarkedFile(notIn folder: String) -> String? {
@@ -2263,18 +2288,48 @@ private final class RandomLibrary: @unchecked Sendable {
         library.clock.advance(by: 1)
     }
 
+    /// How many folders said another time when a check asked them again, and then had a photo looked up that it
+    /// hadn't looked up yet, before the next match or listing. After those, there are other reasons to look.
+    private func countLookedUpAfterAll(
+        _ questions: ArraySlice<FakeNAS.FolderQuestion>, lookups: ArraySlice<String>
+    ) -> Int {
+        var firstTimes: [String: Int64?] = [:]
+        var found: Set<String> = []
+        for question in questions {
+            guard let first = firstTimes[question.folder] else {
+                firstTimes[question.folder] = question.time
+                continue
+            }
+            guard first != question.time else { continue }
+            let before = Set(lookups[..<question.lookupCount])
+            let end = lookupCounts.first { $0 >= question.lookupCount } ?? lookups.endIndex
+            if lookups[question.lookupCount..<end].contains(where: {
+                folder(of: $0) == question.folder && !before.contains($0)
+            }) {
+                found.insert(question.folder)
+            }
+        }
+        return found.count
+    }
+
     /// Returns whether it ended by itself.
     private func goOnWithCheck(interrupted: Bool, atListing listing: Int? = nil) async -> Bool {
         let isDone = await watch(interrupted: interrupted, atListing: listing) { [self] in
             var check = lock.withLock { self.check } ?? ScheduledRescan()
             defer { lock.withLock { self.check = check } }
             let (asked, listed) = (library.nas.foldersAsked.count, library.nas.listings.count)
+            let lookedUp = library.nas.lookups.count
+            lock.withLock { lookupCounts = [] }
             defer {
-                let count = Set(library.nas.foldersAsked[asked...]).subtracting(library.nas.listings[listed...]).count
-                let names = library.nas.foldersAsked[asked...]
+                let questions = library.nas.folderQuestions[asked...]
+                let names = Set(questions.map(\.folder))
+                let count = names.subtracting(library.nas.listings[listed...]).count
                 lock.withLock {
                     foldersLeftOut += count
-                    foldersAskedAgain += names.count - Set(names).count
+                    foldersAskedAgain += questions.count - names.count
+                    foldersLookedUpAfterAll += countLookedUpAfterAll(
+                        questions, lookups: library.nas.lookups[lookedUp...]
+                    )
                 }
             }
             // As in the app, which shows what this found before the rest.
@@ -2384,6 +2439,7 @@ private final class RandomLibrary: @unchecked Sendable {
             }
         }
         library.catalog.writer.setBeforeMatch { [self] in
+            lock.withLock { lookupCounts.append(library.nas.lookups.count) }
             markAtMatch()
             _ = between()
         }
@@ -2406,7 +2462,7 @@ private final class RandomLibrary: @unchecked Sendable {
             case .failedWrite, nil: break
             }
         }
-        library.nas.setBeforeFolderTime { [self] _ in changeWhileListed() }
+        library.nas.setBeforeFolderTime { [self] in changeWhileListed(asking: $0) }
         library.nas.setAfterListing { [self] _ in changeWhileListed() }
         if let ending, let listing {
             listingsUntilEnding = listing
@@ -2673,7 +2729,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.movesWithFolders)) photos moved into or out of a folder right before.",
           "Checks left out \(total(\.foldersLeftOut)) folders, \(total(\.changesWhileListing)) changes happened while",
           "one was asked or listed, and \(total(\.wrongFolderTimes)) got a wrong time.",
-          "\(total(\.foldersAskedAgain)) folders were asked once more before a label moved.")
+          "\(total(\.foldersAskedAgain)) folders were asked once more before a label moved, and",
+          "\(total(\.foldersLookedUpAfterAll)) of them said another time, so their photos were looked up.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
     print("Checks went on after:", goneOn)
     let byLevel = results.reduce(into: [:]) { $0.merge($1.folderChangesByLevel, uniquingKeysWith: +) }
@@ -2734,6 +2791,7 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.changesWhileListing) > 100)
     #expect(total(\.wrongFolderTimes) > 100)
     #expect(total(\.foldersAskedAgain) > 3)
+    #expect(total(\.foldersLookedUpAfterAll) > 0)
     for level in 1...3 {
         #expect(byLevel["renamed at level \(level)", default: 0] > 30, "\(level)")
         #expect(byLevel["moved at level \(level)", default: 0] > 30, "\(level)")

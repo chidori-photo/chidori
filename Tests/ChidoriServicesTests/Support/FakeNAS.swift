@@ -24,6 +24,12 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         case other(FileEntryKind)
     }
 
+    struct FolderQuestion: Sendable {
+        let folder: String
+        let time: Int64?
+        let lookupCount: Int
+    }
+
     private let lock = NSLock()
     private var nodes: [String: Node] = ["Library": .folder] {
         didSet { spellings = nil }
@@ -61,7 +67,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     private var cachedTimes: [String: (time: Int64, until: Int64)] = [:]
     private var cachedListings: [String: (entries: [FileEntry], until: Int64)] = [:]
     private var folderTimeErrors: [String: FileSystemError] = [:]
-    private var askedFolders: [String] = []
+    private var questions: [FolderQuestion] = []
     private var beforeFolderTime: (@Sendable (String) -> Void)?
 
     /// Every name looked up so far.
@@ -69,7 +75,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     /// Every folder listed so far, also if that failed.
     var listings: [String] { lock.withLock { listed } }
     /// Every folder that was asked for its modification time so far.
-    var foldersAsked: [String] { lock.withLock { askedFolders } }
+    var foldersAsked: [String] { lock.withLock { questions.map(\.folder) } }
+    /// The same with what they said, and with how many lookups came before.
+    var folderQuestions: [FolderQuestion] { lock.withLock { questions } }
 
     /// What stands for the bytes of a file, or nil if there is none at this path.
     func content(_ path: String) -> Character? {
@@ -169,7 +177,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         let name = relative(path)
         lock.withLock { beforeFolderTime }?(name)
         let error = lock.withLock {
-            askedFolders.append(name)
+            questions.append(FolderQuestion(
+                folder: name, time: timeOfFolder(name), lookupCount: lookedUp.count
+            ))
             return folderTimeErrors[name]
         }
         if let error { throw error }
