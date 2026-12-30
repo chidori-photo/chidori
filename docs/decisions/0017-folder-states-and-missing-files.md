@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8), and checks [without ffprobe](#without-ffprobe) (section 4). Amended 2026-12-26: what is checked [after an outage](#after-an-outage), [two kinds of checks](#two-kinds-of-checks), so that every folder is looked at, which photos others wait for, what follows [after opening a folder](#after-opening-a-folder), and that photos that [can be copies](#copies-first) are read before the rest (section 4). Amended 2026-12-27: an index job tries [slow folders](#slow-folders) once more (section 2). Amended 2026-12-27: a check of [chosen folders](#chosen-folders) (section 4). Amended 2026-12-28: right before a match, chidori looks whether [the original is back](#original-back), and it recognizes a large move [in steps](#steps) (section 4). Amended 2026-12-28: a labeled photo that comes back is also read if it only has [copies](#twins) (section 8). Amended 2026-12-29: a check after a [picture that shows another file](#pictures-of-other-files) (section 4). Amended 2026-12-29: a check of all folders lists only [changed folders](#changed-folders) and a part of the others, and comes every 4 hours (section 4).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8), and checks [without ffprobe](#without-ffprobe) (section 4). Amended 2026-12-26: what is checked [after an outage](#after-an-outage), [two kinds of checks](#two-kinds-of-checks), so that every folder is looked at, which photos others wait for, what follows [after opening a folder](#after-opening-a-folder), and that photos that [can be copies](#copies-first) are read before the rest (section 4). Amended 2026-12-27: an index job tries [slow folders](#slow-folders) once more (section 2). Amended 2026-12-27: a check of [chosen folders](#chosen-folders) (section 4). Amended 2026-12-28: right before a match, chidori looks whether [the original is back](#original-back), and it recognizes a large move [in steps](#steps) (section 4). Amended 2026-12-28: a labeled photo that comes back is also read if it only has [copies](#twins) (section 8). Amended 2026-12-29: a check after a [picture that shows another file](#pictures-of-other-files) (section 4). Amended 2026-12-29: a check of all folders lists only [changed folders](#changed-folders) and a part of the others, and comes every 4 hours (section 4). Amended 2026-12-30: matching [asks folders first](#asks-folders-first) and looks up fewer photos (section 4).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -228,8 +228,8 @@ Decided on 2026-12-29 ([#638](https://github.com/chidori-photo/chidori/issues/63
 
 **The order of a check of all folders:**
 
-1. What earlier checks left over is matched, as before.
-2. All folders are asked for their times, 16 at once, and one at a time while the user waits.
+1. All folders are asked for their times, 16 at once, and one at a time while the user waits.
+2. What earlier checks left over is matched and shown. Since 2026-12-30 it comes after the times, because it [needs them](#asks-folders-first).
 3. Folders that seem changed are listed, and the missing ones looked up. What that shows is matched and shown at once.
 4. The other folders whose turn it is are listed.
 5. Twins that are left are read, then photos with the size of a missing one, and the library is matched.
@@ -245,7 +245,7 @@ Decided on 2026-12-29 ([#638](https://github.com/chidori-photo/chidori/issues/63
 | is `stale` | yes |
 | says the stored time | when it is its turn |
 
-- **A time only decides what is listed.** Nothing is ever marked missing, changed or back because of it. Listings, lookups and connection checks decide that, as in [section 3](#3-missing-files-and-folders). A wrong time can only make chidori list too much, or notice something later.
+- **A time only decides what is listed, and [what matching needn't look up](#asks-folders-first).** Nothing is ever marked missing, changed or back because of it. Listings, lookups and connection checks decide that, as in [section 3](#3-missing-files-and-folders). A wrong time can only make chidori list too much, or notice something later.
 - **All folders are listed within a week.** Each check adds a part of the unchanged ones, those checked longest ago first. A round is planned for six days, because a part can wait for the next check. The part depends on the time since the last check, not on how often chidori is opened, and is that of a day at most. So a check after a holiday doesn't take hours. But if chidori is rarely open, a round takes longer than a week, because days without a check don't count in full.
 - **The time is stored with the folder** (`folders.listed_modified_at`, migration `v15_folder_times`) after a listing that left nothing undecided. It is the time from **before** the listing. The issue asked for one that is the same before and after. The one before is enough: a change after it gives the folder another time, so it is listed again, whether or not the listing had the change.
 - **Only a time that is at least five minutes old is stored.** The Mac keeps listings for up to 40 seconds and times for up to 10, so a new time can come with an old listing. A time in the future isn't stored either. The time is the NAS's and the five minutes are the Mac's: if the clock of the NAS is more than about 4.5 minutes behind, a new time can look old, and a change that the old listing doesn't show is noticed only when it is the folder's turn.
@@ -254,7 +254,7 @@ Decided on 2026-12-29 ([#638](https://github.com/chidori-photo/chidori/issues/63
 - **Check for Changes goes by the times, too,** so it is over within minutes, and begins with the open folder, which it always lists.
 - **Check Folder for Changes, Read Them Now and opening a folder ask for no times.** They always list, because the user may know of a change that no time shows.
 
-**Labels.** A label moves by the same rules as before, after the same lookups.
+**Labels.** A label moves by the same rules as before. What is looked up before that is [below](#asks-folders-first).
 
 - **All labeled photos with a twin are read once a day,** also in folders that aren't listed, because no folder's time says that twins changed places (`isDaily`). The checks in between read only those in the folders that they list.
 - **A file that is overwritten in place is noticed within a week, or when its folder is opened.** Before, it was within a day. Until then its label is on the new content. The outcome is the same as before, only later. The maintainer accepted this for labeled photos, too (2026-12-29), because he never edits photo files, and most programs save through a temporary file, which does change the folder's time. Looking up all 850,000 labeled files each day would take about 35 minutes, so that isn't done. This is the one case in which a change is noticed later than before.
@@ -273,6 +273,42 @@ Decided on 2026-12-29 ([#638](https://github.com/chidori-photo/chidori/issues/63
 - **Listing only folders with a newer time.** A clock can be set back, and some programs copy a folder's time.
 - **Trusting times alone, without the weekly round.** Overwritten files would never be noticed.
 - **A time for each look at each folder.** That would write 48,000 rows every 4 hours for something that one time of the volume says.
+
+<a id="asks-folders-first"></a>
+#### Matching asks folders first
+
+Decided on 2026-12-30 ([#1180](https://github.com/nledford/chidori/issues/1180)). Matching looks up each present photo that has the fingerprint of a new one, because the new one can be that photo after a move. After a first index, tens of thousands of copies wait for weeks to be compared, and every check looked all of them up, twice. Now a check of all folders asks the folders for their times before it matches anything, and the times answer the question for most of them.
+
+**A present photo isn't looked up if all of this is true** (`CatalogIndexer.hasOldPhotosOnly`):
+
+1. It has no label, rating or keyword, and neither has any new photo like it.
+2. Its folder said the stored time in this check. So nothing in it was created, deleted, renamed or moved.
+3. So did the folder of every new photo like it. So each of those was there before the time that is stored, which was at least five minutes old when it was stored. Had the photo been moved there, its old folder would have another time by now, and the Mac's cache keeps times for 10 seconds only.
+4. chidori itself saved no photo in these folders from five minutes before they were asked until now, and their times weren't forgotten since. Opening a folder can be interrupted after it has saved a new photo, and then the time in the catalog is still the old one.
+
+**How long ago a folder was asked doesn't matter within a check,** also if it made way for hours: what the times rule out happened before the first folder was asked. Whatever came later is in a folder that was listed since, and point 4 excludes that. But each check asks anew, also one that goes on after an outage or quitting.
+
+**Looked up as before:**
+
+- photos in folders that are new, seem changed, have no stored time, don't say it, couldn't be asked or couldn't be read;
+- twins of missing photos, and the new and the old place right before a label moves;
+- what matching follows from a place with another photo;
+- everything in a check of [chosen folders](#chosen-folders), in one that only reads what is left, and in the check of a single folder, because these ask for no times.
+
+**Before a label, rating or keyword moves,** the round makes up for what it left out:
+
+- All photos with the same fingerprint are looked up after all, whatever their folders say. So a second one that is gone is found, and then nothing moves.
+- The folders of all other photos that weren't looked up are asked once more. Where the time isn't the stored one, the photos are looked up and followed. Since the first question, the labeled photo can have been moved over one of them, and then a new one like it may be only a copy. What was confirmed counts as [looked up](#remembered-lookups) if the check makes way.
+- If a label turns up only after that, the match waits for another round.
+
+**Why no label can go to another photo.** A label still moves only between equal fingerprints, only after its old place was found empty, and only if the catalog agrees. What a time can't show is a file that was overwritten in place. That photo has no label, so none is on the wrong one because of this. If the new content is that of a labeled photo that is gone, a copy elsewhere can get the label. It has the same content, and it is the same case as a [copy that nobody has seen yet](#unchanged-is-checked).
+
+**What it gives up:** if a copy was made first and the original, without any label, is deleted while the check goes on, the copy counts as a new photo and not as the moved one. That was so before if the original was deleted a moment after its lookup.
+
+**Not chosen**
+
+- **Looking up everything once a label is about to move.** The changes would then come as late as before in just those checks in which a labeled photo has moved.
+- **Using the times also for reading what is left.** That comes up to four hours after they were asked, and an original that was deleted meanwhile would no longer be recognized as moved.
 
 #### Chosen folders
 
