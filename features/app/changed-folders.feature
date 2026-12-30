@@ -84,6 +84,75 @@ Feature: Changed folders
     Then it asks 16 at once
 
   @services
+  Scenario: Photos in unchanged folders aren't looked up one by one
+    Given 30,000 copies that chidori hasn't compared yet, in folders that say their old times
+    When a check of all folders runs
+    Then it looks up none of them
+    But it does look up those with a label, rating or keyword, and those in folders that may have changed
+
+  @services
+  Scenario Outline: A photo changes its place after its folder was asked
+    Given a check that has just asked a folder for its time
+    When <change>
+    Then no label, rating or keyword is ever on another photo after the next checks
+    And a photo that moved is recognized
+
+    Examples:
+      | change                                                  |
+      | a photo in it is moved to another folder                |
+      | a labeled photo changes places with one in it           |
+      | a photo in it is overwritten in place                   |
+      | the folder is renamed                                   |
+
+  @services
+  Scenario: A labeled photo takes the place of one that wasn't looked up
+    Given a check that hasn't looked up a photo, because its folder said its old time
+    When a labeled photo is moved over that one, and a copy of it appears elsewhere
+    Then the label goes to neither of the two, because nobody can tell which one was moved
+
+  @services
+  Scenario: The Mac still says the old time of a folder
+    Given a check that hasn't looked up a photo, because its folder said its old time
+    When a labeled photo is moved over that one, and a copy of it appears elsewhere
+    And the Mac goes on saying the folder's old time for some seconds
+    Then the check waits until that is over before a label moves
+    And the label goes to neither of the two
+    But if I open a folder meanwhile, that doesn't wait
+
+  @services
+  Scenario: Another labeled photo moves right before a label follows its photo
+    Given a check that asks folders once more, because a label is about to follow its photo
+    When another labeled photo is moved over one in a folder that was just asked, and a copy of it appears elsewhere
+    Then the first label follows its photo
+    But the second label goes to neither of the two
+
+  @services
+  Scenario: Photos keep leaving a folder while a label waits
+    Given a check that asks a folder once more, because a label is about to follow its photo
+    When another computer keeps deleting photos from that folder
+    Then the label follows its photo all the same
+
+  @services
+  Scenario: A labeled photo takes the place of any photo in a folder that is asked once more
+    Given a check that asks a folder once more, because it hasn't looked up a photo in it
+    When a labeled photo was moved over another photo in that folder, and a copy of it appeared elsewhere
+    Then the label goes to neither of the two
+
+  @services
+  Scenario: A copy is in a changed folder that isn't listed yet
+    Given a check that knows that a folder has changed and hasn't listed it yet
+    When a labeled photo was moved over another labeled one, and a copy of it is in that folder
+    Then the label goes to neither of the two
+
+  @services
+  Scenario: A label waits until the changed folders are listed
+    Given a photo with a label and one without that moved, and I opened their old and their new folder
+    When the next check begins
+    Then the photo without a label is recognized at once
+    And the label follows its photo once the changed folders were listed, before the other folders are
+    And also if one of them can't be read or is gone, and after an interruption
+
+  @services
   Scenario: Labeled twins are read every day
     Given two labeled photos with the same size and time in folders that say their old times
     When they change places outside chidori

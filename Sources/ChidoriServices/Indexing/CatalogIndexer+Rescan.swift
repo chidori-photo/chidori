@@ -164,7 +164,7 @@ extension CatalogIndexer {
         defer { endRun(run) }
         rescan.findFolders(among: folders)
         let connection = try await connectToRoot()
-        try await matchLeftovers(connection: connection, run: run, rescan: &rescan)
+        try await matchLeftovers(among: folders, connection: connection, run: run, rescan: &rescan)
         if rescan.folderIDs != nil {
             try await checkChosenFolders(
                 in: foldersToRescan(among: folders), of: folders, connection: connection, run: run, rescan: &rescan
@@ -207,9 +207,9 @@ extension CatalogIndexer {
     }
 
     /// Runs only the first part of a check of all folders, so that the caller can show what it found before
-    /// the long rest: after `matchLeftovers`, it asks all folders for their
-    /// modification times, lists those that seem changed, looks for missing ones, and matches. Calling `rescanScheduledFolders` next with the same `rescan`
-    /// doesn't repeat it. It ends early in the same ways, and does nothing for another check.
+    /// the long rest: after `matchLeftovers`, which asks all folders for
+    /// their modification times, it lists those that seem changed, looks for missing ones, and matches. Calling
+    /// `rescanScheduledFolders` next with the same `rescan` doesn't repeat it. It ends early in the same ways, and does nothing for another check.
     public func checkChangedFolders(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
         // Each part of the check that comes after it reads all folders from the catalog anyway.
@@ -220,7 +220,7 @@ extension CatalogIndexer {
             let folders = try store.folders()
             rescan.findFolders(among: folders)
             let connection = try await connectToRoot()
-            try await matchLeftovers(connection: connection, run: run, rescan: &rescan)
+            try await matchLeftovers(among: folders, connection: connection, run: run, rescan: &rescan)
             try await checkChangedFolders(of: folders, connection: connection, run: run, rescan: &rescan)
             rescan.hasCheckedChangedFolders = true
         }
@@ -245,13 +245,18 @@ extension CatalogIndexer {
         let returned = try await findAgain(
             missingToLookUp(among: folders, rescan: rescan), connection: connection, run: run, rescan: &rescan)
         let changed = toCheck.filter { rescan.folderLook.seemsChanged($0.id) || rescan.firstFolder?.id == $0.id }
-        if changed.contains(where: { rescan.folderLook.seemsChanged($0.id) }) { rescan.hasChangesToMatch = true }
         let laterCount = toCheck.count - changed.count
         if !changed.isEmpty || !returned.isEmpty {
             try await bringUpToDate(
                 changed + returned, finishedBefore: rescan.checkedFolderIDs.count, laterCount: laterCount,
                 connection: connection, policy: .scheduled, run: run, rescan: &rescan
             )
+        }
+        // However that ended for each of them: one that couldn't be read or is gone mustn't hold up a label for
+        // good. A check that ends before this goes on with those that are left, or asks all folders again.
+        if rescan.hasChangedFoldersToList {
+            rescan.hasChangedFoldersToList = false
+            rescan.hasChangesToMatch = true
         }
         // Without other folders, that comes right after this anyway.
         guard rescan.hasChangesToMatch, laterCount > 0 else { return }
@@ -398,8 +403,8 @@ extension CatalogIndexer {
     }
 
     /// Runs only what `rescanScheduledFolders` starts with, so that the caller can show what it
-    /// found before the long rest: it reads the new photos of opened folders, and matches. Calling
-    /// that next with the same `rescan` doesn't repeat it. It ends early in the same ways.
+    /// found before the long rest: it asks all folders for their times if it looks for changes in the
+    /// whole library, reads the new photos of opened folders, and matches. Calling that next with the same `rescan` doesn't repeat it. It ends early in the same ways.
     public func matchLeftovers(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
         guard rescan.folderIDs == nil, !rescan.hasMatchedLeftovers || !openedFileSizes.isEmpty else {
@@ -408,7 +413,7 @@ extension CatalogIndexer {
         let run = try beginRescan()
         defer { endRun(run) }
         try await noticingLostVolume {
-            try await matchLeftovers(connection: connectToRoot(), run: run, rescan: &rescan)
+            try await matchLeftovers(among: store.folders(), connection: connectToRoot(), run: run, rescan: &rescan)
         }
     }
 
@@ -422,8 +427,9 @@ extension CatalogIndexer {
     /// does it if a folder with new photos was opened since, unless the check is about chosen folders,
     /// which go first (`fingerprintPossibleMovesOfChosenFolders`). All photos of their sizes are read
     /// before, because they could be the same ones. If there are too many of a size, it waits for
-    /// its usual turn.
+    /// its usual turn. `all` are the folders of the library.
     private func matchLeftovers(
+        among all: [Folder],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
@@ -437,7 +443,11 @@ extension CatalogIndexer {
             rememberedLookups.forget()
             rescan.hasBegunMatching = true
         }
-        let folders = try foldersToRead(among: sizes.isEmpty ? [] : store.folders())
+        if rescan.looksForChanges, !rescan.hasMatchedLeftovers {
+            // First, because then matching needn't look up the photos in unchanged folders one by one.
+            try await askForTimes(of: foldersToRescan(among: all), connection: connection, run: run, rescan: &rescan)
+        }
+        let folders = try foldersToRead(among: sizes.isEmpty ? [] : all)
         let areAllRead = try await fingerprintItems(
             ofSizes: sizesToReadFirst(among: sizes, in: folders, run: run), in: folders,
             connection: connection, run: run, rescan: &rescan
@@ -918,7 +928,7 @@ extension CatalogIndexer {
         let files = unsaved
         unsaved = UnsavedFiles(newSizes: files.newSizes)
         if !files.drafts.isEmpty {
-            try currentWriter(for: run).upsertMediaItems(files.drafts)
+            try save(files.drafts, using: currentWriter(for: run))
         }
         if policy == .folderOpen {
             openedFileSizes.formUnion(files.newSizes)

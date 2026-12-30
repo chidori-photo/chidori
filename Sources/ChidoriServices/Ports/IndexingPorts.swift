@@ -11,13 +11,16 @@ public protocol VolumeMountResolver: Sendable {
     func mountPath(for volume: Volume) -> String?
 }
 
-/// The time, for `dateAdded`, backups and the like.
+/// The time, for `dateAdded`, backups and the like, and for waiting until some of it has passed.
 public protocol CatalogClock: Sendable {
     /// Milliseconds since the Unix epoch. This jumps when the user or macOS sets the clock.
     func nowMilliseconds() -> Int64
     /// For measuring how long something takes: only the difference between two of these means
     /// anything. It never jumps, and stands still while the Mac sleeps.
     func awakeTime() -> Duration
+    /// Returns once `awakeTime` has gone on by this much. Throws `CancellationError` at once if its task is
+    /// canceled.
+    func wait(for duration: Duration) async throws
 }
 
 extension CatalogClock {
@@ -32,6 +35,10 @@ public struct SystemCatalogClock: CatalogClock {
 
     /// The clock behind `SuspendingClock`. `ContinuousClock` goes on while the Mac sleeps.
     public func awakeTime() -> Duration { .seconds(ProcessInfo.processInfo.systemUptime) }
+
+    public func wait(for duration: Duration) async throws {
+        try await Task.sleep(for: duration, clock: .suspending)
+    }
 
     public func nowMilliseconds() -> Int64 {
         let milliseconds = Date().timeIntervalSince1970 * 1000

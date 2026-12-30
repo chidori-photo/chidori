@@ -49,14 +49,14 @@ extension CatalogIndexer {
                 file.listed, as: reading, owner: outcome.owner, in: folder, dateAdded: clock.nowMilliseconds()
             ))
             if drafts.count >= batchSize {
-                try currentWriter(for: run).upsertMediaItems(drafts)
+                try save(drafts, using: currentWriter(for: run))
                 reportStored(drafts, run: run)
                 mediaCount += drafts.count
                 drafts.removeAll(keepingCapacity: true)
             }
         }
         if !drafts.isEmpty {
-            try currentWriter(for: run).upsertMediaItems(drafts)
+            try save(drafts, using: currentWriter(for: run))
             reportStored(drafts, run: run)
             mediaCount += drafts.count
         }

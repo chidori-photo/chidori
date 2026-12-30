@@ -44,6 +44,10 @@ extension CatalogIndexer {
     /// all sizes were looked up: the place of any photo can have a second file like the new one, and
     /// then the new one may be a copy. What an interrupted round has looked up still counts as long as
     /// it can't be wrong for that (`RememberedLookups`).
+    ///
+    /// A check of all folders has asked them for their times before. Where those show that a photo can't
+    /// have moved to the place of a new one, it isn't looked up (`SkippedLookups`), unless a label,
+    /// rating or keyword is about to move.
     private func matchOnce(
         connection: RunConnection,
         run: RunToken,
@@ -105,8 +109,11 @@ extension CatalogIndexer {
         ) else {
             return true
         }
+        if !sizes.withLabels.isEmpty {
+            try await makeUpForSkipped(connection: connection, run: run, rescan: &rescan, sizes: &sizes)
+        }
         sizes.areAllLookedUp = true
-        sizes.toMatch = sizes.withLabels
+        sizes.toMatch.formUnion(sizes.withLabels)
         guard try await matchSizes(
             connection: connection, run: run, sizes: &sizes, summary: &summary, rescan: &rescan
         ) else {
@@ -118,9 +125,93 @@ extension CatalogIndexer {
         ) else {
             return true
         }
-        guard sizes.needsNewLookups else { return false }
-        rememberedLookups.demandNewLookups()
+        if sizes.needsNewLookups { rememberedLookups.demandNewLookups() }
+        guard sizes.needsNewLookups || sizes.needsAnotherRound else { return false }
+        rememberedLookups.demandNewAnswers(lookingUpInstead: sizes.hasNewsSinceFoldersWereAsked)
         return true
+    }
+
+    /// Before a label, rating or keyword moves, makes sure of the photos that weren't looked up because of
+    /// their folders' times. Those like a photo whose label is about to move are looked up after all. The
+    /// folders of the others are asked once more: since the first time, a photo can have been moved over one
+    /// of them, and then a new one that looks like it may be a copy. If one says another time now, all photos in
+    /// it are looked up: that labeled photo can as well be in the place of one that is like no new photo.
+    ///
+    /// The Mac can still have a folder's time from before that. So it waits first, until all answers are from
+    /// after the labeled photos were found gone (`waitUntilFoldersTell`). A change after that can't be the move
+    /// of a photo that was gone already. What turns up only later isn't decided in this round (`canDecide`).
+    ///
+    /// If that happened, the next round looks up the photos also where a folder says its stored time
+    /// (`RememberedLookups.looksUpInsteadOfBelieving`). It still asks, but only to find more to look up.
+    private func makeUpForSkipped(
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan,
+        sizes: inout MatchingSizes
+    ) async throws {
+        // One that an interrupted round has begun to look through isn't asked again, or a large folder would
+        // begin anew each time.
+        let folderIDs = rememberedLookups.foldersToAskAgain.union(
+            sizes.skipped.itemIDs.keys.filter { rememberedLookups.placesInChangedFolders[$0] == nil }
+        ).sorted()
+        guard let folderID = folderIDs.first ?? rememberedLookups.placesInChangedFolders.keys.first else { return }
+        try await waitUntilFoldersTell(
+            about: sizes.labeledFingerprints, folderID: folderID, connection: connection, run: run)
+        // Not before the wait: the Mac could still say that one of them is there.
+        try await follow(
+            sizes.labeledFingerprints.intersection(sizes.skipped.fingerprints),
+            connection: connection, run: run, rescan: &rescan, sizes: &sizes
+        )
+        let askedAt = clock.awakeTime()
+        let believesFolders = !rememberedLookups.looksUpInsteadOfBelieving
+        if believesFolders { sizes.noteFoldersAsked(at: askedAt) }
+        var folders: [Folder] = []
+        for ids in batches(of: folderIDs, size: batchSize) {
+            try await giveWay(run)
+            folders += try ids.compactMap { try store.folder(id: $0) }
+        }
+        var idsToLookUp: [Int64] = []
+        try await askAgain(folders, connection: connection, run: run) { folder, isUnchanged in
+            let ids = sizes.skipped.itemIDs.removeValue(forKey: folder.id) ?? []
+            guard isUnchanged else {
+                rememberedLookups.noteAsked(folder.id, placesToLookUp: try store.mediaItemIDs(inFolder: folder.id))
+                return
+            }
+            guard believesFolders else {
+                idsToLookUp += ids
+                rememberedLookups.noteAsked(folder.id)
+                return
+            }
+            // If the check makes way before the label has moved, the next part needn't ask again. If it does
+            // so in here, this round ends before anything moves, and the next one begins with all lookups anew
+            // but those remembered by then.
+            for batch in batches(of: ids, size: batchSize) {
+                try await giveWay(run)
+                for item in try store.mediaItems(ids: batch) {
+                    rememberedLookups.remember(item, readingFingerprint: false, becauseFolderSaidSoAt: askedAt)
+                }
+            }
+            rememberedLookups.noteAsked(folder.id)
+        }
+        // Nothing is left of folders that are gone from the catalog.
+        sizes.skipped.itemIDs = [:]
+        // What was looked up before the wait doesn't count.
+        func lookUpAnew(_ ids: [Int64]) async throws {
+            try await giveWay(run)
+            let found = try await lookUp(
+                try store.mediaItems(ids: ids).filter { !$0.isMissing }, mayUseRemembered: false,
+                mayBeSkipped: false, connection: connection, run: run, rescan: &rescan, sizes: &sizes
+            )
+            try await follow(found, connection: connection, run: run, rescan: &rescan, sizes: &sizes)
+        }
+        for batch in batches(of: idsToLookUp, size: batchSize) { try await lookUpAnew(batch) }
+        // Also what is left of those that an interrupted round has begun with.
+        for (folderID, ids) in rememberedLookups.placesInChangedFolders.sorted(by: { $0.key < $1.key }) {
+            for batch in batches(of: ids, size: batchSize) {
+                try await lookUpAnew(batch)
+                rememberedLookups.noteLookedUp(batch.count, inChangedFolder: folderID)
+            }
+        }
     }
 
     /// Looks up the items that count as present and may have moved, with everything that this leads
@@ -176,7 +267,7 @@ extension CatalogIndexer {
                     items.removeFirst(group.count)
                     if let candidates = missing[fingerprint] {
                         let match = PossibleMatch(new: group, missing: candidates)
-                        if canDecide(match, like: fingerprint, sizes: &sizes) { possible.append(match) }
+                        if canDecide(match, like: fingerprint, rescan: rescan, sizes: &sizes) { possible.append(match) }
                     } else {
                         unmatched += group
                     }
@@ -211,17 +302,40 @@ extension CatalogIndexer {
 
     /// Whether enough was looked up for this match. If it would move a label, rating or keyword, that is
     /// every size of the round, and nothing that an interrupted round has looked up may be too old for it.
+    /// Neither may be what a folder said instead of a lookup, also in this round. And a folder that the check
+    /// knows to have changed has to be listed first: a copy can be there. The match then stays for the matching
+    /// after that, and this one needs no other round for it.
     private func canDecide(
-        _ match: PossibleMatch, like fingerprint: ContentFingerprint, sizes: inout MatchingSizes
+        _ match: PossibleMatch, like fingerprint: ContentFingerprint, rescan: ScheduledRescan,
+        sizes: inout MatchingSizes
     ) -> Bool {
         guard match.isForLabel else { return true }
+        guard !rescan.hasChangedFoldersToList else { return false }
         rememberedLookups.note(newItemIDs: match.new.map(\.id), like: fingerprint)
         guard sizes.areAllLookedUp else {
             sizes.withLabels.insert(fingerprint.fileSize)
+            sizes.labeledFingerprints.insert(fingerprint)
+            return false
+        }
+        guard sizes.skipped.allow(fingerprint) else {
+            // A label was given, or a labeled photo found, only after the others of this round.
+            sizes.needsAnotherRound = true
             return false
         }
         guard rememberedLookups.isRecentEnough(sizes.oldestLookup, for: fingerprint) else {
             sizes.needsNewLookups = true
+            return false
+        }
+        if let askedAt = sizes.foldersAskedAt,
+           !rememberedLookups.isRecentEnough(foldersAskedAt: askedAt, for: fingerprint) {
+            sizes.needsNewLookups = true
+            sizes.hasNewsSinceFoldersWereAsked = true
+            return false
+        }
+        if rememberedLookups.looksUpInsteadOfBelieving, !sizes.labeledFingerprints.contains(fingerprint) {
+            // Nothing waited for this one before the folders were asked and the photos looked up. Each label
+            // waits only once for that, whatever else leaves its place meanwhile.
+            sizes.needsAnotherRound = true
             return false
         }
         return true
@@ -554,6 +668,25 @@ extension CatalogIndexer {
         return true
     }
 
+    /// The present photos that a round didn't look up, because the times of the folders show that they
+    /// can't have moved to the place of a new one (decision 0017, section 4, "Matching asks folders first").
+    private struct SkippedLookups {
+        /// Their fingerprints, until all photos with one were looked up after all.
+        var fingerprints: Set<ContentFingerprint> = []
+        /// Their IDs by folder, until that was asked again.
+        var itemIDs: [Int64: [Int64]] = [:]
+
+        mutating func insert(_ item: MediaItem) {
+            if let fingerprint = item.contentFingerprint { fingerprints.insert(fingerprint) }
+            itemIDs[item.folderID, default: []].append(item.id)
+        }
+
+        /// Whether a label, rating or keyword may move between photos with this fingerprint.
+        func allow(_ fingerprint: ContentFingerprint) -> Bool {
+            itemIDs.isEmpty && !fingerprints.contains(fingerprint)
+        }
+    }
+
     /// The file sizes that one matching round works on, and what it knows about them.
     private struct MatchingSizes {
         /// Sizes of new items with a fingerprint.
@@ -576,8 +709,25 @@ extension CatalogIndexer {
         var areAllLookedUp = false
         /// The oldest round from which this one uses a lookup, or `.max` if it uses only its own.
         var oldestLookup = Int.max
-        /// Whether a match waits because a lookup from an earlier round is too old for it.
+        /// When the first of those folders was asked that this round believes that a photo is still there,
+        /// before a label moves. Nil if there are none.
+        var foldersAskedAt: Duration?
+        /// Whether a match waits because a lookup from an earlier round, or what a folder said, is too old for it.
         var needsNewLookups = false
+        /// Whether that is only because something was found out after the folders were asked.
+        var hasNewsSinceFoldersWereAsked = false
+        /// The fingerprints of those matches in `withLabels`.
+        var labeledFingerprints: Set<ContentFingerprint> = []
+        /// Those of which all new photos are without a label, rating or keyword, and were in their folders
+        /// before this check asked for times (`hasOldPhotosOnly`).
+        var withOldNewPhotosOnly: Set<ContentFingerprint> = []
+        var skipped = SkippedLookups()
+        /// Whether a match waits because photos like it were skipped, and a label was only noticed after that.
+        var needsAnotherRound = false
+
+        mutating func noteFoldersAsked(at time: Duration) {
+            foldersAskedAt = min(foldersAskedAt ?? time, time)
+        }
 
         func unreadCount(of twinIDs: [Int64]) -> Int {
             twinIDs.count { !readTwinIDs.contains($0) }
@@ -768,6 +918,7 @@ extension CatalogIndexer {
         sizes: inout MatchingSizes
     ) async throws -> Set<ContentFingerprint> {
         var next: Set<ContentFingerprint> = []
+        sizes.skipped.fingerprints.subtract(found)
         for (size, fingerprints) in Dictionary(grouping: found, by: \.fileSize).sorted(by: { $0.key < $1.key }) {
             for start in stride(from: 0, to: fingerprints.count, by: batchSize) {
                 let some = Array(fingerprints[start..<min(start + batchSize, fingerprints.count)])
@@ -783,6 +934,7 @@ extension CatalogIndexer {
                     next.formUnion(try await lookUp(
                         itemsLikeNewOnes(in: page),
                         mayUseRemembered: false,
+                        mayBeSkipped: false,
                         connection: connection,
                         run: run,
                         rescan: &rescan,
@@ -815,13 +967,19 @@ extension CatalogIndexer {
         let fingerprints = Array(Set(present.compactMap(\.contentFingerprint)))
         for start in stride(from: 0, to: fingerprints.count, by: batchSize) {
             let some = Array(fingerprints[start..<min(start + batchSize, fingerprints.count)])
-            try await noteNewItems(like: some, ofSize: size, run: run)
+            let recent = try await noteNewItems(like: some, ofSize: size, run: run, rescan: rescan)
+            sizes.withOldNewPhotosOnly.formUnion(Set(some).subtracting(recent))
         }
         return present
     }
 
-    /// Notes which new items have these fingerprints before anything like them is looked up.
-    private func noteNewItems(like fingerprints: [ContentFingerprint], ofSize size: Int64, run: RunToken) async throws {
+    /// Notes which new items have these fingerprints before anything like them is looked up. Returns the
+    /// fingerprints for which a folder's time can't replace a lookup: one of the new items may have come
+    /// after that, or has a label, rating or keyword.
+    private func noteNewItems(
+        like fingerprints: [ContentFingerprint], ofSize size: Int64, run: RunToken, rescan: ScheduledRescan
+    ) async throws -> Set<ContentFingerprint> {
+        var recent: Set<ContentFingerprint> = []
         var lastID: Int64? = 0
         while let afterID = lastID {
             try await giveWay(run)
@@ -832,9 +990,11 @@ extension CatalogIndexer {
             for item in page where item.isProvisional {
                 if let fingerprint = item.contentFingerprint {
                     rememberedLookups.note(newItemIDs: [item.id], like: fingerprint)
+                    if try item.isAnnotated || !hasOldPhotosOnly(item.folderID, rescan) { recent.insert(fingerprint) }
                 }
             }
         }
+        return recent
     }
 
     /// Returns those of `items` that count as present and have the same fingerprint as a
@@ -863,6 +1023,7 @@ extension CatalogIndexer {
         _ allPresent: [MediaItem],
         areTwinsOfMissingItems: Bool = false,
         mayUseRemembered: Bool = true,
+        mayBeSkipped: Bool = true,
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan,
@@ -886,6 +1047,18 @@ extension CatalogIndexer {
                         return false
                     }
                     sizes.oldestLookup = min(sizes.oldestLookup, round)
+                    if let askedAt = rememberedLookups.foldersAskedAt { sizes.noteFoldersAsked(at: askedAt) }
+                    return true
+                }
+            }
+            if mayBeSkipped {
+                try present.removeAll { item in
+                    guard !item.isAnnotated, let fingerprint = item.contentFingerprint,
+                          sizes.withOldNewPhotosOnly.contains(fingerprint),
+                          try hasOldPhotosOnly(item.folderID, rescan) else {
+                        return false
+                    }
+                    sizes.skipped.insert(item)
                     return true
                 }
             }
@@ -1128,7 +1301,7 @@ extension CatalogIndexer {
             listed, as: reading, owner: outcome.owner, in: folder, dateAdded: clock.nowMilliseconds()
         )
         try countingChanges(of: [item.fileSize, listed.fileSize], in: &sizes) {
-            try currentWriter(for: run).upsertMediaItems([draft])
+            try save([draft], using: currentWriter(for: run))
         }
         for found in FolderCheckFindings.found(outcome, at: item.path.canonicalKey) {
             rescan.record(found, in: folder.id)

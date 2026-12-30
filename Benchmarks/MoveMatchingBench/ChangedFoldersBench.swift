@@ -23,6 +23,7 @@ private struct WrongResult: Error {
 private struct FixedClock: CatalogClock {
     func nowMilliseconds() -> Int64 { checkTime }
     func awakeTime() -> Duration { SystemCatalogClock().awakeTime() }
+    func wait(for duration: Duration) async throws { try await SystemCatalogClock().wait(for: duration) }
 }
 
 /// Has the folders in memory. Each changed one has a new photo.

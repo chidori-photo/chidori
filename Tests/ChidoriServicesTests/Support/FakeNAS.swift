@@ -24,6 +24,12 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         case other(FileEntryKind)
     }
 
+    struct FolderQuestion: Sendable {
+        let folder: String
+        let time: Int64?
+        let lookupCount: Int
+    }
+
     private let lock = NSLock()
     private var nodes: [String: Node] = ["Library": .folder] {
         didSet { spellings = nil }
@@ -60,8 +66,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     private var isCaching = false
     private var cachedTimes: [String: (time: Int64, until: Int64)] = [:]
     private var cachedListings: [String: (entries: [FileEntry], until: Int64)] = [:]
+    private var cachedLookups: [String: (entry: FileEntry?, until: Int64)] = [:]
     private var folderTimeErrors: [String: FileSystemError] = [:]
-    private var askedFolders: [String] = []
+    private var questions: [FolderQuestion] = []
     private var beforeFolderTime: (@Sendable (String) -> Void)?
 
     /// Every name looked up so far.
@@ -69,7 +76,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     /// Every folder listed so far, also if that failed.
     var listings: [String] { lock.withLock { listed } }
     /// Every folder that was asked for its modification time so far.
-    var foldersAsked: [String] { lock.withLock { askedFolders } }
+    var foldersAsked: [String] { lock.withLock { questions.map(\.folder) } }
+    /// The same with what they said, and with how many lookups came before.
+    var folderQuestions: [FolderQuestion] { lock.withLock { questions } }
 
     /// What stands for the bytes of a file, or nil if there is none at this path.
     func content(_ path: String) -> Character? {
@@ -141,6 +150,26 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         }
     }
 
+    /// For 10 seconds, this folder alone says the time that it has now, whatever changes in it. So it is on the
+    /// Mac after anything, such as Finder, has asked for it.
+    func cacheFolderTime(of path: String) {
+        lock.withLock {
+            guard let folderClock, let time = folderTimes[path] else { return }
+            cachedTimes[path] = (time, folderClock.nowMilliseconds() + 10_000)
+        }
+    }
+
+    /// For 31.3 seconds, the longest measured, looking up this file says what it says now, as after anything on
+    /// the Mac has looked at it.
+    /// Reading it is always up to date (issue #1245).
+    func cacheLookup(of path: String) throws {
+        let entry = try entry(atPath: testMountPath + "/" + path)
+        lock.withLock {
+            guard let folderClock else { return }
+            cachedLookups[path] = (entry, folderClock.nowMilliseconds() + 31_300)
+        }
+    }
+
     /// Call it before the change. Only for use while the lock is held.
     private func touchFolder(of path: String) {
         guard let folderClock, let slash = path.lastIndex(of: "/") else { return }
@@ -169,7 +198,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         let name = relative(path)
         lock.withLock { beforeFolderTime }?(name)
         let error = lock.withLock {
-            askedFolders.append(name)
+            questions.append(FolderQuestion(
+                folder: name, time: timeOfFolder(name), lookupCount: lookedUp.count
+            ))
             return folderTimeErrors[name]
         }
         if let error { throw error }
@@ -410,6 +441,10 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         }
         if let error {
             throw error
+        }
+        if let cached = lock.withLock({ cachedLookups[name] }), let now = lock.withLock({ folderClock })?.nowMilliseconds(),
+           now < cached.until {
+            return cached.entry
         }
         let fileName = String(name.split(separator: "/").last ?? "")
         switch node(path) {

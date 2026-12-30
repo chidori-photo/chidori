@@ -54,6 +54,19 @@ extension CatalogIndexer {
         return RunConnection(volume: volume, mount: mount)
     }
 
+    /// Throws `IndexingError.volumeDisconnected` if the volume was unmounted since the run began, also if it
+    /// is back. It reads nothing from the NAS, so it doesn't notice one that doesn't answer (`requireConnection`).
+    func requireMount(_ run: RunConnection, folderID: Int64) async throws {
+        let (port, volume) = (connection, run.volume)
+        let mount: VolumeMount?
+        do {
+            mount = try await reader.read { port.currentMount(of: volume) }
+        } catch NASReadError.timedOut {
+            mount = nil
+        }
+        guard mount == run.mount else { throw IndexingError.volumeDisconnected(folderID: folderID) }
+    }
+
     /// Runs `work`, and forgets what matching has looked up if that loses the volume. Nobody knows what
     /// happens on the NAS until it is back.
     func noticingLostVolume<Result>(_ work: () async throws -> Result) async throws -> Result {

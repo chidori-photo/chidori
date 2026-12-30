@@ -22,7 +22,59 @@ extension CatalogIndexer {
         guard !toAsk.isEmpty else { return }
         var askedCount = folders.count - toAsk.count
         reportCheck(.folderTimes(asked: askedCount, found: folders.count), run: run)
-        var next = toAsk.makeIterator()
+        try await readTimes(of: toAsk, connection: connection, run: run) { folder, reading in
+            rescan.folderLook.note(
+                reading.answer, of: folder, askedAt: reading.askedAt,
+                isDone: rescan.isDone(with: folder, at: reading.askedAt)
+            )
+            // One that came back is listed at once, before it is asked.
+            if rescan.folderLook.seemsChanged(folder.id), rescan.hasToList(folder) {
+                rescan.hasChangedFoldersToList = true
+            }
+            askedCount += 1
+            // The details look at it once a second.
+            if askedCount.isMultiple(of: 32) || askedCount == folders.count {
+                reportCheck(.folderTimes(asked: askedCount, found: folders.count), run: run)
+            }
+        }
+    }
+
+    /// Asks these folders once more, and tells for each whether it still says its stored time.
+    func askAgain(
+        _ folders: [Folder], connection: RunConnection, run: RunToken,
+        use: (Folder, _ isUnchanged: Bool) async throws -> Void
+    ) async throws {
+        try await readTimes(of: folders, connection: connection, run: run) { folder, reading in
+            try await use(folder, folder.listedModifiedAt.map { reading.answer == .time($0) } ?? false)
+        }
+    }
+
+    /// Waits until the Mac's cache is over: until no folder can say a time from before chidori knew of the new
+    /// photos with these fingerprints, and of the last photo that left its place (decision 0017, section 4,
+    /// "Matching asks folders first"). It doesn't matter who else asks the folders meanwhile.
+    ///
+    /// Time that passed before counts too, also while the check made way. So a check that is interrupted all
+    /// the time doesn't wait anew each time, and gets on.
+    ///
+    /// It gives way every second. Being canceled ends it at once, and losing the volume within a second.
+    func waitUntilFoldersTell(
+        about fingerprints: Set<ContentFingerprint>, folderID: Int64, connection: RunConnection, run: RunToken
+    ) async throws {
+        while true {
+            try await giveWay(run)
+            // Asked anew each time: meanwhile, reading a photo that was just labeled can find out more.
+            let left = rememberedLookups.timeUntilFoldersTell(about: fingerprints)
+            guard left > .zero else { return }
+            try await requireMount(connection, folderID: folderID)
+            try await clock.wait(for: min(left, .seconds(1)))
+        }
+    }
+
+    private func readTimes(
+        of folders: [Folder], connection: RunConnection, run: RunToken,
+        use: (Folder, TimeReading) async throws -> Void
+    ) async throws {
+        var next = folders.makeIterator()
         let (fileSystem, clock, reader) = (fileSystem, clock, reader)
         let mountPath = connection.mount.path
         try await readTogether(
@@ -49,15 +101,7 @@ extension CatalogIndexer {
         } folderInDoubt: { folder, reading in
             reading.needsConnectionCheck ? folder : nil
         } use: { folder, reading in
-            rescan.folderLook.note(
-                reading.answer, of: folder, askedAt: reading.askedAt,
-                isDone: rescan.isDone(with: folder, at: reading.askedAt)
-            )
-            askedCount += 1
-            // The details look at it once a second.
-            if askedCount.isMultiple(of: 32) || askedCount == folders.count {
-                reportCheck(.folderTimes(asked: askedCount, found: folders.count), run: run)
-            }
+            try await use(folder, reading)
         }
     }
 

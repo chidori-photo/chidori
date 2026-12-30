@@ -41,6 +41,19 @@ private func assertCatalogClockContract(_ clock: any CatalogClock, letPass: (Dur
     assertCatalogClockContract(clock) { clock.advance(by: Int64($0 / .milliseconds(1))) }
 }
 
+/// The same for waiting. The time limit is for a wait that doesn't end when it is canceled.
+@Test(.timeLimit(.minutes(1)), arguments: [SystemCatalogClock(), FakeClock()] as [any CatalogClock])
+func waitingTakesAtLeastThatLongAndEndsOnceCanceled(clock: any CatalogClock) async throws {
+    let start = clock.awakeTime()
+    try await clock.wait(for: .milliseconds(20))
+    #expect(clock.awakeTime() - start >= .milliseconds(19))
+    let task = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        try await clock.wait(for: .seconds(3_600))
+    }
+    await #expect(throws: CancellationError.self) { try await task.value }
+}
+
 /// Nobody can set the clock of this Mac for a test, so this is only about the fake.
 @Test func settingTheFakeClockLeavesTheAwakeTime() {
     let clock = FakeClock(1_000)

@@ -21,6 +21,9 @@ public struct FolderLook: Sendable {
     /// The Mac keeps listings for up to 40 seconds, and folder times for up to 10 (issue #638). So right
     /// after a change, a new time can come with an old listing. A time that is older than this can't.
     static let settlingTime: Int64 = 5 * 60 * 1_000
+    /// How long the Mac can say what was so before a change when it is asked for a folder's time or looks up a
+    /// file: up to 10 and 31.3 seconds, as measured (issue #1245), and about 14 more to be safe.
+    public static let longestCachedTime = Duration.seconds(45)
     private static let day: Int64 = 24 * 60 * 60 * 1_000
     /// Less than a week, because a part waits for the next check, and that can take a while.
     private static let daysOfARound: Int64 = 6
@@ -32,6 +35,8 @@ public struct FolderLook: Sendable {
     /// The others that have to be listed.
     private var otherIDs: Set<Int64> = []
     private var timesToKeep: [Int64: Int64] = [:]
+    /// When those were asked that said their stored time.
+    private var unchangedAt: [Int64: Int64] = [:]
     private var hasChosenPart = false
 
     public init() {}
@@ -47,6 +52,19 @@ public struct FolderLook: Sendable {
     /// It is the time from before the listing. A change since then gives the folder another one, so it is
     /// listed again, whether or not the listing had the change already.
     public func timeToKeep(_ folderID: Int64) -> Int64? { timesToKeep[folderID] }
+
+    /// Whether the folder said its stored time, and chidori had saved nothing in it for a while before that,
+    /// nor since. Then the photos that the catalog has in it came there at least five minutes before any
+    /// folder was asked, and none of them has left it by renaming or moving (decision 0017, section 4,
+    /// "Matching asks folders first").
+    ///
+    /// The five minutes are for the Mac's cache: it could still have the time from before the change.
+    ///
+    /// - Parameter savedAt: When chidori last saved a photo in it, or nil if it hasn't since chidori was opened.
+    public func saysNothingCameOrLeft(_ folderID: Int64, savedAt: Int64?) -> Bool {
+        guard let askedAt = unchangedAt[folderID] else { return false }
+        return savedAt.map { Self.isOld($0, at: askedAt) } ?? true
+    }
 
     /// Notes what a folder said.
     ///
@@ -69,7 +87,7 @@ public struct FolderLook: Sendable {
         case .time(let found):
             if let listed = folder.listedModifiedAt {
                 // Different, not newer: a clock can be set back, and some programs set a folder's time.
-                if found != listed { changedIDs.insert(folder.id) }
+                if found == listed { unchangedAt[folder.id] = time } else { changedIDs.insert(folder.id) }
             } else if !Self.isOld(found, at: checkedAt) {
                 changedIDs.insert(folder.id)
             } else if !isDone {

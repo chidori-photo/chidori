@@ -20,6 +20,9 @@ import ChidoriDomain
 ///
 /// Within a round, all answers count, however old, as they always have. A photo that leaves its place
 /// is noted by everything that notices it, also outside of matching (`notePhotoLeft`).
+///
+/// It also knows when each of these things was found out. A folder's time can come from the Mac's cache, so
+/// one that was asked too soon after that can still say what was so before (`timeUntilFoldersTell`).
 struct RememberedLookups {
     private struct Lookup {
         let fingerprint: ContentFingerprint?
@@ -32,6 +35,8 @@ struct RememberedLookups {
         var ids: Set<Int64> = []
         /// The round that saw the last of them for the first time.
         var round = 0
+        /// When that was, by `CatalogClock.awakeTime`.
+        var foundAt = Duration.zero
     }
 
     /// The largest size of those that were looked up together last. The next round begins after it.
@@ -43,6 +48,25 @@ struct RememberedLookups {
     private var newItems: [ContentFingerprint: NewItems] = [:]
     /// The round in which, or after which, a photo last left its place.
     private var lastDeparture = 0
+    /// When that was noticed. It stays when everything else is forgotten.
+    private var lastDepartureAt: Duration?
+    /// When the first of those folders was asked whose word stands for lookups here, or nil if none does.
+    private(set) var foldersAskedAt: Duration?
+    /// The folders that were asked once more before a label moved.
+    private var askedFolderIDs: Set<Int64> = []
+    /// Those of them that have to be asked again, because their answers came too early for a match. A labeled
+    /// photo that was found gone only after that can be in the place of any photo there.
+    private(set) var foldersToAskAgain: Set<Int64> = []
+    /// The photos that have still to be looked up in folders that said another time, by the folder's ID.
+    private(set) var placesInChangedFolders: [Int64: [Int64]] = [:]
+    /// Whether a folder's word stands for no lookup anymore. While photos keep leaving a folder, each one is
+    /// news after the last answer, and no answer would ever be recent enough for a label to move.
+    private(set) var looksUpInsteadOfBelieving = false
+    private let clock: any CatalogClock
+
+    init(clock: any CatalogClock) {
+        self.clock = clock
+    }
 
     mutating func beginRound() {
         round += 1
@@ -55,16 +79,21 @@ struct RememberedLookups {
         known.ids.formUnion(ids)
         guard known.ids.count > count else { return }
         known.round = round
+        known.foundAt = clock.awakeTime()
         newItems[fingerprint] = known
     }
 
     /// Notes that a photo isn't in its place anymore, or that another one is there.
     mutating func notePhotoLeft() {
         lastDeparture = round
+        lastDepartureAt = clock.awakeTime()
     }
 
     /// Remembers that the photo of an item is still in its place.
-    mutating func remember(_ item: MediaItem, readingFingerprint: Bool) {
+    ///
+    /// - Parameter askedAt: When its folder was asked, if only that says so.
+    mutating func remember(_ item: MediaItem, readingFingerprint: Bool, becauseFolderSaidSoAt askedAt: Duration? = nil) {
+        if let askedAt { foldersAskedAt = min(foldersAskedAt ?? askedAt, askedAt) }
         lookups[item.id] = Lookup(
             fingerprint: item.contentFingerprint, readsFingerprint: readingFingerprint, round: round
         )
@@ -93,12 +122,56 @@ struct RememberedLookups {
         oldestLookup > max(newItems[fingerprint]?.round ?? .max, lastDeparture)
     }
 
+    /// The same for what folders have said since `askedAt`.
+    func isRecentEnough(foldersAskedAt askedAt: Duration, for fingerprint: ContentFingerprint) -> Bool {
+        lastNews(about: fingerprint) + FolderLook.longestCachedTime <= askedAt
+    }
+
+    /// Notes that a folder was asked once more, and which photos have to be looked up because of its answer.
+    mutating func noteAsked(_ folderID: Int64, placesToLookUp ids: [Int64] = []) {
+        askedFolderIDs.insert(folderID)
+        foldersToAskAgain.remove(folderID)
+        if !ids.isEmpty { placesInChangedFolders[folderID] = ids }
+    }
+
+    /// Notes that the first `count` photos that were left in a changed folder were looked up.
+    mutating func noteLookedUp(_ count: Int, inChangedFolder folderID: Int64) {
+        guard let ids = placesInChangedFolders[folderID] else { return }
+        placesInChangedFolders[folderID] = ids.count > count ? Array(ids.dropFirst(count)) : nil
+    }
+
+    /// Has the next round ask the same folders again.
+    ///
+    /// - Parameter lookingUpInstead: Whether their word is to stand for no lookup from now on.
+    mutating func demandNewAnswers(lookingUpInstead: Bool) {
+        foldersToAskAgain = askedFolderIDs
+        if lookingUpInstead { looksUpInsteadOfBelieving = true }
+    }
+
+    /// How long it takes until no folder can say a time anymore that is older than what is known about new
+    /// photos with these fingerprints: that they are there, and that a photo left its place, which can be any
+    /// of them. What is forgotten counts as just found.
+    func timeUntilFoldersTell(about fingerprints: Set<ContentFingerprint>) -> Duration {
+        guard let last = fingerprints.lazy.map(lastNews).max() else { return .zero }
+        return last + FolderLook.longestCachedTime - clock.awakeTime()
+    }
+
+    private func lastNews(about fingerprint: ContentFingerprint) -> Duration {
+        guard let foundAt = newItems[fingerprint]?.foundAt else { return clock.awakeTime() }
+        return max(foundAt, lastDepartureAt ?? foundAt)
+    }
+
     /// Forgets everything. A round that is under way goes on, but can't use what earlier ones looked up.
     mutating func forget() {
         lookups = [:]
         newItems = [:]
         lastSize = 0
         lastDeparture = round
+        foldersAskedAt = nil
+        askedFolderIDs = []
+        foldersToAskAgain = []
+        placesInChangedFolders = [:]
+        looksUpInsteadOfBelieving = false
     }
 
     /// Lets the next rounds look up all the same places again.
@@ -107,5 +180,6 @@ struct RememberedLookups {
         lookups = lookups.mapValues {
             Lookup(fingerprint: $0.fingerprint, readsFingerprint: $0.readsFingerprint, round: 0)
         }
+        foldersAskedAt = nil
     }
 }

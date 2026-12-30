@@ -348,7 +348,7 @@ extension CatalogIndexer {
         let drafts = try pairedItems
             .filter { !fileKeys.contains($0.path.canonicalKey) }
             .map { try MediaItemDraft(unchanged: $0, path: $0.path, otherName: nil) }
-        try currentWriter(for: run).upsertMediaItems(drafts)
+        try save(drafts, using: currentWriter(for: run))
         return changedFolders
     }
 
