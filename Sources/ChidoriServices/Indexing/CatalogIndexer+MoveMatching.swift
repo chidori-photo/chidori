@@ -155,8 +155,11 @@ extension CatalogIndexer {
                 toLookUp += ids
                 return
             }
-            // If the check makes way before the label has moved, the next part needn't ask again.
+            // If the check makes way before the label has moved, the next part needn't ask again. If it does
+            // so in here, this round ends before anything moves, and the next one begins with all lookups anew
+            // but those remembered by then.
             for batch in batches(of: ids, size: batchSize) {
+                try await giveWay(run)
                 for item in try store.mediaItems(ids: batch) {
                     rememberedLookups.remember(item, readingFingerprint: false)
                 }
