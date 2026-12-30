@@ -9,12 +9,14 @@ extension AppModel {
         case notFound
         /// The Mac's disk has no room for the change.
         case macFull
+        case catalogDamaged
         case failed
 
         var userMessage: String {
             switch self {
             case .notFound: "That folder is no longer in the catalog. Choose another folder."
             case .macFull: "There isn't enough space on this Mac, so the folder's color label didn't change. Free some space, then try again."
+            case .catalogDamaged: "The catalog is damaged, so the folder's color label didn't change."
             case .failed: "Couldn't update the color label of the folder. Try again."
             }
         }
@@ -31,6 +33,7 @@ extension AppModel {
         case stillChanging
         /// The Mac's disk has no room for the change.
         case macFull
+        case catalogDamaged
         case failed
 
         /// Whether a change didn't happen that the user counts on. The others say at once why a key
@@ -38,7 +41,7 @@ extension AppModel {
         var isFailure: Bool {
             switch self {
             case .nothingSelected, .tooManyItems, .stillChanging: false
-            case .itemMoved, .itemsMoved, .macFull, .failed: true
+            case .itemMoved, .itemsMoved, .macFull, .catalogDamaged, .failed: true
             }
         }
 
@@ -56,6 +59,8 @@ extension AppModel {
                 return "An earlier change to the photos wasn't finished yet, so no color label changed. Try again."
             case .macFull:
                 return "There isn't enough space on this Mac, so no color label changed. Free some space, then try again."
+            case .catalogDamaged:
+                return "The catalog is damaged, so no color label changed."
             case .failed:
                 return "Couldn't update the color label. Try again."
             }
@@ -95,14 +100,19 @@ extension AppModel {
                 return (saved, .notFound)
             } catch CatalogError.macFull {
                 return (saved, .macFull)
+            } catch CatalogError.damaged {
+                return (saved, .catalogDamaged)
             } catch {
                 return (saved, .failed)
             }
         }
         // Quitting waits for this one (`canQuit`).
         let labeling = Task {
-            if await write.value.1 != nil {
+            if let failure = await write.value.1 {
                 quitting?.hasOtherFailure = true
+                if failure == .catalogDamaged {
+                    await noteDamage(in: CatalogError.damaged)
+                }
             } else if quitting == nil {
                 // Otherwise chidori can stay open because of this message.
                 folderLabelError = nil
@@ -166,15 +176,12 @@ extension AppModel {
         guard let environment else {
             return
         }
-        let items = await photos.items()
+        let details = await photos.details()
         let generation = itemLoadGeneration
         do {
             let updated = try await changePhotos(using: environment) {
                 // In here, so that it counts as a change that failed.
-                guard items.count == photos.count else {
-                    throw CatalogError.mediaItemNotFound(0)
-                }
-                return try $0.setColorLabels(items, label: label)
+                try $0.setColorLabels(details.all(), label: label)
             }
             for item in updated {
                 labelsSetDuringLoad.updateValue(item.colorLabel, forKey: item.id)
@@ -189,10 +196,12 @@ extension AppModel {
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             // Matching gave an item another place, or removed it because an older item belongs to
             // this photo.
-            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
+            await unlessQuitting { await $0.readRefusedItems(photos, known: details.items, using: environment) }
             setLabelError(photos.count == 1 ? .itemMoved : .itemsMoved)
         } catch CatalogError.macFull {
             setLabelError(.macFull)
+        } catch CatalogError.damaged {
+            setLabelError(.catalogDamaged)
         } catch {
             setLabelError(.failed)
         }

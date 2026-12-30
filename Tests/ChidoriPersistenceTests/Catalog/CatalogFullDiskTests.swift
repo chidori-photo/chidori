@@ -10,9 +10,17 @@ import TestSupport
 enum OwnChange: String, CaseIterable, Sendable {
     case label, rating, addKeyword, removeKeyword, renameKeyword, moveKeyword, deleteKeyword, undo, folderLabel
 
+    /// The table that the change begins with.
+    var table: String {
+        switch self {
+        case .label, .rating, .addKeyword, .removeKeyword, .undo: "media_items"
+        case .renameKeyword, .moveKeyword, .deleteKeyword: "keywords"
+        case .folderLabel: "folders"
+        }
+    }
+
     /// Makes the change in a catalog that `prepare` has seen.
-    func make(in catalog: CatalogDatabase, after earlier: ColorLabelChange) throws {
-        let photos = try catalog.mediaItems(ids: [1, 2])
+    func make(in catalog: CatalogDatabase, after earlier: ColorLabelChange, to photos: [MediaItem]) throws {
         switch self {
         case .label: _ = try catalog.setMediaItemColorLabels(photos, label: .blue)
         case .rating: _ = try catalog.setMediaItemRatings(photos, rating: Rating(stored: 4)!)
@@ -51,14 +59,15 @@ func aFullDiskIsNamedAndTheChangeWorksOnceThereIsSpace(change: OwnChange) throws
     let folder = try CatalogFolder(itemCount: 3)
     let catalog = folder.catalog
     let earlier = try OwnChange.prepare(catalog)
+    let photos = try catalog.mediaItems(ids: [1, 2])
     let before = try ownWork(catalog)
     try catalog.write { try $0.execute(sql: FullMac.begin) }
 
-    #expect(throws: CatalogError.macFull) { try change.make(in: catalog, after: earlier) }
+    #expect(throws: CatalogError.macFull) { try change.make(in: catalog, after: earlier, to: photos) }
     #expect(try ownWork(catalog) == before)
 
     try catalog.write { try $0.execute(sql: FullMac.end) }
-    try change.make(in: catalog, after: earlier)
+    try change.make(in: catalog, after: earlier, to: photos)
     #expect(try ownWork(catalog) != before)
 }
 

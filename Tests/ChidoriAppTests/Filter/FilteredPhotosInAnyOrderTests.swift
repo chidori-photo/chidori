@@ -361,7 +361,7 @@ private final class RandomUser {
     /// Until the window has read all that it wants to know of the photos.
     private func waitForReads() async {
         await waitUntil { self.model.queuedItemLoadIDs.isEmpty && self.model.pendingItemLoads.isEmpty }
-        _ = await model.photosToChange.items()
+        _ = await model.photosToChange.details().items
     }
 
     /// Returns what it does once it is saved, or nil if there was nothing to press a key for.

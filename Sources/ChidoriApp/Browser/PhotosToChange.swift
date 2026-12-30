@@ -12,15 +12,22 @@ struct UnseenSelection: Sendable {
     /// Reads details in the background. Once nobody can need them anymore, neither the
     /// selection nor a change that waits, it stops.
     fileprivate final class Read: Sendable {
-        private let task: Task<[Int64: MediaItem], Never>
+        private let task: Task<Details, Never>
 
-        init(_ task: Task<[Int64: MediaItem], Never>) { self.task = task }
+        init(_ task: Task<Details, Never>) { self.task = task }
 
         deinit { task.cancel() }
 
-        var details: [Int64: MediaItem] {
+        var details: Details {
             get async { await task.value }
         }
+    }
+
+    /// Those that couldn't be read are missing.
+    fileprivate struct Details: Sendable {
+        var items: [Int64: MediaItem] = [:]
+        /// Whether that was because the catalog is damaged.
+        var foundDamage = false
     }
 
     /// Photos that were selected at the same time. Each photo is in one batch at most.
@@ -114,14 +121,31 @@ struct PhotosToChange: Sendable {
         self.seenBefore = seenBefore
     }
 
-    /// Their details, once those of the last ones are read. One that couldn't be found
-    /// when it was selected is missing, and so is one that isn't, or may not be, the photo that the user
-    /// saw. Then none of them may be changed.
-    @concurrent func items() async -> [MediaItem] {
+    /// What is known of them when they are about to be changed.
+    struct Details: Sendable {
+        /// One that couldn't be found when it was selected is missing, and so is one that isn't, or may
+        /// not be, the photo that the user saw.
+        let items: [MediaItem]
+        fileprivate let count: Int
+        fileprivate let foundDamage: Bool
+
+        /// All of them. If one is missing, none of them may be changed, so this throws then.
+        func all() throws(CatalogError) -> [MediaItem] {
+            guard items.count == count else {
+                throw foundDamage ? .damaged : .mediaItemNotFound(0)
+            }
+            return items
+        }
+    }
+
+    /// Their details, once those of the last ones are read.
+    @concurrent func details() async -> Details {
         var items = seen
+        var foundDamage = false
         for batch in unseen {
             let details = await batch.read.details
-            for case let item? in batch.ids.lazy.map({ details[$0] })
+            foundDamage = foundDamage || details.foundDamage
+            for case let item? in batch.ids.lazy.map({ details.items[$0] })
             where seenBefore[item.id].map(item.isAnotherPhoto) != true {
                 items.append(item)
             }
@@ -129,12 +153,12 @@ struct PhotosToChange: Sendable {
         if !unclear.isEmpty {
             items.removeAll { unclear.contains($0.id) }
         }
-        return items
+        return Details(items: items, count: count, foundDamage: foundDamage)
     }
 
     /// How many of them can't get keywords, as far as the window knows.
     @concurrent func countOfThoseWithoutKeywords() async -> Int {
-        await items().count { !$0.canGetKeywords }
+        await details().items.count { !$0.canGetKeywords }
     }
 }
 
@@ -175,7 +199,7 @@ extension AppModel {
         guard !details.isEmpty else {
             return
         }
-        seenPhotos.unseen.add(Set(details.keys), UnseenSelection.Read(Task { [details] in details }))
+        seenPhotos.unseen.add(Set(details.keys), UnseenSelection.Read(Task { [details] in .init(items: details) }))
     }
 
     /// The items that take the place of those that are gone, but none that the window knows to be
@@ -219,13 +243,13 @@ extension AppModel {
             // Two checks can find the same item in the places of two photos.
             var details = Dictionary(new.values.map { ($0.id, $0) }) { first, _ in first }
             for batch in batches {
-                let chosen = await batch.read.details
+                let chosen = await batch.read.details.items
                 for (itemID, other) in new
                 where batch.ids.contains(itemID) && chosen[itemID].map(other.isAnotherPhoto) != false {
                     details[other.id] = nil
                 }
             }
-            return details
+            return .init(items: details)
         }))
         return result
     }
@@ -236,15 +260,19 @@ extension AppModel {
         let store = environment.catalogStore
         return UnseenSelection.Read(Task.detached(priority: .userInitiated) {
             let ids = Array(itemIDs)
-            var details: [Int64: MediaItem] = [:]
-            details.reserveCapacity(ids.count)
+            var details = UnseenSelection.Details()
+            details.items.reserveCapacity(ids.count)
             // In parts, because a read that has started can't be interrupted.
             for start in stride(from: 0, to: ids.count, by: 2_000) where !Task.isCancelled {
-                let items = try? store.mediaItems(ids: Array(ids[start..<min(start + 2_000, ids.count)]))
-                // One that has just left the view isn't one that the user could mean.
-                for item in items ?? [] where contents.includes(item) {
-                    details[item.id] = item
-                }
+                do {
+                    let items = try store.mediaItems(ids: Array(ids[start..<min(start + 2_000, ids.count)]))
+                    // One that has just left the view isn't one that the user could mean.
+                    for item in items where contents.includes(item) {
+                        details.items[item.id] = item
+                    }
+                } catch CatalogError.damaged {
+                    details.foundDamage = true
+                } catch {}
             }
             return details
         })
@@ -330,7 +358,7 @@ extension AppModel {
         let shown = refused.itemIDs.compactMap { contents.loadedItems[$0] }
         let unseen = refused.itemIDs.intersection(selection.itemIDs).subtracting(shown.map(\.id))
         let read = readDetails(of: unseen, in: contents, using: environment)
-        let details = await read.details
+        let details = await read.details.items
         let gone = await Task.detached(priority: .userInitiated) {
             var gone = refused.itemIDs.subtracting(before.keys).subtracting(refused.unclear)
             for item in shown + Array(details.values) {

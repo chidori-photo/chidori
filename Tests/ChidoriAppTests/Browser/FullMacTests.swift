@@ -26,16 +26,17 @@ private let texts: [OwnChangeInTheApp: String] = {
 @MainActor
 @Test(arguments: OwnChangeInTheApp.allCases)
 func aFullMacIsNamedAndTheChangeWorksOnceThereIsSpace(change: OwnChangeInTheApp) async throws {
-    let (model, catalog) = try await makeModelToChange(for: change)
+    let scene = try await ModelToChange(for: change, makeKeywordModel().0)
+    let catalog = scene.catalog
     let before = try ownWork(catalog)
     try catalog.write { try $0.execute(sql: FullMac.begin) }
 
-    try await change.make(in: model)
-    #expect(change.problem(in: model) == texts[change])
+    try await change.make(in: scene)
+    #expect(change.problem(in: scene.model) == texts[change])
     #expect(try ownWork(catalog) == before)
 
     try catalog.write { try $0.execute(sql: FullMac.end) }
-    try await change.make(in: model)
+    try await change.make(in: scene)
     #expect(try ownWork(catalog) != before)
 }
 #endif

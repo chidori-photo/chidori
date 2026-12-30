@@ -172,6 +172,39 @@ struct NewestBackupTests {
         #expect(await repaired.backUp())
     }
 
+    @Test func damageThatAChangeFindsIsKnownAtOnceAndAfterALaunch() async throws {
+        let lab = try BackupLab()
+        let backups = lab.makeBackups()
+        #expect(await !backups.status().isCatalogDamaged)
+        await backups.noteDamage()
+        #expect(await backups.status().isCatalogDamaged)
+        #expect(await lab.makeBackups().status().isCatalogDamaged)
+        #expect(lab.files.count(of: .makeTemporaryFolder) == 0, "nothing was checked or copied")
+    }
+
+    /// It looked at the catalog before, and may have missed what the change found.
+    @Test(arguments: ["the check after a launch", "a backup"])
+    func aCheckThatWasRunningDoesNotTakeThatBack(check: String) async throws {
+        let lab = try BackupLab()
+        let gate = StalledReads()
+        defer { gate.open() }
+        lab.copier.interceptCheck { try gate.block() }
+        lab.copier.intercept { try gate.block() }
+        let backups = lab.makeBackups()
+        let running = Task {
+            if check == "a backup" { await backups.backUp() } else { await backups.checkCatalog() }
+        }
+        try await gate.waitForBlocked(1)
+        await backups.noteDamage()
+        gate.open()
+        _ = await running.value
+        #expect(await backups.status().isCatalogDamaged)
+
+        // One that begins afterwards does.
+        await backups.checkCatalog()
+        #expect(await !backups.status().isCatalogDamaged)
+    }
+
     /// It finds damage in a catalog that was fine, and the other way around.
     @Test func theCheckAfterALaunchDecidesUntilTheNextOne() async throws {
         let lab = try BackupLab()

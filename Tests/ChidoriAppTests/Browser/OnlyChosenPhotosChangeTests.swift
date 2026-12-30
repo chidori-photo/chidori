@@ -103,7 +103,7 @@ private final class Scene {
             try #require(model.loupe != nil && model.itemsToLabel.itemIDs == [chosen[1]])
         }
         // What they were is read in the background.
-        _ = await model.photosToChange.items()
+        _ = await model.photosToChange.details().items
         await readKeywords()
     }
 

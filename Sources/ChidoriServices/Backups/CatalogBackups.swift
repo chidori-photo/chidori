@@ -176,6 +176,8 @@ public actor CatalogBackups {
     /// Apart from `failure`, which the next attempt replaces, for example because the
     /// volume isn't mounted. That doesn't repair the catalog.
     private var isCatalogDamaged: Bool
+    /// How often damage was found since launch.
+    private var damageCount = 0
     /// Read once, because the file can be replaced only while chidori isn't open.
     private let catalogFileID: UInt64?
     /// Why the catalog itself couldn't be read or copied the last time, and when copying it
@@ -716,9 +718,9 @@ public actor CatalogBackups {
             return
         }
         do {
-            let isKnownAsDamaged = isCatalogDamaged
+            let (isKnownAsDamaged, damages) = (isCatalogDamaged, damageCount)
             try await mac.read { try copier.checkCatalog(thoroughly: isKnownAsDamaged) }
-            noteCheck(isDamaged: false)
+            noteHealth(since: damages)
         } catch CatalogBackupError.catalogDamaged {
             noteCheck(isDamaged: true)
         } catch {
@@ -726,8 +728,24 @@ public actor CatalogBackups {
         }
     }
 
+    /// Call this when a change or a read finds the catalog damaged, so that `status()` says so at once.
+    /// As after a check, only one that would find the damage takes that back.
+    public func noteDamage() {
+        noteCheck(isDamaged: true)
+    }
+
+    /// Says that a check found nothing, unless damage was found while it ran: it may have looked at
+    /// the catalog before.
+    /// - Parameter count: `damageCount` from when it began.
+    private func noteHealth(since count: Int) {
+        if damageCount == count {
+            noteCheck(isDamaged: false)
+        }
+    }
+
     private func noteCheck(isDamaged: Bool) {
         isCatalogDamaged = isDamaged
+        damageCount += isDamaged ? 1 : 0
         let damaged = isDamaged ? catalogFileID : nil
         if settings.loadDamagedCatalog() != damaged {
             settings.saveDamagedCatalog(damaged)
@@ -766,12 +784,13 @@ public actor CatalogBackups {
             let (time, work, start) = (now, settings.loadWork().photoCount, clock.awakeTime())
             // Not earlier, or waiting for the NAS would look like a part of this.
             note(.preparing)
+            let damages = damageCount
             let content = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
             let copy = PreparedCopy(
                 path: path, time: time, work: work, duration: seconds(since: start), content: content)
             prepared = .success(copy)
             catalogFailure = nil
-            noteCheck(isDamaged: false)
+            noteHealth(since: damages)
             return copy
         } catch {
             let error = error as? CatalogBackupError ?? .catalogNotCopied

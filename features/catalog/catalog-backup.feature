@@ -264,6 +264,25 @@ Feature: Catalog backups
     When I choose How to Restore
     Then I see the steps in the browser
 
+  @services @persistence @ui
+  Scenario Outline: A change finds the catalog damaged
+    Given a part of the catalog is damaged since the last check
+    When I <change>
+    Then nothing has changed, and I read that the catalog is damaged, not that I should try again
+    And chidori says at once that I should restore the newest backup before I go on
+    And it still says so after I open it again, and after a check that was already running
+    But a fault that can pass, such as a locked file or a full disk, doesn't count as damage
+
+    Examples:
+      | change                                                   |
+      | set the color label of photos, also of some out of view  |
+      | rate photos                                              |
+      | add or remove keywords                                   |
+      | add or remove a keyword with its box in the Keyword List |
+      | rename, move or delete a keyword                         |
+      | undo or redo such a change                               |
+      | set the color label of a folder                          |
+
   @ui
   Scenario: A damaged catalog is urgent
     Given messages about other things

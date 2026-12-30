@@ -755,7 +755,7 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     defer { folder.remove() }
     let model = folder.model
     model.selectAllItems(activating: nil)
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     try await folder.replace("05.jpg")
     if isLoadedLater {
         model.loadItemsIfNeeded(ids: [folder.ids[5]])
@@ -806,7 +806,7 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     })
     model.selectItem(active)
     model.toggleItem(old)
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     try browser.save(2, as: browser.item(old).displayName, in: browser.trip)
     try browser.prepareMatch(of: old, showing: 2).match()
     try #require(try browser.item(old).folderID == browser.day.id)
@@ -832,11 +832,11 @@ func anotherPhotoIsDeselectedWhateverElseHappened(case: String) async throws {
     try #require(old != gone)
     model.selectItem(active)
     model.toggleItem(old)
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     if `case`.contains("left") {
         try browser.move(gone, to: browser.other)
         model.toggleItem(gone)
-        _ = await model.photosToChange.items()
+        _ = await model.photosToChange.details().items
     }
     try browser.save(2, as: browser.item(old).displayName, in: browser.trip)
     try browser.prepareMatch(of: old, showing: 2).match()
@@ -881,7 +881,7 @@ func aPhotoThatJustLeftTheViewRefusesTheKeyword(isBack: Bool) async throws {
     try browser.move(gone, to: browser.day)
     model.selectItem(active)
     model.toggleItem(gone)
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     if isBack {
         try browser.move(gone, to: browser.trip)
     }
@@ -906,7 +906,7 @@ func aPhotoThatJustLeftTheViewRefusesTheKeyword(isBack: Bool) async throws {
     func reads(_ change: () -> Void) async -> [[Int64]] {
         probe.resetItemReads()
         change()
-        _ = await model.photosToChange.items()
+        _ = await model.photosToChange.details().items
         return probe.itemReadIDs.map { $0.sorted() }
     }
     #expect(await reads { model.selectItem(ids[0]) }.isEmpty, "it is loaded")
@@ -925,7 +925,7 @@ func aPhotoThatJustLeftTheViewRefusesTheKeyword(isBack: Bool) async throws {
     folder.model.environment?.catalogStore = probe
     for (count, reads) in [(AppModel.labelLimit + 1, false), (AppModel.labelLimit, true)] {
         folder.model.selection = MediaSelection(Set((1...Int64(count)).map { $0 + 1_000_000 }), activeID: 1_000_001)
-        _ = await folder.model.photosToChange.items()
+        _ = await folder.model.photosToChange.details().items
         #expect((probe.itemReadCount > 0) == reads)
     }
 }
@@ -945,7 +945,7 @@ func aPhotoThatJustLeftTheViewRefusesTheKeyword(isBack: Bool) async throws {
     gate.release()
     // Another read, which is over later than the next part of that one would begin.
     model.selection = MediaSelection(folder.ids[5])
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     #expect(probe.readItemIDs.filter { $0 > 1_000_000 }.count == 2_000, "the part that had begun")
 }
 

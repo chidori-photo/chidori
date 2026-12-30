@@ -49,12 +49,15 @@ extension AppModel {
                 return
             }
             let revision = model.keywordRevision
-            let read = try? await Task.detached(priority: .userInitiated) {
-                (tree: try keywords.all(), counts: try keywords.counts(ofSelection: [activeID]))
-            }.value
-            guard let read else {
+            let read: (tree: KeywordTree, counts: KeywordCounts)
+            do {
+                read = try await Task.detached(priority: .userInitiated) {
+                    (tree: try keywords.all(), counts: try keywords.counts(ofSelection: [activeID]))
+                }.value
+            } catch {
+                await model.noteDamage(in: error)
                 model.noteThatNothingChanged()
-                model.setKeywordError(.failed)
+                model.setKeywordError(KeywordActionError(catalogProblem: error))
                 return
             }
             model.keepKeywordTree(read.tree, from: revision)

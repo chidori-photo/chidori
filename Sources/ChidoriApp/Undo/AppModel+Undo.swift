@@ -64,6 +64,7 @@ extension AppModel {
             return result
         } catch {
             failedChangeCount += 1
+            await noteDamage(in: error)
             throw error
         }
     }

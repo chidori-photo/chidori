@@ -15,13 +15,14 @@ enum RatingActionError: Error, Equatable, Sendable {
     case stillChanging
     /// The Mac's disk has no room for the change.
     case macFull
+    case catalogDamaged
     case failed
 
     /// As for a label (`LabelActionError`).
     var isFailure: Bool {
         switch self {
         case .nothingSelected, .tooManyItems, .stillChanging: false
-        case .itemMoved, .itemsMoved, .selectionChanged, .macFull, .failed: true
+        case .itemMoved, .itemsMoved, .selectionChanged, .macFull, .catalogDamaged, .failed: true
         }
     }
 
@@ -41,6 +42,8 @@ enum RatingActionError: Error, Equatable, Sendable {
             "An earlier change to the photos wasn't finished yet, so no rating changed. Try again."
         case .macFull:
             "There isn't enough space on this Mac, so no rating changed. Free some space, then try again."
+        case .catalogDamaged:
+            "The catalog is damaged, so no rating changed."
         case .failed:
             "Couldn't change the rating. Try again."
         }
@@ -171,15 +174,12 @@ extension AppModel {
         guard let environment else {
             return
         }
-        let items = await photos.items()
+        let details = await photos.details()
         let generation = itemLoadGeneration
         do {
             let (rated, change) = try await changePhotos(using: environment) {
                 // In here, so that it counts as a change that failed.
-                guard items.count == photos.count else {
-                    throw CatalogError.mediaItemNotFound(0)
-                }
-                return try $0.setRatings(items, rating: rating)
+                try $0.setRatings(details.all(), rating: rating)
             }
             for item in rated {
                 ratingsSetDuringLoad[item.id] = item.rating
@@ -188,10 +188,12 @@ extension AppModel {
             await filterAfterChange(.ratings)
             report(RatingText.changed(rating, change, of: photos.count), change)
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
-            await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
+            await unlessQuitting { await $0.readRefusedItems(photos, known: details.items, using: environment) }
             setRatingError(photos.count == 1 ? .itemMoved : .itemsMoved)
         } catch CatalogError.macFull {
             setRatingError(.macFull)
+        } catch CatalogError.damaged {
+            setRatingError(.catalogDamaged)
         } catch {
             setRatingError(.failed)
         }

@@ -7,16 +7,10 @@ import ChidoriServices
 extension CatalogDatabase {
     /// Reads the catalog's single root folder, if one has been added.
     public func rootFolder() throws -> RootFolder? {
-        do {
-            return try dbQueue.read { db in
-                try Self.fetchRoot(db).map {
-                    RootFolder(id: $0.id, volumeID: $0.volumeID, path: $0.path, indexState: $0.indexState)
-                }
+        try readCatalog { db in
+            try Self.fetchRoot(db).map {
+                RootFolder(id: $0.id, volumeID: $0.volumeID, path: $0.path, indexState: $0.indexState)
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw Self.meansDamage(error) ? CatalogError.damaged : .storageFailure
         }
     }
 

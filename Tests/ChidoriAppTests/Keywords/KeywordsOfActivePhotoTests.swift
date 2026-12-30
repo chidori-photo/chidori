@@ -135,7 +135,7 @@ func aPhotoThatTookThePlaceOfASelectedOneGetsNothing(replaced: String) async thr
     model.selectItem(ids[0])
     await model.addKeywords("Boats")
     model.selectAllItems(activating: ids[0])
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     folder.fileSystem.setListing(
         names.map { LargeFolder.file($0, modifiedAt: $0 == replaced ? 9_000 : 1_000) }, at: LargeFolder.photosPath)
     _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)

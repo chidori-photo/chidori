@@ -42,7 +42,7 @@ func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, wasRead: 
     model.selectAllItems(activating: nil)
     try #require(model.selectedItem != nil)
     // The details of the unseen photos, which are read when they are selected.
-    if wasRead { _ = await model.photosToChange.items() }
+    if wasRead { _ = await model.photosToChange.details().items }
     match()
 
     await model.setSelectedItemLabel(.blue)
@@ -69,7 +69,7 @@ func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, wasRead: 
     let active = try #require(browser.shown.first)
     model.selectItem(active)
     model.toggleItem(old)
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     match()
     await model.refreshLibrary()
     #expect(model.selection.itemIDs == [active, old])
@@ -138,7 +138,7 @@ func anItemThatIsBackWithAnotherPhotoGetsNoLabel(wasLoaded: Bool) async throws {
     if wasLoaded { await load { $0 != nil } }
     model.selectItem(active)
     model.toggleItem(item)
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     try #require((model.folderContents?.loadedItems[item] != nil) == wasLoaded)
     try browser.save(2, as: browser.item(item).displayName, in: browser.trip)
     if !wasLoaded {
@@ -181,7 +181,7 @@ private func hold(_ gate: ReadGate, afterReading ids: [Int64], in store: Browser
     model.selectItem(seen)
     model.toggleItem(unseen)
     model.chooseItem(seen)
-    _ = await model.photosToChange.items()
+    _ = await model.photosToChange.details().items
     try #require(model.selectedItem != nil && model.folderContents?.loadedItems[unseen] == nil)
     // It is only moved, so the label is refused, but both stay selected.
     try browser.prepareMatch(of: unseen, showing: 1).match()

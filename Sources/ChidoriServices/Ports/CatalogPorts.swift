@@ -466,7 +466,7 @@ public protocol CatalogWriter: Sendable {
     /// comes back with a number, such as "Rome 2" (`newNames`). If another one has the old
     /// name of a renamed keyword, nothing changes (`takenName`).
     ///
-    /// Only `CatalogError.storageFailure`, `macFull` and `invalidStoredData` are thrown. What can't be
+    /// Only `CatalogError.storageFailure`, `macFull`, `damaged` and `invalidStoredData` are thrown. What can't be
     /// done because of what is in the catalog by now is left out, such as giving back a
     /// keyword that is gone. Otherwise the step would stay in the way of all before it.
     ///
