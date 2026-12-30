@@ -1,6 +1,6 @@
 # Original read benchmark record
 
-How chidori reads the details and thumbnails of photos without changing their status time on the NAS, and what that costs (#1004). Measured on 2026-12-27 on the maintainer's Mac, with made-up photos on its own disk, and the status time on 2026-12-28 on the NAS. The harness is `Benchmarks/OriginalReads`.
+How chidori reads the details and thumbnails of photos without changing their status time on the NAS, and what that costs (#1004). Measured on 2026-12-27 on the maintainer's Mac, with made-up photos on its own disk, and the status time on 2026-12-28 on the NAS, once more on 2026-12-30 with opening without reading ([#1246](https://github.com/chidori-photo/chidori/issues/1246)). The harness is `Benchmarks/OriginalReads`.
 
 ## Why
 
@@ -30,6 +30,7 @@ just check-status-time /Volumes/share/scratch "stat -f '%Fc %N' /Volumes/share-1
 | Way of reading | Mac's own disk | NAS |
 |---|---|---|
 | Listing, lookup, connection check, fingerprint | same | same |
+| Opening without reading (2026-12-30, 8 files on the NAS) | same | same |
 | Details and thumbnail of a photo, large photo | same | same |
 | Details and thumbnail of a video (ffprobe, ffmpeg) | same | same |
 | Control: ImageIO by path, `mmap` | same, so it can't be seen there | changed, for each file |

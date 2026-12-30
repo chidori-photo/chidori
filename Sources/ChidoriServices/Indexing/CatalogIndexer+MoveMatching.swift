@@ -1111,7 +1111,8 @@ extension CatalogIndexer {
                         Absence(items: items),
                         in: folder,
                         connection: connection,
-                        run: run
+                        run: run,
+                        opensPhotos: areTwinsOfMissingItems
                     ).items.map(\.id))
                     try countingChanges(of: Set(items.map(\.fileSize)), in: &sizes) {
                         try currentWriter(for: run).markMediaItemsMissing(ids: confirmedIDs.sorted())

@@ -27,7 +27,7 @@ After a change on the NAS, the Mac can still give the old answer. Measured on 20
 | for a name that isn't there | the same | about 3 s |
 | for a folder's time, also after listing it or the folder above | the same | about 3 s |
 | with `lstat`, or a listing | opens the file: size, time and content (`open`, `fstat`, `pread`) | never old, also right away |
-| for a name that isn't there, or a file that was deleted | opens it | never old |
+| for a name that isn't there, or a file that was deleted | opens it | never old, if the Mac [doesn't take its folder for gone](#what-opening-says) |
 | **read a file** | reads another one in its place with the **same size and time**, without `F_NOCACHE` | **the old content**, for at least 12 s; nobody measured when it ends |
 | the same | the same, with `F_NOCACHE` | never old |
 | nothing: the Mac itself renames or deletes | anything | never old |
@@ -38,6 +38,29 @@ So in these tries, opening a file always told the truth about its size and time,
 - **Only from Apple's source, not measured:** with `F_NOCACHE`, macOS's SMB client asks the NAS whatever the Mac has in its memory, wherever the part begins and ends, and it closes the file on the NAS at once. Without it, the client can put off closing, and give the still open file to whoever opens it next. That is from [the published source](https://github.com/apple-oss-distributions/SMBClient/blob/main/kernel/smbfs/smbfs_vnops.c) (`smbfs_vnop_read`, `smbfs_close` and `smbfs_open`), read on 2026-12-30; it can differ from the macOS on this Mac.
 - **Two exceptions follow from that source:** a file that a program on this Mac holds open with an exclusive lock is read through the Mac's memory also with `F_NOCACHE`, and if closing a file was put off before another one was renamed over it on the NAS, opening the name can still give the old file.
 - **The Mac's own disk is different.** There, a read with `F_NOCACHE` leaves nothing in the Mac's memory, but still answers from what is in it already, also for whole pages. So only a NAS can show the fault.
+
+### What opening says
+
+Measured on 2026-12-30 on the same share ([#1246](https://github.com/chidori-photo/chidori/issues/1246)), with made-up folders that the Mac had listed and that were changed on the NAS itself. The answers are in the order in which the Mac asked.
+
+| Change | Asked after | Tries | Opening it | `lstat` | Opening it again |
+|---|---|---:|---|---|---|
+| A folder was deleted or renamed | 1, 40 or 100 s | 11 of 12 | not found | not found | **opens**, and `fstat` says not found |
+| The same | 1 s, renamed, its parent not listed again | 1 of 12 | not found | **still there** | **opens, and `fstat` finds it** |
+
+| A folder was away while the Mac looked inside it, and is back since | Tries | Opening a photo in it by its path | `lstat` | One name after the other, from the share's folder | Then again by its path |
+|---|---:|---|---|---|---|
+| 0 s | 3 of 3 | **not found** | **not found** | opens | opens |
+| 1 s | 3 of 3 | **not found** | **not found** | opens | opens |
+| 5 s | 3 of 3 | opens | opens | opens | opens |
+
+All looks of one line in the second table together took 54 to 123 ms. So `LocalFileSystem.openedEntry` takes "not found" from `fstat` like one from opening, and before it says that something is gone, it opens the names one after the other.
+
+Only from the same source, read on 2026-12-30 and not measured (`smbfs_vnop_compound_open`, `smbfs_vnop_open_common` and `smbfs_vnop_lookup`):
+
+- **If the Mac doesn't know the name yet, opening it says `ENOENT` for any error,** also if the NAS refused to say what is there. A name that is gone is always one of those, so opening one name after the other doesn't change that. `lstat` gives the real error, and opening doesn't make the Mac remember that nothing is there, so `lstat` asks the NAS after it. That is why both have to say that something is gone.
+- **One gap is left:** if something else has looked up the name in the last 3 seconds and it wasn't there, `lstat` repeats that. If the photo has come back since and the NAS refuses to open it just then, it still seems gone.
+- **Opening a folder that the Mac knows doesn't ask the NAS,** as measured above. So shortly after a folder was deleted or renamed, it can still seem to be there, as in 1 of the 12 tries.
 
 Not measured: a stalled connection, and videos, which ffprobe and ffmpeg read without `F_NOCACHE`.
 

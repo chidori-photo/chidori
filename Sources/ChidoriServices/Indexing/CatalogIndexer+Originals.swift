@@ -84,7 +84,7 @@ extension CatalogIndexer {
                 continue
             }
             let gone = Set(try await confirm(
-                Absence(items: items), in: folder, connection: connection, run: run
+                Absence(items: items), in: folder, connection: connection, run: run, opensPhotos: true
             ).items.map(\.id))
             for item in items {
                 originals[item.id] = gone.contains(item.id) ? .gone : try await lookAtFile(

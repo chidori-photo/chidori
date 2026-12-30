@@ -49,8 +49,10 @@ public struct FolderLook: Sendable {
     /// The time to store with the folder once it was listed and everything in it is decided, or nil if a
     /// later change might not be noticed with it.
     ///
-    /// It is the time from before the listing. A change since then gives the folder another one, so it is
-    /// listed again, whether or not the listing had the change already.
+    /// The folder was asked for it before it was listed, but the listing can still be from before the change
+    /// that the time tells, because the Mac keeps listings longer than times. So only a time that was at least
+    /// five minutes old is kept (`settlingTime`): the Mac keeps nothing for that long. A change since then gives
+    /// the folder another time, so it is listed again, whether or not the listing had the change already.
     public func timeToKeep(_ folderID: Int64) -> Int64? { timesToKeep[folderID] }
 
     /// Whether the folder said its stored time, and chidori had saved nothing in it for a while before that,

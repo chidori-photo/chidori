@@ -37,6 +37,12 @@ struct StatusTimeCheck {
             guard try !LocalFileSystem().listDirectory(atPath: folder).isEmpty else { throw Problem(what: "empty") }
         },
         Access(name: "lookup of one name") { path in _ = try entry(path) },
+        Access(name: "opening without reading") { path in
+            let folder = (path as NSString).deletingLastPathComponent
+            guard try LocalFileSystem().openedEntry(atPath: path, onVolumeAt: folder) != nil else {
+                throw Problem(what: "it is gone")
+            }
+        },
         Access(name: "connection check") { path in
             guard SystemVolumeConnection().readFirstBytes(atPath: path) == .succeeded else {
                 throw Problem(what: "no answer")

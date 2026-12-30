@@ -22,9 +22,63 @@ protocol NameCalls {
 }
 
 extension NameCalls {
-    /// A stub: it looks the name up and opens nothing.
+    /// `FileSystem.openedEntry`. What it rests on is in docs/benchmarks/folder-times.md, "What opening says".
+    ///
+    /// If the path can't be opened, it is opened again one name after the other from the volume's folder,
+    /// because the Mac can go on saying for a while that a folder in it isn't there. Only the name that is
+    /// opened itself is never answered from memory. That costs up to a round trip for each name, so it is done
+    /// only then.
     func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
-        try lookUp(path, in: nil)
+        do {
+            if let entry = try opened(path, in: nil) { return entry }
+            // By bytes, because a letter's accent at the start of a name would make one character with the slash.
+            func names(_ path: String) -> [String] {
+                path.utf8.split(separator: UInt8(ascii: "/")).map { String(Substring($0)) }
+            }
+            var folders = names(path).dropFirst(names(mountPath).count)
+            guard let name = folders.popLast() else { throw FileSystemError.notFound }
+            // An error if that isn't there: then the volume is gone, not the photo.
+            var folder = try open(mountPath, in: nil)
+            // Closes the one that `folder` is by then.
+            defer { close(folder) }
+            for name in folders {
+                guard let next = try nilIfNotFound({ try open(name, in: folder) }) else {
+                    return try nothing(at: name, in: folder)
+                }
+                close(folder)
+                folder = next
+            }
+            return try opened(name, in: folder) ?? nothing(at: name, in: folder)
+        } catch FileSystemError.ioFailure(ELOOP) {
+            // A symlink, at the end or in place of a folder. It can't be opened without following it.
+            return try lookUp(path, in: nil)
+        }
+    }
+
+    /// Opens a name and asks what it opened, or returns nil if one of the two says that nothing is there. If
+    /// the Mac knows a folder, it opens it without asking the NAS, so only the second one says that it is gone.
+    private func opened(_ name: String, in folder: Int32?) throws -> FileEntry? {
+        try nilIfNotFound {
+            let opened = try open(name, in: folder)
+            defer { close(opened) }
+            return try entry(of: opened, name: name)
+        }
+    }
+
+    /// Returns nil if looking the name up says too that nothing is there. While macOS's SMB client opens a name
+    /// that it doesn't know, it says `ENOENT` for every error, also if the NAS refuses to answer. The name that
+    /// is gone is always one of those, so opening the names one after the other doesn't help. `lstat` gives the
+    /// real error.
+    private func nothing(at name: String, in folder: Int32) throws -> FileEntry? {
+        guard try lookUp(name, in: folder) == nil else {
+            // One of the two answers is old, or it has just come.
+            throw FileSystemError.ioFailure(EAGAIN)
+        }
+        return nil
+    }
+
+    private func nilIfNotFound<Value>(_ action: () throws -> Value) throws -> Value? {
+        do { return try action() } catch FileSystemError.notFound { return nil }
     }
 }
 
