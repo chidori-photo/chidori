@@ -827,7 +827,6 @@ private struct RandomAnnotations {
         }
         let after = try Given(catalog)
 
-        // `KeywordMoveContractTests` works out by itself what the changes of keywords do.
         var expected = before
         switch kind {
         case 0: for item in shown { expected.labels[item.id] = label }
@@ -836,9 +835,21 @@ private struct RandomAnnotations {
             for item in shown where item.kind != .unsupported || rating == .unrated {
                 expected.ratings[item.id] = rating
             }
+        // Refused if there is no keyword yet.
+        case 2 where before.tree[keyword] != nil:
+            for item in shown where item.kind != .unsupported { expected.keywords[item.id, default: []].insert(keyword) }
+        // An unsupported file can still lose a keyword that it got as a photo.
+        case 4:
+            for item in shown {
+                expected.keywords[item.id]?.remove(keyword)
+                // `Given` has no empty sets.
+                if expected.keywords[item.id] == [] { expected.keywords[item.id] = nil }
+            }
         case 7: expected = toUndo.popLast() ?? before
         case 8: expected = toRedo.popLast() ?? before
-        default: expected = after
+        // `KeywordMoveContractTests` works out by itself what new, moved and deleted keywords do.
+        case 3, 5, 6: expected = after
+        default: break
         }
         #expect(after == expected, "\(kind)")
         if after != before {
