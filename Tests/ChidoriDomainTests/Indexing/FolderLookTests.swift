@@ -74,6 +74,30 @@ private func turn(_ folder: Folder, _ answer: FolderLook.Answer, isDone: Bool = 
     }
 }
 
+@Test func aFolderSaysThatNothingCameOrLeftOnlyWithItsStoredTime() throws {
+    for (stored, answer, isUnchanged) in [
+        (long, FolderLook.Answer.time(long), true), (long, .time(long + 1), false), (long, .time(long - 1), false),
+        (long, .unknown, false), (long, .failed, false), (nil, .time(long), false),
+    ] {
+        var look = FolderLook()
+        #expect(!look.saysNothingCameOrLeft(2, savedAt: nil), "it wasn't asked")
+        look.note(answer, of: try folder(listed: stored), askedAt: now, isDone: false)
+        #expect(look.saysNothingCameOrLeft(2, savedAt: nil) == isUnchanged, "\(answer)")
+        #expect(!look.saysNothingCameOrLeft(3, savedAt: nil))
+    }
+    var stale = FolderLook()
+    stale.note(.time(long), of: try folder(listed: nil, state: .stale), askedAt: now, isDone: false)
+    #expect(!stale.saysNothingCameOrLeft(2, savedAt: nil))
+}
+
+@Test func aPhotoThatWasSavedShortlyBeforeTheQuestionMayHaveJustCome() throws {
+    var look = FolderLook()
+    look.note(.time(long), of: try folder(), askedAt: now, isDone: false)
+    for (savedAt, isUnchanged) in [(now - 5 * minute, true), (now - 5 * minute + 1, false), (now, false), (now + day, false)] {
+        #expect(look.saysNothingCameOrLeft(2, savedAt: savedAt) == isUnchanged, "\(savedAt)")
+    }
+}
+
 @Test func aFileThatIsBeingWrittenMayStillChange() {
     for (time, mayChange) in [
         (now, true), (now - 5 * minute + 1, true), (now - 5 * minute, false), (now + 5 * minute - 1, true),

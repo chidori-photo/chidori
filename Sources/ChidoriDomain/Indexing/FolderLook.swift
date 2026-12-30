@@ -48,6 +48,9 @@ public struct FolderLook: Sendable {
     /// listed again, whether or not the listing had the change already.
     public func timeToKeep(_ folderID: Int64) -> Int64? { timesToKeep[folderID] }
 
+    /// Whether the folder said its stored time, and chidori had saved nothing in it for a while before that.
+    public func saysNothingCameOrLeft(_ folderID: Int64, savedAt: Int64?) -> Bool { false }
+
     /// Notes what a folder said.
     ///
     /// - Parameters:

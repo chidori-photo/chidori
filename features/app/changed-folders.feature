@@ -84,6 +84,33 @@ Feature: Changed folders
     Then it asks 16 at once
 
   @services
+  Scenario: Photos in unchanged folders aren't looked up one by one
+    Given 30,000 copies that chidori hasn't compared yet, in folders that say their old times
+    When a check of all folders runs
+    Then it looks up none of them
+    But it does look up those with a label, rating or keyword, and those in folders that may have changed
+
+  @services
+  Scenario Outline: A photo changes its place after its folder was asked
+    Given a check that has just asked a folder for its time
+    When <change>
+    Then no label, rating or keyword is ever on another photo after the next checks
+    And a photo that moved is recognized
+
+    Examples:
+      | change                                                  |
+      | a photo in it is moved to another folder                |
+      | a labeled photo changes places with one in it           |
+      | a photo in it is overwritten in place                   |
+      | the folder is renamed                                   |
+
+  @services
+  Scenario: A labeled photo takes the place of one that wasn't looked up
+    Given a check that hasn't looked up a photo, because its folder said its old time
+    When a labeled photo is moved over that one, and a copy of it appears elsewhere
+    Then the label goes to neither of the two, because nobody can tell which one was moved
+
+  @services
   Scenario: Labeled twins are read every day
     Given two labeled photos with the same size and time in folders that say their old times
     When they change places outside chidori

@@ -231,6 +231,11 @@ public actor CatalogIndexer {
         _ = try currentWriter(for: run)
     }
 
+    /// Saves photos.
+    func save(_ drafts: [MediaItemDraft], using writer: any CatalogWriter) throws {
+        try writer.upsertMediaItems(drafts)
+    }
+
     /// Reports how far the check of `run` is, and the folder it is in.
     func reportCheck(_ amount: CheckProgress.Amount, in folder: RelativePath? = nil, run: RunToken) {
         if currentRun == run {

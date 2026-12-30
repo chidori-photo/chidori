@@ -1,0 +1,387 @@
+// Covers "Photos in unchanged folders aren't looked up one by one" and the scenarios after it in
+// features/app/changed-folders.feature. `RandomLabelSafetyTests` tries the rules with random changes.
+import Foundation
+import GRDB
+import Testing
+import ChidoriDomain
+import TestSupport
+@testable import ChidoriPersistence
+@testable import ChidoriServices
+
+private let minute: Int64 = 60 * 1_000
+private let original = "Library/A/original.jpg"
+private let copy = "Library/B/copy.jpg"
+/// Another photo of the same size that nobody has read. Until then, nothing is decided about that size.
+private let unread = "Library/B/unread.jpg"
+/// A photo of another size, in a folder that is asked after A.
+private let other = "Library/C/other.jpg"
+
+/// An unlabeled photo in A and a copy of it in B that chidori has read and not compared yet. All folders were
+/// checked and are unchanged since. They are asked in the order of their names, one after the other.
+private struct CopyLibrary {
+    let library: MoveLibrary
+    var nas: FakeNAS { library.nas }
+
+    /// - Parameter waits: Whether the copy stays new in each check, because of `unread`.
+    init(waits: Bool = false, batchSize: Int = 200) async throws {
+        library = try MoveLibrary(
+            clock: FakeClock(1_800_000_000_000), batchSize: batchSize, reader: NASReader(maxReads: 1))
+        let nas = library.nas
+        nas.addFolders("Library/A", "Library/B", "Library/C", "Library/Z")
+        nas.addFile(original, size: 500, content: "a")
+        nas.addFile(copy, size: 500, content: "a")
+        if waits { nas.addFile(unread, size: 500, content: "c") }
+        nas.addFile(other, size: 700, content: "b")
+        // Enough of them for the connection checks when others are gone.
+        for number in 0..<10 { nas.addFile("Library/Z/\(number).jpg", size: 800 + Int64(number), content: "d") }
+        nas.tellFolderTimes(by: library.clock)
+        try await library.indexEverything()
+        try await library.rescanAll()
+        try await library.indexer.fingerprintWhatIsLeft()
+        try library.makeNew(copy)
+        if waits { try library.makeNew(unread, isRead: false) }
+        library.clock.advance(by: 10 * minute)
+        #expect(try library.catalog.database.folders().allSatisfy { $0.listedModifiedAt != nil })
+    }
+
+    /// Runs a check to its end, and returns the names that it looked up.
+    @discardableResult
+    func check() async throws -> [String] {
+        let before = nas.lookups.count
+        var check = ScheduledRescan()
+        try await library.indexer.rescanScheduledFolders(&check)
+        return Array(nas.lookups[before...])
+    }
+
+    /// Does this once, right before a folder says its time.
+    func before(asking folder: String, _ change: @escaping @Sendable (FakeNAS) -> Void) {
+        let once = Once()
+        nas.setBeforeFolderTime { [nas] name in
+            if name == folder { once { change(nas) } }
+        }
+    }
+}
+
+private extension MoveLibrary {
+    /// Makes a photo one that no check has compared yet, as after a first index.
+    func makeNew(_ path: String, isRead: Bool = true) throws {
+        let id = try item(path).id
+        try catalog.database.dbQueue.write { db in
+            try db.execute(
+                sql: "UPDATE media_items SET is_provisional = 1, quick_hash = iif(?, quick_hash, NULL) WHERE id = ?",
+                arguments: [isRead, id])
+        }
+    }
+
+    func isNew(_ path: String) throws -> Bool { try item(path).isProvisional }
+
+    func presentWithLabel() throws -> [String] {
+        try allItems().filter { !$0.isMissing && $0.colorLabel != nil }.map(\.path.displayPath).sorted()
+    }
+
+    func missingWithLabel() throws -> [String] {
+        try allItems().filter { $0.isMissing && $0.colorLabel != nil }.map(\.path.displayPath).sorted()
+    }
+}
+
+// MARK: - What isn't looked up
+
+@Test(arguments: [false, true])
+func aCopyInAnUnchangedFolderIsComparedWithoutALookup(waits: Bool) async throws {
+    let copies = try await CopyLibrary(waits: waits)
+    #expect(try await copies.check() == [])
+    #expect(try copies.library.isNew(copy) == waits)
+    #expect(try copies.library.missingPaths() == [])
+}
+
+/// As in a big library after its first index: most of them wait for weeks for others of their size.
+@Test func thirtyThousandCopiesInUnchangedFoldersAreNotLookedUp() async throws {
+    let (folderCount, photoCount) = (10, 3_000)
+    let library = try MoveLibrary(clock: FakeClock(1_800_000_000_000))
+    let nas = library.nas
+    for folder in 0..<folderCount { nas.addFolders("Library/F\(folder)") }
+    nas.tellFolderTimes(by: library.clock)
+    try await library.indexEverything()
+    try await library.rescanAll()
+    // As if they had been there before. Indexing them would take most of the time of this test. The photos
+    // with the same number are copies of each other in two folders each. In every second size, one photo
+    // wasn't read yet.
+    for folder in 0..<folderCount {
+        let name = "Library/F\(folder)"
+        let time = nas.folderTime(name) ?? 0
+        for photo in 0..<photoCount { nas.addFile("\(name)/\(photo).jpg", size: Int64(1_000 + photo / 10)) }
+        nas.setFolderTime(time, of: name)
+    }
+    library.clock.advance(by: 10 * minute)
+    try await library.catalog.database.dbQueue.write { db in
+        try db.execute(
+            sql: """
+                WITH RECURSIVE photos (number) AS (SELECT 0 UNION ALL SELECT number + 1 FROM photos WHERE number < ? - 1),
+                    pairs AS (SELECT id, (row_number() OVER (ORDER BY id) - 1) / 2 AS pair FROM folders
+                        WHERE display_name LIKE 'F%')
+                INSERT INTO media_items (folder_id, kind, display_name, canonical_name, file_size,
+                    modified_at, date_added, quick_hash, is_provisional)
+                SELECT pairs.id, 'photo', number || '.jpg', number || '.jpg', 1000 + number / 10, 1000, 1000,
+                    unhex(printf('%064x', pair * 10000 + number)), 1
+                FROM pairs, photos
+                """,
+            arguments: [photoCount])
+        try db.execute(sql: """
+            UPDATE media_items SET quick_hash = NULL WHERE id IN
+                (SELECT min(id) FROM media_items WHERE file_size >= 1000 AND file_size % 2 = 0 GROUP BY file_size)
+            """)
+    }
+    let copyCount = try await library.catalog.database.dbQueue.read { db in
+        try Int.fetchOne(db, sql: "SELECT count(*) FROM media_items WHERE is_provisional AND quick_hash NOT NULL")
+    }
+    #expect(copyCount == folderCount * photoCount - photoCount / 20)
+    let before = nas.lookups.count
+    var check = ScheduledRescan()
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(nas.lookups.count == before)
+    #expect(try library.missingPaths() == [])
+    let left = try await library.catalog.database.dbQueue.read { db in
+        try Int.fetchOne(db, sql: "SELECT count(*) FROM media_items WHERE is_provisional AND quick_hash NOT NULL")
+    }
+    #expect(left == (copyCount ?? 0) - folderCount * photoCount / 2, "those of every second size were compared")
+}
+
+/// The user opens folders all the time. Asking for tens of thousands of photos again would hold it up.
+@Test func aCheckThatGoesOnStillKnowsTheTimes() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    var check = ScheduledRescan()
+    try await copies.library.indexer.checkChangedFolders(&check)
+    let asked = copies.nas.foldersAsked.count
+    copies.library.clock.advance(by: 60 * minute)
+    _ = try await copies.library.rescan("Library/Z", policy: .folderOpen)
+    let before = copies.nas.lookups.count
+    try await copies.library.indexer.rescanScheduledFolders(&check)
+    #expect(copies.nas.lookups.count == before)
+    #expect(copies.nas.foldersAsked.count == asked)
+}
+
+// MARK: - What is looked up
+
+private enum Doubt: CaseIterable {
+    case originalFolderChanged, copyFolderChanged, originalFolderHasNoStoredTime, copyFolderHasNoStoredTime
+    case originalFolderDoesNotSay, originalFolderCannotBeAsked, copyFolderCannotBeAsked
+    case originalIsLabeled, originalIsRated, originalHasAKeyword, copyIsLabeled
+    case copyWasJustSaved, onlyReadsWhatIsLeft, onlyChosenFolders
+}
+
+@Test(arguments: Doubt.allCases)
+private func aPhotoIsLookedUpIfItsFolderSaysTooLittle(_ doubt: Doubt) async throws {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    let database = library.catalog.database
+    func forgetTime(_ path: String) throws {
+        let folder = try library.folder(path)
+        _ = try database.recordFolderCheck(
+            folderID: folder.id, checkedAt: try #require(folder.lastCheckedAt), listedModifiedAt: nil)
+    }
+    var check = ScheduledRescan()
+    switch doubt {
+    case .originalFolderChanged: nas.setFolderTime(5_000, of: "Library/A")
+    case .copyFolderChanged: nas.setFolderTime(5_000, of: "Library/B")
+    case .originalFolderHasNoStoredTime: try forgetTime("Library/A")
+    case .copyFolderHasNoStoredTime: try forgetTime("Library/B")
+    case .originalFolderDoesNotSay: nas.tellFolderTimes(by: nil)
+    case .originalFolderCannotBeAsked: nas.failFolderTime(of: "Library/A", .permissionDenied)
+    case .copyFolderCannotBeAsked: nas.failFolderTime(of: "Library/B", .permissionDenied)
+    case .originalIsLabeled: try library.label(original)
+    case .originalIsRated: _ = try database.setMediaItemRatings([try library.item(original)], rating: .rejected)
+    case .originalHasAKeyword: try library.give("Rome", to: try library.item(original))
+    case .copyIsLabeled: try library.label(copy)
+    case .copyWasJustSaved:
+        let folder = try library.folder("Library/B")
+        let item = try library.item(copy)
+        try await library.indexer.saveAgain(item, in: folder)
+    case .onlyReadsWhatIsLeft: check = ScheduledRescan(readingWhatIsLeftAfter: nil)
+    case .onlyChosenFolders: check = ScheduledRescan(ofFolders: [try library.folder("Library/B").id])
+    }
+    let before = nas.lookups.count
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(nas.lookups[before...].contains(original))
+    #expect(try library.missingPaths() == [])
+}
+
+private extension CatalogIndexer {
+    /// Saves a photo as it is, like a check that found it.
+    func saveAgain(_ item: MediaItem, in folder: Folder) throws {
+        let run = beginRun(.rescan)
+        defer { endRun(run) }
+        try save(
+            [MediaItemDraft(unchanged: item, path: item.path, otherName: nil)], using: currentWriter(for: run))
+        #expect(folder.id == item.folderID)
+    }
+}
+
+// MARK: - Changes between the time and the lookup
+
+/// It keeps its item, as if it had been moved a moment earlier.
+@Test func aPhotoThatIsMovedAfterItsFolderWasAskedIsRecognized() async throws {
+    let copies = try await CopyLibrary()
+    let id = try copies.library.item(other).id
+    copies.before(asking: "Library/Z") { $0.move(other, to: "Library/Z/moved.jpg") }
+    try await copies.check()
+    #expect(try copies.library.item("Library/Z/moved.jpg").id == id)
+}
+
+/// The check has made way, and the user opened the folder to which the photo was moved. That failed after
+/// it had saved the photo, so the folder still has its old time in the catalog.
+@Test func aPhotoThatAnInterruptedOpeningFoundIsRecognized() async throws {
+    let copies = try await CopyLibrary(batchSize: 1)
+    let (library, nas) = (copies.library, copies.nas)
+    let id = try library.item(other).id
+    var check = ScheduledRescan()
+    try await library.indexer.checkChangedFolders(&check)
+    library.clock.advance(by: 10 * minute)
+    nas.move(other, to: "Library/Z/a.jpg")
+    nas.addFile("Library/Z/b.jpg", size: 900)
+    nas.setBeforeMetadata { if $0 == "Library/Z/b.jpg" { nas.setConnected(false) } }
+    await #expect(throws: (any Error).self) { try await library.rescan("Library/Z", policy: .folderOpen) }
+    nas.setBeforeMetadata(nil)
+    nas.setConnected(true)
+    #expect(try library.item("Library/Z/a.jpg").id != id)
+    #expect(try library.folder("Library/Z").listedModifiedAt != nil, "otherwise this shows nothing")
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.item("Library/Z/a.jpg").id == id)
+}
+
+@Test(arguments: [false, true])
+func photosThatSwapPlacesAfterTheirFoldersWereAskedKeepTheirLabels(isOriginalLabeled: Bool) async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    let labeled = isOriginalLabeled ? original : other
+    try await library.labelAndRead(labeled)
+    copies.before(asking: "Library/Z") {
+        $0.move(original, to: "Library/A/swap")
+        $0.move(other, to: original)
+        $0.move("Library/A/swap", to: other)
+    }
+    try await copies.check()
+    nas.setBeforeFolderTime(nil)
+    // The copy is new too, so nobody can tell which one the first photo is.
+    try await library.expectLabel(onlyOn: isOriginalLabeled ? "a" : "b", isKept: isOriginalLabeled, after: copies)
+}
+
+@Test func aFolderThatIsRenamedAfterItWasAskedKeepsItsLabels() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    nas.addFile("Library/A/red.jpg", size: 600, content: "e")
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    try await library.labelAndRead("Library/A/red.jpg")
+    copies.before(asking: "Library/Z") { $0.move("Library/A", to: "Library/Renamed") }
+    try await copies.check()
+    nas.setBeforeFolderTime(nil)
+    try await library.expectLabel(onlyOn: "e", after: copies)
+    #expect(try library.presentWithLabel() == ["Library/Renamed/red.jpg"])
+    #expect(try library.presentPaths("Library/A") == [])
+}
+
+/// A folder's time doesn't show that. The label waits with the photo that is gone, or goes to a copy of it.
+@Test(arguments: [false, true])
+func aLabelIsNeverOnAPhotoThatWasOverwrittenInPlace(isCopyThere: Bool) async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    try await library.labelAndRead(other)
+    nas.addFile(original, size: 700, modified: 5_000, content: "b")
+    nas.remove(other)
+    if isCopyThere { nas.addFile("Library/Z/copy.jpg", size: 700, content: "b") }
+    try await copies.check()
+    for path in try library.presentWithLabel() { #expect(nas.content(path) == "b", "\(path)") }
+    #expect(try library.presentWithLabel() == (isCopyThere ? ["Library/Z/copy.jpg"] : []))
+    try await library.expectLabel(onlyOn: "b", after: copies)
+}
+
+private extension MoveLibrary {
+    /// Indexes what is new and runs a week of checks. The only label is on a photo with this content, or
+    /// still on the missing one if nobody can tell which of several copies was moved.
+    func expectLabel(onlyOn content: Character, isKept: Bool = false, after copies: CopyLibrary) async throws {
+        clock.advance(by: 10 * minute)
+        try await indexEverything()
+        for _ in 1...7 {
+            try await copies.check()
+            for path in try presentWithLabel() { #expect(nas.content(path) == content, "\(path)") }
+            clock.advance(by: 24 * 60 * minute)
+        }
+        try await indexer.fingerprintWhatIsLeft()
+        #expect(try presentWithLabel().count == (isKept ? 0 : 1))
+        #expect(try missingWithLabel().count == (isKept ? 1 : 0))
+        for path in try presentWithLabel() { #expect(nas.content(path) == content, "\(path)") }
+    }
+}
+
+// MARK: - Before a label moves
+
+/// The labeled photo took the place of one that wasn't looked up. So there are two files like it, and nobody
+/// knows which one it is.
+@Test func aPhotoInThePlaceOfOneThatWasNotLookedUpIsFoundBeforeALabelMoves() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let library = copies.library
+    try await library.labelAndRead(other)
+    copies.before(asking: "Library/C") {
+        $0.move(other, to: original)
+        $0.addFile("Library/Z/copy.jpg", size: 700, content: "b")
+    }
+    try await copies.check()
+    #expect(try library.item(original).fileSize == 700)
+    #expect(try library.presentWithLabel() == [])
+    #expect(try library.missingWithLabel() == [other])
+}
+
+/// A second photo with the same content is gone too, but its folder doesn't show that. So either can be the
+/// new one.
+@Test func photosLikeALabeledOneAreLookedUpWhateverTheirFoldersSay() async throws {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    nas.addFile("Library/C/red.jpg", size: 500, content: "a")
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    try await library.labelAndRead("Library/C/red.jpg")
+    try library.makeNew(copy)
+    library.clock.advance(by: 10 * minute)
+    nas.remove("Library/C/red.jpg")
+    nas.rememberFolderTime(nas.folderTime("Library/A"), of: "Library/A")
+    nas.remove(original)
+    try await copies.check()
+    #expect(try library.missingPaths() == [original, "Library/C/red.jpg"])
+    #expect(try library.presentWithLabel() == [])
+}
+
+/// The catalog refuses the first try, because nothing was looked up for a label. Another label that moves has
+/// the same size compared again in the same round.
+@Test func aLabelThatIsGivenWhilePhotosAreMatchedHasThemLookedUp() async throws {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    nas.addFile("Library/C/gone.jpg", size: 500, content: "a")
+    nas.addFile("Library/C/red.jpg", size: 500, content: "e")
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    try await library.labelAndRead("Library/C/red.jpg")
+    let gone = try library.item("Library/C/gone.jpg")
+    nas.remove("Library/C/gone.jpg")
+    nas.move("Library/C/red.jpg", to: "Library/Z/red.jpg")
+    for folder in ["Library/C", "Library/Z"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+    try library.saveFingerprints("Library/Z/red.jpg")
+    library.clock.advance(by: 10 * minute)
+    await library.indexer.forgetOpenedFolders()
+    try library.makeNew(copy)
+    // Its folder doesn't show that it is gone too.
+    nas.rememberFolderTime(nas.folderTime("Library/A"), of: "Library/A")
+    nas.remove(original)
+    let once = Once()
+    let database = library.catalog.database
+    library.catalog.writer.setBeforeMatch {
+        once { _ = try? database.setMediaItemColorLabel(itemID: gone.id, label: .blue) }
+    }
+    try await copies.check()
+    library.catalog.writer.setBeforeMatch(nil)
+    #expect(try library.presentWithLabel() == ["Library/Z/red.jpg"])
+    #expect(try library.missingPaths() == [original, "Library/C/gone.jpg"])
+}
+
+private extension CatalogIndexer {
+    func forgetOpenedFolders() { openedFileSizes = [] }
+}

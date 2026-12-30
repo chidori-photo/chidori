@@ -237,6 +237,10 @@ private final class RandomLibrary: @unchecked Sendable {
     private var levelRandom: SplitMix64
     /// The same for the times of folders.
     private var timeRandom: SplitMix64
+    /// The same for copies that wait to be compared, and a change that comes once this many more folders were
+    /// asked for their times.
+    private var copyRandom: SplitMix64
+    private var changeAfterAsking: (count: Int, action: () -> Void)?
     /// Whether the NAS says them.
     private let tellsFolderTimes: Bool
     /// Whether their times and listings come late from the Mac's cache.
@@ -444,6 +448,9 @@ private final class RandomLibrary: @unchecked Sendable {
     /// before or after a folder was asked or listed.
     private(set) var foldersLeftOut = 0
     private(set) var changesWhileListing = 0
+    /// How many folders a check asked once more before a label, rating or keyword moved, because it hadn't
+    /// looked up photos in them.
+    private(set) var foldersAskedAgain = 0
     /// How many folders kept their old time after a change, or got one in the future.
     private(set) var wrongFolderTimes = 0
     /// How many items took the photo that was in their place, when that was read.
@@ -470,6 +477,7 @@ private final class RandomLibrary: @unchecked Sendable {
         // `readingSeveralPhotosAtOnceHasTheResultOfOneAfterTheOther` compares 8 at once with this.
         batchSize = [200, 1, 2, 3][Int(seed % 4)]
         timeRandom = SplitMix64(seed: seed &+ 12_000_000)
+        copyRandom = SplitMix64(seed: seed &+ 13_000_000)
         tellsFolderTimes = seed / 4 % 4 != 0
         // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
         // many of the cases that this test is about wouldn't happen.
@@ -509,6 +517,7 @@ private final class RandomLibrary: @unchecked Sendable {
             if Int.random(in: 0..<20, using: &twinRandom) == 0 { try await undoAcrossASwap() }
             if Int.random(in: 0..<20, using: &returnRandom) == 0 { try await goAndComeBack() }
             if Int.random(in: 0..<25, using: &levelRandom) == 0 { changeFolder() }
+            if Int.random(in: 0..<20, using: &copyRandom) == 0 { try await changeBesideWaitingCopies() }
             if Int.random(in: 0..<6, using: &undoRandom) == 0 { undoAndRedo() }
             if Int.random(in: 0..<25, using: &undoRandom) == 0 { try quit() }
             if Int.random(in: 0..<3, using: &random) == 0 { window = known }
@@ -556,10 +565,78 @@ private final class RandomLibrary: @unchecked Sendable {
     /// Right after a folder was listed, or right before it says its time.
     private func changeWhileListed() {
         lock.withLock {
+            if let change = changeAfterAsking {
+                changeAfterAsking = change.count > 0 ? (change.count - 1, change.action) : nil
+                if change.count == 0 {
+                    changesWhileListing += 1
+                    change.action()
+                }
+            }
             guard tellsFolderTimes, Int.random(in: 0..<40, using: &timeRandom) == 0 else { return }
             changesWhileListing += 1
             if Bool.random(using: &timeRandom) { transfer(isCopy: false) } else { swapNames() }
         }
+    }
+
+    /// A photo without any label and a copy of it wait to be compared, because nobody has read a third one of
+    /// their size, as after a first index. Their folder is unchanged, so a check doesn't look them up. While
+    /// it asks the folders for their times, or a bit later, one of these photos moves, or a labeled one
+    /// takes its place. Steps in random order rarely do that.
+    private func changeBesideWaitingCopies() async throws {
+        guard tellsFolderTimes, check == nil else { return }
+        let time = newTime()
+        look()
+        let found = known.values.filter {
+            !$0.isMissing && !isMarked($0) && !isTwin($0) && $0.contentFingerprint != nil
+                && folders.contains(folder(of: place($0))) && isSame(files[place($0)], version(of: $0))
+        }.sorted { $0.id < $1.id }.randomElement(using: &copyRandom)
+        guard problem == nil, let found, let file = files[place(found)] else { return }
+        let original = place(found)
+        let home = folder(of: original)
+        let (copy, unread) = ("\(home)/copy\(time).jpg", "\(home)/unread\(time).jpg")
+        steps.append("copies of \(original) wait")
+        put(file, copy)
+        put(File(content: file.content / 16 * 16 + (file.content + 1) % 16, time: time), unread)
+        // The first one finds them, and the second one stores the time of their folder.
+        for _ in 0..<2 {
+            try await rescan(limit: 50_000, interrupted: false)
+            library.clock.advance(by: 400 * 1_000)
+        }
+        look()
+        func id(_ path: String) -> Int64? {
+            known.values.first { !$0.isMissing && !isMarked($0) && place($0) == path && $0.contentFingerprint != nil }?.id
+        }
+        guard problem == nil, check == nil, let copyID = id(copy), let unreadID = id(unread) else { return }
+        try await library.catalog.database.dbQueue.write { db in
+            try db.execute(sql: "UPDATE media_items SET is_provisional = 1 WHERE id IN (?, ?)", arguments: [copyID, unreadID])
+            try db.execute(sql: "UPDATE media_items SET quick_hash = NULL WHERE id = ?", arguments: [unreadID])
+        }
+        look()
+        let marked = someMarkedFile(notIn: home)
+        let elsewhere = folders.filter { $0 != home }.randomElement(using: &copyRandom).map { "\($0)/moved\(time).jpg" }
+        let kind = Int.random(in: 0..<5, using: &copyRandom)
+        let count = Int.random(in: 0...allFolders.count + 2, using: &copyRandom)
+        changeAfterAsking = (count, { [self] in
+            guard let old = files[original] else { return }
+            if let marked, let labeled = files[marked], kind < 4 {
+                steps.append("  \(marked) takes the place of \(original), kind \(kind)")
+                delete(marked)
+                put(labeled, original)
+                if kind == 0 { put(old, marked) }
+                if kind > 1, let elsewhere { put(labeled, elsewhere) }
+            } else if let elsewhere {
+                steps.append("  \(original) moves to \(elsewhere)")
+                delete(original)
+                put(old, elsewhere)
+            }
+        })
+        defer { changeAfterAsking = nil }
+        try await rescan(limit: 50_000, interrupted: Int.random(in: 0..<4, using: &copyRandom) == 0)
+    }
+
+    private func someMarkedFile(notIn folder: String) -> String? {
+        known.values.filter { isMarked($0) && files[place($0)] != nil && self.folder(of: place($0)) != folder }
+            .map(place).sorted().randomElement(using: &copyRandom)
     }
 
     /// A week later, checks have noticed everything, so one that lists all folders changes nothing. Nobody
@@ -2194,7 +2271,11 @@ private final class RandomLibrary: @unchecked Sendable {
             let (asked, listed) = (library.nas.foldersAsked.count, library.nas.listings.count)
             defer {
                 let count = Set(library.nas.foldersAsked[asked...]).subtracting(library.nas.listings[listed...]).count
-                lock.withLock { foldersLeftOut += count }
+                let names = library.nas.foldersAsked[asked...]
+                lock.withLock {
+                    foldersLeftOut += count
+                    foldersAskedAgain += names.count - Set(names).count
+                }
             }
             // As in the app, which shows what this found before the rest.
             try await library.indexer.checkChangedFolders(&check)
@@ -2591,7 +2672,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "folders inside, in which \(total(\.markedInInnerFolders)) photos had a label, rating or keywords.",
           "\(total(\.movesWithFolders)) photos moved into or out of a folder right before.",
           "Checks left out \(total(\.foldersLeftOut)) folders, \(total(\.changesWhileListing)) changes happened while",
-          "one was asked or listed, and \(total(\.wrongFolderTimes)) got a wrong time.")
+          "one was asked or listed, and \(total(\.wrongFolderTimes)) got a wrong time.",
+          "\(total(\.foldersAskedAgain)) folders were asked once more before a label moved.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
     print("Checks went on after:", goneOn)
     let byLevel = results.reduce(into: [:]) { $0.merge($1.folderChangesByLevel, uniquingKeysWith: +) }
@@ -2651,6 +2733,7 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.foldersLeftOut) > 1_000)
     #expect(total(\.changesWhileListing) > 100)
     #expect(total(\.wrongFolderTimes) > 100)
+    #expect(total(\.foldersAskedAgain) > 3)
     for level in 1...3 {
         #expect(byLevel["renamed at level \(level)", default: 0] > 30, "\(level)")
         #expect(byLevel["moved at level \(level)", default: 0] > 30, "\(level)")
