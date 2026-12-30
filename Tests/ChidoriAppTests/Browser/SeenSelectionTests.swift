@@ -9,12 +9,12 @@ import ChidoriDomain
 
 /// What selects another photo than the user sees selected, without a key or click of his right then.
 enum SelectedByApp: CaseIterable {
-    case goToFolderInOpenOne, goToAnotherFolder, filter, checkFoundThePhoto, start
+    case goToFolderInOpenOne, goToAnotherFolder, filter, otherPhotoLeft, start
 }
 
 /// How the user asks for a label.
 enum LabelWay: CaseIterable {
-    case key, buttonPressed, menuOpened
+    case key, buttonPressed, menuOpened, contextMenuOpened
 }
 
 /// The photo that looks selected before, and the one that chidori selects.
@@ -42,15 +42,15 @@ private struct Scene {
             try browser.quit(progressDelay: .milliseconds(1))
             model = browser.model
         }
+        // One of these two leaves the folder, so only the other one stays selected.
+        if way == .otherPhotoLeft { model.toggleItem(next) }
         app = await HostedApp.open(model)
         change = { [app, browser, model, before, next] in
             switch way {
             case .goToFolderInOpenOne: await model.selectFolder(browser.trip.id, activating: try browser.item(next))
             case .goToAnotherFolder: await model.selectFolder(browser.other.id, activating: try browser.item(next))
             case .filter: model.setFilter(MediaFilter(labels: [.yellow]))
-            case .checkFoundThePhoto:
-                // The file of the selected photo is now that of the other one.
-                try browser.report(next, for: before)
+            case .otherPhotoLeft:
                 try browser.move(before, to: browser.other)
                 await model.refreshLibrary()
             case .start:
@@ -110,13 +110,15 @@ extension WindowTests {
             case .menuOpened:
                 model.menuDidOpen()
                 began = model.photosOfMenuItem
+            case .contextMenuOpened:
+                began = model.photosInMenu(model.itemsToLabel, areSelected: true, clicked: nil).meant
             }
         }
         @MainActor func waitForChange() { rightAfterChange(of: { model.selection }) { begin() } }
         waitForChange()
         try await scene.change()
         await waitUntil { seen != nil }
-        try #require(seen?.contains(next) == false, "the window doesn't show it yet")
+        try #require(seen != nil && seen != [next], "the window doesn't show it yet")
         await app.settle()
         #expect(app.photosSeenSelected == [next])
         if let began { await model.chooseLabel(.green, for: began) }
@@ -232,6 +234,80 @@ extension WindowTests {
         try app.pressAtOnce(.eight)
         await model.newestChange?.value
         #expect(try browser.item(photo).colorLabel == .green)
+    }
+
+    /// The model hears a turn later that they are gone for good (`photosGo`).
+    @Test func aKeyLabelsNothingRightAfterThePhotosHaveGone() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let (model, photo) = (browser.model, browser.shown[2])
+        model.selectItem(photo)
+        let app = await HostedApp.open(model)
+        defer { app.close() }
+        try #require(model.looksSelected)
+        let grid = try #require(app.photoGrid)
+        ThumbnailGridView.dismantleNSView(
+            try #require(grid.enclosingScrollView), coordinator: try #require(grid.coordinator))
+        _ = model.performPhotoKey(try TypedKey.eight.event(in: app.window))
+        await model.newestChange?.value
+        #expect(try browser.item(photo).colorLabel == nil)
+    }
+
+    /// In Loupe view, a label is only for the photo shown, and back in the grid for all selected ones. I did that
+    /// myself, also if a refresh that finds nothing new comes right then.
+    @Test func aRefreshRightAfterLeavingLoupeViewRefusesNoKey() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let (model, photos) = (browser.model, browser.shown)
+        model.selectItem(photos[2])
+        model.extendSelection(to: photos[3])
+        let app = await HostedApp.open(model)
+        defer { app.close() }
+        model.openLoupe()
+        await app.settle()
+        model.stepToPhoto(forward: true)
+        await app.settle()
+        model.closeLoupe()
+        model.updateSelection(from: photos)
+        _ = model.performPhotoKey(try TypedKey.eight.event(in: app.window))
+        await model.newestChange?.value
+        #expect(try model.savedLabels(Array(photos[1...4])) == [nil, .green, .green, nil])
+    }
+
+    /// From the grid to Loupe view or back, SwiftUI can take the old view away before it makes the new one. I
+    /// see photos all the time then, so a key that had to wait still counts.
+    @Test func theNewViewCanComeAfterTheOldOneHasGone() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let (model, photo) = (browser.model, browser.shown[2])
+        model.selectItem(photo)
+        let app = await HostedApp.open(model)
+        defer { app.close() }
+        let grid = try #require(app.photoGrid)
+        let pressed = ProcessInfo.processInfo.systemUptime
+        ThumbnailGridView.dismantleNSView(
+            try #require(grid.enclosingScrollView), coordinator: try #require(grid.coordinator))
+        let large = NSObject()
+        model.seenPhotos.selection.noteComing(of: ObjectIdentifier(large))
+        model.windowShows(model.selection, revision: model.selectionRevision, in: large)
+        // What the model does in the next turn comes before this.
+        await Task { @MainActor in }.value
+        #expect(model.seenPhotos.selection.looked(MediaSelection(photo), at: pressed))
+    }
+
+    /// SwiftUI can bring a view up to date once more that is about to go.
+    @Test func onlyTheNewViewSaysWhatLooksSelected() {
+        let (grid, large) = (NSObject(), NSObject())
+        var seen = SeenSelection()
+        seen.noteComing(of: ObjectIdentifier(grid))
+        seen.noteShown(MediaSelection(1), revision: 1, in: ObjectIdentifier(grid), at: 1)
+        seen.noteChange(to: MediaSelection(2), revision: 2)
+        seen.noteComing(of: ObjectIdentifier(large))
+        seen.noteShown(MediaSelection(2), revision: 2, in: ObjectIdentifier(grid), at: 2)
+        #expect(!seen.looked(MediaSelection(2), at: 3))
+        seen.noteShown(MediaSelection(2), revision: 2, in: ObjectIdentifier(large), at: 4)
+        #expect(!seen.looked(MediaSelection(2), at: 3))
+        #expect(seen.looked(MediaSelection(2), at: 5))
     }
 
     /// I open or leave Loupe view myself, so a key right after that is for what I go to.
