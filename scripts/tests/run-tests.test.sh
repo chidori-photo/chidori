@@ -347,6 +347,7 @@ slots_of() {
 }
 check "all tests take two slots" slots_of 2 test
 check "so does just check" slots_of 2 check
+check "so do the app's tests alone" slots_of 2 test --part app
 check "chosen tests take one" slots_of 1 test --filter hangs
 
 tests
@@ -372,5 +373,45 @@ check "a test that ran in two fails the run" test "$status" -eq 1
 tests "fails"
 run test
 check "a test that fails there fails the run" test "$status" -eq 1
+
+# The nightly run has two such Macs, with a part of the tests on each. The parts come from
+# ci.yml: a test that none of them has, or two, is missing here or there twice.
+tests "skipsHere"
+: > "$work/together"
+for part in $(sed -nE 's/^ +- part: (.+)$/\1/p' "$root/.github/workflows/ci.yml"); do
+  CHIDORI_TEST_LOG="$work/kept" run test --part "$part"
+  check "the part \"$part\" passes" test "$status" -eq 0
+  cat "$work/kept" >> "$work/together"
+done
+sed -nE 's/^\[[0-9]\][^ ]+ Test ([^ ]+) (passed|skipped).*/\1/p' "$work/together" | LC_ALL=C sort > "$work/output"
+sed -E 's#/[^/]*\.swift:[0-9]+:[0-9]+$##; s#.*[./]##' "$work/tests" | LC_ALL=C sort > "$work/each"
+check "the parts in ci.yml run each test exactly once together" diff "$work/each" "$work/output"
+check "the workflow asks for its part" grep -Fq -- 'just test --part "$PART"' "$root/.github/workflows/ci.yml"
+runs_when=$(awk '/^ +- name: Test$/ { inside = 1 } inside && /^ +if:/ { print; exit }' "$root/.github/workflows/ci.yml")
+check "each part runs its tests" test "$runs_when" = "        if: \${{ !cancelled() && steps.build.outcome == 'success' }}"
+check "they run in as many processes as without parts" test "$(grep -c . "$work/arguments")" -eq "$processes"
+check "one test at a time in each" test "$(grep -Fc -- "--no-parallel " "$work/arguments")" -eq "$processes"
+tests "isLost"
+run test --part app
+check "an app test that ran in no part fails the run" test "$status" -eq 1
+check "it is named" says "ChidoriAppTests.WindowTests/isLost()"
+tests
+echo "ChidoriDomainTests.isLostToo()/PureTests.swift:2:6" >> "$work/tests"
+run test --part others
+check "another test that ran in no part fails the run" test "$status" -eq 1
+check "it is named" says "ChidoriDomainTests.isLostToo()"
+tests
+NO_SKIP=yes run test --part others
+check "a test that ran in both parts fails the run" test "$status" -eq 1
+check "it is named" says "ChidoriAppTests.WindowTests/heavy()"
+tests "fails"
+run test --part app
+check "a test that fails in a part fails the run" test "$status" -eq 1
+for arguments in "--part" "--part ap" "--part app --filter heavy"; do
+  tests
+  # shellcheck disable=SC2086 # several arguments
+  run test $arguments
+  check "\"$arguments\" is refused" test "$status" -eq 2 -a ! -e "$work/arguments"
+done
 
 exit $((failures > 0))

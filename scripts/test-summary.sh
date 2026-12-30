@@ -2,15 +2,17 @@
 # Print a Markdown summary of a `swift test` log: counts, failures, crashes, the
 # tests that were running when it was stopped, and skipped tests with reasons.
 #
-# Usage: scripts/test-summary.sh LOG [BUILD_SECONDS] [TEST_SECONDS]
+# Usage: scripts/test-summary.sh LOG [BUILD_SECONDS] [TEST_SECONDS] [LIMIT_MINUTES]
+#
+# With the time limit of the tests, it warns when they took more than 80% of it.
 #
 # It reads the log and not an xunit file, because SwiftPM writes none when a test
 # process crashes. It reports and never judges: the exit
 # status of `just test` decides whether CI passes.
 set -euo pipefail
 
-if (($# < 1 || $# > 3)); then
-  echo "usage: $0 LOG [BUILD_SECONDS] [TEST_SECONDS]" >&2
+if (($# < 1 || $# > 4)); then
+  echo "usage: $0 LOG [BUILD_SECONDS] [TEST_SECONDS] [LIMIT_MINUTES]" >&2
   exit 2
 fi
 
@@ -43,4 +45,13 @@ fi
 if [[ -n "${2:-}" || -n "${3:-}" ]]; then
   echo
   echo "Build: ${2:-?} s. Tests, including compiling them: ${3:-?} s."
+fi
+if [[ -n "${4:-}" && -s "$log" ]]; then
+  limit=$(($4 * 60))
+  if [[ -z "${3:-}" ]]; then
+    # The step writes its time at its end, also after a failed test.
+    printf '\n**Stopped at the limit:** the tests weren'\''t done after %d minutes.\n' "$4"
+  elif (($3 * 100 > limit * 80)); then
+    printf '\n**Close to the limit:** the tests took %d of %d s, more than 80%%.\n' "$3" "$limit"
+  fi
 fi

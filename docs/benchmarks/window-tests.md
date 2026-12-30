@@ -71,3 +71,18 @@ On 2026-12-28 the tests didn't end within the 25 minutes that they have on GitHu
 - **The lists** no longer matched: on the maintainer's Mac, the four processes for the app took 246, 217, 185 and 515 s, and with new lists 298, 303, 325 and 299 s, both with the changes above. The Mac was busy with other work in both runs.
 - **Five processes** instead of three on GitHub's Mac, and 14 of the 42 seeds of the random window tests each night, follow from these numbers. They aren't measured there yet.
 - **Optimized code** (`-O`) isn't the answer: the build needed 28 minutes of processor time, and the tests of the takeover from LightCraft weren't faster.
+
+### Two Macs
+
+The limit went from 25 to 35 minutes, and the tests grew into it within two days ([#1222](https://github.com/chidori-photo/chidori/issues/1222)). Seconds in the logs of `CI`, all tests on one Mac:
+
+| Run | The other targets | The four processes of the app | All tests | Build, without the release version |
+|---|---:|---:|---:|---:|
+| December 29, 01:40 UTC, passed | 1,361 | 1,270 to 1,415 | 1,434 | 416 |
+| December 29, 22:05 UTC, failed | 1,880 | 1,688 to 2,007 | 2,037 | 566 |
+| December 30, 03:54 UTC, failed | 1,848 | 1,573 to 2,060 | 2,083 | 715 |
+| December 30, 14:14 UTC, stopped | about 1,960 | 1,617 to 1,903 for three, the fourth never ended | 2,113 | 698 |
+
+- **The random label test** took 396, 451, 546 and 560 s in these runs, and used all cores that it got.
+- **Now two Macs** share the work: one runs the app's tests in four processes, the other all others in one. This isn't measured there yet. The aim is at most 70% of each limit: 1,470 s for the app, 1,260 s for the others.
+- **The build** became slower from run to run, because only a run that passed saved it, and the newest one was from December 27. Now each run saves it before the tests.

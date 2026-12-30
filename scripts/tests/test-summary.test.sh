@@ -79,6 +79,24 @@ expect "a test that ran in no process" \
 : > "$log"
 expect "build failed before the tests" "The tests did not run."
 
+# expect_limit NAME SECONDS LINE — what the summary says about a limit of 35 minutes.
+expect_limit() {
+  local said
+  said=$(bash "$script" "$log" 12 "$2" 35 | grep -F "limit" || true)
+  if [[ "$said" == "$3" ]]; then
+    echo "ok: $1"
+  else
+    printf 'FAILED: %s: "%s" instead of "%s"\n' "$1" "$said" "$3"
+    failures=$((failures + 1))
+  fi
+}
+expect_limit "tests that never began weren't stopped" "" ""
+echo "✔ Test run with 2 tests in 0 suites passed after 0.001 seconds." > "$log"
+expect_limit "80% of the limit is no warning" 1680 ""
+expect_limit "more is" 1681 "**Close to the limit:** the tests took 1681 of 2100 s, more than 80%."
+# As in the run of December 30, 2026: a step that is stopped writes no time.
+expect_limit "tests that were stopped" "" "**Stopped at the limit:** the tests weren't done after 35 minutes."
+
 if ((failures > 0)); then
   echo "$failures test-summary test(s) failed" >&2
   exit 1
