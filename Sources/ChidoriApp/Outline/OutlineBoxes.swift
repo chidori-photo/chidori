@@ -10,8 +10,6 @@ final class OutlineBoxes<ID: Hashable & Sendable> {
 
     subscript(id: ID) -> OutlineNodeBox<ID>? { byID[id] }
 
-    var ids: some Collection<ID> { byID.keys }
-
     /// What is in one of AppKit's items, or at the top level for nil.
     func children(ofItem item: Any?) -> [OutlineNodeBox<ID>] {
         guard let item else {

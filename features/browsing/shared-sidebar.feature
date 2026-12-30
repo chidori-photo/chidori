@@ -1,6 +1,6 @@
 Feature: Folders and collections share the sidebar
   My folders and my smart collections are both in the sidebar. Each list gets the height that
-  it needs, and I can give one of them more.
+  it needs, and I can give one of them more. What I open and close in them stays that way.
 
   Rule: Each list may use what the other leaves free
 
@@ -107,3 +107,65 @@ Feature: Folders and collections share the sidebar
       And Share Sidebar Automatically does what a double-click on the line does
       And an item that would change nothing is disabled, as all three are while the collections or the sidebar are hidden
       And VoiceOver reads the line with the height of the collections, and can move it
+
+  Rule: Both lists stay as I left them
+
+    @ui
+    Scenario Outline: What I opened and closed stays that way
+      Given I opened and closed some <entries>
+      When I <do this>
+      Then the same <entries> are open and closed, also if I had closed everything
+
+      Examples:
+        | entries            | do this                                              |
+        | folders            | close the window and open it again                   |
+        | folders            | quit chidori and open it again, or its next version  |
+        | collection folders | hide the list and show it again                      |
+        | collection folders | close the window and open it again                   |
+        | collection folders | quit chidori and open it again, or its next version  |
+
+    @ui
+    Scenario: The way to my open folder is shown
+      Given I closed a folder above the one that is open, and quit
+      When I open chidori again
+      Then the folders above the open one are open
+      And every other folder that I had closed stays closed
+
+    @ui
+    Scenario Outline: The first time
+      Given <reason>
+      When I open chidori
+      Then the root folder and the collection folders at the top level are open, and nothing inside them
+
+      Examples:
+        | reason                                                |
+        | chidori doesn't remember anything yet                 |
+        | a backup has taken the place of the catalog           |
+        | what chidori remembers is damaged or far too long     |
+
+    @ui
+    Scenario: A folder that isn't there
+      Given I opened a folder and it is missing for now
+      When it is back, also after I quit chidori and opened it again
+      Then it is open
+      But a folder or collection folder that is new is closed
+
+    @ui
+    Scenario: Closing a folder with everything inside
+      When I hold down Option and click on the triangle of an open folder
+      Then it is closed, and so is everything inside when I open it again, also after I quit
+      But after a click without Option, what was open inside still is
+
+    @ui
+    Scenario: What opens only for a moment isn't remembered
+      Given a collection folder opens because I hold something that I drag over it
+      When I drop it elsewhere
+      Then the collection folder closes again, and is closed the next time
+      But if I drop it there, the collection folder stays open
+
+    @ui
+    Scenario: A folder that couldn't be listed isn't remembered as open
+      When I open a folder and quit before its subfolders were found, or they can't be found
+      Then it is closed the next time
+
+    # That nothing is read on the NAS because it was open is in folder-tree.feature.

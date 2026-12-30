@@ -194,27 +194,6 @@ struct OutlineReveal<ID: Hashable & Sendable>: Equatable {
     var needsSelection = true
 }
 
-/// What a tree still knows when its view goes away and is made again, such as after the user hid it:
-/// SwiftUI then makes a new `NSOutlineView`, in which nothing is open or selected.
-///
-/// Whoever shows the tree keeps it. A class, so that the tree can write into it without a new
-/// update of the view.
-@MainActor
-final class OutlineMemory<ID: Hashable & Sendable> {
-    /// Every node that is expanded, including those inside a collapsed one and those that have no
-    /// children at the moment.
-    var expandedIDs = Set<ID>()
-    /// Whether a tree has shown nodes with it, and so knows which ones are open.
-    var isInUse = false
-    /// The selection that a tree has already shown. What it is in was opened for that, once.
-    var shownSelection: [ID]?
-    /// The number of the last request that `OutlineTreeController.reveal` followed.
-    var lastReveal: Int?
-    /// Which nodes the user sees now. The view answers, and without one there are none. Asking when it
-    /// matters is safer than keeping a list that every scroll has to update.
-    var idsInView: () -> [ID] = { [] }
-}
-
 /// Whether both arrays are unmodified copies of the same one, and so are equal.
 ///
 /// Copying an array in Swift copies only a reference to its elements until one

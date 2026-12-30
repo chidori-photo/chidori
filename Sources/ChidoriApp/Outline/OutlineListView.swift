@@ -12,6 +12,13 @@ final class OutlineListView: NSOutlineView {
     var takesKeyboard = false
     /// Gets the row that a key has highlighted.
     var onKeyRow: ((Int) -> Void)?
+    /// Gets the item that the user has closed with everything inside, which an Option-click on its
+    /// triangle does.
+    var onCloseInside: ((Any?) -> Void)?
+    /// Whether AppKit is doing that now.
+    private(set) var isClosingInside = false
+    /// Tells after a drop that what AppKit opened under the drag stays open.
+    var onDragLeavesOpen: (() -> Void)?
 
     /// How far the names are scrolled to the left.
     var sideways: CGFloat = 0
@@ -38,6 +45,23 @@ final class OutlineListView: NSOutlineView {
     /// The same for a triangle.
     override func frameOfOutlineCell(atRow row: Int) -> NSRect {
         super.frameOfOutlineCell(atRow: row).offsetBy(dx: -sideways, dy: 0)
+    }
+
+    /// AppKit calls this for an Option-click and for the key too, and tells its delegate nothing about
+    /// `collapseChildren`.
+    override func collapseItem(_ item: Any?, collapseChildren: Bool) {
+        isClosingInside = collapseChildren
+        super.collapseItem(item, collapseChildren: collapseChildren)
+        isClosingInside = false
+        if collapseChildren { onCloseInside?(item) }
+    }
+
+    /// A drag opens what it rests on. AppKit asks this when the drag leaves the list or ends in it. A
+    /// moment after a yes, it closes all of that again.
+    override func shouldCollapseAutoExpandedItems(forDeposited deposited: Bool) -> Bool {
+        let closes = super.shouldCollapseAutoExpandedItems(forDeposited: deposited)
+        if !closes { onDragLeavesOpen?() }
+        return closes
     }
 
     override func viewDidMoveToWindow() {

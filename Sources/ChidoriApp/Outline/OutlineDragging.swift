@@ -27,6 +27,8 @@ final class OutlineDrag<ID: Hashable & Sendable> {
     /// The node that is being dragged, if any. The pasteboard only says that there is one, because
     /// nothing but its own tree can do anything with it.
     private var draggedID: ID?
+    /// Whether the user is dragging something of this tree, also several nodes.
+    private(set) var isUnderWay = false
 
     static var pasteboardType: NSPasteboard.PasteboardType { .init("org.chidori.outline-node") }
 
@@ -43,12 +45,14 @@ final class OutlineDrag<ID: Hashable & Sendable> {
     /// Several nodes at once can't go anywhere.
     func begin(with boxes: [OutlineNodeBox<ID>]) {
         draggedID = boxes.count == 1 ? boxes.first?.id : nil
+        isUnderWay = true
         rules?.onDragging(true)
     }
 
     /// Also when the list goes away meanwhile.
     func end() {
         draggedID = nil
+        isUnderWay = false
         rules?.onDragging(false)
     }
 
