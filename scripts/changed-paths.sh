@@ -25,6 +25,9 @@ any=false
 while IFS= read -r -d '' file; do
   any=true
   case "$file" in
+    # The app opens a heading of the first, which RestoreStepsTests looks for. The others can
+    # become a part of what is built.
+    docs/RELEASING.md | Sources/* | Tests/*) docs_only=false ;;
     docs/* | *.md | features/* | .impeccable/* | .opencode/*) ;;
     *) docs_only=false ;;
   esac

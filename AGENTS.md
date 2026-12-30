@@ -53,7 +53,7 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 |---|---|
 | `just build` | Build (debug) |
 | `just test [--filter <regex>]` | Run the tests, or some of them |
-| `just quick` | The check while working: build, and run all tests but the app's, plus the app tests in files that the branch changed and two files about the whole app |
+| `just quick` | The check while working: build, and run all tests but the app's, plus the app tests in files that the branch changed and a few about the whole app |
 | `just check` | Build, and run all Swift tests |
 | `just check-affected` | What `just merge` runs for most changes: like `just quick`, plus all app tests of each area that the branch changed ([docs/CI.md](docs/CI.md#affected-tests)) |
 | `just mutants <list>` | Try mistakes put into the code on purpose, all in one build, and say which ones their tests don't notice ([docs/CI.md](docs/CI.md#mutants)) |

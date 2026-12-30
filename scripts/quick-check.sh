@@ -5,7 +5,7 @@
 #
 # Fast are all tests except the app's, which open windows and take minutes. Of those
 # it runs only the test files that differ from where the branch left BASE_REF,
-# committed or not, and two that are about the whole app: a change anywhere can break them.
+# committed or not, and a few that any change can break, such as those about the whole app.
 #
 # With --areas, as `just merge` calls it, also all app tests of each area whose code or
 # tests changed: those in Tests/ChidoriAppTests/Loupe for Sources/ChidoriApp/Loupe. The nightly
