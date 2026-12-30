@@ -35,59 +35,45 @@ extension CatalogDatabase {
     /// Finds a volume by its normalized identity, matching across case and
     /// Unicode spelling variants because both sides are canonical keys.
     public func volume(matching identity: VolumeIdentity) throws -> Volume? {
-        do {
-            return try dbQueue.read { db in
-                let row = try Row.fetchOne(
-                    db,
-                    sql: "SELECT id, identity_key, kind FROM volumes WHERE identity_key = ? LIMIT 1",
-                    arguments: [identity.canonicalKey]
-                )
-                guard let row else {
-                    return nil
-                }
-                let id: Int64 = row["id"]
-                let key: String = row["identity_key"]
-                let kindRaw: String = row["kind"]
-                let storedIdentity = try Self.decodeIdentity(kindRaw: kindRaw, key: key)
-                return Volume(id: id, identity: storedIdentity)
+        try readCatalog { db in
+            let row = try Row.fetchOne(
+                db,
+                sql: "SELECT id, identity_key, kind FROM volumes WHERE identity_key = ? LIMIT 1",
+                arguments: [identity.canonicalKey]
+            )
+            guard let row else {
+                return nil
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            let id: Int64 = row["id"]
+            let key: String = row["identity_key"]
+            let kindRaw: String = row["kind"]
+            let storedIdentity = try Self.decodeIdentity(kindRaw: kindRaw, key: key)
+            return Volume(id: id, identity: storedIdentity)
         }
     }
 
     /// Returns when the last scheduled rescan finished or reached its hashing
     /// limit, or nil if none has finished yet.
     public func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
-        do {
-            return try dbQueue.read { db in
-                guard let row = try Row.fetchOne(
-                    db,
-                    sql: "SELECT last_rescan_at FROM volumes WHERE id = ? LIMIT 1",
-                    arguments: [volumeID]
-                ) else {
-                    return nil
-                }
-                let value: Int64? = row["last_rescan_at"]
-                return value
+        try readCatalog { db in
+            guard let row = try Row.fetchOne(
+                db,
+                sql: "SELECT last_rescan_at FROM volumes WHERE id = ? LIMIT 1",
+                arguments: [volumeID]
+            ) else {
+                return nil
             }
-        } catch {
-            throw CatalogError.storageFailure
+            let value: Int64? = row["last_rescan_at"]
+            return value
         }
     }
 
     /// Returns when the last scheduled rescan ended that had read everything it wanted to, or nil if none
     /// did yet.
     public func lastCompleteRescanAt(volumeID: Int64) throws -> Int64? {
-        do {
-            return try dbQueue.read { db in
-                try Int64.fetchOne(
-                    db, sql: "SELECT last_full_rescan_at FROM volumes WHERE id = ?", arguments: [volumeID])
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            try Int64.fetchOne(
+                db, sql: "SELECT last_full_rescan_at FROM volumes WHERE id = ?", arguments: [volumeID])
         }
     }
 
@@ -98,85 +84,75 @@ extension CatalogDatabase {
     /// than the one before, so that items which went missing after that count as followed,
     /// also if the clock was set back.
     public func recordScheduledRescan(volumeID: Int64, at time: Int64, isComplete: Bool) throws {
-        do {
-            try dbQueue.write { db in
+        try writeCatalog { db in
+            try db.execute(
+                sql: "UPDATE volumes SET last_rescan_at = ? WHERE id = ?",
+                arguments: [time, volumeID]
+            )
+            if isComplete {
                 try db.execute(
-                    sql: "UPDATE volumes SET last_rescan_at = ? WHERE id = ?",
-                    arguments: [time, volumeID]
+                    sql: """
+                        UPDATE volumes SET last_full_rescan_at = max(?, ifnull(last_full_rescan_at + 1, 0))
+                        WHERE id = ?
+                        """,
+                    arguments: [clock.nowMilliseconds(), volumeID]
                 )
-                if isComplete {
-                    try db.execute(
-                        sql: """
-                            UPDATE volumes SET last_full_rescan_at = max(?, ifnull(last_full_rescan_at + 1, 0))
-                            WHERE id = ?
-                            """,
-                        arguments: [clock.nowMilliseconds(), volumeID]
-                    )
-                }
             }
-        } catch {
-            throw CatalogError.storageFailure
         }
     }
 
     /// Adds the single root folder atomically: reuses a matching volume or
     /// creates it, then inserts the root folder in `notIndexed` state.
     public func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
-        do {
-            return try dbQueue.write { db in
-                let existingRootID = try Int64.fetchOne(
-                    db,
-                    sql: "SELECT id FROM folders WHERE parent_id IS NULL LIMIT 1"
-                )
-                if existingRootID != nil {
-                    throw CatalogError.rootFolderAlreadyExists
-                }
+        try writeCatalog { db in
+            let existingRootID = try Int64.fetchOne(
+                db,
+                sql: "SELECT id FROM folders WHERE parent_id IS NULL LIMIT 1"
+            )
+            if existingRootID != nil {
+                throw CatalogError.rootFolderAlreadyExists
+            }
 
-                let volumeID: Int64
-                if let existingVolumeID = try Int64.fetchOne(
-                    db,
-                    sql: "SELECT id FROM volumes WHERE identity_key = ? LIMIT 1",
-                    arguments: [command.volumeIdentity.canonicalKey]
-                ) {
-                    volumeID = existingVolumeID
-                } else {
-                    try db.execute(
-                        sql: "INSERT INTO volumes (identity_key, kind) VALUES (?, ?)",
-                        arguments: [
-                            command.volumeIdentity.canonicalKey,
-                            command.volumeIdentity.kind.rawValue,
-                        ]
-                    )
-                    volumeID = db.lastInsertedRowID
-                }
-
+            let volumeID: Int64
+            if let existingVolumeID = try Int64.fetchOne(
+                db,
+                sql: "SELECT id FROM volumes WHERE identity_key = ? LIMIT 1",
+                arguments: [command.volumeIdentity.canonicalKey]
+            ) {
+                volumeID = existingVolumeID
+            } else {
                 try db.execute(
-                    sql: """
-                        INSERT INTO folders
-                            (volume_id, parent_id, display_name, display_path,
-                             canonical_key, index_state)
-                        VALUES (?, NULL, ?, ?, ?, ?)
-                        """,
+                    sql: "INSERT INTO volumes (identity_key, kind) VALUES (?, ?)",
                     arguments: [
-                        volumeID,
-                        command.rootPath.lastComponent,
-                        command.rootPath.displayPath,
-                        command.rootPath.canonicalKey,
-                        IndexState.notIndexed.rawValue,
+                        command.volumeIdentity.canonicalKey,
+                        command.volumeIdentity.kind.rawValue,
                     ]
                 )
-                let rootID = db.lastInsertedRowID
-                return RootFolder(
-                    id: rootID,
-                    volumeID: volumeID,
-                    path: command.rootPath,
-                    indexState: .notIndexed
-                )
+                volumeID = db.lastInsertedRowID
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+
+            try db.execute(
+                sql: """
+                    INSERT INTO folders
+                        (volume_id, parent_id, display_name, display_path,
+                         canonical_key, index_state)
+                    VALUES (?, NULL, ?, ?, ?, ?)
+                    """,
+                arguments: [
+                    volumeID,
+                    command.rootPath.lastComponent,
+                    command.rootPath.displayPath,
+                    command.rootPath.canonicalKey,
+                    IndexState.notIndexed.rawValue,
+                ]
+            )
+            let rootID = db.lastInsertedRowID
+            return RootFolder(
+                id: rootID,
+                volumeID: volumeID,
+                path: command.rootPath,
+                indexState: .notIndexed
+            )
         }
     }
 

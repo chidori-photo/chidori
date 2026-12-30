@@ -6,18 +6,18 @@ import ChidoriServices
 /// Saving and reading smart collections (decision 0023).
 extension CatalogDatabase: SmartCollectionCatalog {
     public func smartCollections() throws -> [CollectionReference] {
-        try readSmartCollections { db in
+        try readCatalog { db in
             try Row.fetchAll(db, sql: "SELECT \(Self.referenceColumns) FROM smart_collections ORDER BY id")
                 .map(Self.decodeReference)
         }
     }
 
     public func smartCollection(id: Int64) throws -> SmartCollection {
-        try readSmartCollections { try Self.fetchSmartCollection($0, id: id) }
+        try readCatalog { try Self.fetchSmartCollection($0, id: id) }
     }
 
     public func collectionUses() throws -> CollectionUses {
-        try readSmartCollections(Self.fetchUses)
+        try readCatalog(Self.fetchUses)
     }
 
     public func createSmartCollection(
@@ -168,27 +168,11 @@ extension CatalogDatabase: SmartCollectionCatalog {
         }
     }
 
-    func readSmartCollections<Value>(_ body: (Database) throws -> Value) throws -> Value {
-        do {
-            return try dbQueue.read(body)
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
-        }
-    }
-
     /// Runs one change by the user. If it throws, GRDB undoes everything it wrote.
     func writeSmartCollections<Value>(_ body: (Database) throws -> Value) throws -> Value {
-        do {
-            return try dbQueue.write { db in
-                noteWork(db)
-                return try body(db)
-            }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+        try writeCatalog { db in
+            noteWork(db)
+            return try body(db)
         }
     }
 }

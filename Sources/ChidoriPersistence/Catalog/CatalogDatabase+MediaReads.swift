@@ -17,29 +17,23 @@ extension CatalogDatabase {
         inFolder folderID: Int64,
         sortedBy order: StoredSortOrder
     ) throws -> [Int64] {
-        do {
-            return try dbQueue.read { db in
-                guard let folderRow = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT \(Self.folderColumns)
-                        FROM folders WHERE id = ? LIMIT 1
-                        """,
-                    arguments: [folderID]
-                ) else {
-                    return []
-                }
-                _ = try Self.decodeFolder(folderRow)
-                return try Int64.fetchAll(
-                    db,
-                    sql: Self.mediaItemIDsSQL(sortedBy: order),
-                    arguments: [folderID]
-                )
+        try readCatalog { db in
+            guard let folderRow = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT \(Self.folderColumns)
+                    FROM folders WHERE id = ? LIMIT 1
+                    """,
+                arguments: [folderID]
+            ) else {
+                return []
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            _ = try Self.decodeFolder(folderRow)
+            return try Int64.fetchAll(
+                db,
+                sql: Self.mediaItemIDsSQL(sortedBy: order),
+                arguments: [folderID]
+            )
         }
     }
 
@@ -76,44 +70,38 @@ extension CatalogDatabase {
         outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath? {
-        do {
+        // One read for everything, so the catalog can't change in between.
+        try readCatalog { db in
             let excluded = try Self.json(folderIDs)
-            // One read for everything, so the catalog can't change in between.
-            return try dbQueue.read { db in
-                // Two subqueries, because SQLite uses the order of the IDs only
-                // for a query with a single MIN or MAX.
-                guard let bounds = try Row.fetchOne(db, sql: """
-                    SELECT (SELECT MIN(id) FROM media_items) AS low, (SELECT MAX(id) FROM media_items) AS high
-                    """), let low: Int64 = bounds["low"], let high: Int64 = bounds["high"] else {
-                    return nil
-                }
-                let ids = (0..<Self.triedIDCount).map { _ in Int64.random(in: low...high, using: &random) }
-                let start = Int64.random(in: low...high, using: &random)
-                let stored = try String.fetchOne(
-                    db,
-                    sql: Self.presentItemPathSQL(amongIDs: true),
-                    arguments: [excluded, Self.json(ids), folderID, folderID]
-                ) ?? String.fetchOne(
-                    db,
-                    sql: Self.presentItemPathSQL(amongIDs: false),
-                    arguments: [excluded, start, high, folderID, folderID]
-                ) ?? String.fetchOne(
-                    db,
-                    sql: Self.presentItemPathSQL(amongIDs: false),
-                    // From the lowest one again. No item is read twice.
-                    arguments: [excluded, low, start - 1, folderID, folderID]
-                )
-                return try stored.map { stored in
-                    guard let path = try? RelativePath(stored) else {
-                        throw CatalogError.invalidStoredData
-                    }
-                    return path
-                }
+            // Two subqueries, because SQLite uses the order of the IDs only
+            // for a query with a single MIN or MAX.
+            guard let bounds = try Row.fetchOne(db, sql: """
+                SELECT (SELECT MIN(id) FROM media_items) AS low, (SELECT MAX(id) FROM media_items) AS high
+                """), let low: Int64 = bounds["low"], let high: Int64 = bounds["high"] else {
+                return nil
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            let ids = (0..<Self.triedIDCount).map { _ in Int64.random(in: low...high, using: &random) }
+            let start = Int64.random(in: low...high, using: &random)
+            let stored = try String.fetchOne(
+                db,
+                sql: Self.presentItemPathSQL(amongIDs: true),
+                arguments: [excluded, Self.json(ids), folderID, folderID]
+            ) ?? String.fetchOne(
+                db,
+                sql: Self.presentItemPathSQL(amongIDs: false),
+                arguments: [excluded, start, high, folderID, folderID]
+            ) ?? String.fetchOne(
+                db,
+                sql: Self.presentItemPathSQL(amongIDs: false),
+                // From the lowest one again. No item is read twice.
+                arguments: [excluded, low, start - 1, folderID, folderID]
+            )
+            return try stored.map { stored in
+                guard let path = try? RelativePath(stored) else {
+                    throw CatalogError.invalidStoredData
+                }
+                return path
+            }
         }
     }
 
@@ -161,14 +149,8 @@ extension CatalogDatabase {
         guard !uniqueIDs.isEmpty else {
             return []
         }
-        do {
-            return try dbQueue.read { db in
-                try Self.fetchMediaItems(db, ids: uniqueIDs)
-            }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+        return try readCatalog { db in
+            try Self.fetchMediaItems(db, ids: uniqueIDs)
         }
     }
 
@@ -199,12 +181,8 @@ extension CatalogDatabase {
     }
 
     public func hasPhotosInSubfolders(of folderID: Int64) throws -> Bool {
-        do {
-            return try dbQueue.read { db in
-                try Bool.fetchOne(db, sql: Self.photosInSubfoldersSQL, arguments: [folderID, true]) ?? false
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            try Bool.fetchOne(db, sql: Self.photosInSubfoldersSQL, arguments: [folderID, true]) ?? false
         }
     }
 
@@ -222,13 +200,8 @@ extension CatalogDatabase {
         """
 
     public func photoAndVideoCount(inFolders folderIDs: [Int64]) throws -> Int {
-        do {
-            let folders = try Self.json(folderIDs)
-            return try dbQueue.read { db in
-                try Int.fetchOne(db, sql: Self.photoAndVideoCountSQL, arguments: [folders]) ?? 0
-            }
-        } catch {
-            throw CatalogError.storageFailure
+        try readCatalog { db in
+            try Int.fetchOne(db, sql: Self.photoAndVideoCountSQL, arguments: [Self.json(folderIDs)]) ?? 0
         }
     }
 
@@ -241,33 +214,27 @@ extension CatalogDatabase {
     /// Reads every media item in a folder ordered by stable ID, validating
     /// stored metadata/name consistency instead of repairing corrupt rows.
     public func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
-        do {
-            return try dbQueue.read { db in
-                guard let folderRow = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT \(Self.folderColumns)
-                        FROM folders WHERE id = ? LIMIT 1
-                        """,
-                    arguments: [folderID]
-                ) else {
-                    return []
-                }
-                let folder = try Self.decodeFolder(folderRow)
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT \(Self.mediaItemColumns)
-                        FROM media_items WHERE folder_id = ? ORDER BY id
-                        """,
-                    arguments: [folderID]
-                )
-                return try rows.map { try Self.decodeMediaItem($0, in: folder) }
+        try readCatalog { db in
+            guard let folderRow = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT \(Self.folderColumns)
+                    FROM folders WHERE id = ? LIMIT 1
+                    """,
+                arguments: [folderID]
+            ) else {
+                return []
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            let folder = try Self.decodeFolder(folderRow)
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT \(Self.mediaItemColumns)
+                    FROM media_items WHERE folder_id = ? ORDER BY id
+                    """,
+                arguments: [folderID]
+            )
+            return try rows.map { try Self.decodeMediaItem($0, in: folder) }
         }
     }
 }

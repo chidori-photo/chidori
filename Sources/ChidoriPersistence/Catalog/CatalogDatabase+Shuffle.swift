@@ -352,24 +352,13 @@ extension CatalogDatabase: ShuffleCatalog {
     /// As often as the shuffle itself checks.
     private static let itemsPerCancellationCheck = 4_096
 
-    /// Runs one read. Only errors of SQLite become a `storageFailure`; those of
+    /// Like `readCatalog`, but only errors of SQLite become a `storageFailure`; those of
     /// the shuffle and of a cancellation check are passed on.
     private func readForShuffle<Value>(_ body: (Database) throws -> Value) throws -> Value {
         do {
             return try dbQueue.read(body)
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
-        }
-    }
-
-    /// The same, but SQLite stops when the task is canceled.
-    private func readInterruptibly<Value: Sendable>(
-        _ body: @escaping @Sendable (Database) throws -> Value
-    ) async throws -> Value {
-        do {
-            return try await dbQueue.read(body)
-        } catch is DatabaseError {
-            throw CatalogError.storageFailure
+        } catch let error as DatabaseError {
+            throw Self.catalogError(for: error)
         }
     }
 

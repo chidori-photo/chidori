@@ -62,9 +62,11 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         dbQueue = path == ":memory:"
             ? try DatabaseQueue(path: path, configuration: configuration)
             : try DatabasePool(path: path, configuration: configuration)
-        // GRDB makes a pool write each change to the disk later, so a power cut
-        // could lose a color label that was just set. `FULL` waits for the disk
-        // after every write, as without the log.
+        // GRDB gives a pool `synchronous = NORMAL`. A change that SQLite has saved survives a crash
+        // of chidori with either setting, because it is in the log file already. `FULL` also has
+        // macOS write the log to the drive after each change, but macOS doesn't wait until the drive
+        // has stored it: only `fullfsync` would, and chidori leaves it off (#621). So a power cut can
+        // cost the last changes, though it shouldn't damage the catalog.
         try dbQueue.writeWithoutTransaction { db in
             try db.execute(sql: "PRAGMA synchronous = FULL")
             // `INSERT OR REPLACE` deletes a row first. SQLite asks the triggers that protect
@@ -106,6 +108,46 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// Others can pass, such as a locked file, a full disk or a missing permission.
     public static func meansDamage(_ error: any Error) -> Bool {
         [.SQLITE_CORRUPT, .SQLITE_NOTADB].contains((error as? DatabaseError)?.resultCode)
+    }
+
+    /// Runs one read of the catalog. All reads use this, except those that have to pass on an
+    /// error that is neither SQLite's nor chidori's own (`readInterruptibly`, `readForShuffle`), and
+    /// `rootFolder` and `volume(id:)`, which also tell whether the catalog is damaged.
+    ///
+    /// - Throws: Only `CatalogError`. One that `body` throws is passed on, and everything else,
+    ///   such as an error of SQLite, becomes `storageFailure`.
+    func readCatalog<Value>(_ body: (Database) throws -> Value) throws -> Value {
+        do {
+            return try dbQueue.read(body)
+        } catch {
+            throw Self.catalogError(for: error)
+        }
+    }
+
+    /// Runs one change of the catalog, with the errors of `readCatalog`. If it throws, GRDB undoes
+    /// everything that `body` wrote.
+    func writeCatalog<Value>(_ body: (Database) throws -> Value) throws -> Value {
+        do {
+            return try dbQueue.write(body)
+        } catch {
+            throw Self.catalogError(for: error)
+        }
+    }
+
+    /// Runs one read that SQLite stops when the task is canceled. Only errors of SQLite become a
+    /// `storageFailure`; the `CancellationError` is passed on.
+    func readInterruptibly<Value: Sendable>(
+        _ body: @escaping @Sendable (Database) throws -> Value
+    ) async throws -> Value {
+        do {
+            return try await dbQueue.read(body)
+        } catch let error as DatabaseError {
+            throw Self.catalogError(for: error)
+        }
+    }
+
+    static func catalogError(for error: any Error) -> CatalogError {
+        error as? CatalogError ?? .storageFailure
     }
 
     /// Internal adapter-test hooks. Production callers go through the

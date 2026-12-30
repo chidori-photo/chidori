@@ -7,7 +7,7 @@ import ChidoriServices
 /// allowed. Each change reads it in its own transaction, so nothing can come in between.
 extension CatalogDatabase {
     public func collectionTree() throws -> CollectionTree {
-        try readSmartCollections(Self.fetchCollectionTree)
+        try readCatalog(Self.fetchCollectionTree)
     }
 
     public func createCollectionFolder(

@@ -54,108 +54,102 @@ extension CatalogDatabase {
         guard !drafts.isEmpty else {
             return
         }
-        do {
-            try dbQueue.write { db in
-                var checkedFolders: [Int64: Folder] = [:]
-                for draft in drafts {
-                    let folder: Folder
-                    if let cached = checkedFolders[draft.folderID] {
-                        folder = cached
-                    } else {
-                        guard let row = try Row.fetchOne(
-                            db,
-                            sql: """
-                                SELECT \(Self.folderColumns)
-                                FROM folders WHERE id = ? LIMIT 1
-                                """,
-                            arguments: [draft.folderID]
-                        ) else {
-                            throw CatalogError.folderNotFound(draft.folderID)
-                        }
-                        let decoded = try Self.decodeFolder(row)
-                        try decoded.checkContentsCanBePresent()
-                        checkedFolders[draft.folderID] = decoded
-                        folder = decoded
-                    }
-                    guard folder.volumeID == draft.volumeID else {
-                        throw CatalogError.invalidFolder
-                    }
-                    guard draft.path.isDirectChild(of: folder.path) else {
-                        throw CatalogError.invalidMediaItem
-                    }
-                }
-
-                try prepareItems(db, for: drafts)
-
-                // All folders are on the root's volume, so the path is enough.
-                var batchPaths: [String: RelativePath] = [:]
-                for draft in drafts {
-                    if let earlier = batchPaths.updateValue(draft.path, forKey: draft.path.canonicalKey),
-                       !earlier.hasSameDisplaySpelling(as: draft.path) {
-                        throw CatalogError.pathCollision(
-                            volumeID: draft.volumeID,
-                            canonicalKey: draft.path.canonicalKey
-                        )
-                    }
-                    let columns = Self.metadataColumns(for: draft.metadata)
-                    try db.execute(
+        try writeCatalog { db in
+            var checkedFolders: [Int64: Folder] = [:]
+            for draft in drafts {
+                let folder: Folder
+                if let cached = checkedFolders[draft.folderID] {
+                    folder = cached
+                } else {
+                    guard let row = try Row.fetchOne(
+                        db,
                         sql: """
-                            INSERT INTO media_items (
-                                folder_id, kind, display_name, canonical_name,
-                                capture_date,
-                                width, height, orientation, duration_ms, codec,
-                                file_size, modified_at, date_added, is_provisional, quick_hash,
-                                other_name
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            ON CONFLICT (folder_id, canonical_name) WHERE is_missing = 0
-                            DO UPDATE SET
-                                quick_hash = CASE
-                                    WHEN media_items.file_size <> excluded.file_size
-                                        OR media_items.modified_at <> excluded.modified_at
-                                    THEN excluded.quick_hash
-                                    WHEN excluded.quick_hash IS NOT NULL
-                                    THEN excluded.quick_hash
-                                    ELSE media_items.quick_hash
-                                END,
-                                display_name = excluded.display_name,
-                                other_name = excluded.other_name,
-                                kind = excluded.kind,
-                                capture_date = excluded.capture_date,
-                                width = excluded.width,
-                                height = excluded.height,
-                                orientation = excluded.orientation,
-                                duration_ms = excluded.duration_ms,
-                                codec = excluded.codec,
-                                file_size = excluded.file_size,
-                                modified_at = excluded.modified_at,
-                                is_provisional = excluded.is_provisional
-                                    OR media_items.is_provisional AND excluded.file_size > 0
+                            SELECT \(Self.folderColumns)
+                            FROM folders WHERE id = ? LIMIT 1
                             """,
-                        arguments: [
-                            draft.folderID,
-                            draft.kind.rawValue,
-                            draft.displayName,
-                            draft.path.canonicalName,
-                            columns.captureDate,
-                            columns.width,
-                            columns.height,
-                            columns.orientation,
-                            columns.durationMilliseconds,
-                            columns.codec,
-                            draft.fileSize,
-                            draft.modifiedAt,
-                            draft.dateAdded,
-                            draft.isProvisional,
-                            Self.quickHash(of: draft.contentFingerprint),
-                            draft.otherName,
-                        ]
-                    )
+                        arguments: [draft.folderID]
+                    ) else {
+                        throw CatalogError.folderNotFound(draft.folderID)
+                    }
+                    let decoded = try Self.decodeFolder(row)
+                    try decoded.checkContentsCanBePresent()
+                    checkedFolders[draft.folderID] = decoded
+                    folder = decoded
+                }
+                guard folder.volumeID == draft.volumeID else {
+                    throw CatalogError.invalidFolder
+                }
+                guard draft.path.isDirectChild(of: folder.path) else {
+                    throw CatalogError.invalidMediaItem
                 }
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+
+            try prepareItems(db, for: drafts)
+
+            // All folders are on the root's volume, so the path is enough.
+            var batchPaths: [String: RelativePath] = [:]
+            for draft in drafts {
+                if let earlier = batchPaths.updateValue(draft.path, forKey: draft.path.canonicalKey),
+                   !earlier.hasSameDisplaySpelling(as: draft.path) {
+                    throw CatalogError.pathCollision(
+                        volumeID: draft.volumeID,
+                        canonicalKey: draft.path.canonicalKey
+                    )
+                }
+                let columns = Self.metadataColumns(for: draft.metadata)
+                try db.execute(
+                    sql: """
+                        INSERT INTO media_items (
+                            folder_id, kind, display_name, canonical_name,
+                            capture_date,
+                            width, height, orientation, duration_ms, codec,
+                            file_size, modified_at, date_added, is_provisional, quick_hash,
+                            other_name
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT (folder_id, canonical_name) WHERE is_missing = 0
+                        DO UPDATE SET
+                            quick_hash = CASE
+                                WHEN media_items.file_size <> excluded.file_size
+                                    OR media_items.modified_at <> excluded.modified_at
+                                THEN excluded.quick_hash
+                                WHEN excluded.quick_hash IS NOT NULL
+                                THEN excluded.quick_hash
+                                ELSE media_items.quick_hash
+                            END,
+                            display_name = excluded.display_name,
+                            other_name = excluded.other_name,
+                            kind = excluded.kind,
+                            capture_date = excluded.capture_date,
+                            width = excluded.width,
+                            height = excluded.height,
+                            orientation = excluded.orientation,
+                            duration_ms = excluded.duration_ms,
+                            codec = excluded.codec,
+                            file_size = excluded.file_size,
+                            modified_at = excluded.modified_at,
+                            is_provisional = excluded.is_provisional
+                                OR media_items.is_provisional AND excluded.file_size > 0
+                        """,
+                    arguments: [
+                        draft.folderID,
+                        draft.kind.rawValue,
+                        draft.displayName,
+                        draft.path.canonicalName,
+                        columns.captureDate,
+                        columns.width,
+                        columns.height,
+                        columns.orientation,
+                        columns.durationMilliseconds,
+                        columns.codec,
+                        draft.fileSize,
+                        draft.modifiedAt,
+                        draft.dateAdded,
+                        draft.isProvisional,
+                        Self.quickHash(of: draft.contentFingerprint),
+                        draft.otherName,
+                    ]
+                )
+            }
         }
     }
 

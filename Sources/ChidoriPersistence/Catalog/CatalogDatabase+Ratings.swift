@@ -6,24 +6,17 @@ import ChidoriServices
 extension CatalogDatabase {
     /// `CROSS JOIN` makes SQLite look up each item by its ID instead of going through all.
     public func ratings(ofItems itemIDs: Set<Int64>) throws -> Set<Rating> {
-        do {
-            let ids = try Self.json(Array(itemIDs))
-            let stored = try dbQueue.read { db in
-                try Int.fetchAll(db, sql: """
-                    SELECT DISTINCT items.rating FROM json_each(?) AS selected
-                    CROSS JOIN media_items AS items ON items.id = selected.value
-                    WHERE items.rating <> 0 OR items.kind <> 'unsupported'
-                    """, arguments: [ids])
-            }
-            return Set(try stored.map {
-                guard let rating = Rating(stored: $0) else { throw CatalogError.invalidStoredData }
-                return rating
-            })
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+        let stored = try readCatalog { db in
+            try Int.fetchAll(db, sql: """
+                SELECT DISTINCT items.rating FROM json_each(?) AS selected
+                CROSS JOIN media_items AS items ON items.id = selected.value
+                WHERE items.rating <> 0 OR items.kind <> 'unsupported'
+                """, arguments: [Self.json(Array(itemIDs))])
         }
+        return Set(try stored.map {
+            guard let rating = Rating(stored: $0) else { throw CatalogError.invalidStoredData }
+            return rating
+        })
     }
 
     public func setMediaItemRatings(
@@ -32,33 +25,27 @@ extension CatalogDatabase {
         guard !shown.isEmpty else {
             return ([], RatingChange(photos: []))
         }
-        do {
-            return try dbQueue.write { db in
-                // As they are now, because the window can be behind.
-                let items = try Self.fetchItemsStillInPlace(db, shown)
-                let reached = rating == .unrated ? items : items.filter(\.canGetRating)
-                let changed = reached.filter { $0.rating != rating }
-                let photos = changed.map {
-                    RatingChange.Photo(
-                        itemID: $0.id, fileSize: $0.fileSize, modifiedAt: $0.modifiedAt,
-                        before: $0.rating, after: rating
-                    )
-                }
-                try Self.saveRatings(db, photos)
-                noteGiven(to: changed, rating: rating)
-                noteWork(db, photos.count)
-                let reachedIDs = Set(reached.map(\.id))
-                return (
-                    items.map { reachedIDs.contains($0.id) ? $0.withRating(rating) : $0 },
-                    RatingChange(
-                        photos: photos, matchCount: matchCount, leftOutCount: items.count - reached.count,
-                        otherCount: changed.count { !$0.canGetRating })
+        return try writeCatalog { db in
+            // As they are now, because the window can be behind.
+            let items = try Self.fetchItemsStillInPlace(db, shown)
+            let reached = rating == .unrated ? items : items.filter(\.canGetRating)
+            let changed = reached.filter { $0.rating != rating }
+            let photos = changed.map {
+                RatingChange.Photo(
+                    itemID: $0.id, fileSize: $0.fileSize, modifiedAt: $0.modifiedAt,
+                    before: $0.rating, after: rating
                 )
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            try Self.saveRatings(db, photos)
+            noteGiven(to: changed, rating: rating)
+            noteWork(db, photos.count)
+            let reachedIDs = Set(reached.map(\.id))
+            return (
+                items.map { reachedIDs.contains($0.id) ? $0.withRating(rating) : $0 },
+                RatingChange(
+                    photos: photos, matchCount: matchCount, leftOutCount: items.count - reached.count,
+                    otherCount: changed.count { !$0.canGetRating })
+            )
         }
     }
 

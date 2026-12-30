@@ -5,41 +5,36 @@ import ChidoriServices
 /// Keywords and which items have them (decision 0021).
 extension CatalogDatabase: KeywordCatalog {
     public func keywordTree() throws -> KeywordTree {
-        do {
-            return try dbQueue.read { db in
-                let rows = try Row.fetchCursor(db, sql: "SELECT id, parent_id, name, canonical_name FROM keywords")
-                var keywords: [Keyword] = []
-                while let row = try rows.next() {
-                    keywords.append(try Self.decodeKeyword(row))
-                }
-                return try KeywordTree(keywords)
+        try readCatalog { db in
+            let rows = try Row.fetchCursor(db, sql: "SELECT id, parent_id, name, canonical_name FROM keywords")
+            var keywords: [Keyword] = []
+            while let row = try rows.next() {
+                keywords.append(try Self.decodeKeyword(row))
             }
-        } catch CatalogError.invalidStoredData, CatalogError.invalidKeywordTree {
-            throw CatalogError.invalidStoredData
-        } catch {
-            throw CatalogError.storageFailure
+            do {
+                return try KeywordTree(keywords)
+            } catch CatalogError.invalidKeywordTree {
+                // The rows are wrong, not what somebody asked for.
+                throw CatalogError.invalidStoredData
+            }
         }
     }
 
     public func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> KeywordCounts {
-        do {
+        try readCatalog { db in
             let ids = try Self.json(Array(itemIDs))
-            return try dbQueue.read { db in
-                // Always one row, also without any item.
-                let items = try Row.fetchOne(db, sql: Self.itemCountsSQL, arguments: [ids])
-                let (count, otherCount): (Int, Int) = (items?[0] ?? 0, items?[1] ?? 0)
-                var onPhotos = try Self.keywordCounts(db, ofItems: ids)
-                // Usually none or a few, so asking for them once more is much faster than reading
-                // the kind of the item for each of its keywords.
-                let onOthers = otherCount == 0 ? [:] : try Self.keywordCounts(db, ofItems: items?[2] ?? "[]")
-                for (keywordID, count) in onOthers {
-                    onPhotos[keywordID] = onPhotos[keywordID].flatMap { $0 > count ? $0 - count : nil }
-                }
-                return KeywordCounts(
-                    photoCount: count - otherCount, otherCount: otherCount, onPhotos: onPhotos, onOthers: onOthers)
+            // Always one row, also without any item.
+            let items = try Row.fetchOne(db, sql: Self.itemCountsSQL, arguments: [ids])
+            let (count, otherCount): (Int, Int) = (items?[0] ?? 0, items?[1] ?? 0)
+            var onPhotos = try Self.keywordCounts(db, ofItems: ids)
+            // Usually none or a few, so asking for them once more is much faster than reading
+            // the kind of the item for each of its keywords.
+            let onOthers = otherCount == 0 ? [:] : try Self.keywordCounts(db, ofItems: items?[2] ?? "[]")
+            for (keywordID, count) in onOthers {
+                onPhotos[keywordID] = onPhotos[keywordID].flatMap { $0 > count ? $0 - count : nil }
             }
-        } catch {
-            throw CatalogError.storageFailure
+            return KeywordCounts(
+                photoCount: count - otherCount, otherCount: otherCount, onPhotos: onPhotos, onOthers: onOthers)
         }
     }
 
@@ -195,20 +190,10 @@ extension CatalogDatabase: KeywordCatalog {
     func writeKeywords<Change>(
         _ kind: (Change) -> AnnotationChange, _ change: (Database) throws -> Change
     ) throws -> Change {
-        try writeKeywords { db in
+        try writeCatalog { db in
             let changed = try change(db)
             noteWork(db, kind(changed).workCount)
             return changed
-        }
-    }
-
-    func writeKeywords<Value>(_ change: (Database) throws -> Value) throws -> Value {
-        do {
-            return try dbQueue.write(change)
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
         }
     }
 

@@ -14,34 +14,22 @@ extension CatalogDatabase {
         guard !ids.isEmpty else {
             return
         }
-        do {
-            try dbQueue.write { try markMediaItemsMissing($0, ids: ids) }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
-        }
+        try writeCatalog { try markMediaItemsMissing($0, ids: ids) }
     }
 
     /// Replaces a missing item's path, metadata and fingerprint while keeping
     /// its ID, color label, rating, keywords, date added and volume.
     public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
-        do {
-            return try dbQueue.write { db in
-                guard let adopted = try applyMissingMediaItemAdoption(
-                    db: db,
-                    item: item,
-                    removingProvisionalID: nil,
-                    mayMoveAnnotations: true
-                ) else {
-                    throw CatalogError.invalidMediaItem
-                }
-                return adopted
+        try writeCatalog { db in
+            guard let adopted = try applyMissingMediaItemAdoption(
+                db: db,
+                item: item,
+                removingProvisionalID: nil,
+                mayMoveAnnotations: true
+            ) else {
+                throw CatalogError.invalidMediaItem
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            return adopted
         }
     }
 
@@ -59,27 +47,21 @@ extension CatalogDatabase {
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]
     ) throws -> [MediaItem] {
-        do {
-            return try dbQueue.write { db in
-                try markMediaItemsMissing(db, ids: markingMissingIDs)
-                var results: [MediaItem] = []
-                results.reserveCapacity(adoptions.count)
-                for adoption in adoptions {
-                    if let adopted = try applyMissingMediaItemAdoption(
-                        db: db,
-                        item: adoption.item,
-                        removingProvisionalID: adoption.removeProvisionalID,
-                        mayMoveAnnotations: adoption.mayMoveAnnotations
-                    ) {
-                        results.append(adopted)
-                    }
+        try writeCatalog { db in
+            try markMediaItemsMissing(db, ids: markingMissingIDs)
+            var results: [MediaItem] = []
+            results.reserveCapacity(adoptions.count)
+            for adoption in adoptions {
+                if let adopted = try applyMissingMediaItemAdoption(
+                    db: db,
+                    item: adoption.item,
+                    removingProvisionalID: adoption.removeProvisionalID,
+                    mayMoveAnnotations: adoption.mayMoveAnnotations
+                ) {
+                    results.append(adopted)
                 }
-                return results
             }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+            return results
         }
     }
 
