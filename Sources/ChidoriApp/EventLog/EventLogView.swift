@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import ChidoriServices
 
@@ -98,7 +97,7 @@ private struct EventLogFilterRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            EventSearchField(text: $browser.filter.search)
+            SearchField(prompt: "Search", text: $browser.filter.search)
                 .frame(minWidth: 120, idealWidth: 220, maxWidth: 260)
             Menu(EventLogText.categories(browser.filter.categories)) {
                 ForEach(EventCategory.allCases, id: \.self) { category in
@@ -155,48 +154,6 @@ private struct EventLogFilterRow: View {
             set: { isOn in
                 if isOn { browser.filter.categories.insert(category) } else { browser.filter.categories.remove(category) }
             })
-    }
-}
-
-/// macOS's own field for searching. ⌘F goes there, which SwiftUI's `TextField` can't do by itself.
-private struct EventSearchField: NSViewRepresentable {
-    @Binding var text: String
-
-    func makeCoordinator() -> Coordinator { Coordinator($text) }
-
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = Field()
-        field.placeholderString = "Search"
-        field.delegate = context.coordinator
-        return field
-    }
-
-    func updateNSView(_ field: NSSearchField, context: Context) {
-        context.coordinator.text = $text
-        if field.stringValue != text { field.stringValue = text }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, NSSearchFieldDelegate {
-        var text: Binding<String>
-
-        init(_ text: Binding<String>) { self.text = text }
-
-        func controlTextDidChange(_ notification: Notification) {
-            if let field = notification.object as? NSSearchField { text.wrappedValue = field.stringValue }
-        }
-    }
-
-    private final class Field: NSSearchField {
-        /// macOS asks the window in front about a key with ⌘ before it asks the menus. There, ⌘F is for
-        /// the photos.
-        override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            guard event.charactersIgnoringModifiers == "f",
-                  event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command else {
-                return super.performKeyEquivalent(with: event)
-            }
-            return window?.makeFirstResponder(self) ?? false
-        }
     }
 }
 

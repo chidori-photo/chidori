@@ -7,6 +7,7 @@ import ChidoriDomain
 struct CollectionEditorView: View {
     /// The widest rule has room for its controls, however far in it is.
     static let minWidth: CGFloat = 806
+    static let saveKey = KeyboardShortcut(.return, modifiers: .command)
 
     let model: AppModel
     @Bindable var editor: CollectionEditor
@@ -55,7 +56,7 @@ struct CollectionEditorView: View {
                     .disabled(editor.saving == .writing)
                 Button("Save") { model.saveEditedCollection() }
                     .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.return, modifiers: .command)
+                    .keyboardShortcut(Self.saveKey)
                     .disabled(why != nil || editor.isSaving)
                     .help(why ?? "Save (⌘Return)")
                     .accessibilityHint(why ?? "")

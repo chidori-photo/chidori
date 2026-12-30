@@ -157,7 +157,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 | `Sources/ChidoriPersistence/` | `Catalog/` for `CatalogDatabase.swift` and its `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database; `EventLog/` for the event log's own file |
 | `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
 | `Sources/ChidoriImaging/` | `Decoding/`, `Editing/`, `Files/` (reading originals), `LargePhotos/`, `Metadata/`, `Thumbnails/`, `Process/` |
-| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `EventLog/`, `Onboarding/`, `Browser/`, `Collections/`, `Filter/`, `Keywords/`, `LargePhotos/`, `Loupe/`, `Ratings/`, `Thumbnails/`, `Outline/`, `Undo/`, `PreviewSupport/` |
+| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `EventLog/`, `Onboarding/`, `Browser/`, `Collections/`, `Filter/`, `KeyList/`, `Keywords/`, `LargePhotos/`, `Loupe/`, `Ratings/`, `Thumbnails/`, `Outline/`, `Undo/`, `PreviewSupport/` |
 | `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Sources/CatalogNumber/` | Executable for `just release` that prints the catalog number |
 | `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`. `CatalogDefaults/` is a module for tests and benchmarks: simple answers for small catalog stores; `LibraryShape/` is one too and decides what made-up libraries look like; `TestSupport/` has the one fake of a port that the tests of several modules share; test names carry the BDD scenario tags |
