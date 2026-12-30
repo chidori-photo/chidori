@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ChidoriDomain
 
 /// What the large view draws: a picture, stretched to a size in points.
 struct LoupePicture {
@@ -31,11 +32,14 @@ struct LoupePicture {
 struct LoupePhotoArea: NSViewRepresentable {
     let model: AppModel
     let picture: LoupePicture
+    /// Goes up with each change of the selection, so that SwiftUI calls `updateNSView` for it.
+    let selectionRevision: Int
     /// Called with true when the user starts to resize the window, and with false at the end.
     let onLiveResize: (Bool) -> Void
 
     func makeNSView(context: Context) -> LoupeScrollView {
         let view = LoupeScrollView(model: model)
+        model.seenPhotos.selection.noteComing(of: ObjectIdentifier(view))
         updateNSView(view, context: context)
         return view
     }
@@ -43,10 +47,12 @@ struct LoupePhotoArea: NSViewRepresentable {
     func updateNSView(_ view: LoupeScrollView, context: Context) {
         view.onLiveResize = onLiveResize
         view.show(picture)
+        model.windowShows(MediaSelection(picture.itemID), revision: selectionRevision, in: view)
     }
 
     /// As in `ThumbnailGridView`: once it is gone, nothing may find it in the window.
     static func dismantleNSView(_ view: LoupeScrollView, coordinator: ()) {
+        view.photo.model.seenPhotos.selection.noteGoing(of: ObjectIdentifier(view))
         view.removeFromSuperview()
     }
 }

@@ -104,6 +104,26 @@ Feature: Labeling photos with one key
       | the photo that is selected again after a new start |
 
   @ui
+  Scenario Outline: chidori selects another photo right when I press a label key
+    Given a photo is selected
+    When I press 8 right after <this> has selected another one, and I don't see that yet
+    Then no photo changes, and I read that the photo has moved or changed
+    When I press 8 once I see the other photo selected
+    Then it has the green label
+
+    Examples:
+      | this                                              |
+      | Go to Folder, also in the folder that is open     |
+      | a filter that hides the photo                     |
+      | a check that found the photo under another name   |
+
+  @ui
+  Scenario: Typing quickly
+    Given a photo is selected, in the grid or in Loupe view
+    When I press the right arrow key and then 8, faster than the window shows the next photo
+    Then the next photo has the green label
+
+  @ui
   Scenario: Without the window, the keys label nothing
     Given I selected a photo and closed the window
     When I press a key for a label

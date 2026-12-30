@@ -148,7 +148,7 @@ extension AppModel {
         }
         let photos = PhotosInMenu(
             selection, areSelected: areSelected, clicked: clicked, summary: loaded.summary(of: selection.itemIDs),
-            keywordCount: keywordCount)
+            keywordCount: keywordCount, lookedSelected: looksSelected)
         if photos.needsLabels || photos.needsRatings, let service = environment?.getMediaItems {
             let (itemIDs, needsLabels, needsRatings) = (selection.itemIDs, photos.needsLabels, photos.needsRatings)
             photos.catalogRead = Task {

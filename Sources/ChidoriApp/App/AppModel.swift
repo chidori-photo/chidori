@@ -166,6 +166,7 @@ public final class AppModel {
             // Without `oldValue`, which would copy up to a million IDs for each change.
             selectionRevision += 1
             seenPhotos.follow(selection) { folderContents?.loadedItems[$0] }
+            seenPhotos.selection.noteChange(to: itemsToLabel, revision: selectionRevision)
             if !keepsSelectedItems {
                 readUnseenSelectedItems()
             }
