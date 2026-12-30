@@ -476,17 +476,16 @@ public actor CatalogBackups {
         var found: [(name: CatalogBackupName, path: String)] = []
         var folderProblem: CatalogBackupError?
         if let location = settings.loadFolder() {
-            // A damaged catalog may not say where the library is.
-            let library = try? library()
             do {
                 let volume = Volume(id: 0, identity: location.volumeIdentity)
-                let folder = try await mountedFolder(at: location, on: volume, library: library, using: readerForUser)
+                let folder = try await mountedFolder(at: location, on: volume, using: readerForUser)
                 do {
                     let names = try await nas(using: readerForUser) { try $0.fileNames(in: folder) }
                     let path = VolumeMountPath.absolutePath(mountPath: folder.mount.path, relative: folder.path)
                     found = names.compactMap(CatalogBackupName.init(fileName:)).map { ($0, path + "/" + $0.fileName) }
                 } catch {
-                    throw try await reason(for: error, volume: volume, folder: folder, library: library)
+                    // A damaged catalog may not say where the library is.
+                    throw try await reason(for: error, volume: volume, folder: folder, library: try? library())
                 }
             } catch is CancellationError {
                 // Nobody waits for the answer anymore, and the folder may be fine.
@@ -584,7 +583,7 @@ public actor CatalogBackups {
         // catalog doesn't know that volume, so it has no ID there. Finding its
         // mount only takes the identity.
         let volume = Volume(id: 0, identity: location.volumeIdentity)
-        let target = try await mountedFolder(at: location, on: volume, library: library)
+        let target = try await mountedFolder(at: location, on: volume)
         do {
             let existing = try await nas { try $0.fileNames(in: target) }
             for name in existing where CatalogBackupName.isUnfinished(fileName: name) {
@@ -606,30 +605,18 @@ public actor CatalogBackups {
 
     /// - Throws: `CatalogBackupError`, or `CancellationError`.
     private func mountedFolder(
-        at location: FolderLocation, on volume: Volume, library: Library?, using reader: NASReader? = nil
+        at location: FolderLocation, on volume: Volume, using reader: NASReader? = nil
     ) async throws -> MountedBackupFolder {
         let reader = reader ?? self.reader
-        do {
-            return try await findFolder(at: location, on: volume, using: reader)
-        } catch let error as NASReadError {
-            let folder: MountedBackupFolder
-            do {
-                // The check in `reason` compares with a mount, and there is none yet.
-                folder = try await findFolder(at: location, on: volume, using: reader)
-            } catch is NASReadError {
-                // Without an answer to this, the volume can't be reached either.
-                throw CatalogBackupError.notConnected
-            }
-            throw try await reason(for: error, volume: volume, folder: folder, library: library)
-        }
-    }
-
-    private func findFolder(
-        at location: FolderLocation, on volume: Volume, using reader: NASReader
-    ) async throws -> MountedBackupFolder {
         let connection = self.connection
-        guard let mount = try await reader.read({ connection.currentMount(of: volume) }),
-              VolumeMountPath.isUsable(mount.path) else {
+        let mount: VolumeMount?
+        do {
+            mount = try await reader.read { connection.currentMount(of: volume) }
+        } catch is NASReadError {
+            // Without an answer to this, the volume can't be reached either.
+            mount = nil
+        }
+        guard let mount, VolumeMountPath.isUsable(mount.path) else {
             throw CatalogBackupError.notConnected
         }
         return MountedBackupFolder(mount: mount, path: location.relativePath)
@@ -668,6 +655,11 @@ public actor CatalogBackups {
         } catch let error as CatalogBackupError where error != .notConnected {
             // Cleaning up can take a while too.
             meter.giveUpNAS()
+            if error == .catalogNotCopied {
+                // The file on this Mac isn't what it was, so iCloud Drive must not get it either.
+                prepared = .failure(error)
+                catalogFailure = (error, now)
+            }
             // Otherwise the next backup removes it. A NAS that doesn't answer
             // would only make this one wait longer.
             try? await nas { try $0.remove(unfinished, in: folder) }

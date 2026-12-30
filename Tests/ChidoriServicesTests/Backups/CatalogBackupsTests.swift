@@ -178,6 +178,22 @@ struct CatalogBackupsTests {
         try lab.requireNoHarm(to: earlier, "\(fault.testDescription)")
     }
 
+    /// Both places get the same file. If it isn't what it was, neither may have it, and one message says so.
+    @Test(arguments: faults.filter { $0.testDescription.hasPrefix("temporary copy") })
+    func iCloudDriveGetsNoFileThatIsWrongOnThisMac(fault: BackupFault) async throws {
+        let lab = try BackupLab()
+        fault.begin(lab)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+
+        #expect(await !backups.backUp())
+
+        #expect(lab.iCloudNames().isEmpty)
+        let status = await backups.status()
+        #expect(status.failure == fault.reason)
+        #expect(status.iCloud.failure == nil)
+    }
+
     /// Quitting ends every step at once, so nothing after it happens, not even
     /// tidying up.
     @Test func quittingAtAnyMomentDoesNoHarm() async throws {
@@ -263,13 +279,7 @@ struct CatalogBackupsTests {
         #expect(await backups.status().failure == .notConnected)
     }
 
-    /// The volume can be there all the same. Only the check that follows tells, as for any other call.
-    @Test(arguments: [
-        (.tookTooLong, .succeeded), (.notConnected, .failed),
-    ] as [(CatalogBackupError, UncachedReadResult)])
-    func aLookForTheVolumeThatTakesTooLongIsNoOutageByItself(
-        reason: CatalogBackupError, reading: UncachedReadResult
-    ) async throws {
+    @Test func aVolumeThatIsNotFoundInTimeIsDisconnected() async throws {
         let lab = try BackupLab()
         let gate = StalledReads()
         defer { gate.open() }
@@ -277,38 +287,11 @@ struct CatalogBackupsTests {
         let backups = lab.makeBackups(reader: NASReader(
             maxReads: 1, maxThreads: 4, afterTimeLimit: { timeLimit.schedule($0) }
         ))
-        // The check reads the newest backup that the one before found in the folder.
-        _ = try lab.addEarlierBackups()
-        #expect(await backups.backUp())
-        let earlier = try lab.fileNames()
-        lab.connection.setReadResult(reading)
         lab.connection.setBeforeMountLookup { try? gate.block() }
 
         let backup = Task { await backups.backUp() }
         try await gate.waitForBlocked(1)
-        gate.letNewReadsPass()
         timeLimit.pass()
-
-        #expect(await !backup.value)
-        #expect(await backups.status().failure == reason)
-        #expect(try lab.fileNames() == earlier)
-    }
-
-    @Test func aVolumeThatIsNeverFoundInTimeIsDisconnected() async throws {
-        let lab = try BackupLab()
-        let gate = StalledReads()
-        defer { gate.open() }
-        let timeLimit = ManualTimeLimit()
-        let backups = lab.makeBackups(reader: NASReader(
-            maxReads: 1, maxThreads: 4, afterTimeLimit: { timeLimit.schedule($0) }
-        ))
-        lab.connection.setBeforeMountLookup { try? gate.block() }
-
-        let backup = Task { await backups.backUp() }
-        for lookup in 1...2 {
-            try await gate.waitForBlocked(lookup)
-            timeLimit.pass()
-        }
 
         #expect(await !backup.value)
         #expect(await backups.status().failure == .notConnected)

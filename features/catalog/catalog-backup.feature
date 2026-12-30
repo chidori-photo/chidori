@@ -204,6 +204,7 @@ Feature: Catalog backups
     Given earlier backups on the NAS
     When <a copy is wrong> while a backup is made
     Then nothing new in the backup folder looks like a backup
+    And iCloud Drive gets no copy of a file that is wrong on this Mac
     And I am told that <what went wrong>
     And the next backup works
 
@@ -215,24 +216,12 @@ Feature: Catalog backups
       | the NAS returns less than chidori sent                         | the copy on the NAS was damaged              |
 
   @services
-  Scenario: A canceled backup is no outage
+  Scenario: A backup that is canceled at the NAS is no outage
     Given a backup looks for the NAS, or sends or reads back the copy
     When the backup is canceled
     Then chidori doesn't say that the NAS isn't connected
     And what it says about the backup before stays
     And the next backup is made within minutes
-
-  @services
-  Scenario Outline: The NAS takes too long to be found
-    Given a backup folder, and looking for its share takes longer than a minute
-    When chidori looks once more, and <what it finds>
-    Then I am told that <what is wrong>
-
-    Examples:
-      | what it finds                           | what is wrong                   |
-      | the share is there and can be read      | the NAS took too long to answer |
-      | the share is there but can't be read    | the share isn't connected       |
-      | that takes too long as well             | the share isn't connected       |
 
   @services @ui
   Scenario: A backup makes way for what I wait for
