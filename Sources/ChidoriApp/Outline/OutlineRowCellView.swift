@@ -175,10 +175,10 @@ final class OutlineRowCellView: NSTableCellView {
     /// Stands in place of the title and the number while the user edits the title. Only beside a checkbox.
     var editor: NSView? {
         didSet {
-            guard editor !== oldValue else {
+            // By now, another cell can have it, or can have had it while this one waited to be used again.
+            guard editor !== oldValue || editor.map({ $0.superview !== self }) == true else {
                 return
             }
-            // By now, another cell can have it.
             if oldValue?.superview === self { oldValue?.removeFromSuperview() }
             titleArea.isHidden = editor != nil
             countField.alphaValue = editor == nil ? 1 : 0
