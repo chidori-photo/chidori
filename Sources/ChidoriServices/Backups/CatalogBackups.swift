@@ -13,8 +13,9 @@ public struct CatalogBackupStatus: Equatable, Sendable {
     public var lastBackupDuration: TimeInterval?
     /// Whether there has been no backup for several days. Never while the folder is off.
     public var isOverdue: Bool
-    /// Why the newest attempt failed, or nil if it worked or there was none. A catalog that can't
-    /// be read or copied is said by only one place that is on, here or in `iCloud`.
+    /// Why the newest attempt failed, or nil if it worked or there was none. One that was canceled
+    /// on its way to the NAS doesn't count. A catalog that can't be read or copied is said by only
+    /// one place that is on, here or in `iCloud`.
     public var failure: CatalogBackupError?
     /// Whether the user asked for that attempt. An automatic one that leaves the folder out
     /// changes neither.
@@ -124,7 +125,7 @@ public enum BackupFolderError: Error, Equatable, Sendable {
 ///
 /// 1. Copy the catalog to a temporary file on the Mac and check the copy.
 /// 2. Send it to the backup folder under a name that says it is unfinished.
-/// 3. Read it back from the NAS and compare checksums.
+/// 3. Read it back from the NAS and compare lengths and checksums.
 /// 4. Rename it.
 /// 5. Remove the backups that are no longer needed (`CatalogBackupName.outdated`).
 ///
@@ -429,6 +430,10 @@ public actor CatalogBackups {
         let result: Result<PreparedCopy, CatalogBackupError>
         do {
             result = .success(try await makeBackup(of: library, in: folder))
+        } catch is CancellationError {
+            // That says nothing about the NAS, so what is known about the attempt before stays.
+            meter.giveUpNAS()
+            return false
         } catch {
             meter.giveUpNAS()
             result = .failure(error as? CatalogBackupError ?? .nasFailed)
@@ -480,8 +485,11 @@ public actor CatalogBackups {
                     found = names.compactMap(CatalogBackupName.init(fileName:)).map { ($0, path + "/" + $0.fileName) }
                 } catch {
                     // A damaged catalog may not say where the library is.
-                    throw await reason(for: error, volume: volume, folder: folder, library: try? library())
+                    throw try await reason(for: error, volume: volume, folder: folder, library: try? library())
                 }
+            } catch is CancellationError {
+                // Nobody waits for the answer anymore, and the folder may be fine.
+                folderProblem = .notConnected
             } catch {
                 folderProblem = error as? CatalogBackupError ?? .nasFailed
             }
@@ -591,18 +599,24 @@ public actor CatalogBackups {
         } catch {
             // At once, because finding the reason can take a while.
             meter.giveUpNAS()
-            throw await reason(for: error, volume: volume, folder: target, library: library)
+            throw try await reason(for: error, volume: volume, folder: target, library: library)
         }
     }
 
+    /// - Throws: `CatalogBackupError`, or `CancellationError`.
     private func mountedFolder(
         at location: FolderLocation, on volume: Volume, using reader: NASReader? = nil
     ) async throws -> MountedBackupFolder {
         let reader = reader ?? self.reader
         let connection = self.connection
-        // Without an answer to this, the volume can't be reached either.
-        guard let mount = try? await reader.read({ connection.currentMount(of: volume) }),
-              VolumeMountPath.isUsable(mount.path) else {
+        let mount: VolumeMount?
+        do {
+            mount = try await reader.read { connection.currentMount(of: volume) }
+        } catch is NASReadError {
+            // Without an answer to this, the volume can't be reached either.
+            mount = nil
+        }
+        guard let mount, VolumeMountPath.isUsable(mount.path) else {
             throw CatalogBackupError.notConnected
         }
         return MountedBackupFolder(mount: mount, path: location.relativePath)
@@ -617,8 +631,11 @@ public actor CatalogBackups {
         let unfinished = name.unfinishedFileName(id: UUID())
         do {
             let byteCount = try await onMac { try $0.temporaryFileSize(atPath: copy.path) }
+            guard byteCount > 0 else {
+                throw CatalogBackupError.catalogNotCopied
+            }
             note(.sending)
-            let sent = try await checksum(ofByteCount: byteCount) { offset, count in
+            let sent = try await checksum(ofByteCount: byteCount, otherwise: .catalogNotCopied) { offset, count in
                 let part = try await self.onMac {
                     try $0.readTemporaryFile(atPath: copy.path, from: offset, count: count)
                 }
@@ -628,7 +645,7 @@ public actor CatalogBackups {
                 return part
             }
             note(.readingBack)
-            let arrived = try await checksum(ofByteCount: byteCount) { offset, count in
+            let arrived = try await checksum(ofByteCount: byteCount, otherwise: .copyDamaged) { offset, count in
                 try await self.nas { try $0.read(unfinished, from: offset, count: count, in: folder) }
             }
             guard arrived == sent else {
@@ -638,6 +655,11 @@ public actor CatalogBackups {
         } catch let error as CatalogBackupError where error != .notConnected {
             // Cleaning up can take a while too.
             meter.giveUpNAS()
+            if error == .catalogNotCopied {
+                // The file on this Mac isn't what it was, so iCloud Drive must not get it either.
+                prepared = .failure(error)
+                catalogFailure = (error, now)
+            }
             // Otherwise the next backup removes it. A NAS that doesn't answer
             // would only make this one wait longer.
             try? await nas { try $0.remove(unfinished, in: folder) }
@@ -649,16 +671,23 @@ public actor CatalogBackups {
         }
     }
 
-    /// The SHA-256 checksum of a file that is read part by part until its end.
-    /// - Parameter byteCount: How large it should be. That is only for the progress.
+    /// The SHA-256 checksum of a file that is read part by part until its end. Two copies that end
+    /// early at the same place have the same checksum, so the length counts too.
+    /// - Parameters:
+    ///   - byteCount: How large it must be.
+    ///   - wrongLength: Thrown if it ends earlier or later.
     private func checksum(
-        ofByteCount byteCount: Int64, parts nextPart: (_ offset: Int64, _ count: Int) async throws -> Data
+        ofByteCount byteCount: Int64, otherwise wrongLength: CatalogBackupError,
+        parts nextPart: (_ offset: Int64, _ count: Int) async throws -> Data
     ) async throws -> SHA256.Digest {
         var hash = SHA256()
         var offset: Int64 = 0
         while true {
             let part = try await nextPart(offset, partSize)
             guard !part.isEmpty else {
+                guard offset == byteCount else {
+                    throw wrongLength
+                }
                 return hash.finalize()
             }
             hash.update(data: part)
@@ -669,13 +698,14 @@ public actor CatalogBackups {
 
     /// Tells a disconnected NAS from other errors, because an outage can look
     /// like almost anything (decision 0016).
+    /// - Throws: `CancellationError` if nobody waits for the answer anymore.
     private func reason(
         for error: any Error, volume: Volume, folder: MountedBackupFolder, library: Library?
-    ) async -> CatalogBackupError {
+    ) async throws -> CatalogBackupError {
         let known = error is NASReadError ? .tookTooLong : error as? CatalogBackupError ?? .nasFailed
         switch known {
         case .tookTooLong, .noPermission, .folderMissing, .nasFailed, .copyDamaged:
-            return await isDisconnected(volume, folder: folder, library: library) ? .notConnected : known
+            return try await isDisconnected(volume, folder: folder, library: library) ? .notConnected : known
         case .notConnected, .folderInsideLibrary, .nasFull, .macFull, .catalogNotCopied, .catalogDamaged:
             return known
         }
@@ -688,7 +718,7 @@ public actor CatalogBackups {
     /// is the only one chidori knows.
     private func isDisconnected(
         _ volume: Volume, folder: MountedBackupFolder, library: Library?
-    ) async -> Bool {
+    ) async throws -> Bool {
         let check = if volume.identity == library?.volume.identity {
             ConnectionCheck(mount: folder.mount)
         } else {
@@ -698,8 +728,8 @@ public actor CatalogBackups {
         }
         do {
             return try await connectionChecker.run(check, on: volume, using: reader) == .disconnected
-        } catch is CancellationError {
-            return true
+        } catch let error as CancellationError {
+            throw error
         } catch {
             // The catalog couldn't be read, which says nothing about the NAS.
             return false

@@ -28,6 +28,20 @@ private func beforeReadingBack(
     }
 }
 
+/// Changes the copy on the Mac right before the first call of this kind.
+private func changeTemporaryFile(
+    in lab: BackupLab, before changed: BackupCall, _ change: @escaping @Sendable (FileHandle) throws -> Void
+) {
+    lab.files.intercept { [directory = lab.temporaryDirectory] call, count in
+        guard call == changed, count == 1 else { return }
+        for folder in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+            let file = try FileHandle(forUpdating: folder.appendingPathComponent("catalog.sqlite"))
+            try change(file)
+            try file.close()
+        }
+    }
+}
+
 private func fail(_ call: BackupCall, number: Int = 1, with error: CatalogBackupError) -> @Sendable (BackupLab) -> Void {
     { $0.files.intercept { if $0 == call, $1 == number { throw error } } }
 }
@@ -65,6 +79,25 @@ private let faults: [BackupFault] = [
         $0.copier.intercept { throw CatalogBackupError.catalogDamaged }
     },
     BackupFault(testDescription: "temporary copy gone", reason: .catalogNotCopied, begin: fail(.readTemporaryFile, number: 2, with: .catalogNotCopied)),
+    // Not where a part ends, and long before the end of the file.
+    BackupFault(testDescription: "temporary copy ends early", reason: .catalogNotCopied) {
+        $0.files.endFiles(at: 70_000, for: [.readTemporaryFile])
+    },
+    BackupFault(testDescription: "temporary copy and the one on the NAS end early at the same place", reason: .catalogNotCopied) {
+        $0.files.endFiles(at: 70_000)
+    },
+    BackupFault(testDescription: "temporary copy has more than its size", reason: .catalogNotCopied) { lab in
+        changeTemporaryFile(in: lab, before: .readTemporaryFile) {
+            try $0.seekToEnd()
+            try $0.write(contentsOf: Data(repeating: 1, count: 100))
+        }
+    },
+    BackupFault(testDescription: "temporary copy is empty", reason: .catalogNotCopied) { lab in
+        changeTemporaryFile(in: lab, before: .temporaryFileSize) { try $0.truncate(atOffset: 0) }
+    },
+    BackupFault(testDescription: "NAS returns less than it has", reason: .copyDamaged) {
+        $0.files.endFiles(at: 70_000, for: [.read])
+    },
     BackupFault(testDescription: "copy cut short", reason: .copyDamaged) { lab in
         beforeReadingBack(in: lab) { try $0.truncate(atOffset: 64 * 1_024) }
     },
@@ -133,6 +166,7 @@ struct CatalogBackupsTests {
 
         lab.files.intercept(nil)
         lab.files.disconnect(false)
+        lab.files.endFiles(at: nil)
         lab.copier.intercept(nil)
         lab.connection.setMount(lab.mount, of: lab.share)
         lab.connection.setReadResult(.succeeded)
@@ -142,6 +176,22 @@ struct CatalogBackupsTests {
         #expect(try lab.fileNames().count == 5)
         #expect(try lab.backupNames().count == 5)
         try lab.requireNoHarm(to: earlier, "\(fault.testDescription)")
+    }
+
+    /// Both places get the same file. If it isn't what it was, neither may have it, and one message says so.
+    @Test(arguments: faults.filter { $0.testDescription.hasPrefix("temporary copy") })
+    func iCloudDriveGetsNoFileThatIsWrongOnThisMac(fault: BackupFault) async throws {
+        let lab = try BackupLab()
+        fault.begin(lab)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+
+        #expect(await !backups.backUp())
+
+        #expect(lab.iCloudNames().isEmpty)
+        let status = await backups.status()
+        #expect(status.failure == fault.reason)
+        #expect(status.iCloud.failure == nil)
     }
 
     /// Quitting ends every step at once, so nothing after it happens, not even
@@ -227,6 +277,59 @@ struct CatalogBackupsTests {
         _ = await backup.value
 
         #expect(await backups.status().failure == .notConnected)
+    }
+
+    @Test func aVolumeThatIsNotFoundInTimeIsDisconnected() async throws {
+        let lab = try BackupLab()
+        let gate = StalledReads()
+        defer { gate.open() }
+        let timeLimit = ManualTimeLimit()
+        let backups = lab.makeBackups(reader: NASReader(
+            maxReads: 1, maxThreads: 4, afterTimeLimit: { timeLimit.schedule($0) }
+        ))
+        lab.connection.setBeforeMountLookup { try? gate.block() }
+
+        let backup = Task { await backups.backUp() }
+        try await gate.waitForBlocked(1)
+        timeLimit.pass()
+
+        #expect(await !backup.value)
+        #expect(await backups.status().failure == .notConnected)
+        #expect(await backups.isBackupDue(), "it is tried again within minutes")
+    }
+
+    /// It says nothing about the NAS, so what is known about the one before stays.
+    /// - Parameter step: Nil for the look for the volume.
+    @Test(arguments: [nil, .listFiles, .write, .read] as [BackupCall?])
+    func aCanceledBackupIsNoOutage(step: BackupCall?) async throws {
+        let lab = try BackupLab()
+        let earlier = try lab.addEarlierBackups()
+        let backups = lab.makeBackups()
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.noPermission } }
+        await backups.backUp()
+        let before = await backups.status()
+        #expect(before.failure == .noPermission)
+        lab.clock.advance(bySeconds: 2 * CatalogBackups.retryDelay)
+
+        let gate = StalledReads()
+        defer { gate.open() }
+        lab.files.intercept { call, _ in if call == step { try gate.block() } }
+        if step == nil {
+            lab.connection.setBeforeMountLookup { try? gate.block() }
+        }
+        let backup = Task { await backups.backUp(onlyWhereDue: true) }
+        try await gate.waitForBlocked(1)
+        backup.cancel()
+
+        #expect(await !backup.value)
+        #expect(await backups.status() == before)
+        #expect(await backups.isBackupDue())
+        #expect(try lab.backupNames() == earlier)
+
+        gate.open()
+        #expect(await backups.backUp())
+        #expect(await backups.status().failure == nil)
+        try lab.requireNoHarm(to: earlier, "after canceling")
     }
 
     /// Checking the copy can take a while, and nobody can end SQLite's work on its thread.

@@ -199,6 +199,30 @@ Feature: Catalog backups
     And nothing that looks like a backup is incomplete
     And the next backup works
 
+  @services
+  Scenario Outline: A copy that isn't as long as it should be is no backup
+    Given earlier backups on the NAS
+    When <a copy is wrong> while a backup is made
+    Then nothing new in the backup folder looks like a backup
+    And iCloud Drive gets no copy of a file that is wrong on this Mac
+    And I am told that <what went wrong>
+    And the next backup works
+
+    Examples:
+      | a copy is wrong                                                | what went wrong                              |
+      | the copy on this Mac ends early                                | the catalog couldn't be copied on this Mac   |
+      | that copy and the one on the NAS end early at the same place   | the catalog couldn't be copied on this Mac   |
+      | the copy on this Mac is longer than it was, or empty           | the catalog couldn't be copied on this Mac   |
+      | the NAS returns less than chidori sent                         | the copy on the NAS was damaged              |
+
+  @services
+  Scenario: A backup that is canceled at the NAS is no outage
+    Given a backup looks for the NAS, or sends or reads back the copy
+    When the backup is canceled
+    Then chidori doesn't say that the NAS isn't connected
+    And what it says about the backup before stays
+    And the next backup is made within minutes
+
   @services @ui
   Scenario: A backup makes way for what I wait for
     Given a backup is sent to the NAS or read back
