@@ -8,6 +8,14 @@ enum StatisticsText {
     static let noLibrary = "Open a library to see its statistics."
     static let waitingForLibrary = "Opening your library…"
     static let tryAgain = "Try Again"
+    static let update = "Update"
+    static let couldNotUpdate = "Couldn't work out new numbers."
+
+    /// "As of 4:59 PM", with the day if that was another one.
+    static func asOf(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let isToday = calendar.isDate(date, inSameDayAs: now)
+        return "As of \(date.formatted(date: isToday ? .omitted : .abbreviated, time: .shortened))"
+    }
 
     static func count(_ value: Int) -> String { value.formatted() }
 

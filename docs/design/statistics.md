@@ -2,7 +2,7 @@
 
 Part of [DESIGN.md](../../DESIGN.md#layout).
 
-Window > Statistics opens a window of its own, at least 760 by 520 points, with plain macOS controls.
+Library > Statistics, and macOS's own item in the Window menu, open a window of its own, at least 760 by 520 points, with plain macOS controls.
 It calculates when it opens, only reads the catalog, and stops when it closes ([#1169](https://github.com/nledford/chidori/issues/1169)).
 
 From top to bottom it has totals, keywords, folders and file sizes.
@@ -64,5 +64,6 @@ Where a chart says photos, videos count too.
 ## States
 
 - While opening, the window says so; without a library it says to open one.
-- While calculating it shows a small spinner and "Calculating statistics…".
+- At the top it says of when the numbers are, such as "As of 4:59 PM", with Update. The old numbers stay until the new ones are there, also if that fails, and then it says so.
+- While calculating for the first time it shows a small spinner and "Calculating statistics…".
 - A failed read says so and offers Try Again.

@@ -34,6 +34,9 @@ public struct StatisticsView: View {
                     Image(systemName: MessageKind.problem.symbol)
                     Text(targetProblem.userMessage)
                     Spacer(minLength: 0)
+                    Button("Dismiss") { self.targetProblem = nil }
+                        .keyboardShortcut(.cancelAction)
+                        .help("Dismiss this message (Esc)")
                 }
                 .font(.role(.explanation))
                 .padding(.horizontal, 24)
@@ -68,9 +71,13 @@ public struct StatisticsView: View {
                 note(StatisticsText.unreadable) {
                     Button(StatisticsText.tryAgain) { retry() }
                 }
-            case .ready(let report):
+            case .ready(let report, let asOf):
                 StatisticsContentView(
                     report: report,
+                    asOf: asOf,
+                    isUpdating: statistics.isUpdating,
+                    couldNotUpdate: statistics.couldNotUpdate,
+                    update: retry,
                     openFolder: { folderID in
                         targetProblem = model.showStatisticsFolder(folderID, showWindow: showWindow)
                     },
@@ -97,7 +104,7 @@ public struct StatisticsView: View {
         guard model.statisticsAvailability == .ready, let service = model.statisticsService else {
             return
         }
-        await statistics.load { try await service.execute() }
+        await statistics.load(at: .now) { try await service.execute() }
     }
 
     private func retry() {
@@ -108,6 +115,10 @@ public struct StatisticsView: View {
 /// The loaded statistics, without the window's loading and error states. Also for previews.
 struct StatisticsContentView: View {
     let report: StatisticsReport
+    let asOf: Date
+    var isUpdating = false
+    var couldNotUpdate = false
+    var update: () -> Void = {}
     let openFolder: (Int64) -> Void
     let openKeyword: (Int64) -> Void
 
@@ -136,8 +147,25 @@ struct StatisticsContentView: View {
 
     private var totals: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Library")
-                .font(.role(.heading))
+            HStack(spacing: 8) {
+                Text("Library")
+                    .font(.role(.heading))
+                Spacer(minLength: 16)
+                if couldNotUpdate {
+                    Image(systemName: MessageKind.problem.symbol)
+                    Text(StatisticsText.couldNotUpdate)
+                }
+                if isUpdating {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text(StatisticsText.asOf(asOf, now: .now))
+                    .monospacedDigit()
+                Button(StatisticsText.update, action: update)
+                    .disabled(isUpdating)
+                    .help("Work out the numbers again")
+            }
+            .font(.role(.explanation))
             HStack(alignment: .top, spacing: 56) {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
                     total("Photos", StatisticsText.count(report.totals.photos))
@@ -167,6 +195,7 @@ struct StatisticsContentView: View {
 #Preview("Statistics") {
     StatisticsContentView(
         report: PreviewFixtures.statisticsReport(),
+        asOf: .now,
         openFolder: { _ in },
         openKeyword: { _ in }
     )
@@ -176,6 +205,7 @@ struct StatisticsContentView: View {
 #Preview("Statistics in dark appearance") {
     StatisticsContentView(
         report: PreviewFixtures.statisticsReport(),
+        asOf: .now,
         openFolder: { _ in },
         openKeyword: { _ in }
     )
