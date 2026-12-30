@@ -106,6 +106,12 @@ public protocol CatalogStore: Sendable {
     /// Returns the next larger file size of which there is an item to match: one that
     /// is provisional, isn't missing and has a fingerprint. Nil if there is none.
     func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64?
+    /// Returns the next larger file sizes of which there is an item to match, in order: none above `end`,
+    /// at most `limit`, and none after the first one that doesn't have to wait (`SizeToMatch`). It ends
+    /// sooner once the sizes it returns have `itemLimit` items of any kind together. Empty if there is none.
+    func nextFileSizesToMatch(
+        after fileSize: Int64, through end: Int64, limit: Int, itemLimit: Int
+    ) throws -> [SizeToMatch]
     /// Returns up to `limit` items to match of a file size, sorted by fingerprint and
     /// then ID, starting after the item `last`, or with the first one if it is nil.
     /// So items with the same fingerprint follow each other.

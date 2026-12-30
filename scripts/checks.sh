@@ -85,8 +85,8 @@ app_tests() {
 
 # True when `just check-affected` is enough for the commit $2, compared with $1. All tests
 # run if it changes how tests are built or run, or an area without tests of its own, or the
-# areas with half of the app's tests: in one process, those take as long as all of them in
-# five. Also when git can't tell.
+# areas with a quarter of the app's tests: in one process, those take longer than all of them
+# in five. Also when git can't tell.
 few_tests_affected() {
   local area areas count chosen=0
   git diff --quiet "$1...$2" -- :/Package.swift :/Package.resolved :/Justfile :/.swiftpm :/Tests/TestHome \
@@ -103,7 +103,7 @@ few_tests_affected() {
     if ((count == 0)); then return 1; fi
     chosen=$((chosen + count))
   done < <(cut -s -d / -f 3 <<< "$areas" | LC_ALL=C sort -u)
-  ((chosen * 2 < $(app_tests "$2" "")))
+  ((chosen * 4 < $(app_tests "$2" "")))
 }
 
 # Some tests take pictures of the window, which macOS doesn't draw while the display

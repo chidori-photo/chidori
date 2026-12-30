@@ -505,8 +505,8 @@ public final class AppModel {
     /// How long an order may take before its progress is shown. A variable, so that a test
     /// can choose which of its orders are slow.
     @ObservationIgnored var orderProgressDelay: Duration
-    /// Where the zoom of Loupe view, which panels are shown and what `problems` remembers is
-    /// saved, or nil to keep it in memory.
+    /// Where the zoom of Loupe view, which panels are shown, what is open in the sidebar's lists and what
+    /// `problems` remembers is saved, or nil to keep it in memory.
     @ObservationIgnored let loupeDefaults: UserDefaults?
     @ObservationIgnored let browserStateStore: BrowserStateStore
     @ObservationIgnored let browserStateWriter: BrowserStateWriter
@@ -550,6 +550,10 @@ public final class AppModel {
             showFoundPhotos()
             watchVolume()
             collections.counts.service = environment?.countPhotosOfCollections
+            if let environment {
+                folderTree.memory.open(catalog: environment.catalogFileID)
+                collections.memory.open(catalog: environment.catalogFileID)
+            }
             changeChecks = environment.map {
                 ChangeChecks(
                     store: $0.catalogStore, indexer: $0.indexer, clock: $0.clock,
@@ -570,8 +574,8 @@ public final class AppModel {
     @ObservationIgnored var loadGeneration = 0
     /// The newest load that has ended. Until it is `loadGeneration`, one is running.
     @ObservationIgnored var endedLoadGeneration = 0
-    /// Counts for the folder tree (`updatePhotoCounts`).
-    @ObservationIgnored let folderCounting: PacedCount
+    /// Which folders are open in the tree, and counts for it.
+    @ObservationIgnored let folderTree: FolderTreeState
     /// Counts for the Keyword List. Apart from the other, so that a change of keywords doesn't
     /// wait until the folders are counted.
     @ObservationIgnored let keywordCounting: PacedCount
@@ -766,9 +770,9 @@ public final class AppModel {
         self.scheduledRescansEnabled = scheduledRescansEnabled
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
-        self.folderCounting = PacedCount(pause: pauseBetweenPhotoCounts)
+        self.folderTree = FolderTreeState(defaults: loupeDefaults, pauseBetweenCounts: pauseBetweenPhotoCounts)
         self.keywordCounting = PacedCount(pause: pauseBetweenPhotoCounts)
-        self.collections = CollectionListState(pauseBetweenCounts: pauseBetweenPhotoCounts)
+        self.collections = CollectionListState(defaults: loupeDefaults, pauseBetweenCounts: pauseBetweenPhotoCounts)
         self.pauseBetweenConnectionChecks = pauseBetweenConnectionChecks
         self.makeBackupsWithoutCatalog = makeBackupsWithoutCatalog ?? { isDamaged in
             AppBuild.current.backsUpCatalog

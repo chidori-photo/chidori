@@ -2,7 +2,7 @@ import AppKit
 
 /// Which nodes of a tree are open, and which of them still wait for a row.
 ///
-/// What a new view for the same tree has to know is in `memory`. The rest is only about this view.
+/// What the next view of the same tree has to know is in `memory`. The rest is only about this view.
 ///
 /// A class, because AppKit reports each node that `openWaiting` opens before that is done.
 @MainActor
@@ -10,9 +10,9 @@ final class OutlineOpenNodes<ID: Hashable & Sendable> {
     /// It is kept current from what AppKit reports, because asking about tens of thousands of rows on
     /// every update is slow.
     private let memory: OutlineMemory<ID>
-    /// The open nodes that AppKit doesn't know about, after a reload or because they have no children.
-    /// They open as soon as they can. AppKit itself takes care of all others inside a node that is
-    /// closed.
+    /// The open nodes that AppKit doesn't know about: after a reload, because they have no children, or
+    /// because they aren't in the tree now. They open as soon as they can. AppKit itself takes care of all
+    /// others inside a node that is closed.
     private var waitingIDs = Set<ID>()
     /// Whether nodes are being opened that waited for it, which isn't the user's doing.
     private(set) var isOpeningWaiting = false
@@ -22,63 +22,60 @@ final class OutlineOpenNodes<ID: Hashable & Sendable> {
     }
 
     /// Whether it is open, also inside a closed one or without children.
-    func contains(_ id: ID) -> Bool { memory.expandedIDs.contains(id) }
+    func contains(_ id: ID) -> Bool { memory.openIDs.contains(id) }
 
-    /// Begins with these open, unless an earlier view of this tree left it otherwise.
-    func begin(with ids: some Sequence<ID>) {
-        if !memory.isInUse {
-            memory.expandedIDs = Set(ids)
-        }
+    /// AppKit knows nothing any more after a reload.
+    func reset() {
+        waitingIDs = memory.openIDs
     }
 
-    /// AppKit knows nothing any more after a reload. What isn't in the tree is forgotten.
-    func reset(keeping ids: some Sequence<ID>) {
-        memory.expandedIDs.formIntersection(ids)
-        waitingIDs = memory.expandedIDs
-    }
-
-    func didOpen(_ id: ID) {
-        memory.expandedIDs.insert(id)
+    /// - Parameter forNow: Whether it may close again by itself. `keep` says that it doesn't.
+    func didOpen(_ id: ID, forNow: Bool = false) {
+        memory.setOpen(id, forNow: forNow)
         waitingIDs.remove(id)
     }
 
-    /// The user closed it, or it is gone.
-    func remove(_ id: ID) {
-        memory.expandedIDs.remove(id)
+    /// What was opened for the time being stays open, unless it was closed meanwhile.
+    func keep(_ id: ID) {
+        if contains(id) { memory.setOpen(id) }
+    }
+
+    func didClose(_ id: ID) {
+        memory.setClosed(id)
         waitingIDs.remove(id)
     }
 
     /// It counts as open, but can't be before it has children.
     func wait(for id: ID) {
-        memory.expandedIDs.insert(id)
+        memory.setOpen(id)
         waitingIDs.insert(id)
     }
 
-    /// Opens the boxes that wait for it and have a row, and then those inside
-    /// them. AppKit can only expand rows that are there already, so what is
-    /// inside a closed box waits for `outlineViewItemDidExpand`.
+    /// It is no longer in the tree. If it comes back, as a folder that was missing does, it is as before.
+    func didLeave(_ id: ID) {
+        if contains(id) { waitingIDs.insert(id) }
+    }
+
+    /// Opens the boxes that wait for it and have a row, and then those inside them. AppKit can only
+    /// expand rows that are there already, so what is inside a closed box waits for
+    /// `outlineViewItemDidExpand`.
+    ///
+    /// One call for a box with everything inside it is several times as fast as one for each. AppKit asks
+    /// `shouldExpandItem` about each, which has to answer with `opensNow`.
     func openWaiting(_ boxes: [OutlineNodeBox<ID>], in outlineView: NSOutlineView) {
         // `expandItem` calls `outlineViewItemDidExpand`, which calls this again.
-        // Expanding thousands of boxes inside one another is much slower than
-        // one after another.
         guard !isOpeningWaiting, !waitingIDs.isEmpty else {
             return
         }
         isOpeningWaiting = true
         defer { isOpeningWaiting = false }
-        func isWaiting(_ box: OutlineNodeBox<ID>) -> Bool {
-            waitingIDs.contains(box.id) && !box.children.isEmpty
-        }
-        // Reversed, because `popLast` takes from the end: AppKit is also much
-        // faster when the rows appear from top to bottom.
-        var next = Array(
-            boxes.filter { isWaiting($0) && outlineView.row(forItem: $0) >= 0 }.reversed()
-        )
-        while let box = next.popLast() {
-            outlineView.expandItem(box)
-            next += box.children.reversed().filter(isWaiting)
+        for box in boxes where waitingIDs.contains(box.id) && opensNow(box) && outlineView.row(forItem: box) >= 0 {
+            outlineView.expandItem(box, expandChildren: true)
         }
     }
+
+    /// Whether it is one of those that `openWaiting` opens.
+    func opensNow(_ box: OutlineNodeBox<ID>) -> Bool { contains(box.id) && !box.children.isEmpty }
 
     /// Opens everything that a box is in, from the outside.
     func openWay(to box: OutlineNodeBox<ID>, in outlineView: NSOutlineView) {

@@ -67,7 +67,7 @@ private struct KeyListGroup: View {
                         // As in menus, but SwiftUI puts a symbol of its own at the height of the text.
                         Image(systemName: "circle.fill")
                             .imageScale(.small)
-                            .foregroundStyle(label.displayColor)
+                            .foregroundStyle(Color(nsColor: label.nsColor))
                             .accessibilityHidden(true)
                     }
                     Text(row.action)

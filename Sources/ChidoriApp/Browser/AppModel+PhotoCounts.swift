@@ -11,7 +11,7 @@ extension AppModel {
             return
         }
         // After an error nothing is known anymore.
-        folderCounting.update { (try? await count.execute()) ?? [:] } show: { [weak self] counts in
+        folderTree.counting.update { (try? await count.execute()) ?? [:] } show: { [weak self] counts in
             // Equal numbers update no view: `@Observable` compares them.
             self?.photoCounts = counts
         }

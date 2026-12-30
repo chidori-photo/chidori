@@ -32,6 +32,13 @@ final class OutlineNodeBox<ID: Hashable & Sendable> {
     /// Whether it has a disclosure triangle.
     var isExpandable: Bool { mayHaveChildren || !children.isEmpty }
 
+    /// The node that it stands for.
+    var snapshot: OutlineNodeSnapshot<ID> {
+        OutlineNodeSnapshot(
+            id: id, symbolName: symbolName, title: title, mark: mark, detail: detail,
+            mayHaveChildren: mayHaveChildren, children: children.map(\.snapshot))
+    }
+
     /// Takes over everything from the node except its children.
     func update(from node: OutlineNodeSnapshot<ID>) {
         symbolName = node.symbolName

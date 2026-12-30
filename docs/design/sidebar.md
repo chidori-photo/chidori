@@ -31,13 +31,31 @@ Where three letters have no room, what is after the name follows it out of view.
 The list never scrolls sideways by itself, except that a row chosen with the keys or shown by chidori has the start of its name in view.
 The collections and the choice of a folder for a rule do the same, and so does the [Keyword List](right-panel.md#keyword-list) with its boxes.
 
+## What stays open
+
+The folder tree and the list of collections stay as the user left them.
+What is open and closed is the same after the list was hidden, the window was closed, chidori was quit or a new version was installed.
+If everything was closed, everything is.
+
+- **The open folder:** when chidori opens, so do the folders above the open one.
+  The user can close them again, and then they stay closed until the next time.
+- **The first time,** the root folder and the collection folders at the top level are open.
+  That is also so after a backup has taken the place of the catalog, because nothing says that its folders are the same ones.
+- **Something new** is closed.
+  A folder that is missing for now is open again when it is back, if it was open.
+- **Option-click** on a triangle closes everything inside for good.
+  After an ordinary click, what was open inside is open again with it.
+- **What opens only for a moment** isn't remembered: a collection folder under a drag that ends elsewhere, and a folder whose subfolders weren't found.
+
+Nothing is looked for on the NAS because it was open.
+
 ## List of collections
 
 **Collections:** below the folder tree in the sidebar, with a hairline between them, a heading and scrolling of their own, because an expanded folder tree would push them out of reach.
 Before the first one is saved, there is “No collections yet.” with a button for a new one.
 A + beside the heading makes one or a collection folder.
 The heading hides the list, and chidori remembers that.
-When it comes back, the same collection folders are open.
+When it comes back, [the same collection folders are open](#what-stays-open).
 Collection folders come first, with `archivebox` as their symbol, because `folder` already stands for one on the NAS; a smart collection has `gearshape`, which is filled while it is open.
 One that couldn't be opened has the triangle until it can.
 Both are in the order of their names.

@@ -8,9 +8,8 @@ import ChidoriServices
 struct UnfinishedLaunch {
     /// Nil if there was none that can be used.
     let savedState: PersistedBrowserState?
-    /// Whether the scroll positions in `savedState` are from a random order. The saved sort order
-    /// doesn't tell anymore once the user chose another one.
-    let wasInRandomOrder: Bool
+    /// The sort order that chidori opened with. The user can choose another one during the launch.
+    let orderAtLaunch: FolderSortOrder
     /// A later library load may find out more.
     var savedFolder: LibraryWorkspaceLoader.SavedFolderMatch
     /// Another one by now means that the user opened a folder.
@@ -129,14 +128,17 @@ extension AppModel {
     /// dropped silently; a normalized state is saved if anything was stale.
     /// The same goes for everything if the user opened another folder meanwhile.
     ///
-    /// Scroll positions only count if the photos were sorted and still are. Each launch makes a new
-    /// random order, where the photo from before is somewhere else. Without them, the views go to
-    /// the active photo, or begin at the start.
+    /// The views go to their scroll positions, and on to the active photo if it isn't in view there
+    /// (`ReturnCause.launch`). A position only counts if it is from the order that chidori opened
+    /// with. The user can have chosen another one in a smart collection, while the saved place
+    /// stayed that of the folder. The photos must also have been sorted and still be: each launch
+    /// makes a new random order, where the photo from before is somewhere else. Without positions,
+    /// the views go to the active photo, or begin at the start.
     ///
-    /// - Parameter wasInRandomOrder: As in `UnfinishedLaunch`.
+    /// - Parameter orderAtLaunch: As in `UnfinishedLaunch`.
     func applyRestoredBrowserState(
         _ saved: PersistedBrowserState,
-        wasInRandomOrder: Bool,
+        orderAtLaunch: FolderSortOrder,
         folderID: Int64,
         using environment: AppEnvironment
     ) async {
@@ -197,14 +199,16 @@ extension AppModel {
         } else {
             selection = MediaSelection()
         }
+        // Before chidori saved the order of a place, it was taken for the one at launch.
+        let orderOfPlaces = saved.sortOrder ?? orderAtLaunch
         // Both, because the user may have canceled the first order or chosen another one meanwhile.
-        let hasSamePlaces = !wasInRandomOrder && folderSortOrder != .random
+        let hasSamePlaces = orderOfPlaces == orderAtLaunch && orderAtLaunch != .random && folderSortOrder != .random
         scrollRestoreToken += 1
         let token = scrollRestoreToken
         if hasSamePlaces, let grid = saved.gridScroll,
            grid.isValid,
            matches(grid.itemID, grid.itemCanonicalKey) {
-            gridScrollRestore = BrowserScrollRestore(anchor: grid, token: token)
+            gridScrollRestore = BrowserScrollRestore(anchor: grid, token: token, cause: .launch)
             browserScrollAnchors[.grid] = grid
         } else {
             gridScrollRestore = nil
@@ -213,7 +217,7 @@ extension AppModel {
         if hasSamePlaces, let filmstrip = saved.filmstripScroll,
            filmstrip.isValid,
            matches(filmstrip.itemID, filmstrip.itemCanonicalKey) {
-            filmstripScrollRestore = BrowserScrollRestore(anchor: filmstrip, token: token)
+            filmstripScrollRestore = BrowserScrollRestore(anchor: filmstrip, token: token, cause: .launch)
             browserScrollAnchors[.filmstrip] = filmstrip
         } else {
             filmstripScrollRestore = nil
@@ -305,7 +309,8 @@ extension AppModel {
             selectedItemCanonicalKey: selectedItemID.flatMap(canonicalKey),
             otherSelectedItems: others.isEmpty ? nil : others,
             gridScroll: browserScrollAnchors[.grid],
-            filmstripScroll: browserScrollAnchors[.filmstrip]
+            filmstripScroll: browserScrollAnchors[.filmstrip],
+            sortOrder: folderSortOrder
         )
     }
 

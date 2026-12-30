@@ -16,26 +16,12 @@ struct FilterBar: View {
 
     let model: AppModel
 
-    /// How much fits into the row.
-    private enum Room {
-        /// Letters for the labels, and the number of photos in two lines.
-        case little
-        /// Letters for the labels.
-        case some
-        /// The names of the labels.
-        case plenty
-
-        init(width: CGFloat) {
-            self = width < 650 ? .little : width < 940 ? .some : .plenty
-        }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             // Each control stays the same view at every width, so it keeps the keyboard, and
             // the list of keywords stays open.
             GeometryReader { space in
-                row(Room(width: space.size.width), width: space.size.width)
+                row(isShort: space.size.width < 650)
                     .frame(width: space.size.width, height: space.size.height)
             }
             Divider()
@@ -50,22 +36,24 @@ struct FilterBar: View {
         .accessibilityLabel("Filter")
     }
 
-    private func row(_ room: Room, width: CGFloat) -> some View {
+    /// - Parameter isShort: Whether there is only room for symbols, and for the number of photos in
+    ///   two lines.
+    private func row(isShort: Bool) -> some View {
         HStack(spacing: 8) {
             Group {
                 if model.filtering.showsBar {
-                    controls(room, width: width)
+                    controls(isShort: isShort)
                 } else {
                     summary
                 }
             }
             // The rest has a fixed size, so this gets what is left.
             .frame(maxWidth: .infinity, alignment: .leading)
-            count(room)
+            count(isShort: isShort)
                 .fixedSize()
             // Also without a filter, when it is gray, so that nothing moves with the first one.
             UpdatePhotosButton(model: model)
-            clearButton(room)
+            clearButton(isShort: isShort)
                 .fixedSize()
         }
         // Not before the progress is there, or it would flicker if a folder is ready at once.
@@ -90,16 +78,15 @@ struct FilterBar: View {
         .help(text)
     }
 
-    private func controls(_ room: Room, width: CGFloat) -> some View {
+    private func controls(isShort: Bool) -> some View {
         HStack(spacing: 8) {
-            // First, because only a new name in Settings changes their width. So each keeps its place.
-            labels(room, width: width)
-                .fixedSize()
-            FilterRatingMenu(model: model, isShort: room == .little)
+            // Whatever is chosen, both keep their width. So the keywords come after them.
+            FilterLabelMenu(model: model, isShort: isShort)
+            FilterRatingMenu(model: model, isShort: isShort)
             Button {
                 model.filtering.isChoosingKeywords.toggle()
             } label: {
-                if room == .little {
+                if isShort {
                     Image(systemName: "tag")
                 } else {
                     Label("Keywords", systemImage: "tag")
@@ -150,41 +137,19 @@ struct FilterBar: View {
         .accessibilityHint("Opens the list, where each can be removed.")
     }
 
-    /// How wide the name of a label may be. It follows from the width alone, as everything here. In
-    /// the narrowest row with names, the longest color just fits, and a wider one gives the five
-    /// names half of what it has more.
-    static func nameWidth(in width: CGFloat) -> CGFloat {
-        min(44 + max(width - 940, 0) / 10, 160)
-    }
-
-    private func labels(_ room: Room, width: CGFloat) -> some View {
-        HStack(spacing: 2) {
-            ForEach(ColorLabelText.choices, id: \.self) { label in
-                FilterLabelButton(
-                    text: model.labelText, label: label, nameWidth: room == .plenty ? Self.nameWidth(in: width) : nil,
-                    isChosen: chosen.labels.contains(label)
-                ) {
-                    model.toggleFilterLabel(label)
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Color labels")
-    }
-
     // MARK: - What it finds
 
     @ViewBuilder
-    private func count(_ room: Room) -> some View {
+    private func count(isShort: Bool) -> some View {
         if let contents = model.shownContents {
             let total = contents.allItems.count
             let found = contents.snapshot.count
             Group {
                 if model.isLookingForPhotos {
-                    Text(room == .little ? "Looking…" : FilterText.looking)
+                    Text(isShort ? "Looking…" : FilterText.looking)
                 } else if contents.filter.isEmpty {
                     Text(FilterText.photos(total))
-                } else if room == .little {
+                } else if isShort {
                     VStack(alignment: .trailing, spacing: -1) {
                         Text(found.formatted())
                         Text("of \(total.formatted())")
@@ -205,11 +170,11 @@ struct FilterBar: View {
         }
     }
 
-    private func clearButton(_ room: Room) -> some View {
+    private func clearButton(isShort: Bool) -> some View {
         Button {
             model.clearFilter()
         } label: {
-            if room == .little {
+            if isShort {
                 Image(systemName: "xmark")
             } else {
                 Text(FilterText.clear)
@@ -241,58 +206,6 @@ struct FilterKeywordButton: View {
         .help("Remove \(name) from the filter")
         .accessibilityLabel("Remove \(name) from the filter")
         .keywordContextMenu(model: model, keywordID: id)
-    }
-}
-
-/// Chooses a color label, or "no label". A letter and the place in the row tell the labels
-/// apart without color, and a frame which ones are chosen.
-///
-/// The letter is that of the color, also for a label with a name of the user's own: several of
-/// those can begin with the same letter, or with none. The tooltip has both.
-private struct FilterLabelButton: View {
-    let text: ColorLabelText
-    let label: ChidoriDomain.Label?
-    /// The most that the name may take, or nil if there is no room for names.
-    let nameWidth: CGFloat?
-    let isChosen: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                mark
-                if let nameWidth {
-                    // "No label" always has its room.
-                    AtMost(width: label == nil ? .infinity : nameWidth) {
-                        Text(text.shortText(for: label))
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .padding(.horizontal, nameWidth == nil ? 3 : 5)
-            .frame(height: 22)
-            .chosenFrame(isChosen)
-        }
-        .buttonStyle(.plain)
-        .help("Show photos with \(text.labelTextInSentence(for: label))")
-        .accessibilityLabel(text.labelText(for: label))
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
-    }
-
-    @ViewBuilder
-    private var mark: some View {
-        if let label {
-            Text(ColorLabelText.color(of: label).prefix(1))
-                .font(.system(size: 10, weight: .bold))
-                // Black can be read on all five colors, in light and dark appearance.
-                .foregroundStyle(.black)
-                .frame(width: 16, height: 16)
-                .background(label.displayColor, in: Circle())
-        } else {
-            Image(systemName: "circle.slash")
-                .font(.system(size: 14))
-                .frame(width: 16, height: 16)
-        }
     }
 }
 

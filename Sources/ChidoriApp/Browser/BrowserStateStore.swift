@@ -1,4 +1,5 @@
 import Foundation
+import ChidoriDomain
 
 /// One grid or filmstrip scroll position anchored to a snapshot item.
 struct BrowserScrollAnchor: Codable, Equatable, Sendable {
@@ -57,6 +58,9 @@ struct PersistedBrowserState: Codable, Equatable, Sendable {
     var otherSelectedItems: [SavedSelectedItem]?
     let gridScroll: BrowserScrollAnchor?
     let filmstripScroll: BrowserScrollAnchor?
+    /// The order in which the photos were scrolled there. Nil in what chidori saved before it
+    /// kept this.
+    var sortOrder: FolderSortOrder?
 
     var isValid: Bool {
         !volumeIdentityKey.isEmpty

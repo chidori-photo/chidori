@@ -58,6 +58,20 @@ import TestSupport
     #expect(!plans.joined().contains { $0.contains("SCAN media_items") || $0.contains("TEMP B-TREE") })
 }
 
+/// Matching asks this for each size, and hundreds of thousands can have to wait.
+@Test func whetherASizeHasToWaitIsFoundWithIndexes() throws {
+    let plan = try makeDatabase().read { db in
+        try Row.fetchAll(
+            db, sql: "EXPLAIN QUERY PLAN \(CatalogDatabase.hasToWaitSQL)", arguments: [500, 100]
+        ).map { $0["detail"] as String }
+    }
+    #expect(plan.contains("SEARCH media_items USING INDEX idx_media_items_file_size (file_size=?)"), "\(plan)")
+    #expect(plan.contains("SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)"), "\(plan)")
+    // The few items of the size are read once, and then only gone through.
+    #expect(plan.contains("MATERIALIZE item"), "\(plan)")
+    #expect(!plan.contains { $0.contains("SCAN media_items") || $0.contains("SCAN folders") }, "\(plan)")
+}
+
 /// Every scheduled rescan looks for twins. It may read the photos with a label and those of
 /// their sizes, and never the whole table.
 @Test func twinsAreFoundWithIndexes() throws {

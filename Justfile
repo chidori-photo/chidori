@@ -216,3 +216,8 @@ bench-move-matching:
 [group('Benchmarks')]
 bench-changed-folders:
     @CHIDORI_CHANGED_FOLDERS=1 {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench
+
+# Time a round of matching in which every file size has to wait for a photo without a fingerprint (release; synthetic).
+[group('Benchmarks')]
+bench-blocked-sizes count="300000":
+    @CHIDORI_BLOCKED_SIZES={{quote(count)}} {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench

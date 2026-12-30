@@ -72,7 +72,7 @@ enum KeyList {
                     Row(.purple, called: labels.labelText(for: .purple), .plain("p")),
                     Row(nil, called: labels.labelText(for: nil), .plain("u")),
                 ]),
-            Group(name: "Select", rows: [
+            Group(name: "Select and undo", rows: [
                 Row("Select All", .init("a")),
                 Row("Select None", .init("d")),
                 Row("Select None, in the grid", .plain(.escape)),
@@ -81,6 +81,8 @@ enum KeyList {
                 Row("Select more or fewer photos, in the grid",
                     .init(.leftArrow, modifiers: .shift), .init(.rightArrow, modifiers: .shift),
                     .init(.upArrow, modifiers: .shift), .init(.downArrow, modifiers: .shift)),
+                Row("Undo", .init("z")),
+                Row("Redo", .init("z", modifiers: [.shift, .command])),
             ]),
             Group(name: "Grid and Loupe view", rows: [
                 Row("Grid", .plain("g"), .plain(.escape)),
@@ -124,8 +126,6 @@ enum KeyList {
                 Row("Save the rules", CollectionEditorView.saveKey),
             ]),
             Group(name: "Library", rows: [
-                Row("Undo", .init("z")),
-                Row("Redo", .init("z", modifiers: [.shift, .command])),
                 Row("Index or Reindex Folder", .init("i")),
                 Row(LibraryIndexAction.chooseFolders.title, .init("i", modifiers: [.shift, .command])),
                 Row("Pause or Resume Indexing", .init("p", modifiers: [.control, .command])),

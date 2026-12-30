@@ -256,6 +256,53 @@ Feature: Select several photos
       Then VoiceOver says how many photos are selected and which one is active
       And I can select a photo, and add it or remove it, with VoiceOver's own commands
 
+  Rule: The photos have the keyboard unless I am somewhere else
+
+    @ui
+    Scenario Outline: Photos that come into the window
+      Given nothing else in the window has the keyboard
+      When <this happens>
+      Then the photos have the keyboard: the selected one is blue, and all keys work
+
+      Examples:
+        | this happens                                                        |
+        | I open chidori, and the photo from last time is selected            |
+        | I close the window and open it again                                |
+        | I open another folder without the folder tree                       |
+        | I take off a filter that hid all photos                             |
+        | I hide the folder tree in an empty folder, and open one with photos |
+
+    @ui
+    Scenario Outline: Staying where I am
+      Given <place> has the keyboard
+      When another folder opens, or photos come back into the window
+      Then <place> keeps the keyboard
+
+      Examples:
+        | place                         |
+        | the folder tree               |
+        | the list in the right panel   |
+        | the field for adding keywords |
+        | a sheet                       |
+
+    @ui
+    Scenario: Going on with the folder tree
+      When I click a folder in the tree, and its photos appear
+      Then the arrow keys go to the next folder
+
+    @ui
+    Scenario: Switching between the grid and Loupe view
+      Given the folder tree has the keyboard
+      When I switch to Loupe view or back with the buttons in the toolbar
+      Then the photos have the keyboard, because I go on with them
+
+    @ui
+    Scenario: A menu below the photos
+      Given the menu for the rating or the color label below the photos has the keyboard
+      When I choose something in it
+      Then the photos have the keyboard, and the next key is about them
+      But if I use the menu with the mouse, the keyboard stays where it is
+
   Rule: What is about one photo uses the active one
 
     @ui

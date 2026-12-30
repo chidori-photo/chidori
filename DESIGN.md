@@ -45,12 +45,12 @@ Neutral graphite chrome with a single system-blue live state; photographs and th
 
 ### Semantic
 - **States have no color**: indexing, a volume that is away, a missing file or a danger has a symbol and words in the color of all text, because red, yellow and green belong to the labels. The one exception is macOS's own red badge with the number of problems on the details button, which also has words in its tooltip.
-- **Five named color labels**: Red, Yellow, Green, Blue and Purple, or what the user calls them, shared by folders and media items. Each appears with its name and a distinct shape or position, but for the folder tree (The Five Names Rule); the blue label stays clearly distinct from system-blue live state. **[to be resolved during implementation]**
+- **Five named color labels**: Red, Yellow, Green, Blue and Purple, or what the user calls them, shared by folders and media items. Each appears with its name and a distinct shape or position, but for the folder tree and for several in the filter bar (The Five Names Rule); the blue label stays clearly distinct from system-blue live state. **[to be resolved during implementation]**
 
 ### Named Rules
 **The Photo-Only Color Rule.** Interface chrome stays neutral; only photographs and the five named label colors are allowed to carry color, besides the single live blue. States never do.
 
-**The Five Names Rule.** A color label is shown with its name, except where room is scarce and the color is enough: the folder tree, in the sidebar and where a folder is chosen for a rule, shows only the dot ([#1037](https://github.com/chidori-photo/chidori/issues/1037)), because the names of folders need the room. The tooltip has the name there. The name is the user's own if there is one, and no two labels are called the same. Where there is room for more, and for VoiceOver, the color is there as a word too: “To print (blue label)”. A long name is cut off and never makes a cell, a row or a bar larger; its tooltip has all of it. Before a state such as Missing, the name gives way and not the state. Below small photos in the grid, the word for a color does too, and then the tooltip has it. The first letter always stays ([decision 0027](docs/decisions/0027-own-names-for-color-labels.md)).
+**The Five Names Rule.** A color label is shown with its name, except where room is scarce and the color is enough: the folder tree, in the sidebar and where a folder is chosen for a rule, shows only the dot ([#1037](https://github.com/chidori-photo/chidori/issues/1037)), because the names of folders need the room. The tooltip has the name there. The filter bar shows several chosen labels by their dots and number, or in a narrow window only their dots, and has the names in its menu and tooltip. The name is the user's own if there is one, and no two labels are called the same. Where there is room for more, and for VoiceOver, the color is there as a word too: “To print (blue label)”. A long name is cut off and never makes a cell, a row or a bar larger; its tooltip has all of it. Before a state such as Missing, the name gives way and not the state. Below small photos in the grid, the word for a color does too, and then the tooltip has it. The first letter always stays ([decision 0027](docs/decisions/0027-own-names-for-color-labels.md)).
 
 **The Single Live Blue Rule.** System blue belongs to the primary action and to the selection where the keys go. A selection anywhere else is gray. In the library window, that action is the one that starts or resumes indexing, while it is the suggested next step; Pause and everything else are plain. With nothing left to index, the toolbar has no button for the index, so nothing in it is blue. The switch between the grid and Loupe view marks the one that is open in gray, as macOS draws it. Blue is never decorative and never confusable with the blue color label.
 
@@ -69,7 +69,7 @@ macOS's own system type (San Francisco) at the sizes of its text styles, with ta
 
 - **In the code,** each role has one name for SwiftUI and AppKit, `TextRole`, and views use it instead of a size.
 - **macOS draws** the window's title and subtitle, buttons and menus itself, in sizes of its own.
-- **Symbols and marks aren't text.** The letter in the colored circle of a filter button has the size that fits the circle.
+- **Symbols and marks aren't text,** so they have the size that fits their place.
 - **The text size set in macOS** (Accessibility > Display) changes nothing here: macOS 27 applies it only to Apple's own apps ([how we know](docs/swift-guide/app.md#text-sizes)). So the fixed heights below photos cut nothing off because of it.
 - **Not there yet:** headings, which are bold or small ([#800](https://github.com/chidori-photo/chidori/issues/800)), explanations in Settings ([#801](https://github.com/chidori-photo/chidori/issues/801)), and texts that shrink in a narrow window ([#802](https://github.com/chidori-photo/chidori/issues/802)).
 
@@ -175,7 +175,7 @@ Standard macOS control geometry: toolbar buttons and groups take the system's ca
 - **Do** follow Lightroom Classic's Library layout and keyboard habits, and explain every deliberate departure from it.
 - **Do** use Liquid Glass for the toolbar, the sidebar and floating controls, from standard components, and check it over bright, dark and busy photos.
 - **Do** keep chrome neutral and let only photographs and the five named label colors carry color, besides the single live blue.
-- **Do** show every color label with its name and a distinct shape or position, in the grid, the filmstrip and the right panel. The folder tree has only the dot (The Five Names Rule).
+- **Do** show every color label with its name and a distinct shape or position, in the grid, the filmstrip and the right panel. The folder tree has only the dot, and so has the filter bar for several at once (The Five Names Rule).
 - **Do** set every count, date, dimension, rating value and frame number in tabular numerals.
 - **Do** make the primary action and the selection where the keys go a single flat system-blue state, and any other selection gray, and give destructive actions deliberate empty space and an outlined resting state.
 - **Do** hold density for 3.5M items: fixed cells, recycled views, visible thumbnails first, optimistic instant labeling feedback.

@@ -85,6 +85,8 @@ public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
     /// Here and not in the view, because the window can be gone by now.
     public func applicationWillTerminate(_ notification: Notification) {
         model?.flushBrowserStateSave()
+        model?.folderTree.memory.saveNow()
+        model?.collections.memory.saveNow()
         eventLog?.willQuit()
     }
 }
