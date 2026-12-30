@@ -826,7 +826,9 @@ extension WindowTests {
         let id = try await browser.createItaly().id
         let photo = browser.shown[5]
         model.selectItem(photo)
-        await waitUntil { browser.stateStore.load()?.selectedItemID == photo }
+        // Its path is saved a moment after its ID.
+        await waitUntil { browser.stateStore.load()?.selectedItemCanonicalKey != nil }
+        #expect(browser.stateStore.load()?.selectedItemID == photo)
         let saved = try #require(browser.stateStore.load())
         await model.openCollection(id)
         try browser.requireOpen("Italy")
