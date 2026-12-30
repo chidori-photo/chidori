@@ -139,6 +139,20 @@ Feature: Changed folders
     Then the label goes to neither of the two
 
   @services
+  Scenario: A copy is in a changed folder that isn't listed yet
+    Given a check that knows that a folder has changed and hasn't listed it yet
+    When a labeled photo was moved over another labeled one, and a copy of it is in that folder
+    Then the label goes to neither of the two
+
+  @services
+  Scenario: A label waits until the changed folders are listed
+    Given a photo with a label and one without that moved, and I opened their old and their new folder
+    When the next check begins
+    Then the photo without a label is recognized at once
+    And the label follows its photo once the changed folders were listed, before the other folders are
+    And also if one of them can't be read or is gone, and after an interruption
+
+  @services
   Scenario: Labeled twins are read every day
     Given two labeled photos with the same size and time in folders that say their old times
     When they change places outside chidori

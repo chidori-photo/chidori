@@ -390,7 +390,9 @@ private extension MoveLibrary {
 /// second. So only the second folder shows that this photo is gone, and the first was asked too early for it.
 ///
 /// The next round must look there also if the copy in B is done by then (`waits` is false). For that, the
-/// first label has to be about to move already before any folder is listed, as after opening both folders.
+/// first label has to be about to move already in the first matching, before any folder is listed. So the user
+/// has opened both folders, and no folder seems to have changed, or the label would wait for that: another
+/// program has set the times of these two back.
 ///
 /// The place can also be that of a photo like no new one, which only its folder's new time shows.
 @Test(arguments: [false, true], [original, plain])
@@ -414,7 +416,10 @@ func aLabeledPhotoThatIsFoundWhileFoldersAreAskedAgainWaitsUntilAllWereAskedOnce
     library.clock.advance(by: 10 * minute)
     nas.move(other, to: "Library/Z/moved.jpg")
     if !waits {
-        for folder in ["Library/C", "Library/Z"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+        for folder in ["Library/C", "Library/Z"] {
+            _ = try await library.rescan(folder, policy: .folderOpen)
+            nas.setFolderTime(5_000, of: folder)
+        }
     }
     let timesAsked = Mutex(0)
     nas.setBeforeFolderTime { [nas] name in
@@ -685,7 +690,149 @@ private func makeLibraryWithMovedLabel() async throws -> CopyLibrary {
     #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
 }
 
+// MARK: - Waiting until the changed folders are listed
+
+/// The labeled photo took the place of one that has a label itself, so the check looks that place up right
+/// away. By then it knows that Z has changed, but not yet that a copy is there. Found by the random test with
+/// seed 681.
+@Test func aLabelWaitsForACopyInAFolderThatHasChangedAndIsNotListedYet() async throws {
+    let copies = try await CopyLibrary()
+    let library = copies.library
+    try await library.labelAndRead(original, other)
+    copies.before(asking: "Library/Z") {
+        $0.move(other, to: original)
+        $0.addFile("Library/Z/copy.jpg", size: 700, content: "b")
+    }
+    try await copies.check()
+    #expect(try library.item(original).fileSize == 700)
+    #expect(try library.item("Library/Z/copy.jpg").fileSize == 700)
+    // The other label follows the content of its photo to the only copy of that.
+    #expect(try library.presentWithLabel() == [copy])
+    #expect(try library.missingWithLabel() == [other])
+}
+
+/// Two photos moved from C to Z, one of them with a label, and the user has opened both folders. So everything is
+/// known, but the next check has still to list both, because they changed. `Library/Other` comes after them.
+private func makeLibraryWithLeftovers() async throws -> CopyLibrary {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    nas.addFile("Library/C/plain.jpg", size: 600, content: "e")
+    try await library.settle(copies)
+    try await library.labelAndRead(other)
+    nas.move(other, to: "Library/Z/moved.jpg")
+    nas.move("Library/C/plain.jpg", to: "Library/Z/plain.jpg")
+    for folder in ["Library/C", "Library/Z"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+    try library.saveFingerprints("Library/Z/moved.jpg", "Library/Z/plain.jpg")
+    let later = try library.folder("Library/Other")
+    _ = try library.catalog.database.recordFolderCheck(
+        folderID: later.id, checkedAt: try #require(later.lastCheckedAt), listedModifiedAt: nil)
+    return copies
+}
+
+@Test func onlyALabelWaitsUntilTheChangedFoldersAreListed() async throws {
+    let copies = try await makeLibraryWithLeftovers()
+    let library = copies.library
+    var check = ScheduledRescan()
+    try await library.indexer.matchLeftovers(&check)
+    #expect(try library.missingPaths() == [other], "the photo without a label is recognized at once")
+    #expect(try library.presentWithLabel() == [])
+    // Before the other folders, which can take hours.
+    try await library.indexer.checkChangedFolders(&check)
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
+private enum ListingProblem: CaseIterable {
+    case folderIsUnreadable, folderIsGone, folderWasListedMeanwhile
+}
+
+/// However the listing of a changed folder ends, the label doesn't wait for good.
+@Test(arguments: ListingProblem.allCases)
+private func aLabelMovesAlsoIfAChangedFolderCannotBeListed(_ problem: ListingProblem) async throws {
+    let copies = try await makeLibraryWithLeftovers()
+    let (library, nas) = (copies.library, copies.nas)
+    nas.setFolderTime(5_000, of: "Library/B")
+    var check = ScheduledRescan()
+    try await library.indexer.matchLeftovers(&check)
+    #expect(try library.presentWithLabel() == [])
+    switch problem {
+    case .folderIsUnreadable: nas.failListing(of: "Library/B", .permissionDenied)
+    case .folderIsGone: nas.remove("Library/B")
+    case .folderWasListedMeanwhile:
+        // So nothing is left to list, as when a check makes way right after the last folder.
+        for folder in ["Library/B", "Library/C", "Library/Z"] {
+            check.checkedFolderIDs.insert(try library.folder(folder).id)
+        }
+    }
+    try await library.indexer.checkChangedFolders(&check)
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
+private enum EndOfPart: CaseIterable {
+    case makesWay, losesTheNAS, quits
+}
+
+/// The check ends while it lists the first of two changed folders. What goes on with it still knows, or finds out
+/// again, that they have to be listed first. Then the label moves.
+@Test(arguments: EndOfPart.allCases)
+private func aLabelStillWaitsForTheChangedFoldersAfterAnInterruption(_ interruption: EndOfPart) async throws {
+    let copies = try await makeLibraryWithLeftovers()
+    let nas = copies.nas
+    var library = copies.library
+    let start = library.clock.nowMilliseconds()
+    var check = ScheduledRescan()
+    try await library.indexer.matchLeftovers(&check)
+    let running = Mutex<Task<ScheduledRescan, Never>?>(nil)
+    nas.setAfterListing { [nas] _ in
+        if interruption == .losesTheNAS { nas.setConnected(false) } else { running.withLock { $0?.cancel() } }
+    }
+    let task = running.withLock { running in
+        let new = Task { [check, indexer = library.indexer] in
+            var check = check
+            await #expect(throws: (any Error).self) { try await indexer.checkChangedFolders(&check) }
+            return check
+        }
+        running = new
+        return new
+    }
+    check = await task.value
+    nas.setAfterListing(nil)
+    nas.setConnected(true)
+    #expect(try library.presentWithLabel() == [])
+    switch interruption {
+    case .makesWay:
+        // A new photo in an opened folder has the next part match before it goes on listing.
+        nas.addFile("Library/B/new.jpg", size: 900, content: "f")
+        _ = try await library.rescan("Library/B", policy: .folderOpen)
+    case .losesTheNAS: check = ScheduledRescan(goingOnSince: start, with: check)
+    case .quits:
+        library = try library.reopened(reader: NASReader(maxReads: 1))
+        check = ScheduledRescan(goingOnSince: start)
+    }
+    try await library.indexer.matchLeftovers(&check)
+    #expect(try library.presentWithLabel() == [])
+    try await library.indexer.checkChangedFolders(&check)
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
 // MARK: - What else turns up right before a label moves
+
+/// The Mac could still say that the second photo is there, although it is gone (#1245).
+@Test func photosLikeALabeledOneAreLookedUpOnlyAfterTheWait() async throws {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    nas.addFile("Library/C/red.jpg", size: 500, content: "a")
+    try await library.settle(copies)
+    try await library.labelAndRead("Library/C/red.jpg")
+    try library.makeNew(copy)
+    nas.remove("Library/C/red.jpg")
+    let clock = library.clock
+    let waitedBefore = Mutex<[Duration]>([])
+    nas.setBeforeLookup { name in
+        if name == original { waitedBefore.withLock { $0.append(clock.waits.reduce(.zero, +)) } }
+    }
+    try await copies.check()
+    #expect(waitedBefore.withLock { $0.first } == .seconds(45))
+}
 
 /// A second photo with the same content is gone too, but its folder doesn't show that. So either can be the
 /// new one.
