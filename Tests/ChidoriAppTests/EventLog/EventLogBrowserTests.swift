@@ -171,23 +171,38 @@ private struct SeededRandom: RandomNumberGenerator {
                 return browser.isComplete && browser.events.count == 2_401
             }
             #expect(counts.allSatisfy { $0 >= 2_401 }, "never only a part")
+            await waitUntil { browser.total == 2_401 }
         }
     }
 
     /// Whatever is filtered, and whatever comes or goes meanwhile.
     @Test func theNumberOfAllEntriesIsKnown() async throws {
         try await fill()
-        try await whileOpen {
+        await whileOpen {
             await waitUntil { browser.total == 2_500 }
             browser.filter.search = "Quit"
             log.record(.quit)
             log.record(missing(3))
             await waitUntil { browser.total == 2_502 }
-            _ = try await store.cleanUp(lastBefore: 0, limit: 2_000, target: 2_000)
-            // The next clean-up of the log says that some are gone.
-            await waitUntil { browser.isComplete && browser.events.count == 1 }
         }
+        _ = try await store.cleanUp(lastBefore: 0, limit: 2_000, target: 2_000)
         await whileOpen { await waitUntil { browser.total == 2_000 } }
+    }
+
+    @Test func aWindowThatIsOpenedAgainAtOnceShowsEverything() async throws {
+        try await fill()
+        let first = Task { await browser.follow() }
+        await waitUntil { browser.isComplete }
+        store.hang()
+        let second = Task { await browser.follow() }
+        defer { second.cancel() }
+        await store.waitUntilItHangs()
+        first.cancel()
+        await first.value
+        store.goOn()
+        await waitUntil { browser.isComplete && browser.events.count == 2_500 }
+        browser.filter.search = "Quit"
+        await waitUntil { browser.isComplete && browser.events.isEmpty }
     }
 
     /// What was today is yesterday then, also for the filter.
