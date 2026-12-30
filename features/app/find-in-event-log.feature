@@ -1,10 +1,10 @@
 Feature: Read the event log and find an entry
-  Window > Event Log shows what chidori did and what I changed, the newest first. Whatever I
+  Library > Event Log shows what chidori did and what I changed, the newest first. Whatever I
   am looking for, one row above the table finds it.
 
   @ui
   Scenario: Open the log
-    When I choose Window > Event Log
+    When I choose Library > Event Log
     Then a window has a table with the time, the category, the text and the folder of each entry
     And below it I can read the whole path of the selected entry's folder, and when it began and ended
     And I can read all of a text that is cut off in its row

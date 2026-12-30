@@ -1,27 +1,60 @@
 #if DEBUG
+import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
+private let noon = Date(timeIntervalSince1970: 1_800_000_000)
+
 @MainActor
 @Test func theWindowShowsTheReportThatWasRead() async {
     let model = StatisticsModel()
     let report = PreviewFixtures.statisticsReport()
-    await model.load { report }
-    #expect(model.phase == .ready(report))
+    await model.load(at: noon) { report }
+    #expect(model.phase == .ready(report, asOf: noon))
 }
 
 @MainActor
 @Test func statisticsCanBeTriedAgainAfterAFailedRead() async {
     let model = StatisticsModel()
-    await model.load { throw CatalogError.storageFailure }
+    await model.load(at: noon) { throw CatalogError.storageFailure }
     #expect(model.phase == .unreadable)
-    await model.load { PreviewFixtures.statisticsReport() }
+    await model.load(at: noon) { PreviewFixtures.statisticsReport() }
     guard case .ready = model.phase else {
         Issue.record("Expected a ready report")
         return
     }
+}
+
+@MainActor
+@Test func oldNumbersStayUntilNewOnesAreThere() async {
+    let model = StatisticsModel()
+    let report = PreviewFixtures.statisticsReport()
+    await model.load(at: noon) { report }
+    #expect(!model.isUpdating)
+
+    await model.load(at: noon + 60) {
+        await MainActor.run {
+            #expect(model.isUpdating)
+            #expect(model.phase == .ready(report, asOf: noon))
+        }
+        throw CatalogError.storageFailure
+    }
+    #expect(model.phase == .ready(report, asOf: noon))
+    #expect(model.couldNotUpdate)
+    #expect(!model.isUpdating)
+
+    await model.load(at: noon + 120) { report }
+    #expect(model.phase == .ready(report, asOf: noon + 120))
+    #expect(!model.couldNotUpdate)
+}
+
+@Test func numbersOfAnotherDaySayWhichOne() {
+    let today = StatisticsText.asOf(noon, now: noon + 60)
+    let later = StatisticsText.asOf(noon, now: noon + 2 * 86_400)
+    #expect(later != today)
+    #expect(later.contains(noon.formatted(date: .abbreviated, time: .omitted)))
 }
 
 /// The window closes so late that the read still ends with a report.
@@ -30,7 +63,7 @@ import ChidoriServices
     let model = StatisticsModel()
     let report = PreviewFixtures.statisticsReport()
     let task = Task {
-        await model.load {
+        await model.load(at: noon) {
             withUnsafeCurrentTask { $0?.cancel() }
             return report
         }
