@@ -6,6 +6,8 @@
 /// because every item has them.
 ///
 /// Like `RelativePath`, it keeps two forms: `text` to show and `canonicalText` to compare.
+/// `==` compares both, so that a changed spelling is noticed, saved and shown.
+/// `RuleTree.hasSameRules` tells whether rules find the same items.
 public struct PathText: Hashable, Sendable {
     /// In bytes of UTF-8. It is longer than any name, and keeps the stored rules of a
     /// collection short enough to be read again (`StoredRule.maxTextLength`).

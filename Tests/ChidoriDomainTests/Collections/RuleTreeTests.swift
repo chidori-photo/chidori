@@ -1,4 +1,5 @@
-// Covers features/collections/smart-collections.feature.
+// Covers features/collections/smart-collections.feature, and what rules
+// count as the same while editing in features/collections/count-while-editing.feature.
 import Testing
 import ChidoriDomain
 
@@ -96,4 +97,97 @@ private func nested(_ depth: Int) -> CollectionRule {
     ] {
         #expect(try !tree.hasSameRules(as: RuleTree(other)), "\(other)")
     }
+}
+
+/// "Rules that differ only in letter case are the same rules" in
+/// features/collections/count-while-editing.feature.
+@Test func rulesWithPathTextsThatDifferOnlyInLetterCaseAreTheSame() throws {
+    let winter = try RuleTree(.all([.pathContains(try #require(PathText("/Winter/"))), .label(.red)]))
+    let smaller = try RuleTree(.all([.label(.red), .pathContains(try #require(PathText("/winter/")))]))
+    #expect(winter.hasSameRules(as: smaller))
+    #expect(smaller.hasSameRules(as: winter))
+
+    let plain = try RuleTree(.pathContains(try #require(PathText("Winter"))))
+    let plainLower = try RuleTree(.pathContains(try #require(PathText("winter"))))
+    #expect(plain.hasSameRules(as: plainLower))
+}
+
+/// Accents keep their meaning, but their Unicode form doesn't matter.
+@Test func rulesWithPathTextsInAnotherUnicodeFormAreTheSame() throws {
+    let composed = try RuleTree(.pathContains(try #require(PathText("/Caf\u{00E9}/"))))
+    let decomposed = try RuleTree(.pathContains(try #require(PathText("/Cafe\u{0301}/"))))
+    #expect(composed.hasSameRules(as: decomposed))
+    #expect(decomposed.hasSameRules(as: composed))
+
+    let unaccented = try RuleTree(.pathContains(try #require(PathText("/Cafe/"))))
+    #expect(!composed.hasSameRules(as: unaccented))
+}
+
+/// Two rules are the same only if their kind and every value are the same.
+@Test func everyPartOfARuleIsPartOfWhatMakesItTheSame() throws {
+    let one = try #require(NumberOfKeywords(1))
+    let two = try #require(NumberOfKeywords(2))
+    let rules: [CollectionRule] = [
+        .label(nil), .label(.red), .label(.blue),
+        .rejected, .noKeyword,
+        .stars(atLeast: .one), .stars(atLeast: .two), .stars(atLeast: .five),
+        .keyword(1, includesNested: true), .keyword(1, includesNested: false),
+        .keyword(2, includesNested: true), .keyword(2, includesNested: false),
+        .numberOfKeywords(.exactly(one)), .numberOfKeywords(.lessThan(one)),
+        .numberOfKeywords(.atMost(one)), .numberOfKeywords(.atLeast(one)),
+        .numberOfKeywords(.moreThan(one)), .numberOfKeywords(.between(one, and: two)),
+        .numberOfKeywords(.exactly(two)),
+        .captured(try #require(CaptureDateRange(from: 1, before: 2))),
+        .captured(try #require(CaptureDateRange(from: 1, before: 3))),
+        .captured(try #require(CaptureDateRange(from: 2, before: 3))),
+        .captured(try #require(CaptureDateRange(from: 1, before: nil))),
+        .captured(try #require(CaptureDateRange(from: nil, before: 2))),
+        .kind(.photo), .kind(.video), .kind(.unsupported),
+        .folder(1, includesSubfolders: true), .folder(1, includesSubfolders: false),
+        .folder(2, includesSubfolders: true),
+        .pathContains(try #require(PathText("/Winter/"))), .pathContains(try #require(PathText("/Summer/"))),
+        .collection(1), .collection(2),
+        .all([.label(.red)]), .any([.label(.red)]), .not(.label(.red)),
+        .all([.label(.red), .label(.blue)]), .all([.label(.red), .label(.red)]),
+    ]
+    let trees = try rules.map(RuleTree.init)
+    for first in trees.indices {
+        for second in trees.indices where second > first {
+            let same = trees[first].hasSameRules(as: trees[second])
+            #expect(!same, "\(rules[first]) and \(rules[second])")
+        }
+    }
+}
+
+/// The order of the rules in front of it is not part of what they are. Trying every
+/// order shows that the answer doesn't come from the order of their hash values.
+@Test func theSameRulesAreTheSameInEveryOrderOfInput() throws {
+    let rules: [CollectionRule] = [
+        .label(.red), .label(.green), .keyword(3, includesNested: true), .noKeyword, .kind(.video),
+        .pathContains(try #require(PathText("/Winter/"))),
+    ]
+    let tree = try RuleTree(.any(rules))
+    let permutations = [
+        rules, rules.reversed(),
+        [rules[3], rules[5], rules[1], rules[4], rules[0], rules[2]],
+        [rules[2], rules[0], rules[5], rules[4], rules[1], rules[3]],
+    ]
+    for permutation in permutations {
+        let other = try RuleTree(.any(permutation))
+        #expect(tree.hasSameRules(as: other))
+    }
+    let nested = try RuleTree(.all([
+        .any([.label(.red), .not(.keyword(3, includesNested: false))]),
+        .all([.noKeyword, .kind(.photo)]),
+    ]))
+    let nestedReordered = try RuleTree(.all([
+        .all([.kind(.photo), .noKeyword]),
+        .any([.not(.keyword(3, includesNested: false)), .label(.red)]),
+    ]))
+    #expect(nested.hasSameRules(as: nestedReordered))
+    let otherGroup = try RuleTree(.any([
+        .any([.not(.keyword(3, includesNested: false)), .label(.red)]),
+        .all([.noKeyword, .kind(.photo)]),
+    ]))
+    #expect(!nested.hasSameRules(as: otherGroup))
 }

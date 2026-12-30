@@ -31,6 +31,14 @@ func aPathTextKeepsWhatFilenamesHave(typed: String) throws {
     #expect(Array(pathText.canonicalText.utf8) == Array(typed.utf8))
 }
 
+/// Otherwise nobody would notice that only the spelling changed, and the old one would stay.
+@Test func aPathTextInAnotherSpellingIsAnotherOne() throws {
+    let upper = try #require(PathText("/Winter/"))
+    let lower = try #require(PathText("/winter/"))
+    #expect(upper.canonicalText == lower.canonicalText)
+    #expect(upper != lower)
+}
+
 @Test func aPathTextHasALongestLength() {
     #expect(PathText(String(repeating: "a", count: PathText.maxLength)) != nil)
     #expect(PathText(String(repeating: "a", count: PathText.maxLength + 1)) == nil)

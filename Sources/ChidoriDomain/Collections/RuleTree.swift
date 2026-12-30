@@ -38,17 +38,46 @@ public indirect enum CollectionRule: Hashable, Sendable {
         }
     }
 
-    /// With the rules of each group in an order that only depends on what they are. It is another
-    /// one each time chidori runs.
-    fileprivate var sorted: CollectionRule {
-        func sorted(_ rules: [CollectionRule]) -> [CollectionRule] {
-            rules.map(\.sorted).sorted { $0.hashValue < $1.hashValue }
+    /// A description that is the same for rules that find the same items, and that depends only on
+    /// what a rule is: its kind, its values, the IDs it names and the canonical text of path rules.
+    /// Display spelling and hash values are not part of it. A group's rules are sorted by their
+    /// keys, so the order in which they were put there isn't either. Lengths keep the joined keys
+    /// unambiguous.
+    fileprivate var canonicalKey: String { canonicalKey(of: self) }
+
+    fileprivate func canonicalKey(of rule: CollectionRule) -> String {
+        func field(_ value: String) -> String { "\(value.utf8.count):\(value)" }
+        func number(_ value: Int64) -> String { field(String(value)) }
+        func optional(_ value: Int64?) -> String { value.map { "1" + number($0) } ?? "0" }
+        func flag(_ value: Bool) -> String { field(value ? "1" : "0") }
+        func group(_ name: String, _ rules: [CollectionRule]) -> String {
+            let keys = rules.map(canonicalKey).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+            return name + keys.map(field).joined()
         }
-        return switch self {
-        case .all(let rules): .all(sorted(rules))
-        case .any(let rules): .any(sorted(rules))
-        case .not(let rule): .not(rule.sorted)
-        default: self
+        return switch rule {
+        case .all(let rules): group("all", rules)
+        case .any(let rules): group("any", rules)
+        case .not(let inner): "not" + field(canonicalKey(of: inner))
+        case .label(let label): "label" + (label.map { "1" + field($0.rawValue) } ?? "0")
+        case .rejected: "rejected"
+        case .stars(let stars): "stars" + field(String(stars.rawValue))
+        case .keyword(let id, let includesNested): "keyword" + number(id) + flag(includesNested)
+        case .noKeyword: "noKeyword"
+        case .numberOfKeywords(let condition):
+            switch condition {
+            case .exactly(let count): "numberExactly" + field(String(count.value))
+            case .lessThan(let count): "numberLessThan" + field(String(count.value))
+            case .atMost(let count): "numberAtMost" + field(String(count.value))
+            case .atLeast(let count): "numberAtLeast" + field(String(count.value))
+            case .moreThan(let count): "numberMoreThan" + field(String(count.value))
+            case .between(let range):
+                "numberBetween" + field(String(range.lowerBound.value)) + field(String(range.upperBound.value))
+            }
+        case .captured(let range): "captured" + optional(range.from) + optional(range.before)
+        case .kind(let kind): "kind" + field(kind.rawValue)
+        case .folder(let id, let includesSubfolders): "folder" + number(id) + flag(includesSubfolders)
+        case .pathContains(let text): "path" + field(text.canonicalText)
+        case .collection(let id): "collection" + number(id)
         }
     }
 
@@ -131,7 +160,7 @@ public struct RuleTree: Hashable, Sendable {
 
     /// Whether both have the same rules in the same groups, in whatever order. Then they find the
     /// same items.
-    public func hasSameRules(as other: RuleTree) -> Bool { root.sorted == other.root.sorted }
+    public func hasSameRules(as other: RuleTree) -> Bool { root.canonicalKey == other.root.canonicalKey }
 
     /// The texts that the rules look for in paths.
     var pathTexts: [PathText] {

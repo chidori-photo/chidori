@@ -197,6 +197,7 @@ Rejected: a collection as a filter on the root folder. It is less code, but woul
     - **The handle follows the mouse itself** instead of using macOS's drag and drop, because a rule never leaves the sheet. So there is no picture under the pointer: the row gets paler, and a line shows the place.
     - **While a save waits, nothing moves,** and a drag that has begun ends. It also ends when a group opens or closes or the rules change, because the place under the pointer is another one then.
     - **Moving a rule within its group counts no photos again,** because the order of rules changes nothing about what they find (`RuleTree.hasSameRules`).
+    - **Changing only the letter case or Unicode form of a path text counts no photos again either,** because both spellings find the same items. The same rules compare equal by a deterministic key built from what they are, not from display spelling or hash values.
 
 ### 10. Folders in the window
 

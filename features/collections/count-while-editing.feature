@@ -39,6 +39,13 @@ Feature: How many photos fit while I edit rules
       When I save or cancel while photos are being counted
       Then the search ends, and nothing is counted any more
 
+    @domain
+    Scenario: Rules that differ only in letter case are the same rules
+      Given a smart collection with the path rule "Winter"
+      And the same rules with "winter"
+      When the editor asks whether the rules changed
+      Then it says they are the same rules
+
   Rule: I never read a wrong number
 
     @ui
