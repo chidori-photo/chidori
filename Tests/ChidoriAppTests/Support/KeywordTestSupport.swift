@@ -314,7 +314,7 @@ extension HostedApp {
     ) throws {
         let window = window ?? self.window
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: characters,
             // A real event says "K" here, but macOS compares its key too, which this one lacks.
             charactersIgnoringModifiers: characters.lowercased(), isARepeat: isRepeat, keyCode: 0))
@@ -343,7 +343,7 @@ extension HostedApp {
     func pressCommandDelete(with menu: NSMenu, in window: NSWindow? = nil) throws {
         let window = window ?? self.window
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
             charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: Key.delete.code))
         NSApplication.shared.setValue(event, forKey: "currentEvent")

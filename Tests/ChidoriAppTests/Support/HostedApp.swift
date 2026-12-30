@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Observation
 import SwiftUI
 import Testing
 import ChidoriDomain
@@ -98,6 +99,8 @@ final class HostedApp {
     ) async {
         self.model = model
         self.scrollBars = scrollBars
+        // The app would take one that is left of the test before for the key or click that it handles now.
+        NSApplication.shared.setValue(nil, forKey: "currentEvent")
         PreferredScrollBars.style = scrollBars
         // Messages are at their place at once, unless a test looks at how they get there.
         Motion.timeScale = (0, 0)
@@ -382,6 +385,20 @@ final class HostedApp {
     func grid() throws -> NSCollectionView {
         try #require(views(NSCollectionView.self).first {
             $0.accessibilityLabel()?.hasPrefix("Items in") == true
+        })
+    }
+
+    /// `grid()` without a failure if there is none.
+    var photoGrid: ThumbnailCollectionView? {
+        views(ThumbnailCollectionView.self).first { $0.coordinator?.layout == .grid }
+    }
+
+    /// The photos that look selected: the large one, or those with an outline in the grid.
+    var photosSeenSelected: Set<Int64> {
+        if let largePhoto { return Set([largePhoto.itemID].compactMap { $0 }) }
+        guard let grid = photoGrid else { return [] }
+        return Set(selectedCells(in: grid).compactMap {
+            (grid.item(at: $0) as? ThumbnailCollectionItem)?.representedItemID
         })
     }
 
@@ -808,4 +825,21 @@ extension Motion {
     /// 10,000 instead, a message comes into view by a pixel within two seconds, which is no
     /// longer than one picture of the window takes on a busy Mac.
     static let stopped = 10_000_000.0
+}
+
+/// Runs when `value` is about to change, right after what changes it and before the window can show it.
+@MainActor
+func onNextChange(of value: () -> some Any, _ action: @escaping @MainActor () -> Void) {
+    withObservationTracking { _ = value() } onChange: { Task { @MainActor in action() } }
+}
+
+/// Runs in the moment after `value` has changed, before the window can show it. A `Task` would be too late:
+/// SwiftUI can draw before it begins.
+@available(macOS 27, *)
+@MainActor
+func rightAfterChange(of value: () -> some Any, _ action: @escaping @MainActor () -> Void) {
+    withObservationTracking(options: .didSet) { _ = value() } onChange: { _ in
+        // Only the main actor changes the model.
+        MainActor.assumeIsolated(action)
+    }
 }

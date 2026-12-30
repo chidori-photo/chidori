@@ -110,7 +110,7 @@ extension WindowTests {
         let photo = try #require(app.model.selectedItemID)
         try #require(app.window.makeFirstResponder(try app.folderTree()))
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: app.window.windowNumber, context: nil, characters: "r",
             charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15))
         NSApplication.shared.setValue(event, forKey: "currentEvent")

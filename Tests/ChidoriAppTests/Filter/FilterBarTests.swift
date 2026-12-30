@@ -41,7 +41,7 @@ private extension HostedApp {
     ) async throws {
         let target = other ?? window
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: target.windowNumber, context: nil, characters: key,
             charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
         // The menu item looks at the app's current event. Taking one from the queue would

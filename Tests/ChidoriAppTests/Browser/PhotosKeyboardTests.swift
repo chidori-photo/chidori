@@ -1,7 +1,6 @@
 // Scenarios: features/browsing/selection.feature and features/labeling/label-with-one-key.feature
 #if DEBUG
 import AppKit
-import Observation
 import SwiftUI
 import Testing
 import ChidoriDomain
@@ -11,12 +10,6 @@ import ChidoriServices
 /// Who has the keyboard when photos come into the window, and which photo a key reaches then.
 private enum Elsewhere: CaseIterable {
     case folderTree, rightPanel, keywordField
-}
-
-/// Runs when `value` is about to change, right after what changes it and before the window can show it.
-@MainActor
-private func onNextChange(of value: () -> some Any, _ action: @escaping @MainActor () -> Void) {
-    withObservationTracking { _ = value() } onChange: { Task { @MainActor in action() } }
 }
 
 @MainActor
@@ -47,20 +40,6 @@ private extension HostedApp {
         try #require(window.makeFirstResponder(view))
         await settle()
         return try #require(window.firstResponder)
-    }
-
-    /// `grid()` without a failure if there is none.
-    var photoGrid: ThumbnailCollectionView? {
-        views(ThumbnailCollectionView.self).first { $0.coordinator?.layout == .grid }
-    }
-
-    /// The photos that look selected: the large one, or those with an outline in the grid.
-    var photosSeenSelected: Set<Int64> {
-        if let largePhoto { return Set([largePhoto.itemID].compactMap { $0 }) }
-        guard let grid = photoGrid else { return [] }
-        return Set(selectedCells(in: grid).compactMap {
-            (grid.item(at: $0) as? ThumbnailCollectionItem)?.representedItemID
-        })
     }
 
     /// Chooses an item in a menu below the photos. SwiftUI fills that menu only when it opens, which would
@@ -383,8 +362,9 @@ extension WindowTests {
         #expect(try browser.item(next).colorLabel == .green, "now I see it")
     }
 
-    /// Whenever a key is pressed, also while folders open, are canceled or have just been read, it
-    /// changes the photos that look selected at that moment, or none.
+    /// Whenever a key is pressed, it changes the photos that look selected at that moment, or none: while
+    /// folders open, are canceled or have just been read, while a filter or a refresh selects others, and if
+    /// the key had to wait for that. Only my own keys and clicks may be ahead of the window.
     @Test(arguments: 1...5 as ClosedRange<UInt64>)
     func aKeyChangesOnlyPhotosThatLookSelected(seed: UInt64) async throws {
         var random = SeededKeys(state: seed)
@@ -400,15 +380,17 @@ extension WindowTests {
         var changedCount = 0
 
         /// Without waiting for the window before.
-        func press() async throws {
-            let seen = app.photosSeenSelected
+        ///
+        /// - Parameter earlier: When the key was pressed, and what looked selected then, if it had to wait.
+        func press(_ earlier: (time: TimeInterval, seen: Set<Int64>)? = nil, atOnce: Bool = false) async throws {
+            let seen = earlier?.seen ?? app.photosSeenSelected
             let folder = "\(app.photoGrid?.accessibilityLabel() ?? "no grid"), \(model.openContents?.opened.name ?? "leaving"), \(model.selection)"
             let isAtPhotos = app.window.firstResponder === app.window || app.window.firstResponder is any PhotoKeyView
             let before = try model.savedLabels(all)
             // Another one than all photos have, so that each photo reached is noticed.
             let (key, label) = try #require(keys.shuffled(using: &random).first { !before.contains($0.1) }
                 ?? keys.first { key in !seen.contains { id in before[all.firstIndex(of: id)!] == key.1 } })
-            try app.press(key)
+            try atOnce ? app.pressAtOnce(key) : app.press(key, at: earlier?.time)
             await model.newestChange?.value
             let after = try model.savedLabels(all)
             let changed = Set(zip(all, zip(before, after)).filter { $0.1.0 != $0.1.1 }.map(\.0))
@@ -420,9 +402,36 @@ extension WindowTests {
             changedCount += changed.isEmpty ? 0 : 1
         }
 
-        for _ in 1...30 {
-            switch Int.random(in: 0..<10, using: &random) {
-            case 0...2 where app.largePhoto == nil && !model.isLeavingFolder:
+        /// Presses a key while `change` is under way: right after it has selected something, or at any time.
+        func press(during change: @escaping @MainActor () async -> Void) async throws {
+            let begun = (time: ProcessInfo.processInfo.systemUptime, seen: app.photosSeenSelected)
+            let changing = Task { await change() }
+            var pressing: Task<Void, any Error>?
+            var isOver = false
+            let moment = Int.random(in: 0..<3, using: &random)
+            if moment == 0, #available(macOS 27, *) {
+                rightAfterChange(of: { model.selection }) {
+                    if !isOver { pressing = Task.immediate { try await press(atOnce: true) } }
+                }
+            } else if moment < 2 {
+                onNextChange(of: { (model.folderContents?.source, model.selection) }) {
+                    // Not if nothing changed, and something else does later.
+                    if !isOver { pressing = Task.immediate { try await press() } }
+                }
+            } else {
+                for _ in 0..<Int.random(in: 0..<40, using: &random) { await Task.yield() }
+                try await press()
+            }
+            await changing.value
+            await app.settle()
+            isOver = true
+            try await pressing?.value
+            if Bool.random(using: &random) { try await press(begun) }
+        }
+
+        for _ in 1...40 {
+            switch Int.random(in: 0..<14, using: &random) {
+            case 0...2 where app.largePhoto == nil && !model.isLeavingFolder && !browser.shown.isEmpty:
                 let index = Int.random(in: 0..<browser.shown.count, using: &random)
                 try await app.click(index, in: try app.grid(), Bool.random(using: &random) ? .command : [])
             case 3 where !model.isLeavingFolder && !model.selection.isEmpty:
@@ -436,24 +445,29 @@ extension WindowTests {
                 let photo = Bool.random(using: &random)
                     ? try browser.item(try #require(try browser.ids(in: folder).randomElement(using: &random))) : nil
                 let cancels = Int.random(in: 0..<4, using: &random) == 0
-                let opening = Task { await model.selectFolder(folder.id, activating: photo) }
-                var pressing: Task<Void, any Error>?
-                var isOpening = true
-                if Bool.random(using: &random) {
-                    // Right when the photos of the folder are there.
-                    onNextChange(of: { (model.folderContents?.source, model.selection) }) {
-                        // Not if this folder was open already, and something else changes them later.
-                        if isOpening { pressing = Task.immediate { try await press() } }
+                try await press {
+                    let opening = Task { await model.selectFolder(folder.id, activating: photo) }
+                    if cancels {
+                        await Task.yield()
+                        await model.cancelOrder()
                     }
-                } else {
-                    for _ in 0..<Int.random(in: 0..<40, using: &random) { await Task.yield() }
-                    try await press()
+                    await opening.value
                 }
-                if cancels { await model.cancelOrder() }
-                await opening.value
-                await app.settle()
-                isOpening = false
-                try await pressing?.value
+            case 9...10:
+                // Hides the active photo, or brings all back.
+                let labels: Set<ChidoriDomain.Label?> = Bool.random(using: &random) ? [nil, .red, .green] : [.yellow, .blue]
+                let filter = MediaFilter(labels: model.isFiltering ? [] : labels)
+                try await press {
+                    model.setFilter(filter)
+                    await model.waitForAnswer(to: model.filtering.request)
+                }
+            case 11...12 where !model.isLeavingFolder && model.selectedItemID != nil:
+                // A check finds the active photo in another place, and perhaps its file under another item.
+                let active = try #require(model.selectedItemID)
+                let new = browser.shown.randomElement(using: &random).flatMap { $0 == active ? nil : $0 }
+                if let new, Bool.random(using: &random) { try browser.report(new, for: active) }
+                try browser.move(active, to: try #require(folders.randomElement(using: &random)))
+                try await press { await model.refreshLibrary() }
             default:
                 break
             }

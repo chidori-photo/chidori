@@ -51,12 +51,15 @@ enum TypedKey: String, CaseIterable {
     }
 
     @MainActor
-    func event(_ modifiers: NSEvent.ModifierFlags = [], in window: NSWindow? = nil, isRepeat: Bool = false) throws -> NSEvent {
+    func event(
+        _ modifiers: NSEvent.ModifierFlags = [], in window: NSWindow? = nil, isRepeat: Bool = false,
+        at time: TimeInterval? = nil
+    ) throws -> NSEvent {
         // As macOS does: Shift changes both texts, Caps Lock only that of a letter.
         let typed = modifiers.contains(.shift) || modifiers.contains(.capsLock) && self.rawValue.first?.isLetter == true
             ? withShift : rawValue
         return try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: time ?? ProcessInfo.processInfo.systemUptime,
             windowNumber: window?.windowNumber ?? 0, context: nil, characters: typed,
             charactersIgnoringModifiers: modifiers.contains(.shift) ? withShift : rawValue, isARepeat: isRepeat,
             keyCode: code))
@@ -66,11 +69,14 @@ enum TypedKey: String, CaseIterable {
 @MainActor
 extension HostedApp {
     /// Presses a key as macOS handles it: the Photo menu first, then what has the keyboard.
+    ///
+    /// - Parameter time: When the user pressed it, in seconds since the Mac started, if that was earlier.
     func press(
-        _ key: TypedKey, _ modifiers: NSEvent.ModifierFlags = [], in other: NSWindow? = nil, isRepeat: Bool = false
+        _ key: TypedKey, _ modifiers: NSEvent.ModifierFlags = [], in other: NSWindow? = nil, isRepeat: Bool = false,
+        at time: TimeInterval? = nil
     ) throws {
         let window = other ?? window
-        let event = try key.event(modifiers, in: window, isRepeat: isRepeat)
+        let event = try key.event(modifiers, in: window, isRepeat: isRepeat, at: time)
         NSApplication.shared.setValue(event, forKey: "currentEvent")
         defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
         let menu = NSHostingMenu(rootView: PhotoMenuItems(model: model))
@@ -78,6 +84,15 @@ extension HostedApp {
         if !menu.performKeyEquivalent(with: event) {
             window.firstResponder?.keyDown(with: event)
         }
+    }
+
+    /// Presses a key that goes to the photos at once. `press` asks a menu first, and SwiftUI draws the window
+    /// when it makes that.
+    func pressAtOnce(_ key: TypedKey, _ modifiers: NSEvent.ModifierFlags = [], at time: TimeInterval? = nil) throws {
+        let event = try key.event(modifiers, in: window, at: time)
+        NSApplication.shared.setValue(event, forKey: "currentEvent")
+        defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
+        window.firstResponder?.keyDown(with: event)
     }
 
     func focusPhotos(in place: PhotoPlace = .grid) throws {

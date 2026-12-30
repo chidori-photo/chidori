@@ -35,7 +35,7 @@ private extension HostedApp {
     /// Presses an arrow key, Home or End as macOS handles it: the menu is asked first.
     func pressInViewMenu(_ key: Int) throws {
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: functionKey(key),
             charactersIgnoringModifiers: functionKey(key), isARepeat: false, keyCode: 0))
         NSApplication.shared.setValue(event, forKey: "currentEvent")
@@ -354,7 +354,7 @@ extension WindowTests {
         app.window.contentView?.addSubview(field)
         try #require(app.window.makeFirstResponder(field))
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: belongsToWindow ? app.window.windowNumber : 0, context: nil, characters: key.characters,
             charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code))
         func choose(_ title: String, in menu: NSMenu) throws {
