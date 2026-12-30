@@ -16,6 +16,8 @@ private let copy = "Library/B/copy.jpg"
 private let unread = "Library/B/unread.jpg"
 /// A photo of another size, in a folder that is asked after A.
 private let other = "Library/C/other.jpg"
+/// A photo that is like no other one, in the folder of the first. A test that needs it adds it.
+private let plain = "Library/A/plain.jpg"
 
 /// An unlabeled photo in A and a copy of it in B that chidori has read and not compared yet. All folders were
 /// checked and are unchanged since. They are asked in the order of their names, one after the other.
@@ -72,6 +74,15 @@ private extension MoveLibrary {
                 sql: "UPDATE media_items SET is_provisional = 1, quick_hash = iif(?, quick_hash, NULL) WHERE id = ?",
                 arguments: [isRead, id])
         }
+    }
+
+    /// Runs two checks. The first one finds what was added, and the second one stores the times of the folders.
+    func settle(_ copies: CopyLibrary) async throws {
+        for _ in 1...2 {
+            clock.advance(by: 10 * minute)
+            try await copies.check()
+        }
+        clock.advance(by: 10 * minute)
     }
 
     func isNew(_ path: String) throws -> Bool { try item(path).isProvisional }
@@ -354,7 +365,6 @@ private extension MoveLibrary {
 @Test func aPhotoInThePlaceOfAnyOtherInAChangedFolderIsFoundBeforeALabelMoves() async throws {
     let copies = try await CopyLibrary(waits: true)
     let library = copies.library
-    let plain = "Library/A/plain.jpg"
     copies.nas.addFile(plain, size: 600, content: "e")
     // The first check finds it, and the second one stores the time of its folder.
     for _ in 1...2 {
@@ -381,12 +391,17 @@ private extension MoveLibrary {
 ///
 /// The next round must look there also if the copy in B is done by then (`waits` is false). For that, the
 /// first label has to be about to move already before any folder is listed, as after opening both folders.
-@Test(arguments: [false, true])
-func aLabeledPhotoThatIsFoundWhileFoldersAreAskedAgainWaitsUntilAllWereAskedOnceMore(waits: Bool) async throws {
+///
+/// The place can also be that of a photo like no new one, which only its folder's new time shows.
+@Test(arguments: [false, true], [original, plain])
+func aLabeledPhotoThatIsFoundWhileFoldersAreAskedAgainWaitsUntilAllWereAskedOnceMore(
+    waits: Bool, place: String
+) async throws {
     let copies = try await CopyLibrary()
     let (library, nas) = (copies.library, copies.nas)
     let (second, late) = ("Library/Other/second.jpg", "Library/Z/1.jpg")
     nas.addFile(second, size: 500, content: "a")
+    nas.addFile(plain, size: 600, content: "e")
     if waits { nas.addFile(unread, size: 500, content: "c") }
     // The first check finds them, and the second one stores the times of their folders.
     for _ in 1...2 {
@@ -406,13 +421,90 @@ func aLabeledPhotoThatIsFoundWhileFoldersAreAskedAgainWaitsUntilAllWereAskedOnce
         guard name == "Library/Other", timesAsked.withLock({ $0 += 1; return $0 }) == 2 else { return }
         nas.addFile("Library/Other/arriving", size: 801, content: "d")
         nas.move("Library/Other/arriving", to: second)
-        nas.move(late, to: original)
+        nas.move(late, to: place)
     }
     try await copies.check()
     #expect(timesAsked.withLock { $0 } >= 2, "otherwise this shows nothing")
-    #expect(try library.item(original).fileSize == 801)
+    #expect(try library.item(place).fileSize == 801)
     #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
     #expect(try library.missingWithLabel() == [late])
+}
+
+/// Another computer keeps deleting photos from a folder that a check asks once more. Each one is found gone only
+/// after the folder was asked. That mustn't hold up the label, nor have all photos looked up again and again.
+@Test func aLabelMovesWhilePhotosKeepLeavingAFolderThatIsAskedAgain() async throws {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    let photoCount = 200
+    for number in 0..<photoCount { nas.addFile("Library/A/\(number).jpg", size: 10_000 + Int64(number), content: "e") }
+    nas.addFile(unread, size: 500, content: "c")
+    try await library.settle(copies)
+    try library.makeNew(copy)
+    try library.makeNew(unread, isRead: false)
+    try await library.labelAndRead(other)
+    nas.move(other, to: "Library/Z/moved.jpg")
+    let timesAsked = Mutex(0)
+    nas.setBeforeFolderTime { [nas] name in
+        guard name == "Library/A" else { return }
+        let count = timesAsked.withLock { $0 += 1; return $0 }
+        // It has to end some time also if the label never moves.
+        if count > 1, count < 15 { nas.remove("Library/A/\(count).jpg") }
+    }
+    let lookups = try await copies.check()
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+    #expect(timesAsked.withLock { $0 } <= 4, "at first, and in three rounds")
+    #expect(lookups.count { $0.hasPrefix("Library/A/") } < 4 * photoCount)
+}
+
+/// A photo that is gone has the check look up photos instead of believing their folders. Right after a folder
+/// was asked, a labeled photo takes the place of one in it that is like no new one, and a copy of it that of one
+/// in the next folder. So nothing has shown the first of the two yet.
+@Test func aLabeledPhotoThatIsFoundLateWaitsAlsoWhenPhotosAreLookedUpInsteadOfAskingFolders() async throws {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    let (second, leaving, late) = ("Library/Other/second.jpg", "Library/Other/leaving.jpg", "Library/Z/1.jpg")
+    nas.addFile(second, size: 500, content: "a")
+    nas.addFile(leaving, size: 650, content: "f")
+    nas.addFile(plain, size: 600, content: "e")
+    nas.addFile(unread, size: 500, content: "c")
+    try await library.settle(copies)
+    try library.makeNew(copy)
+    try library.makeNew(unread, isRead: false)
+    try await library.labelAndRead(other, late)
+    nas.move(other, to: "Library/Z/moved.jpg")
+    let timesAsked = Mutex(0)
+    nas.setBeforeFolderTime { [nas] name in
+        guard name == "Library/Other" else { return }
+        switch timesAsked.withLock({ $0 += 1; return $0 }) {
+        case 2: nas.remove(leaving)
+        case 3:
+            nas.addFile("Library/Other/arriving", size: 801, content: "d")
+            nas.move("Library/Other/arriving", to: second)
+            nas.move(late, to: plain)
+        default: break
+        }
+    }
+    try await copies.check()
+    #expect(timesAsked.withLock { $0 } >= 3, "otherwise this shows nothing")
+    #expect(try library.item(plain).fileSize == 801)
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+    #expect(try library.missingWithLabel() == [late])
+}
+
+/// The folder says its new time, but the Mac still knows the old size and time of the file in it.
+@Test func aPhotoIsFoundBeforeALabelMovesAlsoIfTheMacStillSaysWhatWasInItsPlace() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let library = copies.library
+    try await library.labelAndRead(other)
+    copies.before(asking: "Library/C") { nas in
+        #expect(throws: Never.self) { try nas.cacheLookup(of: original) }
+        nas.move(other, to: original)
+        nas.addFile("Library/Z/copy.jpg", size: 700, content: "b")
+    }
+    try await copies.check()
+    #expect(try library.item(original).fileSize == 700)
+    #expect(try library.presentWithLabel() == [])
+    #expect(try library.missingWithLabel() == [other])
 }
 
 // MARK: - Waiting until the Mac's cache is over

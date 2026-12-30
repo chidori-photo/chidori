@@ -66,6 +66,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     private var isCaching = false
     private var cachedTimes: [String: (time: Int64, until: Int64)] = [:]
     private var cachedListings: [String: (entries: [FileEntry], until: Int64)] = [:]
+    private var cachedLookups: [String: (entry: FileEntry?, until: Int64)] = [:]
     private var folderTimeErrors: [String: FileSystemError] = [:]
     private var questions: [FolderQuestion] = []
     private var beforeFolderTime: (@Sendable (String) -> Void)?
@@ -155,6 +156,16 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         lock.withLock {
             guard let folderClock, let time = folderTimes[path] else { return }
             cachedTimes[path] = (time, folderClock.nowMilliseconds() + 10_000)
+        }
+    }
+
+    /// For 30 seconds, looking up this file says what it says now, as after anything on the Mac has looked at it.
+    /// Reading it is always up to date (issue #1245).
+    func cacheLookup(of path: String) throws {
+        let entry = try entry(atPath: testMountPath + "/" + path)
+        lock.withLock {
+            guard let folderClock else { return }
+            cachedLookups[path] = (entry, folderClock.nowMilliseconds() + 30_000)
         }
     }
 
@@ -429,6 +440,10 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         }
         if let error {
             throw error
+        }
+        if let cached = lock.withLock({ cachedLookups[name] }), let now = lock.withLock({ folderClock })?.nowMilliseconds(),
+           now < cached.until {
+            return cached.entry
         }
         let fileName = String(name.split(separator: "/").last ?? "")
         switch node(path) {
