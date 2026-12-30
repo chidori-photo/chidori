@@ -123,6 +123,42 @@ private func nested(_ depth: Int) -> CollectionRule {
     #expect(!composed.hasSameRules(as: unaccented))
 }
 
+/// Two rules are the same only if their kind and every value are the same.
+@Test func everyPartOfARuleIsPartOfWhatMakesItTheSame() throws {
+    let one = try #require(NumberOfKeywords(1))
+    let two = try #require(NumberOfKeywords(2))
+    let rules: [CollectionRule] = [
+        .label(nil), .label(.red), .label(.blue),
+        .rejected, .noKeyword,
+        .stars(atLeast: .one), .stars(atLeast: .two), .stars(atLeast: .five),
+        .keyword(1, includesNested: true), .keyword(1, includesNested: false),
+        .keyword(2, includesNested: true), .keyword(2, includesNested: false),
+        .numberOfKeywords(.exactly(one)), .numberOfKeywords(.lessThan(one)),
+        .numberOfKeywords(.atMost(one)), .numberOfKeywords(.atLeast(one)),
+        .numberOfKeywords(.moreThan(one)), .numberOfKeywords(.between(one, and: two)),
+        .numberOfKeywords(.exactly(two)),
+        .captured(try #require(CaptureDateRange(from: 1, before: 2))),
+        .captured(try #require(CaptureDateRange(from: 1, before: 3))),
+        .captured(try #require(CaptureDateRange(from: 2, before: 3))),
+        .captured(try #require(CaptureDateRange(from: 1, before: nil))),
+        .captured(try #require(CaptureDateRange(from: nil, before: 2))),
+        .kind(.photo), .kind(.video), .kind(.unsupported),
+        .folder(1, includesSubfolders: true), .folder(1, includesSubfolders: false),
+        .folder(2, includesSubfolders: true),
+        .pathContains(try #require(PathText("/Winter/"))), .pathContains(try #require(PathText("/Summer/"))),
+        .collection(1), .collection(2),
+        .all([.label(.red)]), .any([.label(.red)]), .not(.label(.red)),
+        .all([.label(.red), .label(.blue)]), .all([.label(.red), .label(.red)]),
+    ]
+    let trees = try rules.map(RuleTree.init)
+    for first in trees.indices {
+        for second in trees.indices where second > first {
+            let same = trees[first].hasSameRules(as: trees[second])
+            #expect(!same, "\(rules[first]) and \(rules[second])")
+        }
+    }
+}
+
 /// The order of the rules in front of it is not part of what they are. Trying every
 /// order shows that the answer doesn't come from the order of their hash values.
 @Test func theSameRulesAreTheSameInEveryOrderOfInput() throws {
