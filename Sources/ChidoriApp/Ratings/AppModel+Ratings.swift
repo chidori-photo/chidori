@@ -13,13 +13,15 @@ enum RatingActionError: Error, Equatable, Sendable {
     case selectionChanged
     /// After a refused change, the photos are read again first (`canChangePhotos`).
     case stillChanging
+    /// The Mac's disk has no room for the change.
+    case macFull
     case failed
 
     /// As for a label (`LabelActionError`).
     var isFailure: Bool {
         switch self {
         case .nothingSelected, .tooManyItems, .stillChanging: false
-        case .itemMoved, .itemsMoved, .selectionChanged, .failed: true
+        case .itemMoved, .itemsMoved, .selectionChanged, .macFull, .failed: true
         }
     }
 
@@ -37,6 +39,8 @@ enum RatingActionError: Error, Equatable, Sendable {
             "The selection changed before you confirmed, so no rating changed. Check it and try again."
         case .stillChanging:
             "An earlier change to the photos wasn't finished yet, so no rating changed. Try again."
+        case .macFull:
+            "There isn't enough space on this Mac, so no rating changed. Free some space, then try again."
         case .failed:
             "Couldn't change the rating. Try again."
         }
@@ -186,6 +190,8 @@ extension AppModel {
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             await unlessQuitting { await $0.readRefusedItems(photos, known: items, using: environment) }
             setRatingError(photos.count == 1 ? .itemMoved : .itemsMoved)
+        } catch CatalogError.macFull {
+            setRatingError(.macFull)
         } catch {
             setRatingError(.failed)
         }

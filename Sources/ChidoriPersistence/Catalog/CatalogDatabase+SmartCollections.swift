@@ -17,7 +17,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
     }
 
     public func collectionUses() throws -> CollectionUses {
-        try readCatalog(Self.fetchUses)
+        try readCatalog { try Self.fetchUses($0) }
     }
 
     public func createSmartCollection(
@@ -169,8 +169,10 @@ extension CatalogDatabase: SmartCollectionCatalog {
     }
 
     /// Runs one change by the user. If it throws, GRDB undoes everything it wrote.
-    func writeSmartCollections<Value>(_ body: (Database) throws -> Value) throws -> Value {
-        try writeCatalog { db in
+    func writeSmartCollections<Value>(
+        _ action: StaticString = #function, _ body: (Database) throws -> Value
+    ) throws -> Value {
+        try writeCatalog(action) { db in
             noteWork(db)
             return try body(db)
         }

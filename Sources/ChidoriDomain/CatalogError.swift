@@ -28,6 +28,9 @@ public enum CatalogError: Error, Equatable, Sendable {
     case indexScopeIncomplete
     /// The persistence adapter failed to read or write the catalog.
     case storageFailure
+    /// There was no room on the Mac's disk for the change. SQLite took the whole change back, so the
+    /// catalog is as it was before.
+    case macFull
     /// SQLite found the catalog's file damaged, or it isn't a catalog at all.
     case damaged
     /// The catalog has migrations this build doesn't know, usually because a

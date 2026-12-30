@@ -188,9 +188,10 @@ extension CatalogDatabase: KeywordCatalog {
     /// Runs one change by the user. If it throws, GRDB undoes everything it wrote.
     /// - Parameter kind: Makes one of the changes that can be undone of what `change` returns.
     func writeKeywords<Change>(
-        _ kind: (Change) -> AnnotationChange, _ change: (Database) throws -> Change
+        _ kind: (Change) -> AnnotationChange, _ action: StaticString = #function,
+        _ change: (Database) throws -> Change
     ) throws -> Change {
-        try writeCatalog { db in
+        try writeCatalog(action) { db in
             let changed = try change(db)
             noteWork(db, kind(changed).workCount)
             return changed

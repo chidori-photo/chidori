@@ -158,7 +158,7 @@ extension AppModel {
             ))
         } catch {
             let action = direction == .undo ? undoState.undo : undoState.redo
-            report(UndoReport(text: UndoText.failure(action, direction, labels: labelText), isShown: true, kind: .problem))
+            report(UndoReport(text: UndoText.failure(action, direction, error, labels: labelText), isShown: true, kind: .problem))
         }
     }
 

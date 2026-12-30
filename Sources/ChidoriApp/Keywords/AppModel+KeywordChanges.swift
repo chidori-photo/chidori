@@ -37,11 +37,21 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case chosenExistsElsewhere(String)
     /// A keyword stays where it is.
     case notMoved(String, reason: String)
+    /// The Mac's disk has no room for the change.
+    case macFull
     case failed
     /// These texts weren't added and these keywords not removed, the last one for this
     /// reason. A text is named even if it is in the field again, because the next letter
     /// can replace it there.
     indirect case notChanged(added: [String], removed: [String], KeywordActionError)
+
+    /// Why the catalog couldn't be read or changed, for an error that says nothing about keywords.
+    init(catalogProblem error: any Error) {
+        self = switch error {
+        case CatalogError.macFull: .macFull
+        default: .failed
+        }
+    }
 
     /// As for a label (`LabelActionError`). `notChanged` always is one, because it names what the
     /// user has to do again.
@@ -92,6 +102,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
             "A keyword called “\(name)” exists somewhere else by now. Choose again what Shift-K adds."
         case .notMoved(let name, let reason):
             "“\(name)” wasn't moved. \(reason)"
+        case .macFull:
+            "There isn't enough space on this Mac to save the change. Free some space, then try again."
         case .failed:
             "The catalog couldn't be read or changed. Try again."
         case .notChanged(let added, let removed, let reason):
@@ -733,7 +745,7 @@ extension AppModel {
             keywordRevision += 1
             return .failure(.keywordNotFound)
         } catch {
-            return .failure(.failed)
+            return .failure(KeywordActionError(catalogProblem: error))
         }
     }
 

@@ -326,7 +326,7 @@ enum KeywordText {
         case let error as KeywordTextError: problem(error)
         case CatalogError.keywordNameTaken:
             "Another keyword \(parent.map { "in “\($0)”" } ?? "at the top") has this name."
-        default: KeywordActionError.failed.userMessage
+        default: KeywordActionError(catalogProblem: error).userMessage
         }
     }
 

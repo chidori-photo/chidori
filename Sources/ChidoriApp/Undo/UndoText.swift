@@ -89,9 +89,14 @@ enum UndoText {
     }
 
     static func failure(
-        _ action: UndoHistory.Action?, _ direction: UndoDirection, labels: ColorLabelText
+        _ action: UndoHistory.Action?, _ direction: UndoDirection, _ error: any Error, labels: ColorLabelText
     ) -> String {
-        "Couldn't \(verb(direction)) \(action.map { quoted($0, labels) } ?? "the last change"). Try again."
+        let failure = "Couldn't \(verb(direction)) \(action.map { quoted($0, labels) } ?? "the last change")"
+        return switch error {
+        case CatalogError.macFull:
+            "\(failure), because there isn't enough space on this Mac. Free some space, then try again."
+        default: "\(failure). Try again."
+        }
     }
 
     /// When the change before it failed.

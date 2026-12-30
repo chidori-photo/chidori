@@ -352,13 +352,15 @@ extension CatalogDatabase: ShuffleCatalog {
     /// As often as the shuffle itself checks.
     private static let itemsPerCancellationCheck = 4_096
 
-    /// Like `readCatalog`, but only errors of SQLite become a `storageFailure`; those of
+    /// Like `readCatalog`, but only errors of SQLite become a `CatalogError`; those of
     /// the shuffle and of a cancellation check are passed on.
-    private func readForShuffle<Value>(_ body: (Database) throws -> Value) throws -> Value {
+    private func readForShuffle<Value>(
+        _ action: StaticString = #function, _ body: (Database) throws -> Value
+    ) throws -> Value {
         do {
             return try dbQueue.read(body)
         } catch let error as DatabaseError {
-            throw Self.catalogError(for: error)
+            throw Self.catalogError(for: error, in: action)
         }
     }
 

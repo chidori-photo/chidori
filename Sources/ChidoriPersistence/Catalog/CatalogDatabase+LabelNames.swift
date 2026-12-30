@@ -6,7 +6,7 @@ import ChidoriServices
 /// The user's names for the color labels (decision 0027).
 extension CatalogDatabase: LabelNameCatalog {
     public func labelNames() throws -> LabelNames {
-        try readCatalog(Self.fetchLabelNames)
+        try readCatalog { try Self.fetchLabelNames($0) }
     }
 
     public func setLabelName(_ name: LabelName?, for label: Label) throws -> LabelNames {
