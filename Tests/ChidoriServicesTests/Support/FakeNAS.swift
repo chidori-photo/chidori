@@ -159,13 +159,14 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         }
     }
 
-    /// For 30 seconds, looking up this file says what it says now, as after anything on the Mac has looked at it.
+    /// For 31.3 seconds, the longest measured, looking up this file says what it says now, as after anything on
+    /// the Mac has looked at it.
     /// Reading it is always up to date (issue #1245).
     func cacheLookup(of path: String) throws {
         let entry = try entry(atPath: testMountPath + "/" + path)
         lock.withLock {
             guard let folderClock else { return }
-            cachedLookups[path] = (entry, folderClock.nowMilliseconds() + 30_000)
+            cachedLookups[path] = (entry, folderClock.nowMilliseconds() + 31_300)
         }
     }
 
