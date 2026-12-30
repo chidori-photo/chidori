@@ -169,9 +169,9 @@ extension CatalogIndexer {
               let owner = comparison.decision(about: listed).outcome(of: reading)?.owner, owner.id == item.id else {
             return .inPlace
         }
-        try currentWriter(for: run).upsertMediaItems([
+        try save([
             MediaItemDraft(listed, as: reading, owner: owner, in: folder, dateAdded: clock.nowMilliseconds())
-        ])
+        ], using: currentWriter(for: run))
         rescan.changes.itemFolderIDs.insert(folder.id)
         rescan.record(.returned(itemID: item.id), in: folder.id)
         return .inPlace

@@ -32,6 +32,8 @@ public struct FolderLook: Sendable {
     /// The others that have to be listed.
     private var otherIDs: Set<Int64> = []
     private var timesToKeep: [Int64: Int64] = [:]
+    /// When those were asked that said their stored time.
+    private var unchangedAt: [Int64: Int64] = [:]
     private var hasChosenPart = false
 
     public init() {}
@@ -48,8 +50,18 @@ public struct FolderLook: Sendable {
     /// listed again, whether or not the listing had the change already.
     public func timeToKeep(_ folderID: Int64) -> Int64? { timesToKeep[folderID] }
 
-    /// Whether the folder said its stored time, and chidori had saved nothing in it for a while before that.
-    public func saysNothingCameOrLeft(_ folderID: Int64, savedAt: Int64?) -> Bool { false }
+    /// Whether the folder said its stored time, and chidori had saved nothing in it for a while before that,
+    /// nor since. Then the photos that the catalog has in it came there at least five minutes before any
+    /// folder was asked, and none of them has left it by renaming or moving (decision 0017, section 4,
+    /// "Matching asks folders first").
+    ///
+    /// The five minutes are for the Mac's cache: it could still have the time from before the change.
+    ///
+    /// - Parameter savedAt: When chidori last saved a photo in it, or nil if it hasn't since chidori was opened.
+    public func saysNothingCameOrLeft(_ folderID: Int64, savedAt: Int64?) -> Bool {
+        guard let askedAt = unchangedAt[folderID] else { return false }
+        return savedAt.map { Self.isOld($0, at: askedAt) } ?? true
+    }
 
     /// Notes what a folder said.
     ///
@@ -72,7 +84,7 @@ public struct FolderLook: Sendable {
         case .time(let found):
             if let listed = folder.listedModifiedAt {
                 // Different, not newer: a clock can be set back, and some programs set a folder's time.
-                if found != listed { changedIDs.insert(folder.id) }
+                if found == listed { unchangedAt[folder.id] = time } else { changedIDs.insert(folder.id) }
             } else if !Self.isOld(found, at: checkedAt) {
                 changedIDs.insert(folder.id)
             } else if !isDone {

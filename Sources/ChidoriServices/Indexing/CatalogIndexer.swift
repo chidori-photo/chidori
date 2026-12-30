@@ -109,6 +109,9 @@ public actor CatalogIndexer {
     var openedFileSizes: Set<Int64> = []
     /// What matching has looked up before it was interrupted. It isn't kept for long (`RememberedLookups`).
     var rememberedLookups = RememberedLookups()
+    /// When a photo was last saved in each folder, by its ID. A folder can have said its time before that,
+    /// so it says nothing about where such a photo came from (`hasOldPhotosOnly`).
+    private var lastSaves: [Int64: Int64] = [:]
     /// The twins that couldn't be read and have held up a match because of that. Each does so only
     /// in one check. After quitting, it can do it once more.
     var failedTwinIDs: Set<Int64> = []
@@ -231,9 +234,20 @@ public actor CatalogIndexer {
         _ = try currentWriter(for: run)
     }
 
-    /// Saves photos.
+    /// Saves photos. All saving goes through this, because matching has to know in which folders some may
+    /// have just arrived.
     func save(_ drafts: [MediaItemDraft], using writer: any CatalogWriter) throws {
+        let now = clock.nowMilliseconds()
+        for draft in drafts { lastSaves[draft.folderID] = now }
         try writer.upsertMediaItems(drafts)
+    }
+
+    /// Whether this check knows that all photos of a folder have been in it since before it asked the first
+    /// folder for its time, and are still there, unless one was deleted or moved since.
+    func hasOldPhotosOnly(_ folderID: Int64, _ rescan: ScheduledRescan) throws -> Bool {
+        guard rescan.folderLook.saysNothingCameOrLeft(folderID, savedAt: lastSaves[folderID]) else { return false }
+        // Whatever finds something undecided in a folder forgets its time.
+        return try store.folder(id: folderID)?.listedModifiedAt != nil
     }
 
     /// Reports how far the check of `run` is, and the folder it is in.
