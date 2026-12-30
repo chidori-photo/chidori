@@ -101,6 +101,7 @@ public struct RelativePath: Hashable, Sendable {
         let slash = UInt8(ascii: "/")
         // Bytes, because `==` for strings calls two Unicode forms of a name equal, and because a
         // slash followed by a combining mark isn't a `Character` of its own.
+        // `case let name = …` always matches: that is how a `guard` names a value between two conditions.
         guard bytes.starts(with: folder.displayPath.utf8),
               case let rest = bytes.dropFirst(folder.displayPath.utf8.count), rest.first == slash,
               case let name = rest.dropFirst(), !name.isEmpty, !name.contains(slash), !name.contains(0),
