@@ -269,9 +269,11 @@ extension HostedApp {
         return NSPoint(x: x, y: y)
     }
 
-    func keywordMouseEvent(_ type: NSEvent.EventType, at point: NSPoint, clickCount: Int = 1) throws -> NSEvent {
+    func keywordMouseEvent(
+        _ type: NSEvent.EventType, at point: NSPoint, clickCount: Int = 1, modifiers: NSEvent.ModifierFlags = []
+    ) throws -> NSEvent {
         try #require(NSEvent.mouseEvent(
-            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount,
             pressure: type == .leftMouseUp ? 0 : 1))
     }

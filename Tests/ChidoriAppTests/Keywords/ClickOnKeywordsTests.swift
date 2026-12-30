@@ -151,6 +151,20 @@ extension WindowTests {
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == before)
     }
 
+    /// ⌘⌫ and the Keywords menu would still be about it.
+    @Test func noKeywordIsHighlightedInAClosedList() async throws {
+        let app = try await openList(selecting: ["harbor.jpg"])
+        defer { app.close() }
+        try await app.click(at: app.point(.name, of: "Family"))
+        try #require(app.highlightedPath == "Family")
+        try app.pressPanelTriangle(2)
+        await app.settle()
+        #expect(app.model.keywordList.highlighted == nil)
+        app.model.expandsKeywordList = true
+        await app.settle()
+        #expect(app.highlightedPath == nil, "nor when it is open again")
+    }
+
     @Test func aClickOnANameKeepsTheTextThatNarrowsTheList() async throws {
         let app = try await openList(selecting: ["harbor.jpg"])
         defer { app.close() }
@@ -227,8 +241,8 @@ extension WindowTests {
 
     /// SwiftUI gives the list its new rows a moment after the model has them. A click can be
     /// handled in between, and is about the row that I see.
-    @Test(arguments: [true, false])
-    func aClickBeforeTheListHasItsNewRowsIsAboutTheRowISee(adds: Bool) async throws {
+    @Test(arguments: ["Boats is new", "K100 is gone", "K190 is gone"])
+    func aClickBeforeTheListHasItsNewRowsIsAboutTheRowISee(change: String) async throws {
         let app = try await openList(
             adding: (1...300).map { "K\($0)" }.joined(separator: ","), selecting: ["harbor.jpg"])
         defer { app.close() }
@@ -241,16 +255,37 @@ extension WindowTests {
         try #require(try !app.isInView("Find Keywords"))
         let (point, count) = (try app.point(.name, of: "K190"), list.numberOfRows)
         let keywords = try #require(model.keywordTree).keywords
+        let (name, adds) = (String(change.prefix { $0 != " " }), change.hasSuffix("new"))
         model.keywordTree = try KeywordTree(
-            adds ? keywords + [Keyword(id: 9_999, parentID: nil, name: try KeywordName("Boats"))]
-                : keywords.filter { $0.name.text != "K100" })
+            adds ? keywords + [Keyword(id: 9_999, parentID: nil, name: try KeywordName(name))]
+                : keywords.filter { $0.name.text != name })
         try #require(list.numberOfRows == count)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             app.window.sendEvent(try app.keywordMouseEvent(type, at: point))
         }
         await app.settle()
         #expect(list.numberOfRows == count + (adds ? 1 : -1))
-        #expect(app.isInKeywordList && app.highlightedPath == "K190")
+        #expect(app.isInKeywordList && app.highlightedPath == (name == "K190" ? nil : "K190"))
+        #expect((model.keywordList.highlighted == nil) == (name == "K190"), "no key is about one that is gone")
+    }
+
+    /// AppKit would take the highlight away with a ⌘-click, although the keys are still about the keyword.
+    @Test func theHighlightStaysWhereTheKeysAre() async throws {
+        let app = try await openList(selecting: ["harbor.jpg"])
+        defer { app.close() }
+        try await app.click(at: app.point(.name, of: "Family"))
+        let list = try app.panelList()
+        try #require(list.selectedRow == 0)
+        let end = list.convert(list.rect(ofRow: list.numberOfRows - 1), to: nil)
+        try await app.click(at: NSPoint(x: end.midX, y: end.minY - 60))
+        #expect(list.selectedRow == 0 && app.highlightedPath == "Family" && app.isInKeywordList)
+
+        let name = try app.point(.name, of: "Family")
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            app.window.sendEvent(try app.keywordMouseEvent(type, at: name, modifiers: .command))
+        }
+        await app.settle()
+        #expect(list.selectedRow == 0 && app.highlightedPath == "Family" && app.isInKeywordList)
     }
 
     /// Renaming a keyword while the panel is hidden shows its row right away, far below the field.
@@ -325,13 +360,18 @@ extension WindowTests {
             $0.value(forKey: "accessibilityValue") as? String == problem
         }?.value(forKey: "accessibilityFrame") as? NSRect)
         let frame = app.window.convertFromScreen(text)
+        let place = NSRange(location: 1, length: 0)
+        app.keywordNameField?.currentEditor()?.selectedRange = place
         try await app.click(at: NSPoint(x: frame.midX, y: frame.midY))
         #expect(app.isInKeywordName && app.highlightedPath == nil)
         #expect(app.keywordNameField?.stringValue == "a,b")
+        #expect(app.keywordNameField?.currentEditor()?.selectedRange == place, "I go on typing where I was")
 
         try await app.click(at: app.point(.name, of: "Family"))
         #expect(app.isInKeywordList && app.highlightedPath == "Family")
         #expect(app.keywordNameField?.stringValue == "a,b")
+        try await app.click(at: NSPoint(x: frame.midX, y: frame.midY))
+        #expect(app.isInKeywordName && app.highlightedPath == nil)
     }
 
     @Test func theContextMenuDoesWhatTheButtonsDo() async throws {
@@ -366,6 +406,22 @@ extension WindowTests {
         #expect(model.filtering.chosen.isEmpty)
         await model.waitForFilter()
         #expect(app.highlightedPath == "Family")
+    }
+
+    /// The highlighted keyword can be out of view then, and the menu could delete it.
+    @Test func aRightClickBelowTheLastRowOpensNothing() async throws {
+        let app = try await openList(selecting: twoPhotos)
+        defer { app.close() }
+        try await app.click(at: app.point(.name, of: "Italy > Rome"))
+        try #require(app.highlightedPath == "Italy > Rome")
+        let list = try app.panelList()
+        let end = list.convert(list.rect(ofRow: list.numberOfRows - 1), to: nil)
+        let below = NSPoint(x: end.midX, y: end.minY - 60)
+        try #require(try app.viewUnderMouse(at: below) === list)
+        // macOS opens no empty menu.
+        #expect(try app.menu(onRightClickAt: below)?.items.map(\.title) ?? [] == [])
+        #expect(app.highlightedPath == "Italy > Rome", "the keys are still about it")
+        #expect(try app.menu(onRightClickAt: app.point(.name, of: "Italy > Rome"))?.choices.count == 5)
     }
 
     /// The rest of the menu isn't about the photos.

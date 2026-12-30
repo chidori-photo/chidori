@@ -34,6 +34,12 @@ Feature: The context menu of a keyword
       And while a single photo is selected, no number is there
 
     @ui
+    Scenario: A right-click below the last keyword of the Keyword List
+      Given Rome is highlighted
+      When I right-click below the last row
+      Then no menu opens
+
+    @ui
     Scenario: The menu without the mouse
       Then VoiceOver can open the menu at each keyword
 

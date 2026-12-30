@@ -236,6 +236,12 @@ Feature: The Keyword List
       And Escape empties the field first
 
     @ui
+    Scenario: Closing the list while a keyword is highlighted
+      Given Rome is highlighted
+      When I close the Keyword List with its heading
+      Then no keyword is highlighted, also once I open the list again
+
+    @ui
     Scenario: Clicking twice
       When I double-click on a name
       Then the keyword is highlighted, and no photo changes
