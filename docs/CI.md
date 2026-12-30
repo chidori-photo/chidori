@@ -79,6 +79,36 @@ Once all that was tested together is merged and `main` has exactly the tested fi
 
 CodeRabbit, an outside service, reviews a pull request when a comment says `@coderabbitai review`, set up in [`.coderabbit.yaml`](../.coderabbit.yaml). It is a second pair of eyes: it posts no status, because `just merge` would wait for it, and it doesn't touch descriptions, labels or branches. Each of its comments has to be answered and resolved before `just merge`, like those of any review: the rules for `main` refuse a merge while one is open. It never starts by itself, because only one review an hour is free, and nothing waits for it. `coderabbit review --agent --committed --base origin/main` does the same before anything is pushed, up to three times an hour. `--use-credits` costs money: never use it.
 
+## Pictures in pull requests
+
+A pull request that changes what is seen shows it, so that the maintainer needn't build it. The pictures are on the branch [`pr-assets`](https://github.com/nledford/chidori/tree/pr-assets), which is never merged, so none of them gets into `main`.
+
+**Taking them**
+
+- **In a throwaway test** in `Tests/ChidoriAppTests/`, with `just test --filter <name>`; it isn't committed. It draws the real view with the made-up data of `PreviewFixtures`, never on the maintainer's screen and never from the installed app or a development build.
+- **A plain view:** an `NSHostingView` in a fixed size, with `appearance` set to `.aqua` and then `.darkAqua`, `bitmapImageRepForCachingDisplay(in:)` and `cacheDisplay(in:to:)`.
+- **With glass, the toolbar or a whole window:** `PretendWindow.picture(showing:)`, which asks macOS for the finished window. `cacheDisplay` leaves out glass.
+- **Which ones:** before and after, in light and dark, cut to what changed. Add the smallest window if the layout changes. Usually 2 to 4 pictures, not every combination. Movement can't be shown; say in words what moves.
+- **Look at them before you add them:** nothing cut off, no text over another, and nothing real in them. The branch is public.
+
+**Adding them**
+
+```sh
+git fetch origin && git worktree add -B pr-assets worktrees/pr-assets origin/pr-assets  # once; later: git pull --ff-only
+# copy the PNG files into worktrees/pr-assets/<issue>-<what>/, such as 1290-statistics/
+git add <folder> && git commit -m "docs: pictures for #<issue>" && git push origin pr-assets
+```
+
+If the push is refused, somebody else was faster: `git pull --rebase` and push again. Never force-push it, and never change or remove a folder that is there.
+
+In the description, as a table with before and after beside each other:
+
+```markdown
+| Before | After |
+|---|---|
+| <img src="https://raw.githubusercontent.com/nledford/chidori/pr-assets/<folder>/before-dark.png" width="400"> | <img src="https://raw.githubusercontent.com/nledford/chidori/pr-assets/<folder>/after-dark.png" width="400"> |
+```
+
 ## Build slots
 
 The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots:
