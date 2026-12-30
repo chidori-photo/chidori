@@ -85,7 +85,7 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 | Command | Slots |
 |---|---:|
-| All tests in [five processes](#several-processes): `just test` without arguments, `just check`, and the merge check when it runs that | 2 |
+| All tests in [five processes](#several-processes): `just test` without arguments, `just check`, and the merge check when it runs that; also the app's alone, `just test --part app` | 2 |
 | Benchmarks, so that nothing disturbs the times | 3 |
 | Everything else, such as `just mutants`, `just build`, `just quick`, `just check-affected` and with it most merge checks, `just test --filter …` and `just red-first` | 1 |
 
@@ -104,7 +104,7 @@ A command waits up to 15 minutes for a slot and then ends with status 75. What o
 
 ## Additional checks
 
-- **`CI`** — `.github/workflows/ci.yml`. Builds `main` on a clean hosted Mac once a day, also as the release version, which nothing else does before `just release`, and tests it; any branch on demand (`gh workflow run ci.yml --ref <branch>`). It is scheduled for the night, but GitHub can start it hours later. It does not run after merges: there were so many that their runs kept replacing each other while they waited for a Mac, the nightly one included. So a problem that only a clean Mac shows can go unnoticed for a day; after a risky change, such as a new Xcode or a new action in `ci.yml`, start a run by hand. A newer run on the same branch replaces one that still waits. It does not block merging, because what fixes `main` has to be merged too; when it fails on `main`, fix that before merging anything else.
+- **`CI`** — `.github/workflows/ci.yml`. Builds `main` on two clean hosted Macs once a day and tests it, [a part of the tests on each](#two-macs-at-night); the one with the shorter part also builds the release version, which nothing else does before `just release`. Any branch on demand (`gh workflow run ci.yml --ref <branch>`). It is scheduled for the night, but GitHub can start it hours later. It does not run after merges: there were so many that their runs kept replacing each other while they waited for a Mac, the nightly one included. So a problem that only a clean Mac shows can go unnoticed for a day; after a risky change, such as a new Xcode or a new action in `ci.yml`, start a run by hand. A newer run on the same branch replaces one that still waits. It does not block merging, because what fixes `main` has to be merged too; when it fails on `main`, fix that before merging anything else.
 - **`Nightly result`** — `.github/workflows/nightly-result.yml`. Runs after every `CI` run on `main`, also one started by hand, and keeps one issue while `main` fails: "The nightly CI run on main failed". It opens the issue, adds a comment for each further failure, and closes it after a run that passes. Only success counts as passing, so a run that GitHub canceled, even before it began, counts as failed. When GitHub never started a job, the issue can appear before the rerun below passes and closes it. The run that ended last counts, so one that GitHub canceled while it waited doesn't hide an older one that passed later. While a run is being repeated, its last attempt counts, and the issue stays as it is until the run ends again. `just merge` reads the last run itself, says how it ended, how long ago and whether it is running again, and never refuses because of it. It warns after a failure, when no run ended for two days, and when the issue doesn't match a run that ended at least 15 minutes ago and isn't being repeated, because then this workflow probably failed itself. `scripts/nightly-result.sh` does both.
 - **`Workflow lint`** — `.github/workflows/workflow-lint.yml`. Runs when anything in `.github/`, `scripts/` or the `Justfile` changes. Runs `just lint-workflows` (actionlint and zizmor for the workflows, zizmor also for `.github/dependabot.yml`), `just lint-scripts` (ShellCheck, because these scripts guard merging, releases and backups) and `just test-scripts`. ShellCheck's warnings and errors fail it, its notes don't. It isn't a required check, so look at it before merging.
 - **`Rerun jobs GitHub never started`** — `.github/workflows/rerun-never-started.yml`. When a `CI` run ends in failure and GitHub canceled a job it never gave a runner (no runner, no steps, and the "not acquired by Runner" annotation), reruns that run's failed jobs. It does nothing for cancelled runs, superseded runs, real failures beside the dropped job, or attempts at the cap (four attempts, so three automatic reruns). It never checks out pull-request code and skips fork runs.
@@ -121,13 +121,13 @@ That Mac differs from the maintainer's: it has three cores, macOS 27.0.1, one pi
 
 ## Few tests at once
 
-`just test` and `just red-first` run at most four tests at once in each process. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core in each process: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). On GitHub's Mac, `just test` without arguments runs the tests of each process one after another (`--no-parallel`), because two of them could hold up all three threads. The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the test with a message before it takes a third one, on every Mac, or the last free one. A test lets its threads go also when it fails (`defer`), or the tests after it have fewer.
+`just test` and `just red-first` run at most four tests at once in each process. Some tests hold up a read by blocking its thread, and Swift's shared pool has only one thread per CPU core in each process: 18 on the maintainer's Mac, and three on GitHub's. So a test holds up at most two at once. One that needs a third lets another go on first (`ReadGate.pass(insteadOf:)`). When all threads were blocked, no test went on until the gates gave up after three minutes ([#478](https://github.com/chidori-photo/chidori/issues/478)). On GitHub's Macs, the tests of each process run one after another (`--no-parallel`), because two of them could hold up all three threads. The run takes about as long as without the limit, because most app tests need the main thread. In the app tests, `BlockedPoolThreads` counts the blocked threads and fails the test with a message before it takes a third one, on every Mac, or the last free one. A test lets its threads go also when it fails (`defer`), or the tests after it have fewer.
 
 ## Several processes
 
 The tests that open windows need the main thread of their process, one after another. So `just test` without arguments runs five `swift test` at once: one for all targets but the app's, three for the files named in `own_process` in `scripts/run-tests.sh`, and one for all other app tests ([#763](https://github.com/chidori-photo/chidori/issues/763), [times](benchmarks/window-tests.md)).
 
-GitHub's Mac runs the same five, although it has only three cores ([#1078](https://github.com/chidori-photo/chidori/issues/1078)). They share the cores, so each is slower, but none goes on alone for minutes at the end, as with three. What counts there is how much work all tests are together, so a test that keeps several cores busy makes all others wait too.
+GitHub's Macs run the same five, although each has only three cores ([#1078](https://github.com/chidori-photo/chidori/issues/1078)): the four of the app on one, and that of the other targets on [the other](#two-macs-at-night). The four share the cores, so each is slower, but none goes on alone for minutes at the end, as with two. What counts there is how much work all of them are together.
 
 - **A new test or file needs no entry.** It runs with the other app tests. The last lines of a run say how long each process took. Move files between the lists only when one takes much longer than the others, and compare the times of a few runs.
 - **Each test runs in exactly one process,** or the run fails. It compares the tests that ended or were skipped, by their whole IDs, with SwiftPM's list of all tests, so a wrong pattern in a list can't leave out a test. Neither can a process that quits early.
@@ -137,6 +137,20 @@ GitHub's Mac runs the same five, although it has only three cores ([#1078](https
 - **A name in `own_process` without a file** fails the run before it builds anything, so correct the list when you rename or remove such a file.
 - **What they share:** each has its own home folder and sandbox, and with it its own `UserDefaults`. The folder for temporary files is the same for all, as for the worktrees, so tests give theirs a unique name. No test uses the pasteboard, and the sandbox refuses network ports.
 - **One process** runs tests that arguments choose, and those of `just red-first`.
+
+## Two Macs at night
+
+On one Mac, the tests that don't open windows took cores from those that do, and all of them together grew into every time limit ([#1222](https://github.com/chidori-photo/chidori/issues/1222), [times](benchmarks/window-tests.md#two-macs)). So `CI` has two jobs, and the run passes only if both do:
+
+| Job | Runs | Limit for the tests |
+|---|---|---:|
+| `Check (app)` | `just test --part app` | 35 minutes |
+| `Check (others)` | the release build, then `just test --part others` | 30 minutes |
+
+- **Each test runs in exactly one job,** or the run fails. One pattern in `run-tests.sh` divides the list of all tests in two, so what isn't in one part is in the other, and each job compares what it ran with its part. `just test-scripts` runs the parts that `ci.yml` names and fails if one is missing there or there twice.
+- **Each builds for itself** and has its own [build cache](#build-cache), summary and artifact. If one fails, the other goes on to its end.
+- **If GitHub never started one of them,** only that one is run again, unless the other failed.
+- **The limit of the others** is shorter, so that a hung test still ends before the job's own 55 minutes, which also hold both builds.
 
 ## Random tests
 
@@ -196,11 +210,11 @@ Dependabot alerts report known security problems, and secret scanning with push 
 
 ## Build cache
 
-A passing `CI` run saves `.build` and the SwiftPM cache under a key made of the Xcode build, the `Package.resolved` hash and the commit, and the next run restores the newest entry for its Xcode build. GitHub evicts old entries. `just local-check` uses no build cache.
+Each job of a `CI` run saves `.build` and the SwiftPM cache as soon as its build is complete, before the tests. So the next run has this build also when tests fail. The key is made of the Xcode build, the job's part, the `Package.resolved` hash and the commit, and the next run restores the newest entry for its Xcode build and part, but never one from another branch than its own or `main`. GitHub keeps 10 GB for the whole repository and removes what was used longest ago. On 2026-12-30 one entry took about 1.1 GB, so with two for each run, those of about the last five runs fit. `just local-check` uses no build cache.
 
 ## Test reports
 
-Every `CI` run writes a job summary: the toolchain, test counts, failed tests, skipped tests with their reasons, crashed test processes, the tests that were running when a run was stopped, and build and test times. `scripts/test-summary.sh` makes it from the test log. The Build step compiles the tests too (`just build-tests`), so the build time in the summary includes that and the cache holds them. It comes after the release build, because after that one a debug build compiles nearly everything again. The Test step has its own 25-minute limit, so a hung test still gets a summary and an artifact. When the job fails, the `test-report-<attempt>` artifact holds the log and any crash reports for 14 days.
+Each job of a `CI` run writes a summary: the toolchain, test counts, failed tests, skipped tests with their reasons, crashed test processes, the tests that were running when a run was stopped, and build and test times. It warns when the tests took more than 80% of their limit or were stopped there. A run with this warning can still pass, so look at the summary now and then, and then make the tests faster instead of the limit longer. `scripts/test-summary.sh` makes it from the test log. The Build step compiles the tests too (`just build-tests`), so the build time in the summary includes that and the cache holds them. It comes after the release build, because after that one a debug build compiles nearly everything again. The Test step has its own [limit](#two-macs-at-night), so a hung test still gets a summary and an artifact. When a job fails, its artifact `test-report-<part>-<attempt>` holds the log and any crash reports for 14 days.
 
 ## Docs-only paths
 

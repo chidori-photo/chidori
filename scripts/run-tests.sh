@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run `swift test`, and fail if a test process quit before its tests were done.
 #
-# Usage: scripts/run-tests.sh [ARGUMENT...]    (they go to `swift test`, so only
-# those that choose or report tests; the build is always the same)
+# Usage: scripts/run-tests.sh [--part app|others | ARGUMENT...]    (arguments go to
+# `swift test`, so only those that choose or report tests; the build is always the same)
 #
 # `swift test` reports success when a test process ends with status 0 partway
 # through, for example because the code under test calls exit(0). `just test`
@@ -10,8 +10,20 @@
 #
 # Without arguments, the tests run in several processes at once, because those that
 # open windows wait for the main thread of their process. Then this also fails unless each
-# test ran in exactly one of them.
+# test ran in exactly one of them. The nightly run does this with two Macs: `--part app`
+# runs the app's tests, `--part others` all others. Each fails unless it ran exactly the
+# tests of its part, and the two parts are always the whole list.
 set -euo pipefail
+
+part=all
+if [[ "${1:-}" == --part ]]; then
+  part=${2:-}
+  if (($# != 2)) || [[ $part != app && $part != others ]]; then
+    echo "usage: $0 [--part app|others | ARGUMENT...]" >&2
+    exit 2
+  fi
+  shift 2
+fi
 
 # The tests are built before, without the arguments, so these would do nothing.
 for argument in "$@"; do
@@ -159,11 +171,13 @@ start() {
   pids+=($!)
 }
 touch "$work/ignored"
-start "the tests of the other targets" --skip "$app"
-for files in "${own_process[@]}"; do
-  start "$(tr '|' ' ' <<< "$files")" --filter "$app.*/($files)\.swift:"
-done
-start "the other app tests" --filter "$app" --skip "/($(IFS='|'; echo "${own_process[*]}"))\.swift:"
+if [[ $part != app ]]; then start "the tests of the other targets" --skip "$app"; fi
+if [[ $part != others ]]; then
+  for files in "${own_process[@]}"; do
+    start "$(tr '|' ' ' <<< "$files")" --filter "$app.*/($files)\.swift:"
+  done
+  start "the other app tests" --filter "$app" --skip "/($(IFS='|'; echo "${own_process[*]}"))\.swift:"
+fi
 swift_test list --ignore-lock > "$work/all" 2> "$work/all.errors" &
 list=$!
 
@@ -201,7 +215,12 @@ if ! wait "$list" || [[ ! -s "$work/all" ]]; then
   echo "error: The list of all tests is missing, so nothing shows that all of them ran." >&2
   exit $((status ? status : 1))
 fi
-LC_ALL=C sort "$work/all" > "$work/expected"
+# What isn't in one part is in the other, so a test can't be missing in both or run in both.
+case $part in
+  all) cat "$work/all" ;;
+  app) sed -nE "/$app/p" "$work/all" ;;
+  others) sed -E "/$app/d" "$work/all" ;;
+esac | LC_ALL=C sort > "$work/expected"
 for ((i = 1; i <= ${#pids[@]}; i++)); do
   # JSON may write "\/" for a slash.
   LC_ALL=C sed -nE '/"kind":"test(Ended|Skipped)"/s/.*"testID":"([^"]*)".*/\1/p' "$work/$i.events" |
@@ -221,5 +240,5 @@ say_tests() {
   if ((status == 0)); then status=1; fi
 }
 say_tests "tests ran in no process, or not to their end. The first ones:" "$missing"
-say_tests "tests ran in several processes, or aren't in the list of all. The first ones:" "$extra"
+say_tests "tests ran in several processes, belong to the other part, or aren't in the list of all. The first ones:" "$extra"
 exit "$status"

@@ -25,11 +25,11 @@ build-tests:
     @{{slot}} 900 swift build --build-tests --force-resolved-versions
 
 # It also fails when a test process quits before its tests are done.
-# Run the production Swift Testing suite; arguments choose tests, such as --filter.
+# Run the production Swift Testing suite; arguments choose tests, such as --filter, or --part app for the app's.
 [positional-arguments]
 [group('Develop')]
 test *args:
-    @{{slot}} {{if args == "" { "--two" } else { "" }}} 600 bash scripts/run-tests.sh "$@"
+    @{{slot}} {{if args =~ '^(--part app)?$' { "--two" } else { "" }}} 600 bash scripts/run-tests.sh "$@"
 
 # `just merge` runs more of them, and the nightly run and a release run all.
 # Build, and run all tests but the app's, plus the app tests in files that the branch changed; the check while working.

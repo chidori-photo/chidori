@@ -26,9 +26,19 @@ env:
 
 jobs:
   check:
-    name: Check
+    name: Check (${{ matrix.part }})
     runs-on: xcode-27
     timeout-minutes: 55
+    # The app's tests on one Mac and all others on another, so that neither takes cores from
+    # the other. The run passes only if both do (docs/CI.md, Several processes).
+    strategy:
+      fail-fast: false # what one finds is no reason to stop the other
+      matrix:
+        include:
+          - part: app
+            minutes: 35 # for the tests
+          - part: others
+            minutes: 30 # leaves room for the release build within the job's limit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,17 +56,18 @@ jobs:
           fi
           printf '### Toolchain\n\n%s\n\n%s\n' "$version" "$(swift --version 2>&1)" >> "$GITHUB_STEP_SUMMARY"
 
-      # Restore the newest build artifacts for this Xcode build and save new ones
-      # when the job passes. A miss simply rebuilds from scratch.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The newest build of this part for this Xcode build. Without one, everything is built.
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .build
             ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          key: ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ matrix.part }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ hashFiles('Package.resolved') }}-
-            ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-
+            ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ matrix.part }}-${{ hashFiles('Package.resolved') }}-
+            ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ matrix.part }}-
 
       - name: Install just
         run: |
@@ -72,6 +83,7 @@ jobs:
       # the first to build it. Before the other build: after this one, the next debug build
       # compiles nearly everything again, which would take that time from the tests.
       - name: Build the release version
+        if: matrix.part == 'others' # the shorter part
         timeout-minutes: 15
         run: just build-release
 
@@ -86,23 +98,36 @@ jobs:
           just build-tests
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
 
+      # Before the tests, so that the next run has this build also when they fail.
+      - name: Save the build cache
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
+        # It took 37 seconds at most. The tests run also without it.
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
       - name: Test
         id: test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         # A hung test must fail this step, not cancel the job at its own limit:
         # a canceled job runs neither the summary nor the upload.
-        timeout-minutes: 35
+        timeout-minutes: ${{ matrix.minutes }}
         shell: bash # turns on pipefail, so tee cannot hide a failed test run
         env:
           CHIDORI_REQUIRE_FFMPEG: "1" # fail the video tests, never skip them
+          PART: ${{ matrix.part }}
         run: |
           report="$RUNNER_TEMP/test-report"
           mkdir -p "$report"
           status=0
           # Another third of the random window tests each day (docs/CI.md).
           export CHIDORI_LAYOUT_SEEDS_DAY=$(($(date +%s) / 86400))
-          # Without arguments, so that the app's tests and all others run side by side.
-          just test 2>&1 | tee "$report/test.log" || status=$?
+          just test --part "$PART" 2>&1 | tee "$report/test.log" || status=$?
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
           exit "$status"
 
@@ -111,15 +136,16 @@ jobs:
         env:
           BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
           TEST_SECONDS: ${{ steps.test.outputs.seconds }}
+          LIMIT_MINUTES: ${{ matrix.minutes }}
         run: >-
           bash scripts/test-summary.sh "$RUNNER_TEMP/test-report/test.log"
-          "$BUILD_SECONDS" "$TEST_SECONDS" >> "$GITHUB_STEP_SUMMARY"
+          "$BUILD_SECONDS" "$TEST_SECONDS" "$LIMIT_MINUTES" >> "$GITHUB_STEP_SUMMARY"
 
       # The log and crash reports.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:
-          name: test-report-${{ github.run_attempt }}
+          name: test-report-${{ matrix.part }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/test-report
             ~/Library/Logs/DiagnosticReports
