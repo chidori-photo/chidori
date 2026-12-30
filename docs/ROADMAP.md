@@ -155,6 +155,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 ## Decisions
 
 ### Made
+- The catalog's schema stays. A fresh one would save a sixth of the space for a short time, and moving everything the user added is the riskiest step there is, by the maintainer on 2026-12-30: [decision 0031](decisions/0031-the-schema-stays.md).
 - The promises of 0.3 and 0.4 keep only what they need. Exact copies, an own order for smart collections and the comfort of index jobs come in between or later, by the agent on 2026-12-29 with the maintainer's permission: [Summary](#summary).
 - Until 1.0, changes that can lose or misplace what the user added get the full rigor, and what is only looked at doesn't; merges test what a change affects, by the maintainer on 2026-12-28: [decision 0029](decisions/0029-two-lanes-until-1-0.md).
 - chidori needs no accessibility features, because it has one user, by the maintainer on 2026-12-28: [PRODUCT.md](../PRODUCT.md#readable-and-quick).
