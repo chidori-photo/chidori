@@ -210,7 +210,7 @@ extension AppModel {
             if let update {
                 let hadSelection = !selection.isEmpty
                 noteOrder(update, readAfter: moment)
-                showNewestOrder()
+                showNewestOrder(isUpdate: true)
                 if hadSelection, selection.isEmpty {
                     changeSelection(byUser: false) { selection, _ in selection = newSelection }
                     if newSelection.isEmpty {

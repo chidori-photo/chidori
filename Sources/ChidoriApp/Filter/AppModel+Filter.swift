@@ -452,6 +452,9 @@ extension AppModel {
             if !hasOldOrder, let returnCause, browserScrollAnchors == before.anchors {
                 restoreScroll(new.place.anchors, because: returnCause)
             }
+            if contents.filter == filter, filtering.showsOnlyWhatFits {
+                placeChanges.expectPhotos(because: .update)
+            }
             folderSnapshotRevision += 1
         } else {
             // The grid doesn't look again, but the filter may hide photos that were just found.

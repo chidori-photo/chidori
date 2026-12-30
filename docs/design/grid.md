@@ -57,7 +57,11 @@ Update Photos is gray while all photos fit and no others do.
 Its tooltip says what it would change (“3 photos no longer fit, 12 new ones do”), and VoiceOver says that once, not again after each further label.
 After a change, it says “Finding out which photos fit.” until chidori has looked, and “Couldn't find out which photos fit.” if that failed; VoiceOver reads these only on the button.
 So it never says that all photos fit while nobody knows.
-After an update, the photos are where they would be after a refresh, and they have the keyboard if the button had it.
+After an update, the selected photo is where it was on the screen, in the grid and in the filmstrip, and the others close up around it.
+If it is gone itself, the photo that is selected instead takes its place, and doesn't come to the middle.
+Only if too few photos are left before or after it does it move, as far as it has to.
+If it wasn't in view, the photos are where they would be after a refresh, or the next one that is left takes the place of the one at the upper or left edge.
+The photos have the keyboard if the button had it.
 
 ## The Active Photo Rule
 

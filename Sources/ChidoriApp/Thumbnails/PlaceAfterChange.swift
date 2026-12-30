@@ -5,6 +5,8 @@ import Foundation
 enum PhotosCause: Comparable, Sendable {
     /// A refresh, indexing or a check found new photos, or doesn't find some anymore.
     case refresh
+    /// The user chose Update Photos: those that no longer fit go, and others come.
+    case update
     /// The photos of subfolders come or go. The user has asked for that and waits for it.
     case subfolders
     /// The user chose another order.
@@ -44,6 +46,15 @@ enum ReturnCause: CaseIterable, Sendable {
         switch self {
         case .launch, .loupe, .filter, .activePhotoHidden: true
         case .newView, .notedPhotoHidden, .window: false
+        }
+    }
+
+    /// Whether an update keeps the active photo in place instead, if that was in view
+    /// (`PlaceAfterChange.placeOfActivePhoto`).
+    var givesWayToActivePhoto: Bool {
+        switch self {
+        case .activePhotoHidden, .notedPhotoHidden: true
+        case .launch, .newView, .loupe, .filter, .window: false
         }
     }
 
@@ -133,6 +144,9 @@ enum PlaceAfterChange {
     static let searchDistance = 100_000
 
     static func place(after change: PlaceChange, from before: Before, to now: Now) -> Place {
+        if !now.isReturning, let place = placeOfActivePhoto(after: change, from: before, to: now) {
+            return place
+        }
         if goesToActivePhoto(after: change, in: before.layout, now), let index = now.activeIndex {
             return .show(index)
         }
@@ -158,6 +172,19 @@ enum PlaceAfterChange {
             ?? .stay
     }
 
+    /// After an update, the active photo stays where it was if it was in view. If it is gone, the
+    /// one that is active now gets its place, and doesn't come to the middle.
+    ///
+    /// - Returns: Nil if that isn't what happened. Then the view goes on as after a refresh, or
+    ///   returns to its noted place.
+    static func placeOfActivePhoto(after change: PlaceChange, from before: Before, to now: Now) -> Place? {
+        guard change.photos == .update, change.activePhoto != .user, let index = now.activeIndex,
+              let photo = before.photos.first(where: { $0.itemID == before.activeID }) else {
+            return nil
+        }
+        return .keep(index, distance: photo.distance)
+    }
+
     /// Where a view goes that returns to a noted place.
     ///
     /// With `showsActivePhoto`, it goes on from `noted` to the active photo if that isn't in
@@ -172,7 +199,7 @@ enum PlaceAfterChange {
     /// Whether `place` needs to know what was in view.
     static func keepsPhotos(after change: PlaceChange, in layout: ThumbnailGridViewLayout) -> Bool {
         switch change.photos {
-        case .refresh, .subfolders: true
+        case .refresh, .update, .subfolders: true
         case nil: change.isAnotherSize
         // Another size moves the photos in the filmstrip, whatever else happens.
         case .order, .newView: change.isAnotherSize && layout == .filmstrip
@@ -270,6 +297,7 @@ struct PlaceChanges {
     private(set) var nextCause = PhotosCause.refresh
     // The numbers of the last changes.
     private var order = 0
+    private var update = 0
     private var subfolders = 0
     private var activeByUser = 0
     private var activeByApp = 0
@@ -285,6 +313,7 @@ struct PlaceChanges {
         switch nextCause {
         case .order: order = count
         case .subfolders: subfolders = count
+        case .update: update = count
         case .refresh, .newView: break
         }
         nextCause = .refresh
@@ -300,7 +329,7 @@ struct PlaceChanges {
 
     /// Why the photos are others than after the first `seen` changes.
     func photosCause(since seen: Int) -> PhotosCause {
-        order > seen ? .order : subfolders > seen ? .subfolders : .refresh
+        order > seen ? .order : subfolders > seen ? .subfolders : update > seen ? .update : .refresh
     }
 
     /// Who chose the active photo, if it is another one than after the first `seen` changes.

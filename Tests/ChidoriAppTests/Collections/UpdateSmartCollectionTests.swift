@@ -861,6 +861,44 @@ extension WindowTests {
         #expect(model.selectedItemID == photo)
     }
 
+    @Test(arguments: [FolderSortOrder.filename, .random], [false, true])
+    func anUpdateKeepsTheActivePhotoOrGivesItsPlaceToTheNextOne(order: FolderSortOrder, isGone: Bool) async throws {
+        let browser = try await ShuffledBrowser(order: order)
+        defer { browser.remove() }
+        let model = browser.model
+        browser.comparison.wait = { _ in }
+        for number in 0..<150 {
+            try browser.save(1_000 + Int64(number), as: String(format: "a%03d.jpg", number), in: browser.trip, hasFile: true)
+        }
+        try browser.label(.red, try browser.ids(in: browser.trip))
+        await model.openCollection(try await browser.create("Red", .label(.red)))
+        let app = await HostedApp(model, size: NSSize(width: 900, height: 600))
+        defer { app.close() }
+        let shown = browser.shown
+        model.selectItem(shown[80])
+        await app.settle()
+        // Away from the middle, where a photo comes that I go to.
+        try await app.scrollGrid(by: 40)
+        let strip = try #require(app.filmstrip)
+        let clip = try #require(strip.enclosingScrollView).contentView
+        clip.scroll(to: NSPoint(x: clip.bounds.minX + 130, y: 0))
+        await app.settle()
+        try #require(try app.photosInView().range.contains(80))
+        let (height, place) = (try app.cellFrame(ofItem: 80).maxY, try app.cellFrame(ofItem: 80, in: strip).minX)
+
+        try browser.label(nil, Array(shown[60..<(isGone ? 82 : 80)]))
+        await model.afterEarlierChanges { _ in }.value
+        await browser.finishComparing()
+        await model.updatePhotos()
+        await app.settle()
+        let active = shown[isGone ? 82 : 80]
+        #expect(model.selectedItemID == active)
+        let index = try #require(browser.shown.firstIndex(of: active))
+        #expect(index == 60)
+        #expect(abs(try app.cellFrame(ofItem: index).maxY - height) < 1)
+        #expect(abs(try app.cellFrame(ofItem: index, in: strip).minX - place) < 1)
+    }
+
     /// The next ones that are left take their place.
     @Test func anUpdateWithoutAnyOfThePhotosInView() async throws {
         let browser = try await ShuffledBrowser(order: .filename)
