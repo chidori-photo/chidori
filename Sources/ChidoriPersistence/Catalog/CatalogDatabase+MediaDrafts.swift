@@ -72,6 +72,8 @@ extension CatalogDatabase {
                         throw CatalogError.folderNotFound(draft.folderID)
                     }
                     let decoded = try Self.decodeFolder(row)
+                    // A draft built with only a folder ID can still name a missing folder, so the
+                    // catalog asks too; a listed file's draft already asked for its folder.
                     try decoded.checkContentsCanBePresent()
                     checkedFolders[draft.folderID] = decoded
                     folder = decoded
