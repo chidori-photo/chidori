@@ -308,6 +308,7 @@ Decided on 2026-12-30 ([#1180](https://github.com/nledford/chidori/issues/1180))
 - **The original is deleted while the check goes on,** after a copy of it was made. The copy counts as a new photo and not as the moved one. That was so before if the original was deleted a moment after its lookup.
 - **The original is moved over its own copy** after its folder was asked in this check. The copy's place looks as before, and the original isn't looked up anymore. Before, this could happen only after its lookup. Now it can at any time until the end of matching, also hours later if the check made way.
 - **The clock of the NAS is more than about 4.5 minutes behind the Mac's,** and the photo moves while SMB still shows the old listing. The new time of its old folder then looks old enough to be stored, although the listing still had the photo. If the new photo is compared only by a later check, for example because another one of its size had no fingerprint yet, both folders say their stored times by then, and nothing looks up the old place.
+- **chidori is quit after it saved the moved photo and before it stored the folder's time,** and is opened again and asks the old folder within the 10 seconds in which the Mac still says the old time. When chidori last saved photos in a folder (point 4) is only known until it is quit. Clearing the folder's time with each save would have many folders listed again for nothing, and waiting five minutes after each launch would lose the gain in just the check at launch.
 
 **Not chosen**
 
