@@ -651,7 +651,11 @@ public actor CatalogBackups {
         } catch let error as CatalogBackupError where error != .notConnected {
             // Cleaning up can take a while too.
             meter.giveUpNAS()
-            if error == .catalogNotCopied { refusePreparedCopy() }
+            if error == .catalogNotCopied {
+                // The file on this Mac isn't what it was, so iCloud Drive must not get it either.
+                prepared = .failure(error)
+                catalogFailure = (error, now)
+            }
             // Otherwise the next backup removes it. A NAS that doesn't answer
             // would only make this one wait longer.
             try? await nas { try $0.remove(unfinished, in: folder) }
@@ -834,12 +838,6 @@ public actor CatalogBackups {
         }
     }
 
-    /// The file on this Mac isn't what it was when it was checked, so no place may have it.
-    private func refusePreparedCopy() {
-        prepared = .failure(.catalogNotCopied)
-        catalogFailure = (.catalogNotCopied, now)
-    }
-
     /// Whether the running backup tried to copy the catalog and couldn't.
     private var isCopyMissing: Bool {
         if case .failure = prepared { true } else { false }
@@ -904,9 +902,10 @@ public actor CatalogBackups {
         let backups = existing.map(\.name)
         let copy = try await preparedCopy()
         // Sending it to the NAS may have failed before its end, or nothing was sent there.
-        guard try await onMac({ try $0.temporaryFileSize(atPath: copy.path) }) == copy.byteCount else {
-            refusePreparedCopy()
-            throw CatalogBackupError.catalogNotCopied
+        // It counts as a failure of iCloud Drive, because the backup on the NAS may be fine.
+        let byteCount = try? await onMac { try $0.temporaryFileSize(atPath: copy.path) }
+        guard byteCount == copy.byteCount else {
+            throw ICloudCopyError.catalog(.catalogNotCopied)
         }
         note(.copyingToICloud)
         let name = copy.name(notUsedIn: backups)

@@ -194,32 +194,42 @@ struct CatalogBackupsTests {
         #expect(status.iCloud.failure == nil)
     }
 
-    /// The NAS doesn't notice that the file is too short: sending it fails before its end, or no backup goes there.
-    @Test(arguments: [true, false])
-    func iCloudDriveGetsNoShortFileThatTheNASDidNotRefuse(usesFolder: Bool) async throws {
+    enum NASBefore: CaseIterable { case isOff, failed, hasItsBackup }
+    enum FileOnMac: CaseIterable { case endsEarly, isLonger, isGone }
+
+    /// The file is wrong only after the NAS had its turn, so nobody but the copy for iCloud Drive can notice.
+    @Test(arguments: NASBefore.allCases, FileOnMac.allCases)
+    func iCloudDriveRefusesAFileThatIsNotWhatWasChecked(nas: NASBefore, file: FileOnMac) async throws {
         let lab = try BackupLab()
         let backups = lab.makeBackups()
         await backups.setCopiesToICloud(true)
-        await backups.setBacksUpToFolder(usesFolder)
+        await backups.setBacksUpToFolder(nas != .isOff)
         lab.files.intercept { [directory = lab.temporaryDirectory] call, count in
-            guard usesFolder ? call == .write && count == 1 : call == .temporaryFileSize && count == 2 else { return }
+            if nas == .failed, call == .write { throw CatalogBackupError.nasFull }
+            guard call == .temporaryFileSize, count == 2 else { return }
             for folder in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
-                let file = try FileHandle(forUpdating: folder.appendingPathComponent("catalog.sqlite"))
-                try file.truncate(atOffset: 70_000)
-                try file.close()
+                let copy = folder.appendingPathComponent("catalog.sqlite")
+                if file == .isGone {
+                    try FileManager.default.removeItem(at: copy)
+                    continue
+                }
+                let handle = try FileHandle(forUpdating: copy)
+                let end = try handle.seekToEnd()
+                try handle.truncate(atOffset: file == .endsEarly ? end - 4_096 : end + 4_096)
+                try handle.close()
             }
-            if usesFolder { throw CatalogBackupError.nasFull }
         }
 
         #expect(await !backups.backUp())
 
         #expect(lab.iCloudNames().isEmpty)
         let status = await backups.status()
-        #expect(status.failure == (usesFolder ? .nasFull : nil))
+        #expect(status.failure == (nas == .failed ? .nasFull : nil), "it isn't said of the NAS")
         #expect(status.iCloud.failure == .catalog(.catalogNotCopied))
+        #expect(try lab.backupNames().count == (nas == .hasItsBackup ? 1 : 0))
 
         lab.files.intercept(nil)
-        await backups.backUp()
+        #expect(await backups.backUp())
         #expect(lab.iCloudNames().count == 1)
     }
 
