@@ -87,6 +87,11 @@ Feature: Read the event log and find an entry
     And an entry that doesn't fit what I am looking for doesn't come
 
   @ui
+  Scenario: I open the window again at once
+    When I close the window and open it again right away
+    Then it shows all entries, and I can search them
+
+  @ui
   Scenario: The log can't be read
     Given the file of the log can't be read
     When I open the window
