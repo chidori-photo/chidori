@@ -115,8 +115,7 @@ check "nothing starts beside it" running 1
 touch "$work/go"
 wait
 
-# One after the other, so that "first" has the last slot, and "third" the first one,
-# which a benchmark needs first.
+# One after the other, so that "first" has the last slot, and "third" the first one.
 reset
 begin first
 begin second
@@ -317,6 +316,18 @@ let_go
 touch "$work/go"
 wait 2>/dev/null || true
 check "all have run" all_done 2
+
+# One that waits takes each free slot itself, so here somebody only holds its turn.
+for turn in first queue; do
+  reset
+  hold "$turn"
+  begin later
+  check "with all slots free, nobody else goes before the one whose turn it is ($turn)" waits later
+  let_go
+  check "but afterwards ($turn)" until_true runs later
+  touch "$work/go"
+  wait 2>/dev/null || true
+done
 
 # Seconds go by at once here.
 reset

@@ -96,7 +96,7 @@ So at most six processes run tests at once: one run of all tests and one of chos
 3. a run of all tests,
 4. everything else. While a run of all tests waits, only the third slot is open to it.
 
-A command that needs several slots keeps those it has while it waits for the rest, and gives them back when one before it in this list comes. A merge check and a benchmark take whichever slots are free. A merge check therefore waits only for what runs already: at most one run of all tests, or a benchmark.
+A command that needs several slots keeps those it has while it waits for the rest, and gives them back when one before it in this list comes. A merge check and a benchmark take whichever slots are free. A run of all tests waits for the first two, so if a merge check has the others, it can keep the first one unused until that ends. A merge check therefore waits only for what runs already: at most one run of all tests, or a benchmark.
 
 While it waits, a command says at once and then every minute who goes first and who runs, as far as it knows, such as `Waiting for a build slot: a benchmark in worktrees/example has waited for 9 minutes and goes first.` So nobody has to look for the reason in the list of processes, or to touch the files in `/tmp/chidori-slots-<user id>`: whoever locks one writes into it who that is, but only the lock counts ([#1016](https://github.com/chidori-photo/chidori/issues/1016)).
 
