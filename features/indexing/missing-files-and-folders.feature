@@ -68,6 +68,12 @@ Feature: Missing files and folders
       | the photo as found again                          |
       | a photo from another folder that was moved there  |
 
+    @domain
+    Scenario: A draft cannot be made in a missing folder
+      Given a missing folder
+      When a new photo draft is made in it
+      Then it is refused with folderMissing
+
   @services
   Scenario: A folder goes missing while I choose a new one inside it
     Given I choose a new folder for indexing
