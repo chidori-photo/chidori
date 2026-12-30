@@ -105,9 +105,10 @@ Grouped by release. Everything not in the MVP builds on it.
 
 - **0.2, chidori is my only photo app:** ratings with one key, as for color labels; smart collections in folders; a one-time takeover from LightCraft
 - **0.3, what I add stays:** labels, ratings and keywords survive renamed folders, replaced files and outages; changes outside chidori are noticed within minutes
+- **Between 0.3 and 0.4:** rejected photos, selected photos and folders can be deleted, from the NAS and from the catalog
 - **0.4, I find anything:** search in the whole library by label, rating, keyword, capture date and text; exact copies; Back and Forward
 - **0.5, I can rename safely:** photos and folders, with the matching rename on disk; undo through an operation journal; collision, case-only and Unicode handling; recovery after a crash; a check that compares the catalog to the disk
-- **0.6, I can move safely:** photos and folders on the same volume, with the matching move on disk; missing files can be listed, relinked and removed from the catalog; photos and folders can be deleted
+- **0.6, I can move safely:** photos and folders on the same volume, with the matching move on disk; missing files can be listed, relinked and removed from the catalog
 - **0.7, photos look right:** four one-click fixes (Auto Levels, Auto Contrast, Auto Colors and Auto White Balance), rotate and flip, without changing a file; reset
 - **0.8, I can crop:** crop as a mode in Loupe view
 

@@ -93,4 +93,4 @@ The triggers that keep photos with labels, stars or keywords let a photo go only
 
 ## Order
 
-It doesn't wait for 0.5. First Delete Rejected Photos…, because each of these was marked by hand before, then selected photos, and folders last.
+Between 0.3 and 0.4, decided by the maintainer on 2026-12-30: protecting labels comes first, because both change how checks work. It doesn't wait for 0.5. First Delete Rejected Photos…, because each of these was marked by hand before, then selected photos, and folders last.
