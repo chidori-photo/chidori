@@ -243,6 +243,10 @@ private final class RandomLibrary: @unchecked Sendable {
     private var changeAfterAsking: (folder: String?, count: Int, action: () -> Void)?
     /// The same for a folder that alone is still in the Mac's cache then.
     private var cacheRandom: SplitMix64
+    /// The same for a place about which the Mac still gives the answer from before a change.
+    private var lookupRandom: SplitMix64
+    /// The folder or photo that the Mac still takes for gone.
+    private var placeTakenForGone: String?
     /// Whether the NAS says them.
     private let tellsFolderTimes: Bool
     /// Whether their times and listings come late from the Mac's cache.
@@ -459,6 +463,12 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many folders were asked again while the Mac's cache still had their old time, as after a question
     /// right before the change, or would have been without a wait. Other folders said their new times already.
     private(set) var cachedFoldersAskedAgain = 0
+    /// How many photos with a label, rating or keywords, or their folders, were back while the Mac still said
+    /// that they were gone.
+    private(set) var oldLookups = 0
+    /// How many photos with a label, rating or keywords were in a folder that was away without any check noticing
+    /// it, and that the Mac still took for gone when a copy of the photo appeared.
+    private(set) var unnoticedReturns = 0
     /// How many labeled photos took the place of another one while a copy of them appeared elsewhere, and were
     /// in neither place after the check.
     private(set) var undecidedMoves = 0
@@ -492,6 +502,7 @@ private final class RandomLibrary: @unchecked Sendable {
         timeRandom = SplitMix64(seed: seed &+ 12_000_000)
         copyRandom = SplitMix64(seed: seed &+ 13_000_000)
         cacheRandom = SplitMix64(seed: seed &+ 14_000_000)
+        lookupRandom = SplitMix64(seed: seed &+ 15_000_000)
         tellsFolderTimes = seed / 4 % 4 != 0
         // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
         // many of the cases that this test is about wouldn't happen.
@@ -1198,6 +1209,8 @@ private final class RandomLibrary: @unchecked Sendable {
             // time was wrong. `expectNothingLeft` is about those. In all other folders, this check has to notice it.
             if files[place(item)]?.time != item.modifiedAt / 1_000,
                cachesFolders || foldersWithWrongTimes.contains(where: { place(item).hasPrefix($0 + "/") }) { continue }
+            // This check couldn't list its folder. The next one has to notice it (`goAndComeBack`).
+            if let gone = placeTakenForGone, isInside(folder(of: place(item)), gone) { continue }
             twinsInPlace += 1
             if files[place(item)]?.content != version(of: item)?.content {
                 problem = "item \(id) is still at \(place(item)), where another photo is"
@@ -1350,6 +1363,9 @@ private final class RandomLibrary: @unchecked Sendable {
         guard let path = previousFile.keys.sorted().filter({ !isSame(previousFile[$0], files[$0]) })
             .randomElement(using: &random), let file = previousFile[path],
             folders.contains(folder(of: path)) else { return }
+        let isRemembered = try rememberLookup(of: path)
+        // Or the next steps would get old answers that they don't expect.
+        defer { if isRemembered { forgetLookup() } }
         steps.append("photo \(file.content) is back at \(path)")
         put(file, path)
         if Bool.random(using: &random) { try await rescanFolder(.folderOpen, folder(of: path)) }
@@ -1359,6 +1375,26 @@ private final class RandomLibrary: @unchecked Sendable {
         steps.append("copy \(path) to \(copy)")
         put(file, copy)
         if Bool.random(using: &random) { try await rescanFolder(.scheduled, folder) }
+    }
+
+    /// Sometimes something on the Mac, such as Finder, looks for a photo or folder right before it is back. So
+    /// the Mac goes on saying that it is gone. Returns whether it does.
+    ///
+    /// Only where nothing is: an old size of another file that was there can still mislead a check (#1246).
+    private func rememberLookup(of path: String, always: Bool = false) throws -> Bool {
+        guard tellsFolderTimes, always || Bool.random(using: &lookupRandom), files[path] == nil, !allFolders.contains(path)
+        else { return false }
+        look()
+        if known.values.contains(where: { isMarked($0) && $0.isMissing && isInside(place($0), path) }) { oldLookups += 1 }
+        steps.append("  the Mac remembers that nothing is at \(path)")
+        try library.nas.cacheLookup(of: spelled(path))
+        placeTakenForGone = path
+        return true
+    }
+
+    private func forgetLookup() {
+        placeTakenForGone = nil
+        library.clock.advance(by: 3_000)
     }
 
     /// A folder, or one photo, is gone while something looks, and is back before anything looks
@@ -1407,14 +1443,21 @@ private final class RandomLibrary: @unchecked Sendable {
             outerFolders.removeAll { isInside($0, goneName) }
             library.nas.remove(spelled(goneName))
         }
-        if Bool.random(using: &returnRandom) {
+        // Sometimes only something else on the Mac looks meanwhile. Then the photo's folder still counts as present,
+        // and only opening one name after the other finds the photo.
+        let isUnnoticed = goneFolder != nil && tellsFolderTimes && Bool.random(using: &lookupRandom)
+        if isUnnoticed {
+            steps.append("  no check looks")
+        } else if Bool.random(using: &returnRandom) {
             try await rescan(limit: 50_000, interrupted: false)
         } else {
             try await rescanFolder(.folderOpen, folder(of: goneName))
         }
         if isMarkedLate, Int.random(in: 0..<3, using: &returnRandom) == 0 { markMissing(item.id) }
-        if Bool.random(using: &returnRandom) { try await step() }
+        if !isUnnoticed, Bool.random(using: &returnRandom) { try await step() }
 
+        let isRemembered = try rememberLookup(of: goneName, always: isUnnoticed)
+        defer { if isRemembered { forgetLookup() } }
         steps.append("\(goneName) is back")
         // Also for one photo, if the step in between gave a folder another name. A file can't be in a
         // folder that isn't there.
@@ -1434,6 +1477,7 @@ private final class RandomLibrary: @unchecked Sendable {
         let isAway = known[item.id].map { $0.isMissing && place($0) == original && isMarked($0) } ?? false
         if isAway { copiedAfterReturn += 1 }
         if isAway, twin != nil { swappedWhileAway += 1 }
+        if isUnnoticed, let item = known[item.id], isMarked(item), !item.isMissing { unnoticedReturns += 1 }
         if isMarkedLate { idToMarkAtMatch = item.id }
         defer { idToMarkAtMatch = nil }
         let changes = fileChanges[original]
@@ -1445,6 +1489,11 @@ private final class RandomLibrary: @unchecked Sendable {
             if Int.random(in: 0..<4, using: &returnRandom) == 0 {
                 try await rescan(limit: 50_000, interrupted: true)
             }
+            try await rescan(limit: 50_000, interrupted: false)
+        }
+        if isUnnoticed {
+            // Now its folder can be listed again.
+            forgetLookup()
             try await rescan(limit: 50_000, interrupted: false)
         }
         look()
@@ -2770,6 +2819,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.foldersAskedAgain)) folders were asked once more before a label moved, and",
           "\(total(\.foldersLookedUpAfterAll)) of them said another time, so their photos were looked up.",
           "\(total(\.cachedFoldersAskedAgain)) were asked again although the Mac's cache had just kept their old time.",
+          "\(total(\.oldLookups)) missing photos or their folders were back while the Mac still said that they were gone,",
+          "and \(total(\.unnoticedReturns)) photos in a folder that no check had missed.",
           "\(total(\.undecidedMoves)) moved photos had a copy, so their labels, ratings and keywords stayed.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
     print("Checks went on after:", goneOn)
@@ -2833,6 +2884,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.foldersAskedAgain) > 3)
     #expect(total(\.foldersLookedUpAfterAll) > 0)
     #expect(total(\.cachedFoldersAskedAgain) > 0)
+    #expect(total(\.oldLookups) > 50)
+    #expect(total(\.unnoticedReturns) > 20)
     #expect(total(\.undecidedMoves) > 0)
     for level in 1...3 {
         #expect(byLevel["renamed at level \(level)", default: 0] > 30, "\(level)")

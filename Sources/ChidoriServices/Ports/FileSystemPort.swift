@@ -63,6 +63,20 @@ public protocol FileSystem: Sendable {
     /// the kind, which is enough for callers that don't compare file details.
     func entry(atPath path: String) throws -> FileEntry?
 
+    /// The same as `entry`, but asks the NAS by opening what is there. Nothing is read. The other looks can
+    /// give an answer of the Mac that is up to about 30 seconds old (docs/benchmarks/folder-times.md). So use
+    /// this one where the answer decides which photo a label, rating or keyword belongs to. It takes one or
+    /// two round trips more, and if nothing is there, each folder from the volume's on is opened too.
+    ///
+    /// Throws if nobody can tell. That lasts as long as its cause, such as a file or a folder above it that may
+    /// not be read, one that another program on this Mac has locked, or something on the NAS that is neither a
+    /// file nor a folder. It also throws if opening it and looking it up say different things, which is over
+    /// after about 30 seconds.
+    ///
+    /// The default is `entry`, for file systems that never give old answers.
+    /// - Parameter mountPath: Where the volume is mounted that has `path`.
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry?
+
     /// Returns the modification time of the folder itself, in milliseconds since the Unix epoch, or nil if
     /// it isn't known. A symlink isn't followed.
     ///
@@ -78,5 +92,9 @@ public extension FileSystem {
             return nil
         }
         return FileEntry(name: String(path.split(separator: "/").last ?? ""), kind: kind)
+    }
+
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try entry(atPath: path)
     }
 }

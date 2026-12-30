@@ -124,28 +124,11 @@ public struct LocalFileSystem: FileSystem, Sendable {
     /// Looks up one name with `lstat`, with its size and modification time, or
     /// nil when nothing is there.
     public func entry(atPath path: String) throws -> FileEntry? {
-        var info = stat()
-        guard lstat(path, &info) == 0 else {
-            let code = errno
-            guard code != ENOENT else {
-                return nil
-            }
-            throw Self.mapError(NSError(domain: NSPOSIXErrorDomain, code: Int(code)))
-        }
-        let kind: FileEntryKind
-        switch info.st_mode & S_IFMT {
-        case S_IFDIR: kind = .directory
-        case S_IFREG: kind = .regularFile
-        case S_IFLNK: kind = .symlink
-        default: kind = .other
-        }
-        let name = String(path.split(separator: "/").last ?? "")
-        return FileEntry(
-            name: name,
-            kind: kind,
-            fileSize: kind == .regularFile ? Int64(info.st_size) : nil,
-            modifiedAt: Self.modificationTime(of: info)
-        )
+        try SystemNameCalls().lookUp(path, in: nil)
+    }
+
+    public func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try SystemNameCalls().openedEntry(atPath: path, onVolumeAt: mountPath)
     }
 
     public func folderModificationTime(atPath path: String) throws -> Int64? {

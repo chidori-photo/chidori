@@ -81,6 +81,20 @@ Feature: Labels and keywords follow photos that I move soon
       | its folder        | only that folder is checked                   |
       | its folder        | the folder of the copy is indexed             |
 
+  @services @filesystem
+  Scenario Outline: The Mac still says that the photo is gone
+    Given a labeled photo, and <what> was away for a while
+    And it is back in its old place, but the Mac still says that nothing is there
+    When a copy of the photo appears in another folder, however chidori finds it
+    Then the photo keeps its label in its old place
+    And the copy has none, also after the next check
+
+    Examples:
+      | what              |
+      | the photo         |
+      | its folder        |
+      | a folder above it |
+
   @services
   Scenario Outline: The label stays where it is until chidori knows whether the photo is back
     Given a labeled photo that is missing, and a new photo with the same content in another folder
