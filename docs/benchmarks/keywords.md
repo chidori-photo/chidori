@@ -87,6 +87,18 @@ Measured on 2026-12-24 in a window that is never shown, 1,440 by 848 points, wit
 
 The ranges are from several runs, while the Mac did other things too. Rows that come between others take longer than new ones: 200 rows that became 2,001 took 240 to 430 ms before the list replaced them all in that case. Each new photo draws the marks in view twice, first empty and then with what was read, so that no mark is ever about another photo. AppKit can log "reentrant operation in its NSTableView delegate" when rows come into the list, also into a short one. A debugger showed only code of AppKit and SwiftUI: when SwiftUI ends an update of the rows, AppKit measures their heights, changes the size of the table and thereby measures them again. A plain SwiftUI `List` with 2,000 texts does the same.
 
+Since then, the list is the tree that folders and collections have too. Measured before and after on 2026-12-30 with 10,023 keywords, in a debug build on a Mac that did other things too; medians of several runs:
+
+| | SwiftUI's list | The shared tree |
+|---|---:|---:|
+| Show the panel, all open | 365 to 446 ms | 114 to 274 ms |
+| Scroll by a page | 61 to 85 ms | 3 to 5 ms |
+| Open a keyword, nearly all others open | 54 to 71 ms | 5 to 6 ms |
+| Check a box, until it looks checked | 188 to 212 ms | 182 to 221 ms |
+| Type "s" | 258 to 409 ms | 84 to 218 ms |
+
+The log message about a reentrant operation still comes, but only from the list of Keywording, which is SwiftUI's: with that closed, the same launches log nothing. The tree tells AppKit how high each row is, because the field for a name can be higher. That costs folders nothing: with 48,000 of them, loading all rows again took 146 to 250 ms with and without it, and opening one 11 to 16 ms.
+
 Neither typing nor going to another photo reads all keywords from the catalog.
 
 ## Rescans

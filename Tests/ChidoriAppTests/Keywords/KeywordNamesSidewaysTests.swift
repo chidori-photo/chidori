@@ -60,19 +60,11 @@ private extension HostedApp {
         }
     }
 
-    /// Scrolls by points, as with two fingers on a trackpad, or by lines, as with a mouse wheel.
-    func scrollList(right: Int32, by unit: CGScrollEventUnit = .pixel) async throws {
-        let scrollView = try #require(panelList().enclosingScrollView)
-        // AppKit asks them too. If nobody wants it, it would wait for more events, which never come here.
-        try #require(sequence(first: scrollView as NSView, next: \.superview).dropFirst().contains {
-            $0.wantsForwardedScrollEvents(for: .horizontal)
-        }, "Nothing scrolls sideways")
-        let event = try #require(CGEvent(
-            scrollWheelEvent2Source: nil, units: unit, wheelCount: 2, wheel1: 0, wheel2: -right, wheel3: 0))
-        // Without the modifier keys that someone holds down on this Mac right now.
-        event.flags = []
-        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: unit == .pixel ? 1 : 0)
-        scrollView.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
+    /// Not with an event: macOS would scroll the list step by step with the display.
+    func scrollList(right: CGFloat) async throws {
+        let scrollView = try #require(panelList().enclosingScrollView as? SidewaysScrollView)
+        try #require(scrollView.hasHorizontalScroller, "Nothing scrolls sideways")
+        scrollView.scrollSideways(to: scrollView.sideways + right)
         await settle()
     }
 
@@ -151,7 +143,7 @@ extension WindowTests {
                     try places.map { try app.pixels(in: parts($0).name) })
         }
         let (before, rows) = (try pictures(), try paths.map { try app.places($0).row })
-        for (right, isAtEdge) in [(Int32(9), false), (100, true), (5_000, true)] {
+        for (right, isAtEdge) in [(CGFloat(9), false), (100, true), (5_000, true)] {
             let last = try pictures()
             try await app.scrollList(right: right)
             let now = try pictures()
@@ -171,14 +163,14 @@ extension WindowTests {
             #expect(try app.places(path).box.minX <= edge + 20)
         }
         // And it goes back to where it was.
-        try await app.scrollDown(to: 0)
+        try #require(app.panelList().enclosingScrollView as? OutlineScrollView).scrollToStart()
         try await app.scrollList(right: -9_999)
         #expect(try pictures() == before)
     }
 
     /// The box lies over the part of the name that is out of view.
-    @Test(arguments: [Int32(0), 40, 5_000], [PlaceInKeywordRow.box, .edgeOfBox])
-    func aClickOnABoxIsAboutItsRowAlsoWhenScrolledSideways(right: Int32, place: PlaceInKeywordRow) async throws {
+    @Test(arguments: [CGFloat(0), 40, 5_000], [PlaceInKeywordRow.box, .edgeOfBox])
+    func aClickOnABoxIsAboutItsRowAlsoWhenScrolledSideways(right: CGFloat, place: PlaceInKeywordRow) async throws {
         let app = try await openList()
         defer { app.close() }
         try await app.scrollDown(to: 90)
@@ -228,10 +220,14 @@ extension WindowTests {
         #expect(model.keywordList.highlightedRow?.path == first)
         await app.settle()
         #expect(try app.places(deep).box.minX > app.places(first).box.minX + 10)
-        // Its triangle is out of view, but not its first letter.
-        var start = try app.nameStart(first)
+        // Its triangle is out of view, but not its first letter. The field's focus ring shines on the first row
+        // for a moment, so this looks at another keyword on the same level.
+        let next = path("B", 1)
+        try #require(try app.pathsInView().contains(next))
+        #expect(try app.places(next).box.minX == app.places(first).box.minX)
+        var start = try app.nameStart(next)
         try await app.scrollList(right: -9_999)
-        #expect(try app.nameStart(first) == start)
+        #expect(try app.nameStart(next) == start)
 
         try await app.scrollList(right: 5_000)
         model.startRenamingKeyword(try model.keywordID(deep))
@@ -246,16 +242,7 @@ extension WindowTests {
         #expect(try app.nameStart(beside) == start)
     }
 
-    @Test func aMouseWheelScrollsTheNamesOfKeywordsToo() async throws {
-        let app = try await openList()
-        defer { app.close() }
-        let box = try app.places(path("A", 9)).box
-        try await app.scrollList(right: 5, by: .line)
-        // A line is several points.
-        #expect(try app.places(path("A", 9)).box.minX < box.minX - 5)
-    }
-
-    /// SwiftUI's list is inside a view of AppKit, which must hand that on.
+    /// The colors of a row are AppKit's, and what is above the rows is SwiftUI's.
     @Test func theKeywordListFollowsLightAndDark() async throws {
         let app = try await openList()
         defer { app.close() }

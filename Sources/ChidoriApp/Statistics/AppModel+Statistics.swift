@@ -87,6 +87,6 @@ extension AppModel {
             return
         }
         keywordList.highlighted = keywordID
-        keywordList.highlightRequest += 1
+        keywordList.reveal(keywordID)
     }
 }

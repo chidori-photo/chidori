@@ -516,7 +516,8 @@ extension WindowTests {
         #expect(model.moveInKeywordList(forward: true))
         #expect(model.spokenText?.text == "Family, \(number), On all 2 photos and videos, 1 of \(paths.count)")
         // The name of a keyword is read once, and its number too.
-        let read = try app.panelElements().compactMap { $0.value(forKey: "accessibilityValue") as? String }
+        let read = ExposedElement.rows(of: try app.panelList()).flatMap(\.all).map(\.text)
+        try #require(read.contains { $0.hasPrefix("Family, ") })
         #expect(!read.contains("Family") && !read.contains(348_141.formatted()))
         #expect(KeywordText.tooltip(for: try #require(model.keywordList.rows.first { $0.path == "Italy > Rome" }), count: 0)
             == "Italy > Rome\n0 photos and videos in the whole library")

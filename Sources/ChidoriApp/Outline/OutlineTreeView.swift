@@ -5,6 +5,10 @@ import SwiftUI
 @MainActor
 struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     let nodes: [OutlineNodeSnapshot<ID>]
+    /// See `OutlineTreeController.setNodes`.
+    var isNarrowed = false
+    /// Another number or text here takes the list back to its start.
+    var startsAgain: AnyHashable?
     /// See `OutlineTreeController.setReplacedMarks`.
     var replacedMarks: [ID: OutlineMark] = [:]
     /// See `OutlineTreeController.setReplacedDetails`.
@@ -12,11 +16,20 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     /// See `OutlineTreeController.setCounts`.
     var counts: [ID: Int]?
     var spokenCount: (Int) -> String = { $0.formatted() }
+    /// See `OutlineTreeController.checkboxes`.
+    var checkboxes: OutlineCheckboxes<ID>?
+    /// See `OutlineTreeController.toolTip`.
+    var toolTip: ((ID) -> String?)?
     /// The selected nodes from top to bottom.
     let selection: Binding<[ID]>
     let accessibilityLabel: String
-    /// Above the first row, with which it scrolls. It stays as it is at first.
-    var heading: SectionHeading<EmptyView>?
+    /// Above the first row, with which it scrolls. The tree keeps the first one, which reads by itself
+    /// whatever can change in it.
+    var heading: AnyView?
+    /// See `OutlineScrollView.rowsFollowHeading`. It stays as it is at first.
+    var rowsFollowHeading = false
+    /// See `OutlineTreeController.setEditor`.
+    var editor: OutlineRowEditor<ID>?
     /// Finds the children of a node that the user expanded, and returns false if
     /// that failed. See `OutlineTreeController.onExpand`.
     var onExpand: ((ID) async -> Bool)?
@@ -40,6 +53,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var onKeyboard: ((Bool) -> Void)?
     /// Whether it gets the keyboard as soon as it is in a window.
     var takesKeyboard = false
+    /// See `OutlineTreeController.leavesKeyboard`. It stays as it is at first.
+    var leavesKeyboard = false
     /// See `OutlineDrag.rules`.
     var dragging: OutlineDragging<ID>?
     /// See `OutlineTreeController.openID`.
@@ -48,6 +63,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var revealed: OutlineReveal<ID>?
     /// Keeps what is open in the tree while the view is gone. It stays as it is at first.
     let memory: OutlineMemory<ID>
+    /// See `OutlineScrollView.hasBackground`. It stays as it is at first.
+    var hasBackground = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(memory: memory)
@@ -57,27 +74,37 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         let controller = context.coordinator.controller
         controller.takesKeyboard = takesKeyboard
         controller.expandsOnlyKnown = expandsOnlyKnown
-        if let heading { controller.scrollView.setHeading(NSHostingView(rootView: heading)) }
-        wireCallbacks(controller)
-        controller.setNodes(nodes)
-        controller.setReplacedMarks(replacedMarks)
-        controller.setReplacedDetails(replacedDetails)
-        controller.setCounts(counts)
-        controller.syncSelectionFromBinding(selection.wrappedValue)
+        controller.leavesKeyboard = leavesKeyboard
+        controller.scrollView.hasBackground = hasBackground
+        controller.scrollView.rowsFollowHeading = rowsFollowHeading
+        if let heading { controller.scrollView.setHeading(OutlineHostedView(heading)) }
+        context.coordinator.startsAgain = startsAgain
+        update(controller)
         controller.reveal(revealed)
-        controller.outlineView.setAccessibilityLabel(accessibilityLabel)
+        // What is being edited is in view in a new list too.
+        if let editor { controller.show(editor.id) }
         return controller.scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let controller = context.coordinator.controller
+        update(controller)
+        if context.coordinator.startsAgain != startsAgain {
+            context.coordinator.startsAgain = startsAgain
+            controller.scrollView.scrollToStart()
+        }
+        controller.reveal(revealed)
+    }
+
+    private func update(_ controller: OutlineTreeController<ID>) {
         wireCallbacks(controller)
-        controller.setNodes(nodes)
+        controller.setNodes(nodes, isNarrowed: isNarrowed)
         controller.setReplacedMarks(replacedMarks)
         controller.setReplacedDetails(replacedDetails)
         controller.setCounts(counts)
+        controller.refreshCheckboxes()
+        controller.setEditor(editor)
         controller.syncSelectionFromBinding(selection.wrappedValue)
-        controller.reveal(revealed)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
     }
 
@@ -99,6 +126,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 
     private func wireCallbacks(_ controller: OutlineTreeController<ID>) {
         controller.onExpand = onExpand
+        controller.toolTip = toolTip
+        controller.checkboxes = checkboxes
         controller.menuItems = menuItems
         controller.onChoose = onChoose
         controller.onReturn = onReturn
@@ -121,6 +150,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         let controller: OutlineTreeController<ID>
+        var startsAgain: AnyHashable?
 
         init(memory: OutlineMemory<ID>) {
             controller = OutlineTreeController(memory: memory)

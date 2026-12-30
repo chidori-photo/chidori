@@ -57,7 +57,7 @@ struct LibraryFolderListView: View {
                 spokenCount: LibrarySummaryText.mediaText,
                 selection: selection,
                 accessibilityLabel: "Folders",
-                heading: heading,
+                heading: AnyView(heading),
                 onExpand: { await model.listSubfolders(of: $0) },
                 menuItems: { model.folderMenu(for: $0) },
                 memory: model.folderTree.memory

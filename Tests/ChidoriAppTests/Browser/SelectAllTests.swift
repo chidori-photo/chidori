@@ -8,7 +8,7 @@ import ChidoriDomain
 
 /// What has the keyboard in the library's window.
 enum KeyboardPlace: CaseIterable {
-    case folderTree, keywordList, grid, filmstrip, nothing
+    case folderTree, rightPanel, grid, filmstrip, nothing
 }
 
 @MainActor
@@ -38,7 +38,7 @@ private extension HostedApp {
     func giveKeyboard(to place: KeyboardPlace) throws {
         let view: NSView? = switch place {
         case .folderTree: try folderTree()
-        case .keywordList: try panelList()
+        case .rightPanel: try panelLists()[0]
         case .grid: try grid()
         case .filmstrip: try #require(filmstrip)
         case .nothing: nil

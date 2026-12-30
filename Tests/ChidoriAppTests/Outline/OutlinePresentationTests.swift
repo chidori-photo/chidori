@@ -435,3 +435,16 @@ func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bo
         #expect(title.width >= (alwaysShowsScrollBars ? 80 : 95), "\(title.width) points at depth \(row)")
     }
 }
+
+/// Scrolled away and back, the row of the edited name can be in another cell, and then in the first one again.
+@MainActor
+@Test func aCellThatHadTheEditorBeforeShowsItAgain() {
+    let editor = NSView()
+    let (first, second) = (OutlineRowCellView(frame: .zero, hasCheckbox: true), OutlineRowCellView(frame: .zero, hasCheckbox: true))
+    first.editor = editor
+    second.editor = editor
+    #expect(editor.superview === second)
+    second.editor = nil
+    first.editor = editor
+    #expect(editor.superview === first)
+}

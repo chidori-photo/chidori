@@ -242,13 +242,8 @@ extension AppModel {
         }
         let list = keywordList
         list.showRow(of: keywordID)
-        if list.field.takeKeyboard(rowsBelow: list.rows.count, inListOf: keywordField) {
-            action(highlightKeyword(keywordID))
-        } else {
-            // The panel was hidden, or its section closed.
-            list.fieldRequest += 1
-            list.field.takeKeyboard { [self] in action(highlightKeyword(keywordID)) }
-        }
+        // Once the field is there, if the panel was hidden or its section closed.
+        list.field.takeKeyboard { [self] in action(highlightKeyword(keywordID)) }
     }
 
     /// ⇧K stays about the same keyword. One that was new when it was chosen is found by its path,

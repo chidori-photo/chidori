@@ -8,9 +8,13 @@ import AppKit
 /// only the title makes room for it.
 ///
 /// The title keeps room for three letters. With less than that, what is after it follows it out of view.
+///
+/// In a list with checkboxes, one takes the place of the symbol. It stays in view, and the title scrolls on
+/// behind it.
 @MainActor
 final class OutlineRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowCell")
+    static let checkboxReuseIdentifier = NSUserInterfaceItemIdentifier("OutlineCheckboxRowCell")
 
     private struct Content: Equatable {
         let iconName: String
@@ -19,9 +23,14 @@ final class OutlineRowCellView: NSTableCellView {
         let mark: OutlineMark?
         let detail: OutlineDetail?
         let isLoading: Bool
+        let toolTip: String?
     }
 
     private let iconView = NSImageView()
+    /// In place of the symbol, if the list has checkboxes.
+    let checkbox: OutlineCheckboxView?
+    /// Cuts off what is scrolled out of view of the title. Only beside a checkbox: otherwise the row does.
+    private let titleArea = NSView()
     private let markView = NSImageView()
     /// What the row shows now. Updates of the tree configure all rows in view,
     /// and most of them don't change.
@@ -38,27 +47,31 @@ final class OutlineRowCellView: NSTableCellView {
     private lazy var dotWidth = dotView.widthAnchor.constraint(equalToConstant: 0)
     private lazy var countGap = countField.leadingAnchor.constraint(equalTo: dotView.trailingAnchor)
     private lazy var iconStart = iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.spaceBeforeIcon)
+    private lazy var titleStart = titleField.leadingAnchor.constraint(equalTo: titleArea.leadingAnchor)
 
     private static let spaceBeforeIcon: CGFloat = 2
+    private static let gapAfterCheckbox: CGFloat = 2
     /// Enough for three letters, or for two Japanese ones and the dots between them.
     static let leastNameWidth: CGFloat = 40
     /// Everything in a row but the title and `OutlinePresentationMetrics.roomAtEnd`: the space before the
     /// symbol, the symbol, the gaps before and after the title, and the space after the number. And 2
     /// points more, because the widths of names are only added up.
-    static let spaceBesideName: CGFloat = spaceBeforeIcon + OutlinePresentationMetrics.symbolSize + 4 + 6 + 4 + 2
+    static func spaceBesideName(hasCheckbox: Bool) -> CGFloat {
+        spaceBeforeIcon + (hasCheckbox ? OutlineCheckboxView.side + gapAfterCheckbox : OutlinePresentationMetrics.symbolSize + 4)
+            + 6 + 4 + 2
+    }
 
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect, hasCheckbox: Bool = false) {
+        checkbox = hasCheckbox ? OutlineCheckboxView() : nil
         super.init(frame: frameRect)
         configureSubviews()
     }
 
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        configureSubviews()
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
 
     private func configureSubviews() {
-        identifier = Self.reuseIdentifier
+        identifier = checkbox == nil ? Self.reuseIdentifier : Self.checkboxReuseIdentifier
         // What is scrolled out of view at either side must not lie beside the highlight.
         clipsToBounds = true
         titleField.translatesAutoresizingMaskIntoConstraints = false
@@ -93,8 +106,15 @@ final class OutlineRowCellView: NSTableCellView {
             part.cell?.setAccessibilityElement(false)
         }
 
-        addSubview(iconView)
-        addSubview(titleField)
+        if let checkbox {
+            titleArea.clipsToBounds = true
+            titleArea.addSubview(titleField)
+            addSubview(titleArea)
+            addSubview(checkbox)
+        } else {
+            addSubview(iconView)
+            addSubview(titleField)
+        }
         addSubview(loadingField)
         addSubview(markView)
         addSubview(dotView)
@@ -102,12 +122,8 @@ final class OutlineRowCellView: NSTableCellView {
         // Weaker than the least width of the title, and stronger than all texts that can be cut off.
         let end = countField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
         end.priority = .init(499)
+        if let checkbox { place(checkbox) } else { placeIcon() }
         NSLayoutConstraint.activate([
-            iconStart,
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
-            iconView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
-            titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 4),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
             loadingField.centerYAnchor.constraint(equalTo: centerYAnchor),
             loadingGap,
@@ -121,9 +137,62 @@ final class OutlineRowCellView: NSTableCellView {
             countField.centerYAnchor.constraint(equalTo: centerYAnchor),
             countGap,
             end,
+        ])
+    }
+
+    private func placeIcon() {
+        NSLayoutConstraint.activate([
+            iconStart,
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
+            iconView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.symbolSize),
+            titleField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 4),
             titleField.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.leastNameWidth),
             titleField.trailingAnchor.constraint(lessThanOrEqualTo: loadingField.leadingAnchor, constant: -6),
         ])
+    }
+
+    private func place(_ checkbox: OutlineCheckboxView) {
+        checkbox.translatesAutoresizingMaskIntoConstraints = false
+        titleArea.translatesAutoresizingMaskIntoConstraints = false
+        titleField.lineBreakMode = .byTruncatingTail
+        NSLayoutConstraint.activate([
+            checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.spaceBeforeIcon),
+            // Also in a row that is higher because its name is edited.
+            checkbox.centerYAnchor.constraint(equalTo: topAnchor, constant: OutlinePresentationMetrics.rowHeight / 2),
+            checkbox.widthAnchor.constraint(equalToConstant: OutlineCheckboxView.side),
+            checkbox.heightAnchor.constraint(equalToConstant: OutlineCheckboxView.side),
+            titleArea.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: Self.gapAfterCheckbox),
+            titleArea.trailingAnchor.constraint(equalTo: loadingField.leadingAnchor, constant: -6),
+            titleArea.topAnchor.constraint(equalTo: topAnchor),
+            titleArea.bottomAnchor.constraint(equalTo: bottomAnchor),
+            titleArea.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.leastNameWidth),
+            titleStart,
+            titleField.trailingAnchor.constraint(equalTo: titleArea.trailingAnchor),
+        ])
+    }
+
+    /// Stands in place of the title and the number while the user edits the title. Only beside a checkbox.
+    var editor: NSView? {
+        didSet {
+            // By now, another cell can have it, or can have had it while this one waited to be used again.
+            guard editor !== oldValue || editor.map({ $0.superview !== self }) == true else {
+                return
+            }
+            if oldValue?.superview === self { oldValue?.removeFromSuperview() }
+            titleArea.isHidden = editor != nil
+            countField.alphaValue = editor == nil ? 1 : 0
+            if let editor, let checkbox {
+                editor.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(editor)
+                NSLayoutConstraint.activate([
+                    editor.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: Self.gapAfterCheckbox),
+                    editor.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+                    editor.topAnchor.constraint(equalTo: topAnchor),
+                    editor.bottomAnchor.constraint(equalTo: bottomAnchor),
+                ])
+            }
+        }
     }
 
     /// Shows what is left of the row while the list is scrolled sideways.
@@ -133,6 +202,10 @@ final class OutlineRowCellView: NSTableCellView {
     ///   - isScrolled: Whether the list is scrolled at all. Then a name is cut off at its end, because
     ///     letters would jump around with a gap in the middle that gets smaller.
     func scrollSideways(covered: CGFloat, isScrolled: Bool) {
+        guard checkbox == nil else {
+            if titleStart.constant != -covered { titleStart.constant = -covered }
+            return
+        }
         if iconStart.constant != Self.spaceBeforeIcon - covered {
             iconStart.constant = Self.spaceBeforeIcon - covered
         }
@@ -153,17 +226,21 @@ final class OutlineRowCellView: NSTableCellView {
         countField.isHidden ? nil : countField.stringValue
     }
 
-    /// - Parameter isLoading: Whether the row's children are being looked for.
+    /// - Parameters:
+    ///   - isLoading: Whether the row's children are being looked for.
+    ///   - toolTip: Nil for one that says what the row shows.
     func configure(
         symbolName iconName: String = "folder",
         title: String,
         count: OutlineCount? = nil,
         mark: OutlineMark? = nil,
         detail: OutlineDetail?,
-        isLoading: Bool = false
+        isLoading: Bool = false,
+        toolTip: String? = nil
     ) {
         let content = Content(
-            iconName: iconName, title: title, count: count, mark: mark, detail: detail, isLoading: isLoading)
+            iconName: iconName, title: title, count: count, mark: mark, detail: detail, isLoading: isLoading,
+            toolTip: toolTip)
         guard content != self.content else {
             return
         }
@@ -188,8 +265,10 @@ final class OutlineRowCellView: NSTableCellView {
         markGap.constant = hasMark && hasDot ? gap : 0
         countGap.constant = count != nil && (isLoading || hasMark || hasDot) ? gap : 0
         // The whole name too, because a narrow row cuts it off.
-        toolTip = [title, count?.spokenText, mark?.text, detail?.text].compactMap { $0 }.joined(separator: "\n")
-        setAccessibilityLabel(OutlineNodeSnapshot<Int>.accessibilityLabel(of: [
+        self.toolTip = toolTip
+            ?? [title, count?.spokenText, mark?.text, detail?.text].compactMap { $0 }.joined(separator: "\n")
+        // A checkbox says all of it by itself.
+        setAccessibilityLabel(checkbox != nil ? nil : OutlineNodeSnapshot<Int>.accessibilityLabel(of: [
             title, count?.spokenText, mark?.text, detail?.text, isLoading ? "loading subfolders" : nil,
         ]))
     }
@@ -208,6 +287,9 @@ final class OutlineRowCellView: NSTableCellView {
 
     private func updateColors() {
         dotView.hasRing = backgroundStyle == .emphasized
+        checkbox?.setColor(backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .labelColor)
+        // AppKit tells only the views right in the cell.
+        if checkbox != nil { titleField.cell?.backgroundStyle = backgroundStyle }
         countField.textColor = CountStyle.color(isHighlighted: backgroundStyle == .emphasized)
         // Without a color, macOS draws a symbol in gray.
         markView.contentTintColor = if content?.mark?.isProblem == true {

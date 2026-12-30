@@ -16,44 +16,56 @@ final class OutlineOpenNodes<ID: Hashable & Sendable> {
     private var waitingIDs = Set<ID>()
     /// Whether nodes are being opened that waited for it, which isn't the user's doing.
     private(set) var isOpeningWaiting = false
+    /// Whether everything is open, because the tree has only what the user looks for. The memory isn't
+    /// about that. Everything has to be loaded again when it changes.
+    var opensAll = false
 
     init(memory: OutlineMemory<ID>) {
         self.memory = memory
     }
 
     /// Whether it is open, also inside a closed one or without children.
-    func contains(_ id: ID) -> Bool { memory.openIDs.contains(id) }
+    func contains(_ id: ID) -> Bool { opensAll || memory.openIDs.contains(id) }
 
     /// AppKit knows nothing any more after a reload.
     func reset() {
-        waitingIDs = memory.openIDs
+        waitingIDs = opensAll ? [] : memory.openIDs
     }
 
     /// - Parameter forNow: Whether it may close again by itself. `keep` says that it doesn't.
     func didOpen(_ id: ID, forNow: Bool = false) {
+        guard !opensAll else {
+            return
+        }
         memory.setOpen(id, forNow: forNow)
         waitingIDs.remove(id)
     }
 
     /// What was opened for the time being stays open, unless it was closed meanwhile.
     func keep(_ id: ID) {
-        if contains(id) { memory.setOpen(id) }
+        if !opensAll, contains(id) { memory.setOpen(id) }
     }
 
     func didClose(_ id: ID) {
+        guard !opensAll else {
+            return
+        }
         memory.setClosed(id)
         waitingIDs.remove(id)
     }
 
     /// It counts as open, but can't be before it has children.
     func wait(for id: ID) {
+        guard !opensAll else {
+            return
+        }
         memory.setOpen(id)
         waitingIDs.insert(id)
     }
 
     /// It is no longer in the tree. If it comes back, as a folder that was missing does, it is as before.
     func didLeave(_ id: ID) {
-        if contains(id) { waitingIDs.insert(id) }
+        if !opensAll, contains(id) { waitingIDs.insert(id) }
     }
 
     /// Opens the boxes that wait for it and have a row, and then those inside them. AppKit can only
@@ -64,12 +76,13 @@ final class OutlineOpenNodes<ID: Hashable & Sendable> {
     /// `shouldExpandItem` about each, which has to answer with `opensNow`.
     func openWaiting(_ boxes: [OutlineNodeBox<ID>], in outlineView: NSOutlineView) {
         // `expandItem` calls `outlineViewItemDidExpand`, which calls this again.
-        guard !isOpeningWaiting, !waitingIDs.isEmpty else {
+        guard !isOpeningWaiting, opensAll || !waitingIDs.isEmpty else {
             return
         }
         isOpeningWaiting = true
         defer { isOpeningWaiting = false }
-        for box in boxes where waitingIDs.contains(box.id) && opensNow(box) && outlineView.row(forItem: box) >= 0 {
+        for box in boxes
+        where (opensAll || waitingIDs.contains(box.id)) && opensNow(box) && outlineView.row(forItem: box) >= 0 {
             outlineView.expandItem(box, expandChildren: true)
         }
     }

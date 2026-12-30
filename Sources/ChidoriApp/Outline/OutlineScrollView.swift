@@ -15,7 +15,26 @@ final class OutlineScrollView: SidewaysScrollView {
     private let clipView: OutlineClipView
     private let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("outline"))
     /// The heading above the first row, if there is one.
-    private var heading: NSView?
+    private var heading: OutlineHostedView?
+    /// Whether it has the background of a sidebar itself, because it isn't in one. AppKit then puts that
+    /// behind the rows, and gives the texts the colors that go with it.
+    var hasBackground = false {
+        didSet {
+            list.backgroundColor = hasBackground ? sidebarColor : .clear
+            drawsBackground = hasBackground
+        }
+    }
+    /// What AppKit chose for the style of the list.
+    private var sidebarColor = NSColor.clear
+    /// Whether the first row is right below the heading. Otherwise the space that macOS leaves above the first
+    /// row of a sidebar is between them.
+    var rowsFollowHeading = false {
+        didSet { placeHeading() }
+    }
+    /// How much of the heading lies over that space, which is as high as the one below the rows.
+    private var headingOverRows: CGFloat { rowsFollowHeading ? OutlinePresentationMetrics.spaceBelowRows : 0 }
+    /// Whether the rows have checkboxes, which stay in view while the names scroll sideways.
+    var hasCheckboxes = false
     /// The part of the content that was in view before the height changed, until the next layout. By
     /// then, AppKit may have scrolled.
     private var inViewBefore: NSRect?
@@ -45,6 +64,7 @@ final class OutlineScrollView: SidewaysScrollView {
         list.allowsMultipleSelection = true
         list.allowsEmptySelection = true
         list.autosaveExpandedItems = false
+        sidebarColor = list.backgroundColor
         list.backgroundColor = .clear
         list.usesAlternatingRowBackgroundColors = false
 
@@ -74,23 +94,31 @@ final class OutlineScrollView: SidewaysScrollView {
     ///
     /// The clip view is what scrolls: all views in it move together. It counts from the first row,
     /// so what is above that has a negative place.
-    func setHeading(_ view: NSHostingView<some View>) {
-        // SwiftUI would keep its text out from under the toolbar.
-        view.safeAreaRegions = []
-        view.frame = NSRect(
-            x: 0, y: -SectionHeadingMetrics.height, width: clipView.bounds.width, height: SectionHeadingMetrics.height)
+    func setHeading(_ view: OutlineHostedView) {
         view.autoresizingMask = .width
         clipView.addSubview(view)
-        clipView.headingHeight = view.frame.height
         heading = view
+        view.onHeight = { [weak self] in self?.placeHeading() }
+        placeHeading()
         stayingViews = [list, view]
     }
 
-    /// The height of the heading and all rows, with the space below them. AppKit works out the place of the last
-    /// one without looking at the others, because all are equally high.
+    private func placeHeading() {
+        guard let heading else {
+            return
+        }
+        let height = heading.contentHeight - headingOverRows
+        heading.frame = NSRect(
+            x: heading.frame.minX, y: -height, width: clipView.bounds.width, height: heading.contentHeight)
+        clipView.headingHeight = height
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+
+    /// The height of the heading and all rows, with the space below them.
     var rowsHeight: CGFloat {
         let last = list.numberOfRows - 1
-        return clipView.headingHeight + (last < 0 ? 0 : list.rect(ofRow: last).maxY + OutlinePresentationMetrics.spaceBelowRows)
+        return clipView.headingHeight + (last < 0 ? headingOverRows : list.rect(ofRow: last).maxY + OutlinePresentationMetrics.spaceBelowRows)
     }
 
     /// How much a permanent scroll bar below the rows takes, if there is one.
@@ -164,6 +192,12 @@ final class OutlineScrollView: SidewaysScrollView {
         guard var before, let oldPlace else {
             return
         }
+        if clipView.headingHeight > 0, oldPlace.windowHeight == place.windowHeight, oldPlace.top != place.top,
+           before.minY <= clipView.start {
+            // The heading goes along with the upper edge, or that would cover it.
+            scroll(toHeight: clipView.start)
+            return
+        }
         var y = before.minY
         if oldPlace.windowHeight == place.windowHeight {
             y += oldPlace.top - place.top
@@ -207,6 +241,11 @@ final class OutlineScrollView: SidewaysScrollView {
         return true
     }
 
+    /// Goes back to the heading and the first rows.
+    func scrollToStart() {
+        if isLaidOut { scroll(toHeight: clipView.start) }
+    }
+
     private func scroll(toHeight y: CGFloat) {
         clipView.scroll(to: NSPoint(x: clipView.bounds.minX, y: y))
         reflectScrolledClipView(clipView)
@@ -222,25 +261,38 @@ final class OutlineScrollView: SidewaysScrollView {
     ///   - roomAtEnd: What the end of a row usually needs.
     func fitList(names: [CGFloat], roomAtEnd: CGFloat) {
         let viewport = contentSize.width
+        var width: CGFloat = 0
+        if list.numberOfRows > 0 {
+            let besideNames = list.start(ofRow: 0) + OutlineRowCellView.spaceBesideName(hasCheckbox: hasCheckboxes)
+                + OutlineListView.margin
+            // A checkbox, three letters and the number are always in view. Without a fraction, or the numbers
+            // wouldn't end at the same edge.
+            let farthest = hasCheckboxes
+                ? max(0, viewport - besideNames - OutlineRowCellView.leastNameWidth - roomAtEnd).rounded(.down) : .infinity
+            let fit = OutlineIndentation.fit(
+                names: names, width: viewport - besideNames, roomAtEnd: roomAtEnd, farthest: farthest)
+            if list.farthestIndentation != farthest {
+                list.farthestIndentation = farthest
+                list.needsLayout = true
+            }
+            if list.indentationPerLevel != fit.step {
+                list.indentationPerLevel = fit.step
+            }
+            width = (besideNames + fit.needed).rounded(.up)
+        }
         // NSOutlineView extends its cell views 16 pt past the column width, and
         // a sidebar draws the selection 10 pt narrower than the row on each side.
         // Without room for both, a right-aligned detail would stand outside the
         // selection.
+        //
+        // Not before the indentation: AppKit makes the rows now, and one that begins behind the column would never
+        // get a triangle.
         let columnWidth = max(0, viewport - 16 - OutlineListView.margin)
         if abs(column.width - columnWidth) > 0.5 {
             column.width = columnWidth
         }
         if abs(list.frame.width - viewport) > 0.5 {
             list.setFrameSize(NSSize(width: viewport, height: list.frame.height))
-        }
-        var width: CGFloat = 0
-        if list.numberOfRows > 0 {
-            let besideNames = list.start(ofRow: 0) + OutlineRowCellView.spaceBesideName + OutlineListView.margin
-            let fit = OutlineIndentation.fit(names: names, width: viewport - besideNames, roomAtEnd: roomAtEnd)
-            if list.indentationPerLevel != fit.step {
-                list.indentationPerLevel = fit.step
-            }
-            width = (besideNames + fit.needed).rounded(.up)
         }
         setContentWidth(width)
         didScrollSideways()
@@ -273,8 +325,8 @@ final class OutlineScrollView: SidewaysScrollView {
     func showName(ofRow row: Int) {
         let start = list.start(ofRow: row)
         showName(
-            least: start + OutlineRowCellView.spaceBesideName + OutlineRowCellView.leastNameWidth
-                - (list.bounds.width - OutlineListView.margin),
+            least: start + OutlineRowCellView.spaceBesideName(hasCheckbox: hasCheckboxes)
+                + OutlineRowCellView.leastNameWidth - (list.bounds.width - OutlineListView.margin),
             most: max(0, start - OutlineListView.firstLetter))
     }
 }

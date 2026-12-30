@@ -34,7 +34,7 @@ private extension HostedApp {
         }
         let view = switch place {
         case .folderTree: try folderTree() as NSView
-        case .rightPanel: try panelList()
+        case .rightPanel: try panelLists()[0]
         case .keywordField: try #require(keywordField)
         }
         try #require(window.makeFirstResponder(view))

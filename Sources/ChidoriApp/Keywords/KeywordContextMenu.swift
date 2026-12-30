@@ -9,27 +9,44 @@ struct KeywordContextMenu: View {
     let model: AppModel
     let keywordID: Int64
 
-    var body: some View {
+    /// The Keyword List hands these to AppKit.
+    var items: [OutlineMenuItem] {
         // Without the keyword, such as after it was deleted, macOS opens no empty menu.
-        if let name = KeywordText.titleName(of: keywordID, in: model.keywordTree) {
-            // Among several keywords in the filter, choosing this one leaves only it.
-            let isOnlyFilter = model.filtering.chosen.keywordIDs == [keywordID]
-            Button(isOnlyFilter ? "Remove “\(name)” from the Filter" : "Show Only Photos with “\(name)”") {
-                model.filterByKeyword(keywordID, isRemoving: isOnlyFilter)
+        guard let name = KeywordText.titleName(of: keywordID, in: model.keywordTree) else {
+            return []
+        }
+        // Among several keywords in the filter, choosing this one leaves only it.
+        let isOnlyFilter = model.filtering.chosen.keywordIDs == [keywordID]
+        let isOnAll = model.keywordList.marks?.mark(of: keywordID) == .onAll
+        return [
+            OutlineMenuItem(
+                title: isOnlyFilter ? "Remove “\(name)” from the Filter" : "Show Only Photos with “\(name)”",
+                isEnabled: model.enablesFilter, help: model.hasLeftFolder ? model.whatIsOpening : nil
+            ) { model.filterByKeyword(keywordID, isRemoving: isOnlyFilter) },
+            OutlineMenuItem(
+                title: KeywordText.change(name, isRemoving: isOnAll, of: model.keywordPhotoCount),
+                isEnabled: model.enablesKeywordMark(keywordID), help: model.whyKeywordMarkIsOff(keywordID)
+            ) { model.changeKeyword(keywordID, isRemoving: isOnAll, of: model.photosOfMenuItem) },
+            OutlineMenuItem(title: KeywordText.rename(name), isEnabled: true, startsGroup: true) {
+                model.startRenamingKeyword(keywordID)
+            },
+            OutlineMenuItem(title: KeywordText.moveTitle(name), isEnabled: true) {
+                model.startMovingKeyword(keywordID)
+            },
+            OutlineMenuItem(title: KeywordText.delete(name), isEnabled: true, startsGroup: true, isDestructive: true) {
+                model.askToDeleteKeyword(keywordID)
+            },
+        ]
+    }
+
+    var body: some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            if item.startsGroup {
+                Divider()
             }
-            .disabled(!model.enablesFilter)
-            .help(model.hasLeftFolder ? model.whatIsOpening : "")
-            let isOnAll = model.keywordList.marks?.mark(of: keywordID) == .onAll
-            Button(KeywordText.change(name, isRemoving: isOnAll, of: model.keywordPhotoCount)) {
-                model.changeKeyword(keywordID, isRemoving: isOnAll, of: model.photosOfMenuItem)
-            }
-            .disabled(!model.enablesKeywordMark(keywordID))
-            .help(model.whyKeywordMarkIsOff(keywordID) ?? "")
-            Divider()
-            Button(KeywordText.rename(name)) { model.startRenamingKeyword(keywordID) }
-            Button(KeywordText.moveTitle(name)) { model.startMovingKeyword(keywordID) }
-            Divider()
-            Button(KeywordText.delete(name), role: .destructive) { model.askToDeleteKeyword(keywordID) }
+            Button(item.title, role: item.isDestructive ? .destructive : nil, action: item.action)
+                .disabled(!item.isEnabled)
+                .help(item.help ?? "")
         }
     }
 }

@@ -56,7 +56,7 @@ private extension HostedApp {
     /// What a right-click opens.
     func contextMenu(at point: NSPoint) throws -> NSMenu {
         let menu = try #require(try panelList().menu(for: keywordMouseEvent(.rightMouseDown, at: point)))
-        menu.update()
+        menu.updateAsWhenOpening()
         return menu
     }
 
@@ -151,6 +151,20 @@ extension WindowTests {
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == before)
     }
 
+    /// ⌘⌫ and the Keywords menu would still be about it.
+    @Test func noKeywordIsHighlightedInAClosedList() async throws {
+        let app = try await openList(selecting: ["harbor.jpg"])
+        defer { app.close() }
+        try await app.click(at: app.point(.name, of: "Family"))
+        try #require(app.highlightedPath == "Family")
+        try app.pressPanelTriangle(2)
+        await app.settle()
+        #expect(app.model.keywordList.highlighted == nil)
+        app.model.expandsKeywordList = true
+        await app.settle()
+        #expect(app.highlightedPath == nil, "nor when it is open again")
+    }
+
     @Test func aClickOnANameKeepsTheTextThatNarrowsTheList() async throws {
         let app = try await openList(selecting: ["harbor.jpg"])
         defer { app.close() }
@@ -171,13 +185,11 @@ extension WindowTests {
         #expect(app.window.firstResponder === (try app.grid()))
     }
 
-    /// The field has no view there. If the list showed all of a row that is half in view, the
+    /// The field is out of view there. If the list showed all of a row that is half in view, the
     /// second click would be on another row. The box of `Z > In` is below the name of `Z`.
     ///
-    /// If the list went to the field and back, `Z` could get a new view, and SwiftUI ignores the
-    /// second click of a double-click on a view that didn't get the first. That happened nearly
-    /// always when I went straight to the end, and rarely once the list had shown other rows. So
-    /// this also looks at whether `Z` was ever out of view.
+    /// The list must not go to the field and back either, so this also looks at whether `Z` was ever
+    /// out of view.
     @Test(arguments: [false, true])
     func aDoubleClickFarDownTheListMovesAndChangesNothing(afterOtherRows: Bool) async throws {
         let names = (1...300).map { "K\($0)" } + ["Z > In"]
@@ -197,7 +209,7 @@ extension WindowTests {
         clip.scroll(to: NSPoint(x: 0, y: row.midY - clip.bounds.height))
         list.enclosingScrollView?.reflectScrolledClipView(clip)
         await app.settle()
-        try #require(model.keywordList.field.field?.window == nil)
+        try #require(try !app.isInView("Find Keywords"))
         // In the window, where the mouse is. The list can find out how high a row far above is
         // and count anew from there, and nothing in view moves.
         func placeOfZ() -> NSRect { list.convert(list.rect(ofRow: list.numberOfRows - 2), to: nil) }
@@ -228,29 +240,52 @@ extension WindowTests {
     }
 
     /// SwiftUI gives the list its new rows a moment after the model has them. A click can be
-    /// handled in between.
-    @Test(arguments: [true, false])
-    func aClickFindsTheFieldBeforeTheListHasItsNewRows(opens: Bool) async throws {
-        let names = (1...300).map { "K\($0)" } + (1...50).map { "Z > In\($0)" }
-        let app = try await openList(adding: names.joined(separator: ","), selecting: ["harbor.jpg"])
+    /// handled in between, and is about the row that I see.
+    @Test(arguments: ["Boats is new", "K100 is gone", "K190 is gone"])
+    func aClickBeforeTheListHasItsNewRowsIsAboutTheRowISee(change: String) async throws {
+        let app = try await openList(
+            adding: (1...300).map { "K\($0)" }.joined(separator: ","), selecting: ["harbor.jpg"])
         defer { app.close() }
         let model = app.model
-        let parent = try model.keywordID("Z")
-        model.keywordList.setOpen(!opens, parent)
-        await app.settle()
         let list = try app.panelList()
         for row in [0, 200] {
             list.scrollRowToVisible(row)
             await app.settle()
         }
-        try #require(model.keywordList.field.field?.window == nil)
-        let count = list.numberOfRows
-        model.keywordList.setOpen(opens, parent)
+        try #require(try !app.isInView("Find Keywords"))
+        let (point, count) = (try app.point(.name, of: "K190"), list.numberOfRows)
+        let keywords = try #require(model.keywordTree).keywords
+        let (name, adds) = (String(change.prefix { $0 != " " }), change.hasSuffix("new"))
+        model.keywordTree = try KeywordTree(
+            adds ? keywords + [Keyword(id: 9_999, parentID: nil, name: try KeywordName(name))]
+                : keywords.filter { $0.name.text != name })
         try #require(list.numberOfRows == count)
-        #expect(model.keywordList.field.takeKeyboard(
-            rowsBelow: model.keywordList.rows.count, inListOf: model.keywordList.nameField))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            app.window.sendEvent(try app.keywordMouseEvent(type, at: point))
+        }
         await app.settle()
-        #expect(app.isInKeywordList)
+        #expect(list.numberOfRows == count + (adds ? 1 : -1))
+        #expect(app.isInKeywordList && app.highlightedPath == (name == "K190" ? nil : "K190"))
+        #expect((model.keywordList.highlighted == nil) == (name == "K190"), "no key is about one that is gone")
+    }
+
+    /// AppKit would take the highlight away with a ⌘-click, although the keys are still about the keyword.
+    @Test func theHighlightStaysWhereTheKeysAre() async throws {
+        let app = try await openList(selecting: ["harbor.jpg"])
+        defer { app.close() }
+        try await app.click(at: app.point(.name, of: "Family"))
+        let list = try app.panelList()
+        try #require(list.selectedRow == 0)
+        let end = list.convert(list.rect(ofRow: list.numberOfRows - 1), to: nil)
+        try await app.click(at: NSPoint(x: end.midX, y: end.minY - 60))
+        #expect(list.selectedRow == 0 && app.highlightedPath == "Family" && app.isInKeywordList)
+
+        let name = try app.point(.name, of: "Family")
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            app.window.sendEvent(try app.keywordMouseEvent(type, at: name, modifiers: .command))
+        }
+        await app.settle()
+        #expect(list.selectedRow == 0 && app.highlightedPath == "Family" && app.isInKeywordList)
     }
 
     /// Renaming a keyword while the panel is hidden shows its row right away, far below the field.
@@ -264,7 +299,7 @@ extension WindowTests {
         model.startRenamingKeyword(try model.keywordID("K300"))
         await waitUntil { app.isInKeywordName }
         await app.settle()
-        try #require(model.keywordList.field.field?.window == nil)
+        try #require(try !app.isInView("Find Keywords"))
         try await app.press(.escape)
         try await app.click(at: app.point(.name, of: "K299"))
         #expect(app.highlightedPath == "K299" && app.isInKeywordList)
@@ -325,13 +360,18 @@ extension WindowTests {
             $0.value(forKey: "accessibilityValue") as? String == problem
         }?.value(forKey: "accessibilityFrame") as? NSRect)
         let frame = app.window.convertFromScreen(text)
+        let place = NSRange(location: 1, length: 0)
+        app.keywordNameField?.currentEditor()?.selectedRange = place
         try await app.click(at: NSPoint(x: frame.midX, y: frame.midY))
         #expect(app.isInKeywordName && app.highlightedPath == nil)
         #expect(app.keywordNameField?.stringValue == "a,b")
+        #expect(app.keywordNameField?.currentEditor()?.selectedRange == place, "I go on typing where I was")
 
         try await app.click(at: app.point(.name, of: "Family"))
         #expect(app.isInKeywordList && app.highlightedPath == "Family")
         #expect(app.keywordNameField?.stringValue == "a,b")
+        try await app.click(at: NSPoint(x: frame.midX, y: frame.midY))
+        #expect(app.isInKeywordName && app.highlightedPath == nil)
     }
 
     @Test func theContextMenuDoesWhatTheButtonsDo() async throws {
@@ -366,6 +406,22 @@ extension WindowTests {
         #expect(model.filtering.chosen.isEmpty)
         await model.waitForFilter()
         #expect(app.highlightedPath == "Family")
+    }
+
+    /// The highlighted keyword can be out of view then, and the menu could delete it.
+    @Test func aRightClickBelowTheLastRowOpensNothing() async throws {
+        let app = try await openList(selecting: twoPhotos)
+        defer { app.close() }
+        try await app.click(at: app.point(.name, of: "Italy > Rome"))
+        try #require(app.highlightedPath == "Italy > Rome")
+        let list = try app.panelList()
+        let end = list.convert(list.rect(ofRow: list.numberOfRows - 1), to: nil)
+        let below = NSPoint(x: end.midX, y: end.minY - 60)
+        try #require(try app.viewUnderMouse(at: below) === list)
+        // macOS opens no empty menu.
+        #expect(try app.menu(onRightClickAt: below)?.items.map(\.title) ?? [] == [])
+        #expect(app.highlightedPath == "Italy > Rome", "the keys are still about it")
+        #expect(try app.menu(onRightClickAt: app.point(.name, of: "Italy > Rome"))?.choices.count == 5)
     }
 
     /// The rest of the menu isn't about the photos.

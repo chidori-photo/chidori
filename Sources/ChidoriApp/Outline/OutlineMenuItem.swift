@@ -7,6 +7,8 @@ struct OutlineMenuItem {
     var isChecked = false
     /// Whether a line is above it.
     var startsGroup = false
+    /// Whether it deletes something. Only SwiftUI's menus have a look for that.
+    var isDestructive = false
     /// Always shown, so only for one that says something, such as the color of a label.
     var image: NSImage?
     /// The tooltip. An item that is off for a moment says there why.
