@@ -72,14 +72,20 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 
 ## How to work
 
-**Take work from [Up next](https://github.com/chidori-photo/chidori/issues/243).** The rules for editing it are at its top, and the order is the maintainer's. Only the session that works on the queue changes code and merges; others do research and issues, without branches or pull requests. Update the queue at these moments, not later in one go:
+**Take work from [Up next](https://github.com/chidori-photo/chidori/issues/243).** The rules for editing it are at its top, and the order is the maintainer's. Only the session that works on the queue changes code and merges; others do research and issues, without branches or pull requests, unless the maintainer gives them an issue to build. Update the queue at these moments, not later in one go:
 
-- **Before you start:** move the entry to "In progress", with your branch.
-- **In the same step as the merge:** remove it, before you start anything else.
+- **Before you start:** move the entry to "In progress", with your branch, and claim the issue (below).
+- **In the same step as the merge:** remove the entry and the `wip` label, before you start anything else.
 - **When something waits for the maintainer** (a decision, a try in the real app, a release): add it to that list, and say so in your reply too.
 - **Before a session ends:** what is unfinished stays under "In progress", with its branch pushed and one line on what is left in its issue.
 
-New ideas and findings become issues first; they enter "Next" only if the maintainer wants them there. Subagents leave the queue to whoever started them.
+**Claim an issue with the label `wip`,** in every session, also when the maintainer gave you the issue directly:
+
+- **Look first,** right before you start: if the issue has the label, somebody else is on it. Leave it alone, and tell the maintainer if he gave it to you.
+- **Add it** before the first change, with a comment that names your branch if the queue doesn't: `gh issue edit <number> --add-label wip`. Only for the issue you work on, not for its parent, nor for one that you only research or write.
+- **Remove it** when the work is merged, given up or put back into "Next". It stays while the work waits for a review, a merge or the next session. Never remove somebody else's; if one looks forgotten, ask the maintainer.
+
+New ideas and findings become issues first; they enter "Next" only if the maintainer wants them there. Subagents leave the queue and the label to whoever started them.
 
 **Two lanes until 1.0** ([decision 0029](docs/decisions/0029-two-lanes-until-1-0.md)):
 
