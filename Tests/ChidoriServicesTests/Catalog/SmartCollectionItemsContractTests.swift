@@ -804,13 +804,15 @@ private struct RandomAnnotations {
         let photoIDs = (0..<Int.random(in: 1...4, using: &random)).map { _ in Int64.random(in: 1...25, using: &random) }
         let shown = try catalog.mediaItems(ids: Array(Set(photoIDs)).sorted())
         let keywords = try catalog.keywordTree().keywords.map(\.id).sorted()
-        let keyword = keywords.randomElement(using: &random) ?? 1
+        let before = try Given(catalog)
+        // One that a shown item has, or taking it away would seldom do anything.
+        let given = kind == 4 ? shown.flatMap { before.keywords[$0.id] ?? [] }.sorted() : []
+        let keyword = (given.isEmpty ? keywords : given).randomElement(using: &random) ?? 1
         let place = Bool.random(using: &random) ? nil : keywords.randomElement(using: &random)
         let label = Bool.random(using: &random) ? nil : Label.allCases.prefix(3).randomElement(using: &random)
         let rating = [Rating.unrated, .rejected, .stars(.one), .stars(.three), .stars(.five)]
             .randomElement(using: &random) ?? .unrated
         let new = KeywordPath(try KeywordName("\(Int.random(in: 1...6, using: &random))"))
-        let before = try Given(catalog)
         // Some are refused, such as a keyword inside itself.
         _ = try? await undoable.make(after: 0) { changes in
             switch kind {
