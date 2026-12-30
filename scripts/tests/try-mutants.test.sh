@@ -431,6 +431,7 @@ mkdir "$work/bin"
 cat > "$work/bin/swift" <<'SH'
 #!/usr/bin/env bash
 if [[ $1 == build ]]; then
+  printf '%s\n' "$*" >> "$WORK/build.arguments"
   if [[ -n ${BUILD_STATUS:-} ]]; then exit "$BUILD_STATUS"; fi
   sum=$(cat $(find Sources -name '*.swift' | sort) | cksum)
   if [[ $sum != "$(tail -n 1 "$WORK/builds" 2>/dev/null)" ]]; then echo "$sum" >> "$WORK/builds"; fi
@@ -500,6 +501,7 @@ exit $status
 SH
 # Hosted Linux has none; with-temporary-home.test.sh tests the real one.
 printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
+printf '#!/usr/bin/env bash\necho 27.3\n' > "$work/bin/xcrun"
 # The display may sleep.
 printf '#!/usr/bin/env bash\ntouch "$WORK/awake"\n' > "$work/bin/caffeinate"
 # $WORK/clock has the seconds that it is ahead.
@@ -539,7 +541,7 @@ commit=$(git rev-parse --short=8 HEAD)
 
 # mutants [--all] — tries the list in the standard input. Sets $status and writes $work/output.
 mutants() {
-  rm -rf "$work"/{builds,runs,held,limits,awake} "$work"/seen.*
+  rm -rf "$work"/{builds,runs,held,limits,awake,build.arguments} "$work"/seen.*
   cat > "$work/list"
   status=0
   just mutants "$@" "$work/list" > "$work/output" 2>&1 || status=$?
@@ -594,6 +596,11 @@ Sources/ChidoriDomain/Rule.swift
 + a < b
 LIST
 check "a survivor fails it" test "$status" -eq 1
+all_builds_use_helper() {
+  [[ -s "$work/build.arguments" ]] &&
+    ! grep -Fvq -- " -Xlinker -platform_version -Xlinker macos -Xlinker 26.0 -Xlinker 27.3" "$work/build.arguments"
+}
+check "every build uses the SDK helper" all_builds_use_helper
 check "a test that fails is named" grep -Eq 'noticed: fits\(\) \([0-9]+ s\)' "$work/output"
 check "in SQL, and noticed only by the app's tests" grep -Fq 'noticed: finds()' "$work/output"
 check "a survivor names the tests that ran" says "SURVIVED: it was tried with all tests but the app's"

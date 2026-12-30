@@ -19,6 +19,7 @@ Feature: Releases
     When I release a newer version
     Then the new version is installed, with chidori's icon
     And the version it replaced is kept with a backup of the catalog
+    And the crash symbols of the new version are kept for when it is replaced
     And the commit is tagged and has a GitHub release
 
   @scripts
@@ -45,7 +46,7 @@ Feature: Releases
   Scenario: A release fails before the new version is installed
     Given an installed version with a catalog and kept versions
     When checking, building, signing, backing up or installing fails
-    Then the installed version, its catalog and the kept versions are as before
+    Then the installed version, its catalog, its crash symbols and the kept versions are as before
 
   @scripts
   Scenario: The catalog of the installed chidori isn't found
@@ -86,10 +87,10 @@ Feature: Releases
     Given three kept versions
     When I release a newer version
     Then the version it replaced and the two newest others are kept
-    And only the app and the backups of the oldest one are removed
+    And only the app, the backups and the crash symbols of the oldest one are removed
 
   @scripts
   Scenario: A release after going back
     Given I went back to the oldest kept version
     When I release a newer version
-    Then the version I went back to is kept with a new backup
+    Then the version I went back to is kept with a new backup and its crash symbols

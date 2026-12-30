@@ -32,7 +32,7 @@
 	<string>@COMMIT@</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.photography</string>
-	<!-- The same as `platforms` in Package.swift. -->
+	<!-- The same as `platforms` in Package.swift; scripts/swift-build.sh passes it to the linker. -->
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>NSHighResolutionCapable</key>

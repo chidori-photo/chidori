@@ -80,7 +80,7 @@ build_as() {
     result="the change couldn't be put in"
     return 69
   fi
-  limited 900 swift build --build-tests --force-resolved-versions || status=$?
+  limited 900 bash scripts/swift-build.sh --build-tests --force-resolved-versions || status=$?
   judge "$status" "the build" || return
   built=$1
   build_took=$((SECONDS - begin))

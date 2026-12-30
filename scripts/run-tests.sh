@@ -67,7 +67,7 @@ if [[ $several == yes ]]; then
 fi
 
 # On its own, because it keeps the real home, where SwiftPM has its caches.
-swift build --build-tests --force-resolved-versions
+bash "$scripts/swift-build.sh" --build-tests --force-resolved-versions
 
 # swift_test ARGUMENT... — runs `swift test` on what was built, in a home of its own.
 #

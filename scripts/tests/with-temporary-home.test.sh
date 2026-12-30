@@ -35,6 +35,7 @@ SH
 cat > "$work/bin/swift" <<'SH'
 #!/usr/bin/env bash
 if [[ "$*" == *--show-bin-path* ]]; then echo "$WORK/products"; exit 0; fi
+if [[ "$1" == build ]]; then printf '%s\n' "$*" > "$WORK/build.arguments"; fi
 note "$1"
 if [[ "$1" != test ]]; then exit 0; fi
 if [[ -n "${PROBE:-}" ]]; then probe; fi
@@ -50,7 +51,8 @@ if [[ -n "${PROBE:-}" ]]; then probe; fi
 echo "$*" > "$WORK/bench.arguments"
 exit 3
 SH
-chmod +x "$work/bin/note" "$work/bin/swift" "$work/products/SomeBench"
+printf '#!/usr/bin/env bash\necho 27.3\n' > "$work/bin/xcrun"
+chmod +x "$work/bin/note" "$work/bin/swift" "$work/bin/xcrun" "$work/products/SomeBench"
 # The two that can measure photos that somebody names.
 cp "$work/products/SomeBench" "$work/products/M2Bench"
 cp "$work/products/SomeBench" "$work/products/IndexReadBench"
@@ -148,6 +150,8 @@ status=0
 bash "$root/scripts/run-bench.sh" SomeBench --scratch-path elsewhere >/dev/null 2>&1 || status=$?
 in_temporary_home bench "a benchmark"
 builds_as_usual "a benchmark"
+check "a benchmark builds with the SDK helper" \
+  grep -Fq -- "build -c release --force-resolved-versions --product SomeBench --scratch-path elsewhere -Xlinker -platform_version -Xlinker macos -Xlinker 26.0 -Xlinker 27.3" "$work/build.arguments"
 check "a benchmark's exit status is kept" test "$status" -eq 3
 # A recipe that runs one itself would find the real home.
 check "every benchmark recipe uses run-bench.sh" \

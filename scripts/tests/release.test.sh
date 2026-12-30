@@ -36,7 +36,15 @@ fake just <<'SH'
 #!/usr/bin/env bash
 case $1 in
   check) if [[ -e "$WORK/during-check" ]]; then . "$WORK/during-check"; fi ;;
-  build-release) echo "built from $(git rev-parse HEAD)" > "$WORK/products/Chidori" ;;
+  build-release)
+    echo "built from $(git rev-parse HEAD)" > "$WORK/products/Chidori"
+    if [[ -n "${NO_DSYM:-}" ]]; then
+      rm -rf "$WORK/products/Chidori.dSYM"
+    else
+      mkdir -p "$WORK/products/Chidori.dSYM/Contents/Resources/DWARF"
+      echo "symbols from $(git rev-parse HEAD)" > "$WORK/products/Chidori.dSYM/Contents/Resources/DWARF/Chidori"
+    fi
+    ;;
 esac
 SH
 fake swift <<'SH'
@@ -50,6 +58,19 @@ SH
 fake xcodebuild <<'SH'
 #!/usr/bin/env bash
 printf 'Xcode 27.3\nBuild version %s\n' "${XCODE:-27X1}"
+SH
+fake xcrun <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "${SDK_VERSION:-27.3}"
+SH
+# What `vtool -show-build` says about the executable. The checks look at its
+# platform, minimum macOS and SDK; the environment can make it say something else.
+fake vtool <<'SH'
+#!/usr/bin/env bash
+if [[ "${VTOOL_FAIL:-}" == yes ]]; then echo "vtool failed" >&2; exit 1; fi
+[[ -e "${@: -1}" ]] || exit 1
+printf '      cmd LC_BUILD_VERSION\n platform MACOS\n    minos %s\n      sdk %s\n' \
+  "${VTOOL_MINOS:-26.0}" "${VTOOL_SDK:-27.3}"
 SH
 for name in ffmpeg ffprobe; do
   fake "$name" <<SH
@@ -111,7 +132,7 @@ value=$(sed -n "/<key>$2<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "${@: 
 SH
 fi
 
-for name in just swift sw_vers xcodebuild ffmpeg ffprobe codesign security lsappinfo gh plutil git sqlite3 mv id; do
+for name in just swift sw_vers xcodebuild xcrun vtool ffmpeg ffprobe codesign security lsappinfo gh plutil git sqlite3 mv id; do
   if [[ -e "$work/fakes/$name" ]]; then real="$work/fakes/$name"; else real=$(command -v "$name"); fi
   cat > "$work/bin/$name" <<SH
 #!/usr/bin/env bash
@@ -121,6 +142,11 @@ if [[ -n "\${FAIL:-}" && "$name \$*" == \$FAIL ]]; then
   if [[ $name == mv && -n "\${PARTIAL:-}" ]]; then mkdir -p "\${@: -1}/Contents"; fi
   echo "$name failed" >&2
   exit 1
+fi
+if [[ -n "\${AFTER:-}" && "$name \$*" == \$AFTER ]]; then
+  "$real" "\$@" || exit \$?
+  kill -TERM "\$PPID"
+  exit 143
 fi
 exec "$real" "\$@"
 SH
@@ -255,17 +281,20 @@ refuses() {
 # --- Releasing --------------------------------------------------------------
 
 start 0.0.1
+current_symbols() { [[ -f "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM/Contents/Resources/DWARF/Chidori" ]]; }
 first_release() {
-  is_installed 0.0.1 && kept "" && is_released 0.0.1 && nothing_left
+  is_installed 0.0.1 && kept "" && is_released 0.0.1 && nothing_left && current_symbols &&
+    grep -Fxq "symbols from $(git rev-parse HEAD)" "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM/Contents/Resources/DWARF/Chidori"
 }
 check "the first release" first_release
 app_is_built() {
   plist_has "$app" io.github.chidori-photo.chidori && plist_has "$app" 7 &&
     plist_has "$app" "$(git rev-parse HEAD)" &&
     grep -Fxq "built from $(git rev-parse HEAD)" "$app/Contents/MacOS/Chidori" &&
+    called "xcrun --show-sdk-version" && called "vtool -show-build" &&
     called "codesign --force --sign $identity" && ! grep -q '@[A-Z_]*@' "$app/Contents/Info.plist"
 }
-check "the app says what it was built from and is signed" app_is_built
+check "the app says what it was built from, records its SDK and is signed" app_is_built
 has_icon() {
   local name
   name=$(plutil -extract CFBundleIconFile raw -o - "$app/Contents/Info.plist") &&
@@ -283,9 +312,11 @@ update_keeps_the_old_version() {
   is_installed 0.0.2 && kept 0.0.1 && plist_has "$releases/0.0.1/Chidori.app" 0.0.1 &&
     [[ "$(basename "$backup")" == chidori-0.0.1-catalog-v10-*.sqlite ]] &&
     [[ "$(labels_in "$backup")" == "added in 0.0.1" ]] && is_released 0.0.2 &&
-    [[ "$(ls "$releases/0.0.1" | wc -l)" -eq 2 ]]
+    [[ "$(ls "$releases/0.0.1" | wc -l)" -eq 3 ]] &&
+    grep -Fxq "symbols from $(git rev-parse HEAD~1)" "$releases/0.0.1/Chidori.app.dSYM/Contents/Resources/DWARF/Chidori" &&
+    grep -Fxq "symbols from $(git rev-parse HEAD)" "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM/Contents/Resources/DWARF/Chidori"
 }
-check "the replaced version is kept with a backup" update_keeps_the_old_version
+check "the replaced version is kept with a backup and its symbols" update_keeps_the_old_version
 check "the GitHub release names the catalog number" called "--notes Catalog v11."
 
 # --- Choosing the version ---------------------------------------------------
@@ -448,6 +479,10 @@ fails() { FAIL=$2 refuses "$1" "$3" 0.0.5; }
 fails "the fetch fails" "git fetch*" "git failed"
 fails "the check fails" "just check*" "just failed"
 fails "the build fails" "just build-release*" "just failed"
+NO_DSYM=yes refuses "a build without crash symbols" "made no Chidori.dSYM" 0.0.5
+VTOOL_FAIL=yes refuses "vtool fails" "vtool failed" 0.0.5
+VTOOL_SDK=27.2 refuses "the binary records another SDK" "SDK 27.2" 0.0.5
+VTOOL_MINOS=26.1 refuses "the binary records another minimum macOS" "minimum macOS 26.1" 0.0.5
 fails "signing fails" "codesign --force*" "codesign failed"
 fails "the signature is wrong" "codesign --verify*" "codesign failed"
 fails "looking for an open chidori fails" "lsappinfo*" "lsappinfo failed"
@@ -455,8 +490,25 @@ fails "the backup fails" "sqlite3*.backup*" "sqlite3 failed"
 fails "the backup is damaged" "sqlite3*integrity_check*" "backup is damaged"
 EMPTY_BACKUP=yes refuses "the backup is empty" "backup is damaged" 0.0.5
 fails "keeping the old app fails" "mv $app *" "mv failed"
-fails "installing the new app fails" "mv $TMPDIR/*" "mv failed"
-PARTIAL=yes fails "installing the new app fails halfway" "mv $TMPDIR/*" "mv failed"
+PARTIAL=yes fails "keeping the old app fails halfway" "mv $app *" "mv failed"
+fails "keeping the old crash symbols fails" "mv $CHIDORI_RELEASE_SUPPORT/Chidori.dSYM *" "mv failed"
+PARTIAL=yes fails "keeping the old crash symbols fails halfway" "mv $CHIDORI_RELEASE_SUPPORT/Chidori.dSYM *" "mv failed"
+fails "installing the new crash symbols fails" "mv $TMPDIR/*.app.dSYM*" "mv failed"
+PARTIAL=yes fails "installing the new crash symbols fails halfway" "mv $TMPDIR/*.app.dSYM*" "mv failed"
+fails "installing the new app fails" "mv $TMPDIR/*/Chidori.app $app" "mv failed"
+PARTIAL=yes fails "installing the new app fails halfway" "mv $TMPDIR/*/Chidori.app $app" "mv failed"
+
+start 0.0.1
+rm -rf "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM"
+mkdir -p "$releases"
+land
+FAIL="mv $TMPDIR/*/Chidori.app $app" refuses "a failure installing after a version without crash symbols" "mv failed" 0.0.2
+run 0.0.2
+without_old_symbols() {
+  [[ $status == 0 ]] && is_installed 0.0.2 && [[ ! -e "$releases/0.0.1/Chidori.app.dSYM" ]] &&
+    current_symbols && [[ "$(ls "$releases/0.0.1" | wc -l)" -eq 2 ]]
+}
+check "a release from a version without crash symbols keeps the new ones" without_old_symbols
 
 echo 'touch untracked' > "$work/during-check"
 refuses "a file added during the check" "changed during the release" 0.0.5
@@ -503,6 +555,27 @@ other_release_wins() {
 }
 check "another release finishes during this one" other_release_wins
 rm "$work/during-check"
+
+start 0.0.1
+land
+AFTER="mv $TMPDIR/*/Chidori.app $app" run 0.0.2
+interrupted_after_new_app() {
+  [[ $status != 0 ]] && is_installed 0.0.2 && plist_has "$releases/0.0.1/Chidori.app" 0.0.1 &&
+    grep -Fxq "symbols from $(git rev-parse HEAD~1)" "$releases/0.0.1/Chidori.app.dSYM/Contents/Resources/DWARF/Chidori" &&
+    grep -Fxq "symbols from $(git rev-parse HEAD)" "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM/Contents/Resources/DWARF/Chidori" &&
+    ! git show-ref --quiet refs/tags/v0.0.2 && nothing_left
+}
+check "a stop just after moving the new app keeps the old version and both symbols" interrupted_after_new_app
+
+start 0.0.1
+land
+AFTER="mv $CHIDORI_RELEASE_SUPPORT/Chidori.dSYM *" run 0.0.2
+interrupted_after_old_dsym() {
+  [[ $status != 0 ]] && is_installed 0.0.1 && [[ ! -e "$releases/0.0.1" ]] &&
+    grep -Fxq "symbols from $(git rev-parse HEAD~1)" "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM/Contents/Resources/DWARF/Chidori" &&
+    ! git show-ref --quiet refs/tags/v0.0.2 && nothing_left
+}
+check "a stop just after moving the old crash symbols restores them" interrupted_after_old_dsym
 
 start 0.0.1
 land
@@ -666,9 +739,10 @@ run 0.0.12
 oldest_removed() {
   is_installed 0.0.12 && kept "0.0.10 0.0.11 0.0.7-mine 0.0.9 notes" &&
     [[ -e "$releases/notes/file" && -e "$CHIDORI_RELEASE_SUPPORT/mine" ]] &&
-    ls "$releases/0.0.9/"*.sqlite >/dev/null && [[ -d "$releases/0.0.9/Chidori.app" ]]
+    ls "$releases/0.0.9/"*.sqlite >/dev/null && [[ -d "$releases/0.0.9/Chidori.app" ]] &&
+    [[ -d "$releases/0.0.9/Chidori.app.dSYM" ]] && [[ ! -e "$releases/0.0.8" ]]
 }
-check "only the fourth-oldest version and its backup are removed" oldest_removed
+check "only the fourth-oldest version, its backup and its symbols are removed" oldest_removed
 
 echo mine > "$releases/0.0.9/mine"
 land
@@ -676,20 +750,32 @@ run 0.0.13
 my_file_stays() { [[ $status == 0 && "$(ls "$releases/0.0.9")" == mine ]]; }
 check "a file I put beside an old version stays" my_file_stays
 
+# Crash symbols of two versions where the same one is looked for must not be nested.
+start 0.0.1 0.0.2
+mkdir -p "$releases/0.0.2"
+mv "$app" "$releases/0.0.2/"
+mv "$releases/0.0.1/Chidori.app" "$app"
+land
+refuses "crash symbols of two versions in the same places" "crash symbols of two versions" 0.0.3
+
 # Going back as docs/RELEASING.md says, from 0.0.4 to the oldest kept version.
 start 0.0.1 0.0.2 0.0.3 0.0.4
 mkdir "$releases/0.0.4"
 mv "$app" "$releases/0.0.4/"
+mv "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM" "$releases/0.0.4/Chidori.app.dSYM"
 mv "$releases/0.0.1/Chidori.app" "$app"
+mv "$releases/0.0.1/Chidori.app.dSYM" "$CHIDORI_RELEASE_SUPPORT/Chidori.dSYM"
 land
 refuses "a number that was used before going back" "0.0.4" 0.0.4
 run 0.0.5
 kept_after_going_back() {
   is_installed 0.0.5 && kept "0.0.1 0.0.3 0.0.4" && plist_has "$releases/0.0.1/Chidori.app" 0.0.1 &&
     [[ "$(ls "$releases/0.0.1/"*.sqlite | wc -l)" -ge 1 ]] &&
-    [[ "$(labels_in "$(ls "$releases/0.0.1/"*.sqlite | tail -n 1)")" == *"added in 0.0.4" ]]
+    [[ "$(labels_in "$(ls "$releases/0.0.1/"*.sqlite | tail -n 1)")" == *"added in 0.0.4" ]] &&
+    [[ -d "$releases/0.0.1/Chidori.app.dSYM" ]] && [[ -d "$releases/0.0.4/Chidori.app.dSYM" ]] &&
+    current_symbols
 }
-check "the version I went back to is kept" kept_after_going_back
+check "the version I went back to is kept with its crash symbols" kept_after_going_back
 
 start 0.0.1 0.0.2
 cp -R "$releases/0.0.1/Chidori.app" "$work/copy.app"

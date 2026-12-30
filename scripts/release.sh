@@ -23,6 +23,8 @@ if [[ -z "$support" ]]; then
 fi
 app="$applications/Chidori.app"
 catalog="$support/Chidori/catalog.sqlite"
+# Crash symbols of the installed version, moved beside it when it is replaced.
+dsym="$support/Chidori.dSYM"
 # One folder per previous version, with its app and the backups of its catalog.
 releases="$support/Chidori Releases"
 
@@ -67,22 +69,62 @@ catalog_number() {
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/chidori-release.XXXXXX")
 previous="" # The installed version's folder in $releases, once it is needed.
 backup=""
+old_app_moved=no
+old_dsym_started=no
+old_dsym_moved=no
+new_dsym_started=no
+new_app_installed=no
 publishing=no
 cleanup() {
-  local status=$?
+  local status=$? old_app_restored=no new_app_in_place=no
   set +e
   # A second Ctrl-C must not stop this halfway.
   trap '' INT TERM HUP
-  if [[ -n "$previous" ]]; then
-    if [[ -e "$previous/Chidori.app" && ! -e "$app" ]]; then
-      mv "$previous/Chidori.app" "$app" ||
+  # The new app's move started before its dSYM left $tmp. If $tmp no longer has
+  # it and $app exists, the move finished, even if a signal came before the flag.
+  if [[ "$new_dsym_started" == yes && -e "$app" && ! -e "$tmp/Chidori.app" ]]; then
+    new_app_in_place=yes
+  fi
+  # The move of the old dSYM may have finished before its flag was set.
+  if [[ "$old_dsym_started" == yes && "$old_dsym_moved" == no &&
+    ! -e "$dsym" && -e "$previous/Chidori.app.dSYM" ]]; then
+    old_dsym_moved=yes
+  fi
+  if [[ -n "$previous" && -e "$previous/Chidori.app" ]]; then
+    if [[ "$new_app_in_place" == yes ]]; then
+      : # The old version was kept before the new app was installed.
+    elif [[ "$old_app_moved" == yes || ! -e "$app" ]]; then
+      # The new app isn't in place, so restore the old one, dropping any part of the new.
+      rm -rf "$app"
+      if mv "$previous/Chidori.app" "$app"; then old_app_restored=yes; else
         echo "The installed app is now at $previous/Chidori.app. Move it back to $app." >&2
+        if [[ -e "$previous/Chidori.app.dSYM" ]]; then
+          echo "Its crash symbols are at $previous/Chidori.app.dSYM." >&2
+        fi
+      fi
+    else
+      # Part of a failed move of the old app, whose original is still in place.
+      rm -rf "$previous/Chidori.app"
     fi
+  fi
+  # Part of a failed move of the old crash symbols, whose original is still in support.
+  if [[ -n "$previous" && "$old_dsym_started" == yes && "$old_dsym_moved" == no &&
+    -e "$dsym" && -e "$previous/Chidori.app.dSYM" ]]; then
+    rm -rf "$previous/Chidori.app.dSYM"
+  fi
+  # While the new app isn't installed, its crash symbols are not either.
+  if [[ "$new_app_in_place" == no && "$new_app_installed" == no && "$new_dsym_started" == yes ]]; then
+    rm -rf "$dsym"
+  fi
+  if [[ "$old_app_restored" == yes && "$old_dsym_moved" == yes && -e "$previous/Chidori.app.dSYM" ]]; then
+    if mv "$previous/Chidori.app.dSYM" "$dsym"; then old_dsym_moved=no; else
+      echo "The crash symbols of the installed version are at $previous/Chidori.app.dSYM." >&2
+    fi
+  fi
+  if [[ -n "$previous" && ! -e "$previous/Chidori.app" ]]; then
     # Without its app there, the old version is still installed.
-    if [[ ! -e "$previous/Chidori.app" ]]; then
-      if [[ -n "$backup" ]]; then rm -f "$backup" "$backup-journal" "$backup-wal" "$backup-shm"; fi
-      rmdir "$previous" 2>/dev/null
-    fi
+    if [[ -n "$backup" ]]; then rm -f "$backup" "$backup-journal" "$backup-wal" "$backup-shm"; fi
+    rmdir "$previous" 2>/dev/null
   fi
   rm -rf "$tmp"
   if [[ $status != 0 && $publishing == yes ]]; then
@@ -209,6 +251,12 @@ require_catalog() {
 }
 require_catalog
 
+# Going back by hand, without moving the crash symbols too, can leave two versions'
+# symbols in the same places. Never nest one in the other.
+if [[ -n "$installed" && -e "$dsym" && -e "$releases/$installed/Chidori.app.dSYM" ]]; then
+  die "There are crash symbols of two versions at $dsym and $releases/$installed/Chidori.app.dSYM. Move one of them away before releasing."
+fi
+
 if ! identity=$(git config chidori.signingIdentity) || [[ -z "$identity" ]]; then
   die "No signing certificate is set. Run: git config chidori.signingIdentity \"<certificate name>\" (docs/RELEASING.md)"
 fi
@@ -302,11 +350,20 @@ wait_until_closed
 # disk. If the second one fails, `cleanup` moves the old app back.
 if [[ -n "$installed" ]]; then
   mv "$app" "$previous/Chidori.app"
+  old_app_moved=yes
+  if [[ -e "$dsym" ]]; then
+    old_dsym_started=yes
+    mv "$dsym" "$previous/Chidori.app.dSYM"
+    old_dsym_moved=yes
+  fi
 fi
+new_dsym_started=yes
+mv "$tmp/Chidori.app.dSYM" "$dsym"
 if ! mv "$tmp/Chidori.app" "$app"; then
   rm -rf "$app"
   die "Can't install the new app."
 fi
+new_app_installed=yes
 echo "Installed chidori $version."
 
 # Keep the version just replaced, even if it is an old one I went back to, and
@@ -316,6 +373,7 @@ if [[ -n "$installed" ]]; then
     awk -v replaced="$installed" '$0 != replaced { v[++n] = $0 } END { for (i = 1; i <= n - 2; i++) print v[i] }' |
     while read -r old; do
       rm -rf "$releases/$old/Chidori.app"
+      rm -rf "$releases/$old/Chidori.app.dSYM"
       rm -f "$releases/$old/chidori-$old-catalog-v"*.sqlite
       rmdir "$releases/$old" || echo "Left your own files in $releases/$old."
     done || echo "Couldn't remove an old version from $releases. The next release tries again." >&2

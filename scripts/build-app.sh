@@ -34,14 +34,32 @@ just build-release
 products=$(swift build -c release --show-bin-path)
 # The catalog number comes from the migrations in this very build.
 number=$("$products/CatalogNumber")
+dsym="$products/Chidori.dSYM"
+if [[ ! -d "$dsym" ]]; then
+  echo "The release build made no Chidori.dSYM at $dsym." >&2
+  exit 1
+fi
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$products/Chidori" "$app/Contents/MacOS/Chidori"
+cp -R "$dsym" "$app.dSYM"
 # Before signing, because the signature covers it.
 cp Assets/AppIcon/Chidori.icns "$app/Contents/Resources/Chidori.icns"
 sed -e "s/@VERSION@/$version/" -e "s/@COMMIT@/$commit/" -e "s/@CATALOG_NUMBER@/$number/" \
   "$template" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
+
+# Remember that a later Swift Build may change the linker flags again (#616).
+expected_min=$(plutil -extract LSMinimumSystemVersion raw -o - "$app/Contents/Info.plist")
+expected_sdk=$(xcrun --show-sdk-version)
+built=$(vtool -show-build "$app/Contents/MacOS/Chidori")
+platform=$(awk '$1 == "platform" { print $2; exit }' <<< "$built")
+minos=$(awk '$1 == "minos" { print $2; exit }' <<< "$built")
+sdk=$(awk '$1 == "sdk" { print $2; exit }' <<< "$built")
+if [[ "$platform" != MACOS || "$minos" != "$expected_min" || "$sdk" != "$expected_sdk" ]]; then
+  echo "The built app records platform $platform, minimum macOS $minos and SDK $sdk, but expected MACOS $expected_min with SDK $expected_sdk." >&2
+  exit 1
+fi
 
 # --force replaces the temporary signature that the linker adds.
 codesign --force --sign "$identity" "$app"

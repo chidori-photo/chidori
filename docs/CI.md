@@ -115,6 +115,8 @@ A command waits up to 15 minutes for a slot and then ends with status 75. What o
 
 That Mac differs from the maintainer's: it has three cores, macOS 27.0.1, one pixel per point and scroll bars that are always visible. A window test that depends on the last two gets them from `HostedApp` (`pixelsPerPoint`, `scrollBars`), so that it finds the same on every Mac. Older versions of SwiftUI also leave a view that they replace in the window for longer.
 
+Swift Build 6.4 writes the minimum macOS version into the SDK field of `LC_BUILD_VERSION` (#616). `scripts/swift-build.sh` passes `-platform_version macos <minimum> <SDK>` to the linker, taking the minimum from `scripts/Info.plist` and the SDK from `xcrun --show-sdk-version`. `just build`, `just test`, the benchmarks, mutants and releases use it, so they link as apps for the current SDK; `red-first` uses it when the commit it checks has it. `scripts/build-app.sh` checks the executable with `vtool -show-build` and stops a release if the recorded minimum or SDK differs.
+
 ## Unfinished test runs
 
 `swift test` reports success when a test process ends with status 0 partway through, for example because the code under test calls `exit(0)`. So `just test` runs it through `scripts/run-tests.sh`, which fails unless every test run that started also printed its last line, and names the tests that were still running. `just check`, the local check, releases and `CI` all use `just test`. It relies on the wording of Swift Testing's output: without any known line it fails too. The script also makes `swift test` print each line at once, so the log of a stopped run shows which test was running.
