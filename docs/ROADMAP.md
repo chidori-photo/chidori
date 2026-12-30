@@ -19,9 +19,9 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 
 | Release | Promise |
 |---|---|
-| **0.1** (MVP, released) | I can browse and keyword |
-| **0.2** | chidori is my only photo app |
-| **0.3** | What I add stays, whatever happens outside |
+| **0.1** (MVP, released on 2026-12-24) | I can browse and keyword |
+| **0.2** (released on 2026-12-28) | chidori is my only photo app |
+| **0.3** (current) | What I add stays, whatever happens outside |
 | **0.4** | I find anything |
 | **0.5** | I can rename safely |
 | **0.6** | I can move safely |
@@ -72,19 +72,19 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 ## 0.2: chidori is my only photo app
 **Goal:** LightCraft isn't needed anymore.
 - Take over keywords, color labels, dates of import and smart collections once ([#470](https://github.com/chidori-photo/chidori/issues/470)). For that, a rule for the number of keywords ([#968](https://github.com/chidori-photo/chidori/issues/968)) and TIFF photos ([#969](https://github.com/chidori-photo/chidori/issues/969)). (done)
-- Smart collections ([decision 0023](decisions/0023-smart-collections.md)): made of a filter or in an editor, in folders, with a live count.
-- Ratings and quick labels: one key for each, and a filter for both.
+- Smart collections ([decision 0023](decisions/0023-smart-collections.md)): made of a filter or in an editor, in folders, with a live count. (done)
+- Ratings and quick labels: one key for each, and a filter for both. (done)
 - Clean up names on the NAS that cause trouble, once ([#970](https://github.com/chidori-photo/chidori/issues/970)). (done; v0.1.40 is the last version with the programs for both)
 - **Exit:** the takeover is in place and its check passed. The smart collections find the same photos as in LightCraft, or a difference is explained. No file on the NAS has a made-up name in chidori, except a few exact copies that nobody can tell apart, decided by the maintainer on 2026-12-28; they keep their names until chidori can rename (0.5).
 
 ## 0.3: What I add stays, whatever happens outside
 **Goal:** labels, ratings and keywords survive everything that happens to the files.
-- A label reaches the photo I see, also if its file was just replaced ([#642](https://github.com/chidori-photo/chidori/issues/642)), and a renamed folder keeps everything ([#643](https://github.com/chidori-photo/chidori/issues/643)).
-- The rules behind this are invariants with tests ([#965](https://github.com/chidori-photo/chidori/issues/965)).
-- Another backup after a lot of work ([#915](https://github.com/chidori-photo/chidori/issues/915)).
+- A label reaches the photo I see, also if its file was just replaced ([#642](https://github.com/chidori-photo/chidori/issues/642), done), and a renamed folder keeps everything ([#643](https://github.com/chidori-photo/chidori/issues/643)).
+- The rules behind this are invariants with tests ([#965](https://github.com/chidori-photo/chidori/issues/965)). (done)
+- Another backup after a lot of work ([#915](https://github.com/chidori-photo/chidori/issues/915)). (done)
 - A label never lands on a photo that only took the place of another one ([#1117](https://github.com/nledford/chidori/issues/1117)), and doesn't wait for indexing ([#903](https://github.com/nledford/chidori/issues/903)).
 - An event log says what chidori did ([#1150](https://github.com/nledford/chidori/issues/1150)).
-- Changes outside chidori are noticed soon, also the first ones of a check ([#1180](https://github.com/nledford/chidori/issues/1180)), and I can say which folder to check first ([#630](https://github.com/chidori-photo/chidori/issues/630), [#637](https://github.com/chidori-photo/chidori/issues/637)).
+- Changes outside chidori are noticed soon, also the first ones of a check ([#1180](https://github.com/nledford/chidori/issues/1180)), and I can say which folder to check first ([#630](https://github.com/chidori-photo/chidori/issues/630), [#637](https://github.com/chidori-photo/chidori/issues/637), done).
 - The rest about outages of the NAS ([#113](https://github.com/chidori-photo/chidori/issues/113), [#395](https://github.com/chidori-photo/chidori/issues/395), [#535](https://github.com/chidori-photo/chidori/issues/535)).
 - **Exit:** renamed folders and replaced files in a test folder on the NAS lose nothing. A changed folder is noticed within minutes. A real outage and a stall cause no hang and no false "missing". Two weeks of daily use without lost work ([#267](https://github.com/chidori-photo/chidori/issues/267)).
 
