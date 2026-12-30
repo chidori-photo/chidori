@@ -1004,12 +1004,12 @@ func twoSheetsNeverOpenAtOnce(second: String) async throws {
 @Test func theSidebarShowsWhatWasSaved() async throws {
     let model = PreviewFixtures.makeModel()
     let italy = try await model.create("Italy")
-    model.sidebar.showsCollections = false
+    model.expandsCollections = false
     model.collections.unopenable = [italy.id]
     let editor = try await model.edit(italy)
     editor.name = "Rome"
     await model.save()
-    #expect(model.sidebar.showsCollections)
+    #expect(model.expandsCollections)
     #expect(model.collections.unopenable.isEmpty, "it can be opened with other rules")
 }
 

@@ -180,7 +180,7 @@ func aCountMakesWay(what: String) async throws {
         // The photos that are shown would still be counted then.
         model.isIndexing = true
     case "hiding the list":
-        model.sidebar.showsCollections = false
+        model.expandsCollections = false
         model.updateCollectionCounting()
     default: model.windowDidClose()
     }
@@ -193,7 +193,7 @@ func aCountMakesWay(what: String) async throws {
         for _ in 0..<300 { await Task.yield() }
         #expect(new.probe.startedCount == started)
         model.isIndexing = false
-        model.sidebar.showsCollections = true
+        model.expandsCollections = true
         model.updateCollectionCounting()
         model.windowDidOpen()
     default: break
@@ -294,9 +294,9 @@ extension WindowTests {
         try #require(texts == [nil, 348_141.formatted(), nil])
         // Nothing is counted while nobody can see it.
         try #require(model.collections.counts.scope == .all)
-        model.sidebar.showsCollections = false
+        model.expandsCollections = false
         await waitUntil { model.collections.counts.scope == .none }
-        model.sidebar.showsCollections = true
+        model.expandsCollections = true
         await waitUntil { model.collections.counts.scope == .all }
         model.isSidebarHidden = true
         #expect(model.collections.counts.scope == .none)

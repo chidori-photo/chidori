@@ -46,7 +46,8 @@ These are the parts that `AppModel` holds, as of 2026-12-27, by the code and its
 | `FolderTreeState` | No | When to count. Which folders are open (`OutlineMemory`) is tested without it |
 | `PhotoComparison` | No | When to compare is in an extension of `AppModel`. Only the pause before it is tested without it |
 | `LabelNaming` | No | All. Saving a name is in an extension of `AppModel` |
-| `FilmstripSize`, `SidebarDivision` | No | Steps, dragging and limits. Only reading a saved value is tested without it |
+| `FilmstripSize` | No | Steps, dragging and limits. Only reading a saved value is tested without it |
+| `SideSections`, `SectionDivision` | No | Which sections are open, and when lines stay because of the pointer. Steps, dragging, limits and what is saved are tested without it |
 | `LoupeZoom` | No | Which size of a photo counts, and which level is remembered. Only the setting for small photos is tested without it |
 | `FolderList` | No | What Index Folder does with missing folders and those below the root folder, and new labels. The root folder and what a listing adds are tested without it |
 | `PacedCount`, `KeywordEntry`, `KeywordsChangedDuringLoad` | No | All |

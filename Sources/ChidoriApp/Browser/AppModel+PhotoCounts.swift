@@ -49,7 +49,7 @@ extension AppModel {
     /// are still counted: that takes a moment and not seconds. A change of labels, ratings or keywords
     /// ends no count, or steady labeling would hold up all numbers (`annotationsChanged`).
     func updateCollectionCounting() {
-        let isHidden = isWindowClosed || isSidebarHidden == true || !sidebar.showsCollections
+        let isHidden = isWindowClosed || isSidebarHidden == true || !expandsCollections
         collections.counts.scope = if isHidden || pendingOrder != nil {
             .none
         } else {

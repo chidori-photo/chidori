@@ -352,8 +352,8 @@ public final class AppModel {
     let labelNaming = LabelNaming()
     /// The smart collections in the sidebar.
     let collections: CollectionListState
-    /// How they share the sidebar with the folders.
-    let sidebar: SidebarDivision
+    /// The sections at both sides of the window.
+    let sections: SideSections
     /// Whether the user wants the filmstrip. In a low window it still has no room.
     var showsFilmstrip: Bool {
         didSet {
@@ -365,7 +365,7 @@ public final class AppModel {
     let filmstripSize: FilmstripSize
     /// The zoom of Loupe view, and what chidori remembers about it.
     let loupeZoom: LoupeZoom
-    /// The panel on the right, and which of its sections are open.
+    /// The panel on the right.
     var showsRightPanel: Bool {
         didSet {
             loupeDefaults?.set(showsRightPanel, forKey: Self.showsRightPanelKey)
@@ -374,26 +374,6 @@ public final class AppModel {
         }
     }
     private static let showsRightPanelKey = "showsRightPanel"
-    var expandsKeywording: Bool {
-        didSet {
-            // A message about a keyword stays. Without it, the photos below it would move.
-            loupeDefaults?.set(expandsKeywording, forKey: Self.expandsKeywordingKey)
-        }
-    }
-    private static let expandsKeywordingKey = "expandsKeywording"
-    var expandsRecentKeywords: Bool {
-        didSet {
-            loupeDefaults?.set(expandsRecentKeywords, forKey: Self.expandsRecentKeywordsKey)
-        }
-    }
-    private static let expandsRecentKeywordsKey = "expandsRecentKeywords"
-    var expandsKeywordList: Bool {
-        didSet {
-            loupeDefaults?.set(expandsKeywordList, forKey: Self.expandsKeywordListKey)
-            keywordListMayHaveOpenedOrClosed()
-        }
-    }
-    private static let expandsKeywordListKey = "expandsKeywordList"
     /// The section with all keywords.
     let keywordList = KeywordListState()
     /// The keywords that were read last. `shownKeywords` says whether they still fit.
@@ -801,10 +781,7 @@ public final class AppModel {
         self.filmstripSize = FilmstripSize(defaults: loupeDefaults)
         self.loupeZoom = LoupeZoom(defaults: loupeDefaults)
         self.showsRightPanel = loupeDefaults?.bool(forKey: Self.showsRightPanelKey) ?? false
-        self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
-        self.expandsRecentKeywords = loupeDefaults?.object(forKey: Self.expandsRecentKeywordsKey) as? Bool ?? true
-        self.expandsKeywordList = loupeDefaults?.object(forKey: Self.expandsKeywordListKey) as? Bool ?? true
-        self.sidebar = SidebarDivision(defaults: loupeDefaults)
+        self.sections = SideSections(defaults: loupeDefaults)
         self.recentKeywordIDs = loupeDefaults?.array(forKey: Self.recentKeywordsKey) as? [Int64] ?? []
         self.chosenKeywordSetting = (loupeDefaults?.object(forKey: Self.chosenKeywordKey) as? Int64)
             .map { ChosenKeyword(.existing($0)) }

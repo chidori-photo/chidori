@@ -327,14 +327,14 @@ func quittingWaitsForASmartCollection(isRefused: Bool) async throws {
     let environment = try PreviewFixtures.makeEnvironment()
     func open() throws -> AppModel { try PreviewFixtures.makeModel(using: environment, loupeDefaults: defaults) }
     let model = try open()
-    #expect(model.sidebar.showsCollections)
-    model.sidebar.showsCollections = false
+    #expect(model.expandsCollections)
+    model.expandsCollections = false
     let next = try open()
-    #expect(!next.sidebar.showsCollections)
+    #expect(!next.expandsCollections)
     await next.filter(labels: [.red])
     try await next.saveFilter(as: "Red")
-    #expect(next.sidebar.showsCollections)
-    #expect(try open().sidebar.showsCollections)
+    #expect(next.expandsCollections)
+    #expect(try open().expandsCollections)
 }
 
 // MARK: - Deleting
@@ -501,9 +501,9 @@ extension WindowTests {
         let window = OffscreenWindow(LibrarySidebar(model: model), width: 260, height: 500)
         defer { window.close() }
         try #require(window.pressButton("Hide Collections"))
-        #expect(!model.sidebar.showsCollections)
+        #expect(!model.expandsCollections)
         await waitUntil { window.pressButton("Show Collections") }
-        #expect(model.sidebar.showsCollections)
+        #expect(model.expandsCollections)
     }
 
     @Test func theSidebarSaysThatTheSmartCollectionsCantBeRead() async throws {

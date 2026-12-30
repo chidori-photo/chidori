@@ -13,7 +13,7 @@ struct CollectionsSection: View {
     }
 
     private var isOpen: Binding<Bool> {
-        Binding(get: { model.sidebar.showsCollections }, set: { model.sidebar.showsCollections = $0 })
+        Binding(get: { model.expandsCollections }, set: { model.expandsCollections = $0 })
     }
 
     private var dragging: OutlineDragging<CollectionRowID> {
@@ -21,7 +21,7 @@ struct CollectionsSection: View {
             holdsOthers: { if case .folder = $0 { true } else { false } },
             canMove: { model.collections.canMove($0, to: $1?.folderID) },
             onMove: { model.move($0, to: $1?.folderID) },
-            onDragging: { model.sidebar.isDraggingCollection = $0 })
+            onDragging: { model.sections.sidebar.isDraggingRow = $0 })
     }
 
     var body: some View {
@@ -43,7 +43,7 @@ struct CollectionsSection: View {
                 .help(CollectionText.addHelp)
                 .accessibilityLabel(CollectionText.add)
             }
-            if model.sidebar.showsCollections {
+            if model.expandsCollections {
                 if model.collections.couldNotRead {
                     unreadable
                 }

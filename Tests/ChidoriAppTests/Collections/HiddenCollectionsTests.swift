@@ -75,7 +75,7 @@ extension WindowTests {
         let name = String(repeating: "Venice and ", count: 20) + "Rome"
         let model = PreviewFixtures.makeModel()
         let id = try model.addCollection(name)
-        model.sidebar.showsCollections = false
+        model.expandsCollections = false
         let app = await HostedApp(model)
         defer { app.close() }
         await waitUntil { model.collections.isShown }

@@ -1,88 +1,47 @@
 import AppKit
 import SwiftUI
 
+extension SectionShare {
+    static let folders = SectionShare(
+        name: "Folders", closedHeight: SectionHeadingMetrics.height, leastHeight: leastHeightOfTree, weight: 0.6,
+        followsRows: true)
+    static let collections = SectionShare(
+        name: "Collections", key: "collectionsHeight", closedHeight: 1 + SectionHeadingMetrics.height,
+        leastHeight: leastHeightOfTree, weight: 0.4, followsRows: true)
+
+    /// A heading and three rows, with the line above them.
+    private static let leastHeightOfTree = 1 + SectionHeadingMetrics.height
+        + 3 * Double(OutlinePresentationMetrics.rowHeight) + Double(OutlinePresentationMetrics.spaceBelowRows)
+}
+
 /// The sidebar: the folder tree, and below it the smart collections.
 struct LibrarySidebar: View {
     let model: AppModel
 
-    /// How far the edge reaches above and below the line, so that it is easy to hit.
-    private static let besideEdge = (above: 3.0, below: 4.0)
-
     var body: some View {
-        let division = model.sidebar
-        let isDivided = model.collections.isShown && division.showsCollections
-        FoldersAboveCollections(
-            height: division.chosen ?? division.held, isDivided: isDivided, aboveEdge: Self.besideEdge.above
-        ) {
+        let division = model.sections.sidebar
+        SectionStack(division: division, sections: sections) {
             // Always the first one, so that it stays the same view when the section comes or goes.
             LibraryFolderListView(model: model)
             if model.collections.isShown {
                 CollectionsSection(model: model)
-                    .onGeometryChange(for: Double.self) { $0.size.height } action: {
-                        division.collectionsWereLaidOut(height: $0)
-                    }
                     .background {
-                        PointerArea(isDragging: division.isDragging) { if $0 { division.pointerCameToCollections() } }
+                        PointerArea(isDragging: division.isDragging) { if $0 { division.hold() } }
                             // All of the edge, which begins above the line.
-                            .padding(.top, -Self.besideEdge.above)
+                            .padding(.top, -SectionEdgeMetrics.above)
                     }
             }
-            if isDivided {
-                // The last one lies over the others.
-                PaneEdge(height: division, label: "Collections size")
-                    .frame(height: Self.besideEdge.above + 1 + Self.besideEdge.below)
-            }
-        }
-        .onGeometryChange(for: Double?.self) { isDivided ? $0.size.height : nil } action: {
-            division.available = $0
         }
         .background {
-            PointerArea(isDragging: division.isDragging) { if !$0 { division.pointerLeftSidebar() } }
+            PointerArea(isDragging: division.isDragging) { if !$0 { division.letGo() } }
         }
-        .onChange(of: division.showsCollections) { model.updateCollectionCounting() }
+        .onChange(of: model.expandsCollections) { model.updateCollectionCounting() }
         .task { await model.readCollections() }
     }
-}
 
-/// Puts the collections at the lower edge and gives the folder tree the rest.
-private struct FoldersAboveCollections: Layout {
-    /// What the collections get as far as there is room, or nil to share it by what the lists need.
-    let height: Double?
-    /// Whether there is a line to drag between the lists. Without one, the collections are only a
-    /// heading, or not there.
-    let isDivided: Bool
-    let aboveEdge: Double
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        // A list that is offered endless height tells how much its rows need.
-        func need(_ index: Int) -> Double {
-            subviews[index].sizeThatFits(ProposedViewSize(width: bounds.width, height: .infinity)).height
-        }
-        func place(_ index: Int, from y: Double, height: Double) {
-            subviews[index].place(
-                at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
-        }
-        guard subviews.count > 1 else {
-            subviews.indices.first.map { place($0, from: bounds.minY, height: bounds.height) }
-            return
-        }
-        let collections = if !isDivided {
-            need(1)
-        } else if let height {
-            SidebarShare.limited(height, in: bounds.height)
-        } else {
-            SidebarShare.shared(in: bounds.height, folders: need(0), collections: need(1))
-        }
-        let line = bounds.maxY - collections
-        place(0, from: bounds.minY, height: max(0, line - bounds.minY))
-        place(1, from: line, height: collections)
-        if isDivided {
-            place(2, from: line - aboveEdge, height: subviews[2].sizeThatFits(.unspecified).height)
-        }
+    private var sections: [ShownSection] {
+        [ShownSection(share: .folders, isOpen: true)]
+            + (model.collections.isShown ? [ShownSection(share: .collections, isOpen: model.expandsCollections)] : [])
     }
 }
 
