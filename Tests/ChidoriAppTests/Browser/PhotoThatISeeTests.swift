@@ -873,6 +873,9 @@ extension WindowTests {
         #expect((new == old) == !isLabeled)
         #expect(model.selection == MediaSelection(new))
         #expect(selections.allSatisfy { !$0.isEmpty })
+        // If chidori has selected another item for it, a label counts only once the window shows that one (S9).
+        // The wait above ends in the moment of the selection, before the window can draw it.
+        await waitUntil { app.photosSeenSelected == [new] }
         await model.chooseSelectedItemLabel(.red)
         #expect(model.labelError == nil)
         #expect(try scene.catalog().first { $0.colorLabel == .red }?.fileSize == 9)

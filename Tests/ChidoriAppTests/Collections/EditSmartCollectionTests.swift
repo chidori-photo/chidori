@@ -1278,7 +1278,8 @@ extension WindowTests {
         let original = method_setImplementation(method, imp_implementationWithBlock(clickedRow))
         list.sendAction(list.doubleAction, to: list.target)
         method_setImplementation(method, original)
-        await app.settle()
+        // The rules are read on another thread first.
+        await waitUntil { model.collections.editor != nil }
         #expect(model.collections.editor?.collection?.id == id)
     }
 
