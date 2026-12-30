@@ -194,6 +194,45 @@ struct CatalogBackupsTests {
         #expect(status.iCloud.failure == nil)
     }
 
+    enum NASBefore: CaseIterable { case isOff, failed, hasItsBackup }
+    enum FileOnMac: CaseIterable { case endsEarly, isLonger, isGone }
+
+    /// The file is wrong only after the NAS had its turn, so nobody but the copy for iCloud Drive can notice.
+    @Test(arguments: NASBefore.allCases, FileOnMac.allCases)
+    func iCloudDriveRefusesAFileThatIsNotWhatWasChecked(nas: NASBefore, file: FileOnMac) async throws {
+        let lab = try BackupLab()
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        await backups.setBacksUpToFolder(nas != .isOff)
+        lab.files.intercept { [directory = lab.temporaryDirectory] call, count in
+            if nas == .failed, call == .write { throw CatalogBackupError.nasFull }
+            guard call == .temporaryFileSize, count == 2 else { return }
+            for folder in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+                let copy = folder.appendingPathComponent("catalog.sqlite")
+                if file == .isGone {
+                    try FileManager.default.removeItem(at: copy)
+                    continue
+                }
+                let handle = try FileHandle(forUpdating: copy)
+                let end = try handle.seekToEnd()
+                try handle.truncate(atOffset: file == .endsEarly ? end - 4_096 : end + 4_096)
+                try handle.close()
+            }
+        }
+
+        #expect(await !backups.backUp())
+
+        #expect(lab.iCloudNames().isEmpty)
+        let status = await backups.status()
+        #expect(status.failure == (nas == .failed ? .nasFull : nil), "it isn't said of the NAS")
+        #expect(status.iCloud.failure == .catalog(.catalogNotCopied))
+        #expect(try lab.backupNames().count == (nas == .hasItsBackup ? 1 : 0))
+
+        lab.files.intercept(nil)
+        #expect(await backups.backUp())
+        #expect(lab.iCloudNames().count == 1)
+    }
+
     /// Quitting ends every step at once, so nothing after it happens, not even
     /// tidying up.
     @Test func quittingAtAnyMomentDoesNoHarm() async throws {

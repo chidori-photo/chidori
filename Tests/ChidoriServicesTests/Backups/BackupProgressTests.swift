@@ -71,8 +71,9 @@ struct BackupProgressTests {
         // Looking for the mount, or not, listing the files there, and making a folder on the Mac.
         #expect(probe.found.prefix { $0 == nil }.count == (places.folder ? 3 : 2), "waiting for a place is no step")
         if places.folder, places.iCloud {
-            // Listing the files there, adding one, and then removing the folder on the Mac.
-            #expect(probe.found.count { $0?.step == .copyingToICloud } == 3)
+            // Listing the files there, looking at the size of the one on the Mac, adding it, and then
+            // removing the folder on the Mac.
+            #expect(probe.found.count { $0?.step == .copyingToICloud } == 4)
         }
         #expect(probe.percents.first == 0)
         #expect(probe.percents == probe.percents.sorted())
