@@ -119,7 +119,7 @@ extension AppModel {
         } else if into, row.isOpen == true {
             _ = moveInKeywordList(forward: true)
         } else if !into, let parentID = keywordTree?.keyword(id: row.keywordID)?.parentID,
-                  let parent = keywordList.rows.first(where: { $0.keywordID == parentID }) {
+                  let parent = keywordList.row(of: parentID) {
             goToRow(parent)
         }
         return true
@@ -127,7 +127,7 @@ extension AppModel {
 
     private func goToRow(_ row: KeywordListRow) {
         keywordList.highlighted = row.keywordID
-        keywordList.highlightRequest += 1
+        keywordList.reveal(row.keywordID)
         announceRow(row.keywordID)
     }
 
@@ -135,18 +135,11 @@ extension AppModel {
     /// the list. The list doesn't scroll, or the second click of a double-click could be on
     /// the box of another keyword.
     func clickOnKeyword(_ keywordID: Int64) {
-        // A moment later, because the list takes the keyboard itself at the end of a click.
-        Task {
-            if keywordList.renamedID == keywordID {
-                // Beside the field with its name. Otherwise Return would no longer be about that.
-                keywordList.nameField.takeKeyboard()
-            } else if keywordList.field.takeKeyboard(rowsBelow: keywordList.rows.count, inListOf: keywordList.nameField) {
-                // By now, its row can be gone, for example because its parent was closed. Then
-                // Return must not be about it.
-                let hasRow = keywordList.rows.contains { $0.keywordID == keywordID }
-                keywordList.highlighted = hasRow ? keywordID : nil
-                announceRow(keywordID)
-            }
+        keywordList.field.takeKeyboard { [self] in
+            // The list can still show a row that is gone, for example because its parent was closed.
+            // Then Return must not be about it.
+            keywordList.highlighted = keywordList.hasRow(keywordID) ? keywordID : nil
+            announceRow(keywordID)
         }
     }
 
@@ -175,7 +168,7 @@ extension AppModel {
             return nil
         }
         keywordList.highlighted = keywordID
-        keywordList.highlightRequest += 1
+        keywordList.reveal(keywordID)
         return spoken
     }
 
@@ -195,9 +188,9 @@ extension AppModel {
             toggleRightPanel()
         }
         expandsKeywordList = true
-        if keywordList.field.hasKeyboard, keywordList.highlightedRow != nil {
+        if keywordList.field.hasKeyboard, let highlighted = keywordList.highlightedRow {
             // Already there. The field can be far above the keyword that the keys are about.
-            keywordList.highlightRequest += 1
+            keywordList.reveal(highlighted.keywordID)
             return
         }
         keywordList.fieldRequest += 1
@@ -223,12 +216,8 @@ extension AppModel {
         }
         expandsKeywordList = true
         keywordList.showRow(of: keywordID)
-        keywordList.nameField.takeKeyboard { [nameField = keywordList.nameField] in
-            // The list scrolled to a row that it hadn't measured yet, and can be a little off.
-            if let field = nameField.field {
-                field.scrollToVisible(field.bounds)
-            }
-        }
+        keywordList.reveal(keywordID)
+        keywordList.nameField.takeKeyboard()
     }
 
     /// Gives the keyword the name that the user typed. If it can't have that name, the text
@@ -299,8 +288,8 @@ extension AppModel {
             announceKeywords(message(nil))
             return
         }
-        // Far down the list, the field has no view until the panel has scrolled to it.
-        keywordList.fieldRequest += 1
+        // The list stays at the keyword, if there still is one.
+        if keywordID == nil { keywordList.fieldRequest += 1 }
         keywordList.field.takeKeyboard { [self] in
             announceKeywords(message(highlightKeyword(keywordID)))
         }

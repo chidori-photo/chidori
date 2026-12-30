@@ -61,6 +61,8 @@ extension AppModel {
         get { sections.isOpen(.keywordList) }
         set {
             sections.setOpen(newValue, .keywordList)
+            // The field above the list goes away without a word, and with it the keys.
+            if !newValue { keywordList.highlighted = nil }
             keywordListMayHaveOpenedOrClosed()
         }
     }

@@ -559,9 +559,10 @@ extension WindowTests {
         #expect(try app.keywordBox("Italy").label == "Italy, \(onlyInside), closed")
         #expect(try app.keywordBox("Italy").help == "\(onlyInside). Add Italy (Return)")
         #expect(try app.keywordBox("Family").help == "Add Family, or remove it if all have it (Return)")
-        try app.pressPanelButton("Show Keywords in Italy")
+        try app.pressTriangle(of: "Italy")
         await waitUntil { (try? app.keywordBox("Italy > Rome").label) == "Italy > Rome, On 1 of 3 photos and videos" }
-        #expect(try app.keywordBox("Italy").label == "Italy, \(onlyInside), open")
+        // The tree shows the row at once, and SwiftUI updates the boxes a moment later.
+        await waitUntil { (try? app.keywordBox("Italy").label) == "Italy, \(onlyInside), open" }
         // Narrowed, the list has nothing to open or close.
         model.keywordList.text = "ital"
         await waitUntil { (try? app.keywordBox("Italy").label) == "Italy, \(onlyInside)" }
@@ -572,9 +573,8 @@ extension WindowTests {
         await model.newestChange?.value
         await waitUntil { (try? app.keywordBox("Italy > Rome").state) == "checked" }
         #expect(try model.savedKeywords(of: threePhotos).allSatisfy { $0.contains("Italy > Rome") })
-        try app.pressPanelButton("Hide Keywords in Italy")
-        await app.settle()
-        #expect(!app.hasKeywordBox("Italy > Rome"))
+        try app.pressTriangle(of: "Italy")
+        await waitUntil { !app.hasKeywordBox("Italy > Rome") }
         model.keywordList.text = "xyz"
         await app.settle()
         #expect(try app.panelTexts().contains("No keyword has this in its name."))
@@ -655,7 +655,8 @@ extension WindowTests {
             list.enumerateAvailableRowViews { _, _ in count += 1 }
             return count
         }
-        #expect((10...200).contains(madeRows()))
+        // The heading and the field are above the rows and take the room of two or three.
+        #expect((8...200).contains(madeRows()))
         // Far down, the highlighted keyword is in view, and the field still has the keyboard.
         for _ in 1...300 { _ = model.moveInKeywordList(forward: true) }
         await app.settle()

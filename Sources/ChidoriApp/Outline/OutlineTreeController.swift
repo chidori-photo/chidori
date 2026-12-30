@@ -43,6 +43,18 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
+    /// The checkboxes before the names, in place of symbols. A tree has them from the start or never.
+    /// Call `refreshCheckboxes` whenever they can look different.
+    var checkboxes: OutlineCheckboxes<ID>? {
+        didSet { scrollView.hasCheckboxes = checkboxes != nil }
+    }
+    /// The tooltip of a row, or nil for one that says what the row shows.
+    var toolTip: ((ID) -> String?)?
+    /// Whether something else has the keyboard, with keys about the highlighted row. It looks as if the
+    /// list had it then.
+    var leavesKeyboard = false {
+        didSet { list.leavesKeyboard = leavesKeyboard }
+    }
     /// What VoiceOver and the tooltip say for a number, such as "12 photos and videos".
     var spokenCount: (Int) -> String = { $0.formatted() }
     /// Finds the children of a node that the user expanded. Returns false if that
@@ -63,6 +75,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private var replacedDetails: [OutlineDetail: OutlineDetail] = [:]
     /// See `setCounts`.
     private var counts: [ID: Int]?
+    /// See `setEditor`.
+    private var editor: (rules: OutlineRowEditor<ID>, view: OutlineHostedView)?
     private var longestNames = OutlineLongestNames()
     private var hasAppliedInitialNodes = false
     /// A node to scroll to as soon as the view has a height.
@@ -81,6 +95,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         openNodes = OutlineOpenNodes(memory: memory)
         super.init()
         memory.idsInView = { [weak self] in self?.idsInView ?? [] }
+        memory.followInView = { [weak self] in self?.follow($0, isOpen: $1) }
         configureList()
     }
 
@@ -123,6 +138,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         let ids = selectedIDs
         // A click on empty space or on a triangle is about no row that is selected.
         let clicked = (outlineView.item(atRow: outlineView.clickedRow) as? OutlineNodeBox<ID>)?.id
+        if let editor, clicked == editor.rules.id {
+            editor.rules.onClickBeside()
+            return
+        }
         if let id = ids.first, ids.count == 1, clicked == nil || clicked == id {
             onChoose?(id)
         }
@@ -148,7 +167,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// What the end of a row usually needs. Always the same for a list, so that no number and no mark
     /// changes the indentation.
     private var usualRoomAtEnd: CGFloat {
-        OutlinePresentationMetrics.roomAtEnd(hasMark: true, hasDot: counts == nil, count: counts == nil ? nil : 1_000)
+        // Beside checkboxes, there are neither marks nor dots so far.
+        OutlinePresentationMetrics.roomAtEnd(
+            hasMark: checkboxes == nil, hasDot: counts == nil && checkboxes == nil, count: counts == nil ? nil : 1_000)
     }
 
     private func roomAtEnd(of box: OutlineNodeBox<ID>) -> CGFloat {
@@ -216,16 +237,23 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// nodes and when a node moved. The top level is open the first time that there are nodes, and
     /// later what was open before (`memory`). A node that is open without having children shows them
     /// once there are some.
-    func setNodes(_ nodes: [OutlineNodeSnapshot<ID>]) {
+    ///
+    /// - Parameter isNarrowed: Whether these are only the nodes that the user looks for, with those they
+    ///   are in. All of them are open then, and none can be closed. Afterwards, those are open that were
+    ///   before.
+    func setNodes(_ nodes: [OutlineNodeSnapshot<ID>], isNarrowed: Bool = false) {
         // SwiftUI often passes the same array again, for example after a click.
-        guard !sharesStorage(lastNodes, nodes) else {
+        guard !sharesStorage(lastNodes, nodes) || isNarrowed != openNodes.opensAll else {
             return
         }
+        // Each letter can change most of the rows, and then it is quicker to load all of them again.
+        let changesFew = hasAppliedInitialNodes && !isNarrowed && !openNodes.opensAll
+        openNodes.opensAll = isNarrowed
         let oldNodes = lastNodes
         lastNodes = nodes
         isApplyingState = true
         keepingRowsInPlace {
-            if hasAppliedInitialNodes,
+            if changesFew,
                let update = boxes.update(from: oldNodes, to: nodes) {
                 apply(update)
             } else {
@@ -280,6 +308,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// Replaces all boxes, then expands and selects the same nodes as before.
     private func reload(_ nodes: [OutlineNodeSnapshot<ID>]) {
         let previousSelection = selectedIDs
+        let keepKeyboard = noteKeyboardInEditor()
         boxes.replaceAll(with: nodes)
         openNodes.reset()
         longestNames.rowsAreGone()
@@ -288,10 +317,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         openNodes.openWaiting(boxes.roots, in: outlineView)
         longestNames.rowsChanged()
         fitNames()
+        keepKeyboard()
 
         // Reloading keeps the highlight without forcing a scroll: a user who
         // scrolled the tree away stays where they were.
-        outlineView.selectRowIndexes(rows(of: previousSelection), byExtendingSelection: false)
+        select(rows(of: previousSelection))
     }
 
     /// The rows of those nodes that have one.
@@ -372,8 +402,73 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             count: counts?[box.id].map { OutlineCount(number: $0, spokenText: spokenCount($0)) },
             mark: replacedMarks[box.id] ?? box.mark,
             detail: box.detail.map { replacedDetails[$0] ?? $0 },
-            isLoading: childSearch.isRunning(for: box.id)
+            isLoading: childSearch.isRunning(for: box.id),
+            toolTip: toolTip?(box.id)
         )
+        if let checkboxes, let checkbox = cell.checkbox {
+            let id = box.id
+            checkbox.show(checkboxes.checkbox(id), of: id) { [weak self] in self?.checkboxes?.startPress(id) ?? {} }
+        }
+        cell.editor = editor.flatMap { $0.rules.id == box.id ? $0.view : nil }
+    }
+
+    /// Only looks at the rows in view, however many nodes there are.
+    func refreshCheckboxes() {
+        if checkboxes != nil { refreshVisibleCells() }
+    }
+
+    /// Puts something in place of a node's name while the user edits that, or takes it away again for nil.
+    func setEditor(_ rules: OutlineRowEditor<ID>?) {
+        guard rules?.id != editor?.rules.id else {
+            return
+        }
+        let changed = [editor?.rules.id, rules?.id].compactMap { $0 }
+        editor = rules.map { ($0, OutlineHostedView($0.content)) }
+        editor?.view.onHeight = { [weak self] in self?.editorHeightChanged(changed) }
+        refreshVisibleCells()
+        editorHeightChanged(changed)
+    }
+
+    private func editorHeightChanged(_ ids: [ID]) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            outlineView.noteHeightOfRows(withIndexesChanged: rows(of: ids))
+        }
+        rowsChanged()
+    }
+
+    /// Highlights only these rows. What the user types stays in its field.
+    private func select(_ rows: IndexSet) {
+        let keepKeyboard = noteKeyboardInEditor()
+        outlineView.selectRowIndexes(rows, byExtendingSelection: false)
+        keepKeyboard()
+    }
+
+    /// AppKit takes the keyboard from a field in a row when it loads all rows again or highlights others. This
+    /// returns what gives it back, with the same letters selected.
+    private func noteKeyboardInEditor() -> () -> Void {
+        guard let editor, let window = outlineView.window, let text = window.firstResponder as? NSTextView,
+              let field = text.delegate as? NSTextField, field.isDescendant(of: editor.view) else {
+            return {}
+        }
+        let selected = text.selectedRange()
+        return { [weak self] in
+            guard let self, let row = row(for: editor.rules.id),
+                  outlineView.view(atColumn: 0, row: row, makeIfNecessary: true) != nil else {
+                return
+            }
+            if field.currentEditor() == nil {
+                window.makeFirstResponder(field)
+                field.currentEditor()?.selectedRange = selected
+            }
+        }
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+        guard let editor, (item as? OutlineNodeBox<ID>)?.id == editor.rules.id else {
+            return OutlinePresentationMetrics.rowHeight
+        }
+        return max(OutlinePresentationMetrics.rowHeight, editor.view.contentHeight)
     }
 
     /// Looks for the children of a node that the user expanded.
@@ -444,6 +539,32 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         box.children.forEach(didCloseInside)
     }
 
+    /// Opens or closes a node because whoever keeps the memory did.
+    private func follow(_ id: ID, isOpen: Bool) {
+        // Afterwards, everything is loaded again.
+        guard !openNodes.opensAll else {
+            return
+        }
+        // It may not be in the tree yet.
+        if isOpen { openNodes.wait(for: id) }
+        guard let box = boxes[id] else {
+            return
+        }
+        let previousState = isApplyingState
+        isApplyingState = true
+        if isOpen {
+            openNodes.openWaiting([box], in: outlineView)
+        } else if let parent = box.parent, outlineView.row(forItem: box) < 0,
+                  let index = parent.children.firstIndex(where: { $0 === box }) {
+            // As in `closeHidden`, but what is open inside is open again with it.
+            apply(OutlineUpdate.ChildChange(parent: parent, removed: [index], inserted: [(index, box.snapshot)]))
+        } else {
+            outlineView.collapseItem(box)
+        }
+        isApplyingState = previousState
+        if isOpen { restoreBindingSelectionIfNeeded() }
+    }
+
     /// Leaves the rows in view where they are while others appear above them.
     private func keepingRowsInPlace(_ change: () -> Void) {
         scrollView.keepingRowsInPlace(change) { item in
@@ -496,7 +617,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
 
     /// Scrolls to a node, or keeps that for the first layout, which would scroll back to the start.
-    private func show(_ id: ID) {
+    func show(_ id: ID) {
         if !scrollView.isLaidOut {
             awaitingScrollID = id
         } else {
@@ -516,7 +637,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         guard outlineView.selectedRowIndexes != rows else {
             return
         }
-        outlineView.selectRowIndexes(rows, byExtendingSelection: false)
+        select(rows)
         if let first = rows.first, let box = outlineView.item(atRow: first) as? OutlineNodeBox<ID> {
             show(box.id)
         }
@@ -524,7 +645,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     /// The menu for a right-click on a row. As everywhere on the Mac, it is about
     /// the whole selection if the row is part of it, and else only about the row.
-    /// Without a row, for example from the keyboard, it is about the selection.
+    /// Without a row, for example from the keyboard, it is about the selection. Not in a list that leaves the
+    /// keyboard to something else: there it was a click below the rows, and the highlighted one can be out of view.
     func menu(forClickedRow row: Int) -> NSMenu {
         let menu = NSMenu()
         fill(menu, forClickedRow: row)
@@ -536,8 +658,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         // Otherwise AppKit decides by itself which items are enabled.
         menu.autoenablesItems = false
         var ids = selectedIDs
-        if let clicked = (outlineView.item(atRow: row) as? OutlineNodeBox<ID>)?.id, !ids.contains(clicked) {
-            ids = [clicked]
+        if let clicked = (outlineView.item(atRow: row) as? OutlineNodeBox<ID>)?.id {
+            if !ids.contains(clicked) { ids = [clicked] }
+        } else if leavesKeyboard {
+            ids = []
         }
         for item in ids.isEmpty ? [] : menuItems?(ids) ?? [] {
             if item.startsGroup {
@@ -583,7 +707,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             return
         }
         isApplyingState = true
-        outlineView.selectRowIndexes(rows, byExtendingSelection: false)
+        select(rows)
         isApplyingState = false
     }
 
@@ -631,20 +755,33 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         return !box.children.isEmpty || !childSearch.isInsideJustOpened(box)
     }
 
+    func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool { !openNodes.opensAll }
+
+    /// The triangle.
+    func outlineView(_ outlineView: NSOutlineView, shouldShowOutlineCellForItem item: Any) -> Bool { !openNodes.opensAll }
+
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        guard leavesKeyboard else {
+            return nil
+        }
+        let identifier = OutlineRowWithoutKeyboard.reuseIdentifier
+        if let reused = outlineView.makeView(withIdentifier: identifier, owner: self) as? OutlineRowWithoutKeyboard {
+            return reused
+        }
+        let row = OutlineRowWithoutKeyboard()
+        row.identifier = identifier
+        return row
+    }
+
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let box = item as? OutlineNodeBox<ID> else {
             return nil
         }
-        let cell: OutlineRowCellView
-        if let reused = outlineView.makeView(
-            withIdentifier: OutlineRowCellView.reuseIdentifier,
+        let hasCheckbox = checkboxes != nil
+        let cell = outlineView.makeView(
+            withIdentifier: hasCheckbox ? OutlineRowCellView.checkboxReuseIdentifier : OutlineRowCellView.reuseIdentifier,
             owner: self
-        ) as? OutlineRowCellView {
-            cell = reused
-        } else {
-            cell = OutlineRowCellView(frame: .zero)
-            cell.identifier = OutlineRowCellView.reuseIdentifier
-        }
+        ) as? OutlineRowCellView ?? OutlineRowCellView(frame: .zero, hasCheckbox: hasCheckbox)
         configure(cell, for: box)
         return cell
     }
@@ -693,7 +830,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     // MARK: - What AppKit reports
 
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
-        !(item is NSNull)
+        // The keys are for the editor in that row, and not about its node.
+        (item as? OutlineNodeBox<ID>).map { $0.id != editor?.rules.id } ?? false
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {

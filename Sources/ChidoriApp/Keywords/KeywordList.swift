@@ -2,25 +2,17 @@ import Observation
 import ChidoriDomain
 
 /// One keyword in the Keyword List, as deep as it is nested.
-struct KeywordListRow: Identifiable, Equatable {
-    struct ID: Hashable {
-        let keywordID: Int64
-        /// Another number makes SwiftUI take the row for a new one.
-        let generation: Int
-    }
-
-    let id: ID
+struct KeywordListRow: Equatable {
+    let keywordID: Int64
     let name: String
     /// The name after those of the keywords it is in, as in `Italy > Rome`.
     let path: String
     let depth: Int
     /// Whether the keywords inside it are shown, or nil if it can't be opened.
     let isOpen: Bool?
-
-    var keywordID: Int64 { id.keywordID }
 }
 
-/// How many of the selected photos have a keyword. `KeywordCheckbox` shows it.
+/// How many of the selected photos have a keyword. Its checkbox shows it.
 enum KeywordMark: Equatable {
     case onAll, onSome, onNone
     /// None of the photos has it, but some have a keyword inside it.
@@ -140,13 +132,15 @@ struct KeywordDeletion: Equatable {
 
 /// The Keyword List: all keywords as a tree, and the text that narrows it.
 ///
-/// The rows are worked out only when the keywords, the text or what is open changes. The
-/// marks are apart from them, so selecting another photo redraws the boxes in view and
-/// doesn't touch the tree.
+/// `OutlineTreeView` draws it from `nodes` and `memory`. The marks and numbers are apart from them, so
+/// selecting another photo only changes the boxes in view.
 @MainActor
 @Observable
 final class KeywordListState {
-    private(set) var rows: [KeywordListRow] = []
+    /// All keywords, or while a text narrows the list those that fit, with those they are in.
+    private(set) var nodes: [OutlineNodeSnapshot<Int64>] = []
+    /// Which keywords are open, also while the list is hidden.
+    @ObservationIgnored let memory: OutlineMemory<Int64>
     /// Nil while it isn't known what the photos have, or if there are none.
     private(set) var marks: KeywordMarks?
     /// Why there are no marks.
@@ -162,13 +156,7 @@ final class KeywordListState {
     @ObservationIgnored var wait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// How many photos and videos have each keyword or one inside it, by its ID. Before the
     /// first count, and after one that failed, there are none.
-    var photoCounts: [Int64: Int] = [:] {
-        didSet {
-            if photoCounts != oldValue { sideways.fit(rows, counts: photoCounts, isAnyGone: false) }
-        }
-    }
-    /// How far the names are scrolled sideways.
-    @ObservationIgnored let sideways = KeywordListSideways()
+    var photoCounts: [Int64: Int] = [:]
     /// The keyword that Return and the arrow keys are about.
     var highlighted: Int64?
     /// Only keywords with this in their name are shown, with those they are in.
@@ -176,24 +164,16 @@ final class KeywordListState {
         didSet {
             if text != oldValue {
                 highlighted = nil
-                let count = rows.count
-                updateRows()
-                if abs(rows.count - count) > 500 {
-                    // To put many rows between the ones that stay, SwiftUI takes up to five times
-                    // as long as to replace them all. The panel scrolls to the field anyway.
-                    generation += 1
-                    oldestGeneration = generation
-                    updateRows()
-                }
+                updateNodes()
             }
         }
     }
     var couldNotRead = false
-    /// Goes up when the user asks for the field, so that the panel scrolls to it.
+    /// Goes up when the user asks for the field, so that the list scrolls to it.
     var fieldRequest = 0
-    /// Goes up when the keyboard goes to a row, so that the panel scrolls to it. Not with a
-    /// click, which is on a row in view.
-    var highlightRequest = 0
+    /// The keyword that the list was asked to scroll to last. Not with a click, which is on a row
+    /// in view.
+    private(set) var revealed: OutlineReveal<Int64>?
     @ObservationIgnored let field = KeywordFieldFocus()
 
     /// The keyword that the user is asked about before it is deleted.
@@ -208,13 +188,7 @@ final class KeywordListState {
     var isAsking: Bool { waitingQuestionCount > 0 || deletion != nil || moving != nil }
     /// The keyword whose name is being edited in its row. It stays until the user presses
     /// Return or Escape, also while something else has the keyboard.
-    var renamedID: Int64? {
-        didSet {
-            if renamedID != oldValue {
-                showWaitingTree()
-            }
-        }
-    }
+    var renamedID: Int64?
     /// What the user typed as its name.
     var newName = "" {
         didSet {
@@ -229,19 +203,23 @@ final class KeywordListState {
     /// Whether the keyboard goes back to the field above the list afterwards.
     @ObservationIgnored var renamesFromField = false
 
-    /// The newest one of a row.
-    @ObservationIgnored private var generation = 0
-    /// What rows have that aren't in `generations`.
-    @ObservationIgnored private var oldestGeneration = 0
-    /// Of the keywords that moved. Those inside them moved too, and have at least the same.
-    @ObservationIgnored private var generations: [Int64: Int] = [:]
-    @ObservationIgnored private var openIDs: Set<Int64> = []
     /// Nil until the keywords have been read.
     private(set) var tree: KeywordTree?
-    /// Newer keywords than `tree`, while they can't be shown. See `show`.
-    @ObservationIgnored private var waitingTree: KeywordTree?
     /// The keywords directly inside each one, or at the top, in the order of Finder.
     @ObservationIgnored private var children: [Int64?: [Keyword]] = [:]
+    /// `nodes` while no text narrows the list.
+    @ObservationIgnored private var allNodes: [OutlineNodeSnapshot<Int64>] = []
+    /// Those that a text leaves in the list, or nil without one.
+    private var shownIDs: Set<Int64>?
+    /// Goes up when other rows are in the list, or a keyword was opened or closed.
+    private(set) var rowsRevision = 0
+    /// The rows as they were worked out last, and for which revision.
+    @ObservationIgnored private var knownRows: (revision: Int, rows: [KeywordListRow])?
+
+    init() {
+        memory = OutlineMemory(savedIn: nil, as: "openKeywords", opensTopLevel: false)
+        memory.onChange = { [weak self] in self?.rowsChanged() }
+    }
 
     func showMarks(_ marks: KeywordMarks) {
         forgetMarksBefore()
@@ -284,8 +262,57 @@ final class KeywordListState {
         }
     }
 
-    var highlightedRow: KeywordListRow? {
-        highlighted.flatMap { id in rows.first { $0.keywordID == id } }
+    /// The rows of the whole list, from top to bottom. Only what goes from one to the next needs them all.
+    var rows: [KeywordListRow] {
+        if let knownRows, knownRows.revision == rowsRevision {
+            return knownRows.rows
+        }
+        var rows: [KeywordListRow] = []
+        func add(_ nodes: [OutlineNodeSnapshot<Int64>], path: String, depth: Int) {
+            for node in nodes {
+                let row = KeywordListRow(
+                    keywordID: node.id, name: node.title, path: path + node.title, depth: depth,
+                    isOpen: isNarrowed || node.children.isEmpty ? nil : memory.openIDs.contains(node.id))
+                rows.append(row)
+                if isNarrowed || row.isOpen == true {
+                    add(node.children, path: "\(row.path) > ", depth: depth + 1)
+                }
+            }
+        }
+        add(nodes, path: "", depth: 0)
+        knownRows = (rowsRevision, rows)
+        return rows
+    }
+
+    /// Whether a text narrows the list. Everything that fits is shown then, and nothing can be opened or
+    /// closed.
+    var isNarrowed: Bool { shownIDs != nil }
+
+    /// The row of a keyword, or nil if it has none, for example because the one around it is closed.
+    func row(of keywordID: Int64) -> KeywordListRow? {
+        guard hasRow(keywordID), let path = tree?.path(of: keywordID), let keyword = path.last else {
+            return nil
+        }
+        return KeywordListRow(
+            keywordID: keywordID, name: keyword.name.text, path: path.map(\.name.text).joined(separator: " > "),
+            depth: path.count - 1,
+            isOpen: isNarrowed || children[keywordID] == nil ? nil : memory.openIDs.contains(keywordID))
+    }
+
+    func hasRow(_ keywordID: Int64) -> Bool {
+        // The memory isn't observable, so this makes SwiftUI ask again when something was opened or closed.
+        _ = rowsRevision
+        guard let path = tree?.path(of: keywordID), !path.isEmpty else {
+            return false
+        }
+        return shownIDs?.contains(keywordID) ?? path.dropLast().allSatisfy { memory.openIDs.contains($0.id) }
+    }
+
+    var highlightedRow: KeywordListRow? { highlighted.flatMap(row) }
+
+    /// Asks the list to scroll to a keyword.
+    func reveal(_ keywordID: Int64) {
+        revealed = OutlineReveal(id: keywordID, number: (revealed?.number ?? 0) + 1, needsSelection: false)
     }
 
     /// What VoiceOver says after the path for the highlighted row: how many photos have the
@@ -308,125 +335,59 @@ final class KeywordListState {
         ]).compactMap { $0 }.joined(separator: ", ")
     }
 
-    /// Shows these keywords. A keyword that moved gets a new row, so that SwiftUI never moves
-    /// one. AppKit takes the view of a row that moved while it was out of view away a moment
-    /// later. If the row is in view by then, it stays empty.
-    ///
-    /// A new row loses the keyboard. If a name is being typed and a keyword around it moved,
-    /// the list stays as it is until the user is done with the name.
+    /// Shows these keywords.
     func show(_ tree: KeywordTree?) {
         if let tree, moving != nil {
             moving?.show(tree)
         }
-        show(tree, whileTyping: nameField.hasKeyboard)
-    }
-
-    /// Call it once no name is being typed anymore.
-    func showWaitingTree() {
-        if let waitingTree {
-            show(waitingTree, whileTyping: false)
-        }
-    }
-
-    private func show(_ tree: KeywordTree?, whileTyping isTyping: Bool) {
-        waitingTree = nil
         guard tree != self.tree else {
             return
         }
-        let newChildren = Dictionary(grouping: tree?.keywords ?? [], by: \.parentID).mapValues { siblings in
+        children = Dictionary(grouping: tree?.keywords ?? [], by: \.parentID).mapValues { siblings in
             siblings.sorted { $0.name.text.localizedStandardCompare($1.name.text) == .orderedAscending }
         }
-        if let old = self.tree, let tree {
-            let moved = Self.movedKeywords(from: old, children, to: tree, newChildren)
-            if isTyping, let renamedID, !moved.contains(renamedID),
-               tree.path(of: renamedID).contains(where: { moved.contains($0.id) }) {
-                waitingTree = tree
-                return
-            }
-            if !moved.isEmpty {
-                generation += 1
-                for id in moved {
-                    generations[id] = generation
-                }
-            }
-        }
         self.tree = tree
-        children = newChildren
-        updateRows()
+        allNodes = OutlineNodeSnapshot.makeTree(from: flatRows { _ in true }, reusing: allNodes)
+        updateNodes()
     }
 
-    /// The keywords in another place among the others, or in another keyword. Those inside them
-    /// are left out.
-    private static func movedKeywords(
-        from old: KeywordTree, _ oldChildren: [Int64?: [Keyword]],
-        to new: KeywordTree, _ newChildren: [Int64?: [Keyword]]
-    ) -> Set<Int64> {
-        Set(new.keywords.filter { keyword in
-            guard let before = old.keyword(id: keyword.id), before != keyword else {
-                return false
-            }
-            guard before.parentID == keyword.parentID else {
-                return true
-            }
-            /// The ones before it that are in both trees.
-            func previous(in children: [Int64?: [Keyword]], alsoIn other: KeywordTree) -> [Int64] {
-                (children[keyword.parentID] ?? []).prefix { $0.id != keyword.id }.map(\.id)
-                    .filter { other.keyword(id: $0)?.parentID == keyword.parentID }
-            }
-            return previous(in: oldChildren, alsoIn: new) != previous(in: newChildren, alsoIn: old)
-        }.map(\.id))
-    }
-
+    /// Opens or closes a keyword for a key. What is open inside it stays so.
     func setOpen(_ isOpen: Bool, _ keywordID: Int64) {
-        if isOpen {
-            openIDs.insert(keywordID)
-        } else {
-            openIDs.remove(keywordID)
-        }
-        updateRows()
+        memory.change([keywordID], isOpen: isOpen)
     }
 
     /// Makes sure that a keyword has a row: opens those it is in, and empties the field above
     /// the list if the text there leaves it out.
     func showRow(of keywordID: Int64) {
-        guard let tree, !rows.contains(where: { $0.keywordID == keywordID }) else {
+        guard let tree, !hasRow(keywordID) else {
             return
         }
         text = ""
-        openIDs.formUnion(tree.path(of: keywordID).dropLast().map(\.id))
-        updateRows()
+        memory.change(tree.path(of: keywordID).dropLast().map(\.id), isOpen: true)
     }
 
-    private func updateRows() {
-        // While a text narrows the list, everything that fits is shown and nothing can be
-        // opened or closed. What was open before is open again afterwards.
-        var shown: Set<Int64>?
-        if let tree, let found = tree.keywords(containing: text) {
-            shown = Set(found.flatMap { tree.path(of: $0.id).map(\.id) })
+    private func updateNodes() {
+        shownIDs = tree.flatMap { tree in
+            tree.keywords(containing: text).map { found in Set(found.flatMap { tree.path(of: $0.id).map(\.id) }) }
         }
-        var rows: [KeywordListRow] = []
-        func add(inside parentID: Int64?, path: String, depth: Int, generation: Int) {
-            for keyword in children[parentID] ?? [] where shown?.contains(keyword.id) ?? true {
-                let name = keyword.name.text
-                let path = depth == 0 ? name : "\(path) > \(name)"
-                let isOpen = openIDs.contains(keyword.id)
-                let generation = max(generation, generations[keyword.id] ?? 0)
-                rows.append(KeywordListRow(
-                    id: .init(keywordID: keyword.id, generation: generation), name: name, path: path, depth: depth,
-                    isOpen: shown != nil || children[keyword.id] == nil ? nil : isOpen
-                ))
-                if shown != nil || isOpen {
-                    add(inside: keyword.id, path: path, depth: depth + 1, generation: generation)
-                }
+        nodes = shownIDs.map { ids in OutlineNodeSnapshot.makeTree(from: flatRows(where: ids.contains)) } ?? allNodes
+        rowsChanged()
+    }
+
+    /// Those with the same keyword around them are in the order of Finder.
+    private func flatRows(where isShown: (Int64) -> Bool) -> [OutlineFlatRow<Int64>] {
+        children.values.flatMap { siblings in
+            siblings.filter { isShown($0.id) }.map {
+                OutlineFlatRow(id: $0.id, parentID: $0.parentID, title: $0.name.text, detail: nil)
             }
         }
-        add(inside: nil, path: "", depth: 0, generation: oldestGeneration)
-        let shownIDs = Set(rows.map(\.keywordID))
-        let isAnyGone = self.rows.contains { !shownIDs.contains($0.keywordID) }
-        self.rows = rows
-        sideways.fit(rows, counts: photoCounts, isAnyGone: isAnyGone)
-        if highlighted != nil, highlightedRow == nil {
-            highlighted = nil
+    }
+
+    private func rowsChanged() {
+        rowsRevision += 1
+        // No key may be about a keyword that nobody sees.
+        if let highlighted, !hasRow(highlighted) {
+            self.highlighted = nil
         }
     }
 }

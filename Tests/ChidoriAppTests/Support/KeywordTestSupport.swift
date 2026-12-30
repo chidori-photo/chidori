@@ -385,6 +385,20 @@ extension HostedApp {
         _ = button.perform(Selector(("accessibilityPerformPress")))
     }
 
+    /// Opens or closes a keyword of the Keyword List.
+    func pressTriangle(of path: String) throws {
+        let list = try panelList()
+        let box = list.convert(window.convertFromScreen(try keywordBox(path).frame), from: nil)
+        let row = list.row(at: box.origin)
+        let triangle = try #require(list.rowView(atRow: row, makeIfNecessary: false)?.subviews.first {
+            $0.identifier == NSOutlineView.disclosureButtonIdentifier
+        })
+        try #require(!triangle.isHidden)
+        // What AppKit does then. In an open window, `performClick` ends the main run loop, and with it the tests.
+        let item = list.item(atRow: row)
+        if list.isItemExpanded(item) { list.collapseItem(item) } else { list.expandItem(item) }
+    }
+
     /// The lists of the panel, from top to bottom.
     func panelLists() throws -> [NSOutlineView] {
         // The other ones are in the sidebar.
@@ -405,7 +419,9 @@ extension HostedApp {
     func isInView(_ name: String, in list: NSOutlineView? = nil) throws -> Bool {
         try (list.map { [$0] } ?? panelLists()).contains { list in
             // The window's toolbar lies over the upper end of the panel.
-            let visible = list.convert(list.visibleRect, to: nil).intersection(window.contentLayoutRect)
+            // What is above the rows of the Keyword List is beside the list, in the same clip view.
+            let clip: NSView = list.enclosingScrollView?.contentView ?? list
+            let visible = clip.convert(clip.visibleRect, to: nil).intersection(window.contentLayoutRect)
             return panelElements(in: list).contains { element in
                 guard element.value(forKey: "accessibilityLabel") as? String == name || KeywordBox(element, of: name) != nil,
                       let frame = element.value(forKey: "accessibilityFrame") as? NSRect, !frame.isEmpty else {
@@ -416,7 +432,8 @@ extension HostedApp {
         }
     }
 
-    /// What VoiceOver finds in the panel. Its rows are views of SwiftUI inside of AppKit's list.
+    /// What VoiceOver finds in the panel. The rows of its first list and the heading of the second one are
+    /// views of SwiftUI inside of AppKit's.
     func panelElements() throws -> [NSObject] { try panelLists().flatMap(panelElements) }
 
     private func panelElements(in list: NSOutlineView) -> [NSObject] {
@@ -426,7 +443,9 @@ extension HostedApp {
                 + (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).flatMap(collect)
         }
         func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
-        return all(list).dropFirst().flatMap(collect)
+        // The heading and the field above the Keyword List are beside its rows.
+        return ((list.enclosingScrollView?.contentView.subviews ?? []).filter { $0 !== list }.flatMap(all)
+            + all(list).dropFirst()).flatMap(collect)
     }
 
     /// The headings of the panel's sections as VoiceOver finds them, from top to bottom.

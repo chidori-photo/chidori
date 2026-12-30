@@ -130,7 +130,7 @@ extension WindowTests {
         }
         // In a panel that goes away, no key would do anything.
         try await app.clickPanelButton()
-        try #require(app.window.makeFirstResponder(try app.panelList()))
+        try #require(app.window.makeFirstResponder(try app.panelLists()[0]))
         try await app.clickPanelButton()
         try #require(!model.showsRightPanel)
         app.expectKeyboard(in: try app.grid(), "after the panel had it")

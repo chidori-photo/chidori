@@ -50,6 +50,32 @@ private struct Tree {
     }
 }
 
+/// Such as in the Keyword List, where the keys belong to a field above it.
+@MainActor
+@Test func aListWithoutTheKeyboardShowsWhichRowTheKeysAreAbout() throws {
+    let tree = Tree()
+    tree.controller.leavesKeyboard = true
+    let window = PretendWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 240, height: 300), styleMask: .titled, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = tree.controller.scrollView
+    defer { window.close() }
+    window.layoutIfNeeded()
+    func strongRows() throws -> [Int] {
+        try [1, 2, 3, 4, 5, 6].filter { id in
+            let row = try #require(tree.controller.row(for: id))
+            let cell = try #require(tree.controller.outlineView.view(atColumn: 0, row: row, makeIfNecessary: false))
+            return (cell as? NSTableCellView)?.backgroundStyle == .emphasized
+        }
+    }
+    #expect(try strongRows() == [])
+    for id in [3, 5] {
+        tree.controller.setSelection([id])
+        #expect(try strongRows() == [id])
+    }
+    #expect(!tree.controller.outlineView.acceptsFirstResponder)
+}
+
 @MainActor
 @Test func severalFoldersCanBeSelected() throws {
     let tree = Tree()

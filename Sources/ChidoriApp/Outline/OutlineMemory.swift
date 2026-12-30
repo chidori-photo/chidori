@@ -25,7 +25,13 @@ final class OutlineMemory<ID: Hashable & Sendable> {
     /// Which nodes the user sees now. The view answers, and without one there are none. Asking when it
     /// matters is safer than keeping a list that every scroll has to update.
     var idsInView: () -> [ID] = { [] }
+    /// Opens or closes a node in the view, if there is one. The view sets it, like `idsInView`.
+    var followInView: (ID, _ isOpen: Bool) -> Void = { _, _ in }
+    /// Tells whoever keeps this that a node was opened or closed, whoever did it.
+    var onChange: () -> Void = {}
 
+    /// Whether the top level is open the first time.
+    private let opensTopLevel: Bool
     /// Where it outlasts chidori, or nil to keep it only while chidori runs.
     private let settings: Settings?
     /// Waits before a change is saved, so that many in a row are saved once.
@@ -51,17 +57,19 @@ final class OutlineMemory<ID: Hashable & Sendable> {
 
     /// Keeps it in memory.
     convenience init() {
-        self.init(settings: nil) {}
+        self.init(opensTopLevel: true, settings: nil) {}
     }
 
-    private init(settings: Settings?, pause: @escaping @Sendable () async throws -> Void) {
+    private init(opensTopLevel: Bool, settings: Settings?, pause: @escaping @Sendable () async throws -> Void) {
+        self.opensTopLevel = opensTopLevel
         self.settings = settings
         self.pause = pause
     }
 
     // MARK: - What is open
 
-    /// A view shows the tree from now on, with these open unless it is known which ones are.
+    /// A view shows the tree from now on. These are its top level, which is open unless it is known which
+    /// nodes are, or it begins closed.
     func begin(with ids: some Sequence<ID>) {
         guard !isInUse else {
             // The view that would have closed them is gone.
@@ -70,8 +78,19 @@ final class OutlineMemory<ID: Hashable & Sendable> {
             return
         }
         isInUse = true
-        openIDs = Set(ids)
+        if opensTopLevel {
+            openIDs = Set(ids)
+            onChange()
+        }
         saveSoon()
+    }
+
+    /// Opens or closes nodes for whoever keeps this, also in the view.
+    func change(_ ids: some Sequence<ID>, isOpen: Bool) {
+        for id in ids {
+            if isOpen { setOpen(id) } else { setClosed(id) }
+            followInView(id, isOpen)
+        }
     }
 
     /// - Parameter forNow: Whether it may close again by itself. If it was open before, it doesn't.
@@ -82,10 +101,15 @@ final class OutlineMemory<ID: Hashable & Sendable> {
         } else if passingIDs.remove(id) != nil || isNew {
             saveSoon()
         }
+        if isNew { onChange() }
     }
 
     func setClosed(_ id: ID) {
-        if openIDs.remove(id) != nil, passingIDs.remove(id) == nil { saveSoon() }
+        guard openIDs.remove(id) != nil else {
+            return
+        }
+        if passingIDs.remove(id) == nil { saveSoon() }
+        onChange()
     }
 
     /// Everything that is open for the time being stays open.
@@ -103,7 +127,10 @@ final class OutlineMemory<ID: Hashable & Sendable> {
         let count = openIDs.count
         openIDs.formIntersection(ids)
         passingIDs.formIntersection(openIDs)
-        if openIDs.count != count { saveSoon() }
+        if openIDs.count != count {
+            saveSoon()
+            onChange()
+        }
     }
 
     // MARK: - After chidori was quit
@@ -125,6 +152,7 @@ final class OutlineMemory<ID: Hashable & Sendable> {
         passingIDs = []
         isInUse = saved != nil
         shownSelection = nil
+        onChange()
     }
 
     private func saveSoon() {
@@ -157,12 +185,14 @@ extension OutlineMemory where ID: Codable {
 
     /// Saves it under this key.
     ///
-    /// - Parameter defaults: Nil to keep it in memory.
+    /// - Parameters:
+    ///   - defaults: Nil to keep it in memory.
+    ///   - opensTopLevel: Whether the top level is open the first time.
     convenience init(
-        savedIn defaults: UserDefaults?, as key: String,
+        savedIn defaults: UserDefaults?, as key: String, opensTopLevel: Bool = true,
         pause: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(1)) }
     ) {
-        self.init(settings: defaults.map { defaults in
+        self.init(opensTopLevel: opensTopLevel, settings: defaults.map { defaults in
             Settings {
                 defaults.data(forKey: key).flatMap {
                     $0.count <= Self.byteLimit ? try? JSONDecoder().decode(Saved.self, from: $0) : nil

@@ -424,7 +424,8 @@ extension WindowTests {
         let app = await openApp(model)
         defer { app.close() }
         try await app.select("beach.jpg")
-        try #require(app.window.makeFirstResponder(app.panelList()))
+        // The Keyword List leaves it to the field above it.
+        try #require(app.window.makeFirstResponder(app.panelLists()[0]))
         try await pressF8(app)
         #expect(app.window.firstResponder === (try app.grid()))
 

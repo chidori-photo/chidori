@@ -117,25 +117,46 @@ extension WindowTests {
     @Test(.enabled(if: PretendWindow.wheelScrolls, "The display is asleep")) func aWheelScrollsTheNamesSideways() async throws {
         let (controller, window) = openList()
         defer { window.close() }
-        let event = try #require(CGEvent(
-            scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: 0, wheel2: -5, wheel3: 0))
-        event.flags = []
-        let turn = try #require(NSEvent(cgEvent: event))
         let before = try controller.places(row: 0)
-        // On a very busy Mac, macOS drops about every fourth turn of a wheel, which it scrolls smoothly, and
-        // the next turn works again. So this turns it again after a while, as anyone would.
-        var asked = 0
-        await waitUntil {
-            let sideways = controller.scrollView.contentView.bounds.minX
-            if sideways == 0, asked.isMultiple(of: 400) {
-                controller.scrollView.scrollWheel(with: turn)
-            }
-            asked += 1
-            return sideways > 10
-        }
+        try await turnWheel(down: 0, right: 5, over: controller.scrollView) { controller.scrollView.contentView.bounds.minX }
         window.layoutIfNeeded()
         #expect(try controller.places(row: 0).number == before.number)
         #expect(try controller.places(row: 0).name.minX < before.name.minX)
+    }
+
+    /// The bar gets the wheel then, and only scrolls sideways itself.
+    @Test(.enabled(if: PretendWindow.wheelScrolls, "The display is asleep"), arguments: [NSScroller.Style.overlay, .legacy])
+    func aWheelOverTheSidewaysScrollBarScrollsUpAndDown(scrollBars: NSScroller.Style) async throws {
+        let (controller, window) = openList()
+        defer { window.close() }
+        let scrollView = controller.scrollView
+        scrollView.scrollerStyle = scrollBars
+        window.layoutIfNeeded()
+        let bar = try #require(scrollView.horizontalScroller)
+        // One that isn't permanent gets the pointer only while macOS shows it.
+        #expect(scrollBars == .overlay || scrollView.hitTest(NSPoint(x: 120, y: 5)) === bar)
+        let clip = scrollView.contentView
+        let start = clip.bounds.minY
+        try await turnWheel(down: 5, right: 0, over: bar) { clip.bounds.minY - start }
+        #expect(clip.bounds.minX == 0)
+    }
+
+    /// Turns a mouse wheel over a view until something has scrolled.
+    ///
+    /// On a very busy Mac, macOS drops about every fourth turn of a wheel, which it scrolls smoothly, and
+    /// the next turn works again. So this turns it again after a while, as anyone would.
+    private func turnWheel(down: Int32, right: Int32, over view: NSView, scrolled: @escaping () -> CGFloat) async throws {
+        let event = try #require(CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: -down, wheel2: -right, wheel3: 0))
+        event.flags = []
+        let turn = try #require(NSEvent(cgEvent: event))
+        var asked = 0
+        await waitUntil {
+            let distance = scrolled()
+            if distance == 0, asked.isMultiple(of: 400) { view.scrollWheel(with: turn) }
+            asked += 1
+            return distance > 10
+        }
     }
 
     @Test func theArrowKeysShowTheStartOfTheName() throws {

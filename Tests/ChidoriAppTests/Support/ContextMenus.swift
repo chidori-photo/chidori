@@ -23,7 +23,7 @@ extension HostedApp {
         }
         // As `LibraryAppDelegate` does.
         model.menuDidOpen()
-        menu.update()
+        menu.updateAsWhenOpening()
         if let whileOpen {
             // AppKit tells the view whose menu it is.
             view?.willOpenMenu(menu, with: event)
@@ -64,7 +64,7 @@ extension HostedApp {
         let originals = methods.map { method_setImplementation($0.0, $0.1) }
         defer { zip(methods, originals).forEach { method_setImplementation($0.0, $1) } }
         action()
-        opened?.update()
+        opened?.updateAsWhenOpening()
         return opened
     }
 
@@ -73,6 +73,15 @@ extension HostedApp {
         let index = menu.indexOfItem(withTitle: title)
         try #require(index >= 0, "\(title) in \(menu.items.map(\.title))")
         menu.performActionForItem(at: index)
+    }
+}
+
+@MainActor
+extension NSMenu {
+    /// What AppKit does right before a menu opens.
+    func updateAsWhenOpening() {
+        delegate?.menuNeedsUpdate?(self)
+        update()
     }
 }
 #endif

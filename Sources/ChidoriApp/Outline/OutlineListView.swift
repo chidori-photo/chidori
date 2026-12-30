@@ -10,6 +10,12 @@ final class OutlineListView: NSOutlineView {
     var onCommandDelete: (() -> Void)?
     var onKeyboard: ((Bool) -> Void)?
     var takesKeyboard = false
+    /// Whether something else keeps the keyboard, such as a field above the list. Neither a click nor
+    /// Tab gives it to the list then.
+    var leavesKeyboard = false {
+        // `OutlineRowWithoutKeyboard` draws it.
+        didSet { selectionHighlightStyle = leavesKeyboard ? .none : .regular }
+    }
     /// Gets the row that a key has highlighted.
     var onKeyRow: ((Int) -> Void)?
     /// Gets the item that the user has closed with everything inside, which an Option-click on its
@@ -27,9 +33,17 @@ final class OutlineListView: NSOutlineView {
     /// How far to the left a scrolled name can be seen: as far from the edge of the highlight as the
     /// number at the other end.
     static let firstLetter = margin + 4
+    /// No row is indented further than this.
+    var farthestIndentation = CGFloat.infinity
+
+    /// How much further than that AppKit would indent a row.
+    private func excess(ofRow row: Int) -> CGFloat {
+        farthestIndentation == .infinity
+            ? 0 : max(0, CGFloat(level(forRow: row)) * indentationPerLevel - farthestIndentation)
+    }
 
     /// Where the space of a row's symbol and name begins while the list isn't scrolled sideways.
-    func start(ofRow row: Int) -> CGFloat { super.frameOfCell(atColumn: 0, row: row).minX }
+    func start(ofRow row: Int) -> CGFloat { super.frameOfCell(atColumn: 0, row: row).minX - excess(ofRow: row) }
 
     /// How much of that is scrolled out of view.
     func covered(ofRow row: Int) -> CGFloat { max(0, Self.firstLetter - (start(ofRow: row) - sideways)) }
@@ -37,15 +51,25 @@ final class OutlineListView: NSOutlineView {
     /// AppKit asks this wherever it puts a cell.
     override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
         var frame = super.frameOfCell(atColumn: column, row: row)
-        frame.origin.x = max(Self.firstLetter, frame.minX - sideways)
+        frame.origin.x = max(Self.firstLetter, frame.minX - excess(ofRow: row) - sideways)
         frame.size.width = max(0, bounds.width - Self.margin - frame.minX)
         return frame
     }
 
     /// The same for a triangle.
     override func frameOfOutlineCell(atRow row: Int) -> NSRect {
-        super.frameOfOutlineCell(atRow: row).offsetBy(dx: -sideways, dy: 0)
+        super.frameOfOutlineCell(atRow: row).offsetBy(dx: -excess(ofRow: row) - sideways, dy: 0)
     }
+
+    /// AppKit would scroll sideways too, because the list isn't at the start of what it scrolls.
+    override func scrollRowToVisible(_ row: Int) {
+        let scrollView = enclosingScrollView as? SidewaysScrollView
+        let before = scrollView?.sideways
+        super.scrollRowToVisible(row)
+        if let before { scrollView?.scrollSideways(to: before) }
+    }
+
+    override var acceptsFirstResponder: Bool { !leavesKeyboard && super.acceptsFirstResponder }
 
     /// AppKit calls this for an Option-click and for the key too, and tells its delegate nothing about
     /// `collapseChildren`.
@@ -101,5 +125,44 @@ final class OutlineListView: NSOutlineView {
         let before = selectedRowIndexes
         super.keyDown(with: event)
         selectedRowIndexes.subtracting(before).last.map { onKeyRow?($0) }
+    }
+}
+
+/// A row that looks highlighted as if the list had the keyboard, because the keys that something else gets are
+/// about it.
+@MainActor
+final class OutlineRowWithoutKeyboard: NSTableRowView {
+    static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowWithoutKeyboard")
+
+    override var isEmphasized: Bool {
+        get { true }
+        // AppKit sets it whenever the keyboard goes elsewhere.
+        set {}
+    }
+
+    /// AppKit, which draws no highlight here, also tells nobody about a new one.
+    override var isSelected: Bool {
+        didSet {
+            guard isSelected != oldValue else {
+                return
+            }
+            needsDisplay = true
+            for view in subviews {
+                (view as? NSTableCellView)?.backgroundStyle = interiorBackgroundStyle
+                // The triangle.
+                (view as? NSButton)?.cell?.backgroundStyle = interiorBackgroundStyle
+            }
+        }
+    }
+
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { isSelected ? .emphasized : .normal }
+
+    /// The highlight has the shape of AppKit's in a sidebar, but the darker blue of other lists, on which the
+    /// small white number can be read. AppKit doesn't let a sidebar choose that, so the list has it draw none.
+    override func drawBackground(in dirtyRect: NSRect) {
+        if isSelected {
+            NSColor.selectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: OutlineListView.margin, dy: 0), xRadius: 8, yRadius: 8).fill()
+        }
     }
 }

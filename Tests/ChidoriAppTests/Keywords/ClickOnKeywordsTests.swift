@@ -56,7 +56,7 @@ private extension HostedApp {
     /// What a right-click opens.
     func contextMenu(at point: NSPoint) throws -> NSMenu {
         let menu = try #require(try panelList().menu(for: keywordMouseEvent(.rightMouseDown, at: point)))
-        menu.update()
+        menu.updateAsWhenOpening()
         return menu
     }
 
@@ -171,13 +171,11 @@ extension WindowTests {
         #expect(app.window.firstResponder === (try app.grid()))
     }
 
-    /// The field has no view there. If the list showed all of a row that is half in view, the
+    /// The field is out of view there. If the list showed all of a row that is half in view, the
     /// second click would be on another row. The box of `Z > In` is below the name of `Z`.
     ///
-    /// If the list went to the field and back, `Z` could get a new view, and SwiftUI ignores the
-    /// second click of a double-click on a view that didn't get the first. That happened nearly
-    /// always when I went straight to the end, and rarely once the list had shown other rows. So
-    /// this also looks at whether `Z` was ever out of view.
+    /// The list must not go to the field and back either, so this also looks at whether `Z` was ever
+    /// out of view.
     @Test(arguments: [false, true])
     func aDoubleClickFarDownTheListMovesAndChangesNothing(afterOtherRows: Bool) async throws {
         let names = (1...300).map { "K\($0)" } + ["Z > In"]
@@ -197,7 +195,7 @@ extension WindowTests {
         clip.scroll(to: NSPoint(x: 0, y: row.midY - clip.bounds.height))
         list.enclosingScrollView?.reflectScrolledClipView(clip)
         await app.settle()
-        try #require(model.keywordList.field.field?.window == nil)
+        try #require(try !app.isInView("Find Keywords"))
         // In the window, where the mouse is. The list can find out how high a row far above is
         // and count anew from there, and nothing in view moves.
         func placeOfZ() -> NSRect { list.convert(list.rect(ofRow: list.numberOfRows - 2), to: nil) }
@@ -228,29 +226,31 @@ extension WindowTests {
     }
 
     /// SwiftUI gives the list its new rows a moment after the model has them. A click can be
-    /// handled in between.
+    /// handled in between, and is about the row that I see.
     @Test(arguments: [true, false])
-    func aClickFindsTheFieldBeforeTheListHasItsNewRows(opens: Bool) async throws {
-        let names = (1...300).map { "K\($0)" } + (1...50).map { "Z > In\($0)" }
-        let app = try await openList(adding: names.joined(separator: ","), selecting: ["harbor.jpg"])
+    func aClickBeforeTheListHasItsNewRowsIsAboutTheRowISee(adds: Bool) async throws {
+        let app = try await openList(
+            adding: (1...300).map { "K\($0)" }.joined(separator: ","), selecting: ["harbor.jpg"])
         defer { app.close() }
         let model = app.model
-        let parent = try model.keywordID("Z")
-        model.keywordList.setOpen(!opens, parent)
-        await app.settle()
         let list = try app.panelList()
         for row in [0, 200] {
             list.scrollRowToVisible(row)
             await app.settle()
         }
-        try #require(model.keywordList.field.field?.window == nil)
-        let count = list.numberOfRows
-        model.keywordList.setOpen(opens, parent)
+        try #require(try !app.isInView("Find Keywords"))
+        let (point, count) = (try app.point(.name, of: "K190"), list.numberOfRows)
+        let keywords = try #require(model.keywordTree).keywords
+        model.keywordTree = try KeywordTree(
+            adds ? keywords + [Keyword(id: 9_999, parentID: nil, name: try KeywordName("Boats"))]
+                : keywords.filter { $0.name.text != "K100" })
         try #require(list.numberOfRows == count)
-        #expect(model.keywordList.field.takeKeyboard(
-            rowsBelow: model.keywordList.rows.count, inListOf: model.keywordList.nameField))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            app.window.sendEvent(try app.keywordMouseEvent(type, at: point))
+        }
         await app.settle()
-        #expect(app.isInKeywordList)
+        #expect(list.numberOfRows == count + (adds ? 1 : -1))
+        #expect(app.isInKeywordList && app.highlightedPath == "K190")
     }
 
     /// Renaming a keyword while the panel is hidden shows its row right away, far below the field.
@@ -264,7 +264,7 @@ extension WindowTests {
         model.startRenamingKeyword(try model.keywordID("K300"))
         await waitUntil { app.isInKeywordName }
         await app.settle()
-        try #require(model.keywordList.field.field?.window == nil)
+        try #require(try !app.isInView("Find Keywords"))
         try await app.press(.escape)
         try await app.click(at: app.point(.name, of: "K299"))
         #expect(app.highlightedPath == "K299" && app.isInKeywordList)

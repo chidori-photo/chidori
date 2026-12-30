@@ -126,50 +126,6 @@ func aRefusedNameStaysInTheField(name: String, reason: String) async throws {
         isShown: true, kind: .problem))
 }
 
-/// See `KeywordListState.show`. The keywords inside one move with it.
-@MainActor
-@Test func onlyKeywordsThatMovedGetNewRows() async throws {
-    let model = try await makeModel(adding: "Boats, Zoo")
-    func rowIDs() -> [KeywordListRow.ID] { model.keywordList.rows.map(\.id) }
-    let (boats, family, italy, rome, zoo) = try {
-        let ids = rowIDs()
-        try #require(ids.count == 5)
-        return (ids[0], ids[1], ids[2], ids[3], ids[4])
-    }()
-    try await model.rename("Italy", to: "Japan")
-    #expect(rowIDs() == [boats, family, italy, rome, zoo])
-
-    try await model.rename("Japan", to: "Alps")
-    #expect(model.keywordList.rows.map(\.path) == ["Alps", "Alps > Rome", "Boats", "Family", "Zoo"])
-    #expect(Array(rowIDs().dropFirst(2)) == [boats, family, zoo])
-    #expect(rowIDs()[0] != italy && rowIDs()[1] != rome)
-}
-
-@MainActor
-@Test func aKeywordInAnotherPlaceGetsANewRow() throws {
-    func tree(romeInside parentID: Int64) throws -> KeywordTree {
-        try KeywordTree([
-            Keyword(id: 1, parentID: nil, name: KeywordName("Italy")),
-            Keyword(id: 2, parentID: nil, name: KeywordName("Travel")),
-            Keyword(id: 3, parentID: parentID, name: KeywordName("Rome")),
-        ])
-    }
-    let list = KeywordListState()
-    list.setOpen(true, 1)
-    list.setOpen(true, 2)
-    var seen: Set<KeywordListRow.ID> = []
-    for (parentID, paths) in [
-        (Int64(1), ["Italy", "Italy > Rome", "Travel"]),
-        (2, ["Italy", "Travel", "Travel > Rome"]),
-        (1, ["Italy", "Italy > Rome", "Travel"]),
-    ] {
-        list.show(try tree(romeInside: parentID))
-        #expect(list.rows.map(\.path) == paths)
-        #expect(seen.insert(try #require(list.rows.first { $0.keywordID == 3 }).id).inserted)
-    }
-    #expect(Set(list.rows.filter { $0.keywordID != 3 }.map(\.id.generation)) == [0])
-}
-
 /// Return in an unchanged name only ends renaming, also pressed twice after a change.
 @MainActor
 @Test func anUnchangedNameIsNotAnnounced() async throws {
@@ -330,7 +286,7 @@ extension WindowTests {
             await app.settle()
         }
         try #require(app.isInKeywordName)
-        try #require(app.keywordListField == nil)
+        try #require(try !app.isInView("Find Keywords"))
         let spoken = model.spokenText
         if let newName {
             for letter in "\(newName)\r" { try app.pressAnywhere(String(letter)) }

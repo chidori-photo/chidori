@@ -17,7 +17,7 @@ struct RightPanel: View {
         // `@Bindable` makes bindings to the properties of an observable object.
         @Bindable var model = model
         // This reads nothing that changes with each selected photo or typed letter. SwiftUI
-        // would go through all rows of the lists again, and there can be thousands.
+        // would go through all rows of the list again, and a photo can have many keywords.
         return SectionStack(division: model.sections.rightPanel, sections: [
             ShownSection(share: .keywording, isOpen: model.expandsKeywording || model.expandsRecentKeywords),
             ShownSection(share: .keywordList, isOpen: model.expandsKeywordList),
@@ -50,22 +50,8 @@ struct RightPanel: View {
                 .panelList()
             }
             .accessibilityLabel("Keywords")
-            // A list of its own, so that no row above it moves one that the user is about to click.
-            KeywordListScroller(sideways: model.keywordList.sideways, isOpen: model.expandsKeywordList) {
-                ScrollViewReader { scrolling in
-                    List {
-                        SectionHeading(title: "Keyword List", isOpen: $model.expandsKeywordList)
-                            .panelHeadingRow()
-                        if model.expandsKeywordList {
-                            KeywordListSection(model: model)
-                                .panelText()
-                        }
-                    }
-                    .modifier(KeywordListScrolling(model: model, scrolling: scrolling))
-                    .panelList()
-                }
-                .accessibilityLabel("Keyword List")
-            }
+            // It scrolls by itself, so that no row above it moves one that the user is about to click.
+            KeywordListSection(model: model)
             // The sections above it scroll under this line.
             .overlay(alignment: .top) { Divider() }
         }
@@ -92,7 +78,7 @@ extension SectionShare {
 }
 
 private extension View {
-    /// How both lists look.
+    /// How the list looks.
     func panelList() -> some View {
         listStyle(.sidebar)
             // Rows as high as those of the folder tree, with the usual size of text.
@@ -162,36 +148,6 @@ private struct KeywordingScrolling: ViewModifier {
             .onChange(of: model.highlightedKeyword?.id) { _, id in
                 if let id {
                     scrolling.scrollTo(id)
-                }
-            }
-    }
-}
-
-/// The same in the Keyword List.
-private struct KeywordListScrolling: ViewModifier {
-    let model: AppModel
-    let scrolling: ScrollViewProxy
-
-    func body(content: Content) -> some View {
-        let list = model.keywordList
-        content
-            .onChange(of: list.fieldRequest) {
-                scrolling.scrollTo(KeywordListSection.fieldID)
-            }
-            .onChange(of: list.text) {
-                // The arrow keys can have gone far down from it.
-                scrolling.scrollTo(KeywordListSection.fieldID)
-            }
-            .onChange(of: list.renamedID, initial: true) { _, id in
-                if let row = list.rows.first(where: { $0.keywordID == id }) {
-                    scrolling.scrollTo(row.id)
-                    list.sideways.showName(ofDepth: row.depth)
-                }
-            }
-            .onChange(of: list.highlightRequest) {
-                if let row = list.highlightedRow {
-                    scrolling.scrollTo(row.id)
-                    list.sideways.showName(ofDepth: row.depth)
                 }
             }
     }
