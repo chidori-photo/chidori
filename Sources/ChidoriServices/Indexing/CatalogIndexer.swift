@@ -108,7 +108,7 @@ public actor CatalogIndexer {
     /// some files. After quitting, they are photos without a fingerprint like any other.
     var openedFileSizes: Set<Int64> = []
     /// What matching has looked up before it was interrupted. It isn't kept for long (`RememberedLookups`).
-    var rememberedLookups = RememberedLookups()
+    var rememberedLookups: RememberedLookups
     /// When a photo was last saved in each folder, by its ID. A folder can have said its time before that,
     /// so it says nothing about where such a photo came from (`hasOldPhotosOnly`).
     private var lastSaves: [Int64: Int64] = [:]
@@ -199,6 +199,7 @@ public actor CatalogIndexer {
         self.connection = connection
         self.contentHasher = contentHasher
         self.clock = clock
+        rememberedLookups = RememberedLookups(clock: clock)
         self.reader = reader
         self.repeatedCheckReader = repeatedCheckReader
         self.slowFolderStore = slowFolderStore

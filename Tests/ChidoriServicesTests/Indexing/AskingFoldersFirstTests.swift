@@ -415,6 +415,139 @@ func aLabeledPhotoThatIsFoundWhileFoldersAreAskedAgainWaitsUntilAllWereAskedOnce
     #expect(try library.missingWithLabel() == [late])
 }
 
+// MARK: - Waiting until the Mac's cache is over
+
+/// A library in which a labeled photo has moved and the copy still waits, so that a check has to wait.
+private func makeLibraryWithMovedLabel() async throws -> CopyLibrary {
+    let copies = try await CopyLibrary(waits: true)
+    try await copies.library.labelAndRead(other)
+    copies.nas.move(other, to: "Library/Z/moved.jpg")
+    return copies
+}
+
+@Test func aCheckWaits15SecondsBeforeALabelMovesAndGivesWayEachSecond() async throws {
+    let copies = try await makeLibraryWithMovedLabel()
+    let (library, nas) = (copies.library, copies.nas)
+    let askedAfter = Mutex<[Duration]>([])
+    let clock = library.clock
+    nas.setBeforeFolderTime { name in
+        if name == "Library/A" { askedAfter.withLock { $0.append(clock.waits.reduce(.zero, +)) } }
+    }
+    try await copies.check()
+    #expect(askedAfter.withLock { $0 } == [.zero, .seconds(15)])
+    #expect(clock.waits.allSatisfy { $0 <= .seconds(1) })
+    #expect(clock.waits.reduce(.zero, +) == .seconds(15), "once for a check")
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
+/// The new photo is there for longer already when the check finds out that the labeled one is gone. The time
+/// counts from the later of the two.
+@Test func aCheckWaitsFromWhenItFoundTheLabeledPhotoGone() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    let clock = library.clock
+    try await library.labelAndRead(other)
+    // So only looking it up shows that it is gone, which takes long here.
+    nas.rememberFolderTime(nas.folderTime("Library/C"), of: "Library/C")
+    nas.move(other, to: "Library/Z/moved.jpg")
+    let once = Once()
+    nas.setBeforeLookup { name in
+        if name == other { once { clock.advance(bySeconds: 20) } }
+    }
+    try await copies.check()
+    #expect(clock.waits.reduce(.zero, +) == .seconds(15))
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
+@Test func aCheckThatLookedUpEverythingDoesNotWait() async throws {
+    let copies = try await CopyLibrary()
+    let library = copies.library
+    try await library.labelAndRead(other)
+    copies.nas.move(other, to: "Library/Z/moved.jpg")
+    try await copies.check()
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+    #expect(library.clock.waits == [])
+}
+
+@Test func aCheckWithoutAMovedLabelDoesNotWait() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    copies.nas.move(other, to: "Library/Z/moved.jpg")
+    try await copies.check()
+    #expect(copies.library.clock.waits == [])
+}
+
+/// The user opens a folder every few seconds, so the check never has 15 seconds in one go.
+@Test func aCheckThatIsInterruptedWhileItWaitsGoesOnWaitingWhereItWas() async throws {
+    let copies = try await makeLibraryWithMovedLabel()
+    let library = copies.library
+    let clock = library.clock
+    var check = ScheduledRescan()
+    var parts = 0
+    var isDone = false
+    while !isDone, parts < 10 {
+        parts += 1
+        let running = Mutex<Task<(ScheduledRescan, Bool), Never>?>(nil)
+        let before = clock.waits.count
+        clock.setBeforeWaiting { if clock.waits.count == before + 4 { running.withLock { $0?.cancel() } } }
+        let task = running.withLock { running in
+            let new = Task { [check] in
+                var check = check
+                do {
+                    try await library.indexer.rescanScheduledFolders(&check)
+                    return (check, true)
+                } catch {
+                    #expect(error is CancellationError)
+                    return (check, false)
+                }
+            }
+            running = new
+            return new
+        }
+        (check, isDone) = await task.value
+    }
+    #expect(isDone)
+    #expect(parts == 4, "three of 4 seconds, and the last one")
+    #expect(clock.waits.reduce(.zero, +) == .seconds(15))
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
+/// Nobody canceled the check, as when two calls arrive in any order. It must notice by itself.
+@Test func openingAFolderDoesNotWaitForTheMacsCache() async throws {
+    let copies = try await makeLibraryWithMovedLabel()
+    let library = copies.library
+    let clock = library.clock
+    let opened = Mutex(false)
+    clock.setBeforeWaiting {
+        guard clock.waits.count == 2, opened.withLock({ !$0 }) else { return }
+        opened.withLock { $0 = true }
+        await #expect(throws: Never.self) { try await library.rescan("Library/B", policy: .folderOpen) }
+    }
+    await #expect(throws: CancellationError.self) { try await copies.check() }
+    #expect(opened.withLock { $0 })
+    #expect(clock.waits.count == 3, "it ends with the second in which the folder was opened")
+    #expect(try library.presentWithLabel() == [])
+}
+
+@Test func theWaitEndsWhenTheVolumeIsUnmounted() async throws {
+    let copies = try await makeLibraryWithMovedLabel()
+    let (library, nas) = (copies.library, copies.nas)
+    let clock = library.clock
+    clock.setBeforeWaiting { if clock.waits.count == 2 { nas.setMounted(false) } }
+    let error = await #expect(throws: IndexingError.self) { try await copies.check() }
+    guard case .volumeDisconnected = error else {
+        Issue.record("\(String(describing: error))")
+        return
+    }
+    #expect(clock.waits.count == 3)
+    #expect(try library.missingPaths() == [other])
+    nas.setMounted(true)
+    clock.setBeforeWaiting(nil)
+    try await copies.check()
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
+// MARK: - What else turns up right before a label moves
+
 /// A second photo with the same content is gone too, but its folder doesn't show that. So either can be the
 /// new one.
 @Test func photosLikeALabeledOneAreLookedUpWhateverTheirFoldersSay() async throws {

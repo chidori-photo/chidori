@@ -298,8 +298,15 @@ Decided on 2026-12-30 ([#1180](https://github.com/nledford/chidori/issues/1180))
 **Before a label, rating or keyword moves,** the round makes up for what it left out:
 
 - All photos with the same fingerprint are looked up after all, whatever their folders say. So a second one that is gone is found, and then nothing moves.
-- The folders of all other photos that weren't looked up are asked once more. Where the time isn't the stored one, the photos are looked up and followed. Since the first question, the labeled photo can have been moved over one of them, and then a new one like it may be only a copy. What was confirmed counts as [looked up](#remembered-lookups) if the check makes way.
-- If a label turns up only after that, the match waits for another round.
+- The folders of all other photos that weren't looked up are asked once more, [after a wait](#wait-for-the-cache). Since the first question, the labeled photo can have been moved over one of them, and then a new one like it may be only a copy. Where the time isn't the stored one, all photos in the folder are looked up and followed, also those like no new photo: the labeled one can be in the place of any of them. What was confirmed counts as [looked up](#remembered-lookups) if the check makes way.
+- If a label turns up only after that, or a photo that is gone or new, the match waits for another round. Such a round asks these folders again, also after a wait. Without this, a labeled photo that was found gone while the folders were asked again moved its label at once, although some had been asked too early for it.
+
+<a id="wait-for-the-cache"></a>**The wait before asking again.** The Mac can answer with a folder's old time for up to 10 seconds after a change ([measured](../benchmarks/folder-times.md#what-changes-the-time)), whoever asked for it before, such as Finder. A review of #1223 found that the label then went to the copy for good. So the check waits until 15 seconds have passed since it found the last of what the match rests on: that a photo has left its place, and that the new one is there (`RememberedLookups.timeUntilFoldersTell`).
+
+- **Why that is enough:** the labeled photo had left its place before chidori found it gone. If it was moved over a photo in one of these folders, that folder had its new time by then. An answer that is given more than 10 seconds later can't be older than that. A change after chidori found the photo gone can't be the move that took it away. This rests on the measured 10 seconds, of which 15 leaves half as much again.
+- **What it costs:** up to 15 seconds in a round in which a label is about to move and some photos weren't looked up. Whatever time has passed since the last find counts, so a long round waits less or not at all. Another round, because something new turned up, can wait again. If a folder has changed, its photos are looked up one by one. A check without such a label never waits.
+- **It gives way every second,** and ends at once when the check is stopped or makes way, and within a second when the volume is unmounted. The time counts on while the check makes way. So one that is interrupted every few seconds still gets on. Only the time that the Mac is awake counts.
+- **What it can't rule out:** the NAS refuses to look up the place of the photo in a changed folder. Then nobody knows what is there, and a label of another size still moves, as before. And if no photo in that folder was left out, nothing asks the folder again, so the copy is one that [moves the label like any other](#unchanged-is-checked), with the same content. And the look at a single file in a changed folder can be answered from the cache, too, for about 30 seconds after the Mac was last asked for it ([#1245](https://github.com/nledford/chidori/issues/1245), measured on 2026-12-30). That is [#1246](https://github.com/nledford/chidori/issues/1246).
 
 **Why no label can go to another photo.** A label still moves only between equal fingerprints, only after its old place was found empty, and only if the catalog agrees. What a time can't show is a file that was overwritten in place. That photo has no label, so none is on the wrong one because of this. If the new content is that of a labeled photo that is gone, a copy elsewhere can get the label. It has the same content, and it is the same case as a [copy that nobody has seen yet](#unchanged-is-checked).
 
@@ -314,6 +321,8 @@ Decided on 2026-12-30 ([#1180](https://github.com/nledford/chidori/issues/1180))
 
 - **Looking up everything once a label is about to move.** The changes would then come as late as before in just those checks in which a labeled photo has moved.
 - **Using the times also for reading what is left.** That comes up to four hours after they were asked, and an original that was deleted meanwhile would no longer be recognized as moved.
+- **Asking twice, or right away.** Both answers can come from the same cache.
+- **Looking up all photos that were left out instead of waiting.** That takes minutes for tens of thousands, and the Mac can keep old answers about files, too.
 
 #### Chosen folders
 

@@ -313,6 +313,7 @@ struct NoIndex: ThumbnailCacheIndex {
 struct NoClock: CatalogClock {
     func nowMilliseconds() -> Int64 { 1 }
     func awakeTime() -> Duration { .zero }
+    func wait(for duration: Duration) async throws { try await SystemCatalogClock().wait(for: duration) }
 }
 
 final class Times: Sendable {
