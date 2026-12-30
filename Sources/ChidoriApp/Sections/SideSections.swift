@@ -16,6 +16,8 @@ enum SideSection: String, CaseIterable {
 final class SideSections {
     /// How the folders and the smart collections share the sidebar.
     let sidebar: SectionDivision
+    /// How the sections about the photos share the right panel with the Keyword List.
+    let rightPanel: SectionDivision
     private var closed: Set<SideSection>
     @ObservationIgnored private let defaults: UserDefaults?
 
@@ -23,6 +25,7 @@ final class SideSections {
     init(defaults: UserDefaults?) {
         self.defaults = defaults
         sidebar = SectionDivision([.folders, .collections], defaults: defaults)
+        rightPanel = SectionDivision([.keywording, .keywordList], defaults: defaults)
         // Not `bool(forKey:)`, which is false for a setting that was never saved.
         closed = Set(SideSection.allCases.filter { defaults?.object(forKey: $0.rawValue) as? Bool == false })
     }

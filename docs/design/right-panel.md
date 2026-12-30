@@ -12,9 +12,14 @@ The smallest window has room for it, so showing or hiding it never changes the s
 It has sections as in Lightroom Classic, each with a heading that closes it, which looks as those [in the sidebar](sidebar.md#list-of-collections).
 So far these are Keywording, Recent Keywords and the Keyword List.
 The Keyword List scrolls by itself, in the lower half of the panel with a line above it, and the other two scroll together in the upper half.
-The halves don't follow what is in them, or a keyword more on the photos would move the list under the pointer (The Still Photos Rule).
+The user can drag the line, or move it by one row with More Room for Keyword List and More Room for Keywording in View > Panel Sizes.
+chidori remembers the place, and a double-click or Share Right Panel Equally there makes the halves equal again.
+Each half keeps room for its headings, its field and three rows, and a window that is too low for the place moves the line for the time being.
+Nothing else moves it, also not what is in the halves, or a keyword more on the photos would move the list under the pointer (The Still Photos Rule).
+So this line, unlike the one between the folders and the collections, never gives a half what the other doesn't need.
 If the other two are closed, the list has all the room below their headings.
 If the list is closed, its heading stands at the lower edge, and the others have the room.
+The line is where it was once both are open again.
 What the arrow keys choose in Keywording scrolls into view, because half of the smallest window doesn't show everything that the field offers.
 Opening or closing one leaves the photos where they are.
 chidori remembers which are open, and the keys work all the same.

@@ -116,7 +116,7 @@ private extension HostedApp {
 
     /// Whether a menu item is there, and enabled.
     func isEnabled(_ title: String) throws -> Bool {
-        let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
+        let menu = NSHostingMenu(rootView: PanelSizeMenuItems(model: model))
         menu.update()
         return try #require(menu.items.first { $0.title == title }, "\(title)").isEnabled
     }

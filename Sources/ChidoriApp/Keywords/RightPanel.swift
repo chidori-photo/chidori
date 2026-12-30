@@ -18,7 +18,7 @@ struct RightPanel: View {
         @Bindable var model = model
         // This reads nothing that changes with each selected photo or typed letter. SwiftUI
         // would go through all rows of the lists again, and there can be thousands.
-        return SectionLayout(sections: [
+        return SectionStack(division: model.sections.rightPanel, sections: [
             ShownSection(share: .keywording, isOpen: model.expandsKeywording || model.expandsRecentKeywords),
             ShownSection(share: .keywordList, isOpen: model.expandsKeywordList),
         ]) {

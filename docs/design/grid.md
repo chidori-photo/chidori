@@ -25,7 +25,7 @@ The filmstrip and Loupe view have none.
 
 **Filmstrip:** along the bottom, matte, mirroring the grid's selection.
 At first its thumbnails are 72 points wide and high, about half as large as the grid's, and the strip has 32 points more than they do; a scroll bar that is always visible comes on top.
-The user changes that by dragging the strip's upper edge, or with View > Taller Filmstrip and Shorter Filmstrip in steps of 8 points; chidori remembers it.
+The user changes that by dragging the strip's upper edge, or with Taller Filmstrip and Shorter Filmstrip in View > Panel Sizes, in steps of 8 points; chidori remembers it.
 It has no names at any size.
 The one line below a photo or video has the rating as a star with the number or the symbol for rejected, the color label as a dot with its name, and the state in a word, such as Missing.
 The user can hide it, which chidori remembers.
