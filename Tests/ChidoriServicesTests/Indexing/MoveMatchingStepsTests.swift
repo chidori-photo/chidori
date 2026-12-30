@@ -9,7 +9,7 @@ import ChidoriDomain
 extension MoveLibrary {
     /// Saves the fingerprints of new photos without comparing them, as after an
     /// earlier check that was interrupted.
-    fileprivate func saveFingerprints(_ paths: String...) throws {
+    func saveFingerprints(_ paths: String...) throws {
         for path in paths {
             let item = try item(path)
             let fingerprint = try nas.quickFingerprint(
@@ -359,7 +359,8 @@ private func aFingerprintSavedBetweenTwoReadsWaitsForTheNextTime(
     photo: PhotoLabeledMeanwhile, hasTwin: Bool
 ) async throws {
     let all = try await readsOfMatching(savingAFingerprintAfter: nil, of: photo, hasTwin: hasTwin)
-    #expect(all > 5)
+    // Matching goes past a size that has to wait, and then only looks for the next sizes.
+    #expect(all > (photo == .isNew ? 1 : 5))
     for number in 1...all {
         _ = try await readsOfMatching(savingAFingerprintAfter: number, of: photo, hasTwin: hasTwin)
     }

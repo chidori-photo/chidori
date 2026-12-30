@@ -85,20 +85,8 @@ public struct ScheduledRescan: Sendable {
     /// How many photos it is done with that were read only for their fingerprint. For showing it.
     private var labeledPhotoCount = 0
     private var otherPhotoCount = 0
-    /// Files that couldn't be hashed. They don't hold up matching, and aren't
-    /// tried again unless they change.
-    private struct FailedFile: Hashable, Sendable {
-        let pathKey: String
-        let size: Int64
-        let modifiedSecond: Int64
-
-        init(_ file: ListedFile) {
-            pathKey = file.path.canonicalKey
-            size = file.fileSize
-            modifiedSecond = KnownFile.second(of: file.modifiedAt)
-        }
-    }
-    private var failedFiles: Set<FailedFile> = []
+    /// Files that couldn't be hashed.
+    private(set) var failedFiles = FailedFiles()
     /// What the check knows about twins, or nil if it hasn't looked for any.
     struct Twins: Sendable {
         /// The folders whose missing items it follows.
@@ -179,7 +167,7 @@ public struct ScheduledRescan: Sendable {
         self.hashingLimit = hashingLimit
         goingOnSince = start
         readsUntil = nil
-        failedFiles = previous?.failedFiles ?? []
+        failedFiles = previous?.failedFiles ?? FailedFiles()
         failedTwinIDs = previous?.failedTwinIDs ?? []
     }
 
@@ -231,7 +219,7 @@ public struct ScheduledRescan: Sendable {
         self.hashingLimit = hashingLimit
         goingOnSince = nil
         readsUntil = end
-        failedFiles = previous?.failedFiles ?? []
+        failedFiles = previous?.failedFiles ?? FailedFiles()
         if let twins = previous?.twins, !twins.toRead.isEmpty { self.twins = twins }
         hasMatchedLeftovers = true
     }
@@ -298,7 +286,7 @@ public struct ScheduledRescan: Sendable {
 
     /// Remembers that this file couldn't be hashed.
     mutating func recordHashFailure(of file: ListedFile) {
-        failedFiles.insert(FailedFile(file))
+        failedFiles.insert(file)
     }
 
     mutating func recordHashFailure(of item: MediaItem) {
@@ -307,7 +295,7 @@ public struct ScheduledRescan: Sendable {
 
     /// Whether hashing this file has failed. If it changed since, it is another one.
     func hasFailed(_ file: ListedFile) -> Bool {
-        failedFiles.contains(FailedFile(file))
+        failedFiles.contains(file)
     }
 
     func hasFailed(_ item: MediaItem) -> Bool {

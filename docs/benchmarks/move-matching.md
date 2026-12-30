@@ -17,6 +17,18 @@ All goals are met:
 - **Comparing again** reads the photos with a fingerprint once more. It runs in the background and gives way to a folder that is opened.
 - **Not measured:** lookups on the NAS.
 
+## Sizes that have to wait
+
+Measured on 2026-12-29 on the same Mac while other builds ran, so the times are rough. `just bench-blocked-sizes` makes a catalog in which each file size has one new photo with a fingerprint and two unread ones, as in a library that got its first index not long ago. Nothing about them can be decided, but every check begins with going through them ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#waiting-sizes), [#1166](https://github.com/chidori-photo/chidori/issues/1166)).
+
+| 300,000 sizes, 900,000 photos | Before | After |
+|---|---:|---:|
+| A round of matching | 43 to 53 s | 6.4 to 7.8 s |
+| Longest step | 4.1 ms | 6.8 ms |
+
+- **Changed since:** "After" was measured when a step went through 200 sizes. Now it ends after 200 photos, here 67 sizes, so there are more and shorter steps. That wasn't measured.
+- **Not measured:** a real catalog. There, a round over 358,000 such sizes had taken 341 s before.
+
 ## Searching for twins
 
 Measured on 2026-12-25 on the same Mac, by the same command. Each scheduled rescan looks for labeled photos that share their size and modification time with another one ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#twins), [#513](https://github.com/chidori-photo/chidori/issues/513)). Every 50th photo has a label, every tenth of those has a twin, and 1,000 of them are missing. One photo in seven has the same size.
