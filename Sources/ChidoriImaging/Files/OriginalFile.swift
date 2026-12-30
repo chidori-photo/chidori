@@ -5,6 +5,10 @@ import Darwin
 /// It reads with `pread` and never maps the file into memory. That would make the NAS set the
 /// file's status time (system invariant S1), and an outage would end the app with a signal
 /// instead of an error. For the same reason nothing here gives ImageIO a path.
+///
+/// It reads past the Mac's memory (`F_NOCACHE`). That can still have the content of an earlier
+/// photo for one that took its place with the same size and time (docs/benchmarks/folder-times.md).
+/// Its details or thumbnail would then be kept for the new one.
 final class OriginalFile {
     enum Failure: Error, Equatable {
         /// A folder, a pipe or something else without content of its own.
@@ -35,6 +39,9 @@ final class OriginalFile {
             let info = try Self.facts(of: descriptor)
             guard info.st_mode & S_IFMT == S_IFREG else {
                 throw .notRegular
+            }
+            guard fcntl(descriptor, F_NOCACHE, 1) != -1 else {
+                throw .system(errno)
             }
             size = Int(info.st_size)
             modifiedAt = info.st_mtimespec

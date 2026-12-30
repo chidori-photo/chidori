@@ -235,9 +235,11 @@ public struct SystemBackupFileStore: BackupFileStore {
 
     /// Makes the Mac forget what it remembers of this part of a file.
     ///
-    /// `F_NOCACHE` alone isn't enough: it doesn't keep new data in memory, but
-    /// still answers from data that is already there. `mmap` makes the file
-    /// appear as memory without reading it, and `msync` can throw that away.
+    /// On the Mac's own disk, `F_NOCACHE` alone isn't enough: it doesn't keep new
+    /// data in memory, but still answers from data that is already there. On the
+    /// NAS it doesn't (docs/benchmarks/folder-times.md#what-the-mac-remembers).
+    /// `mmap` makes the file appear as memory without reading it, and `msync` can
+    /// throw that away.
     private static func forgetCachedPart(of file: Int32, from offset: Int64, count: Int) throws {
         // A mapping has to start at a multiple of the memory page size.
         let extra = offset % Int64(getpagesize())
