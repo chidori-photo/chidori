@@ -13,6 +13,8 @@ struct FolderChoiceTree: View {
     let onChoose: (Folder?) -> Void
 
     @State private var highlighted: [Int64]
+    /// It begins anew each time.
+    @State private var memory = OutlineMemory<Int64>()
 
     init(list: FolderList, labels: ColorLabelText, chosen: Int64?, onChoose: @escaping (Folder?) -> Void) {
         self.list = list
@@ -32,7 +34,8 @@ struct FolderChoiceTree: View {
                 onChoose: { onChoose(list.known([$0]).first) },
                 allowsSeveral: false,
                 onEscape: { onChoose(nil) },
-                takesKeyboard: true
+                takesKeyboard: true,
+                memory: memory
             )
             if list.mayMissFolders {
                 Divider()

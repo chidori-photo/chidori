@@ -59,7 +59,8 @@ struct LibraryFolderListView: View {
                 accessibilityLabel: "Folders",
                 heading: heading,
                 onExpand: { await model.listSubfolders(of: $0) },
-                menuItems: { model.folderMenu(for: $0) }
+                menuItems: { model.folderMenu(for: $0) },
+                memory: model.folderTree.memory
             )
             // The tree fills the sidebar and scrolls under the toolbar.
             .ignoresSafeArea()

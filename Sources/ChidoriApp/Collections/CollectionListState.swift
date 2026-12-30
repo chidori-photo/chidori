@@ -3,8 +3,8 @@ import Observation
 import ChidoriDomain
 
 /// A row in the sidebar's list of collections. A collection folder and a smart collection can
-/// have the same ID.
-enum CollectionRowID: Hashable, Sendable {
+/// have the same ID. The settings have the names of these cases (`OutlineMemory`).
+enum CollectionRowID: Hashable, Codable, Sendable {
     case folder(Int64)
     case collection(Int64)
 
@@ -46,6 +46,8 @@ final class CollectionListState {
     /// All of them as they were read last, or nil before that.
     var tree: CollectionTree? {
         didSet {
+            // These are all that there are.
+            if let tree { memory.forget(allBut: tree.folders.map { .folder($0.id) }) }
             updateNodes()
             if let row = highlighted, entry(row) == nil {
                 highlighted = nil
@@ -63,8 +65,8 @@ final class CollectionListState {
     var highlighted: CollectionRowID?
     /// The row that the list was asked to show last.
     private(set) var revealed: OutlineReveal<CollectionRowID>?
-    /// Which rows are open, also while the list is hidden.
-    @ObservationIgnored let memory = OutlineMemory<CollectionRowID>()
+    /// Which rows are open, also while the list is hidden and after chidori was quit.
+    @ObservationIgnored let memory: OutlineMemory<CollectionRowID>
     /// Whether the keys go to the list. Only then `⌘⌫` is about what is highlighted in it.
     var hasKeyboard = false
     /// The smart collection that is open or about to (`AppModel.selectedSource`).
@@ -114,8 +116,11 @@ final class CollectionListState {
     /// How many photos each one has.
     let counts: CollectionCounts
 
-    /// - Parameter pauseBetweenCounts: See `CollectionCounts`.
-    init(pauseBetweenCounts: @escaping @Sendable () async throws -> Void) {
+    /// - Parameters:
+    ///   - defaults: Where it is saved which rows are open, or nil to keep that in memory.
+    ///   - pauseBetweenCounts: See `CollectionCounts`.
+    init(defaults: UserDefaults?, pauseBetweenCounts: @escaping @Sendable () async throws -> Void) {
+        memory = OutlineMemory(savedIn: defaults, as: "openCollectionFolders")
         counts = CollectionCounts(pause: pauseBetweenCounts)
         counts.rowsInView = { [memory] in memory.idsInView() }
     }

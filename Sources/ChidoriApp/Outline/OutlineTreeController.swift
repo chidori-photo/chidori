@@ -52,7 +52,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     var expandsOnlyKnown = false
 
     private let boxes = OutlineBoxes<ID>()
-    /// What another view for the same tree has to know.
+    /// What the next view of the same tree has to know.
     private let memory: OutlineMemory<ID>
     private let openNodes: OutlineOpenNodes<ID>
     let childSearch = OutlineChildSearch<ID>()
@@ -75,7 +75,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private var isApplyingState = false
     let drag = OutlineDrag<ID>()
 
-    /// - Parameter memory: Knows which nodes are open, if an earlier view has shown this tree.
+    /// - Parameter memory: Knows which nodes are open, if this tree was shown before.
     init(memory: OutlineMemory<ID> = OutlineMemory()) {
         self.memory = memory
         openNodes = OutlineOpenNodes(memory: memory)
@@ -99,6 +99,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             return true
         }
         list.onKeyRow = { [weak self] in self?.showName(ofRow: $0) }
+        list.onCloseInside = { [weak self] in self?.didCloseInside($0) }
+        list.onDragLeavesOpen = { [weak self] in self?.memory.keepAll() }
         outlineView.doubleAction = #selector(doubleClick)
         outlineView.registerForDraggedTypes([OutlineDrag<ID>.pasteboardType])
         outlineView.setDraggingSourceOperationMask(.move, forLocal: true)
@@ -211,10 +213,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// as they are, also when other nodes appear above them.
     ///
     /// Only what differs is changed. Everything is reloaded only for the first
-    /// nodes and when a node moved. The root level is expanded on the first
-    /// non-empty load when requested, unless an earlier view of this tree left it otherwise
-    /// (`memory`). A node that is expanded without having children shows them once there are some.
-    func setNodes(_ nodes: [OutlineNodeSnapshot<ID>], initiallyExpandsRoot: Bool = true) {
+    /// nodes and when a node moved. The top level is open the first time that there are nodes, and
+    /// later what was open before (`memory`). A node that is open without having children shows them
+    /// once there are some.
+    func setNodes(_ nodes: [OutlineNodeSnapshot<ID>]) {
         // SwiftUI often passes the same array again, for example after a click.
         guard !sharesStorage(lastNodes, nodes) else {
             return
@@ -227,8 +229,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
                let update = boxes.update(from: oldNodes, to: nodes) {
                 apply(update)
             } else {
-                if !hasAppliedInitialNodes, initiallyExpandsRoot {
-                    openNodes.begin(with: nodes.map(\.id))
+                if !hasAppliedInitialNodes, !nodes.isEmpty {
+                    memory.begin(with: nodes.map(\.id))
                 }
                 reload(nodes)
             }
@@ -237,7 +239,6 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         rowsChanged()
         if !nodes.isEmpty {
             hasAppliedInitialNodes = true
-            memory.isInUse = true
         }
         restoreBindingSelectionIfNeeded()
     }
@@ -280,7 +281,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private func reload(_ nodes: [OutlineNodeSnapshot<ID>]) {
         let previousSelection = selectedIDs
         boxes.replaceAll(with: nodes)
-        openNodes.reset(keeping: boxes.ids)
+        openNodes.reset()
         longestNames.rowsAreGone()
 
         outlineView.reloadData()
@@ -333,8 +334,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             }
         }
         // Also those that had a triangle before: the root folder could be expanded all
-        // along, but waits for its first subfolders.
-        openNodes.openWaiting(triangles.map(\.box), in: outlineView)
+        // along, but waits for its first subfolders. And those that are back in the tree.
+        let inserted = update.childChanges.flatMap(\.inserted).compactMap { boxes[$0.node.id] }
+        openNodes.openWaiting(triangles.map(\.box) + inserted, in: outlineView)
         if !update.changedNodes.isEmpty {
             refreshVisibleCells()
         }
@@ -345,7 +347,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             longestNames.rowsAreGone()
         }
         boxes.apply(change, to: outlineView) { id in
-            openNodes.remove(id)
+            openNodes.didLeave(id)
             childSearch.cancel(for: id)
         }
     }
@@ -393,6 +395,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         // Closing it also lets the user try again with one click.
         if !succeeded, let box = boxes[id], box.children.isEmpty {
             close(box)
+        } else {
+            openNodes.keep(id)
         }
         refreshVisibleCells()
     }
@@ -403,15 +407,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         let opensLater = box.parent == nil && openNodes.contains(box.id)
         if let parent = box.parent, outlineView.row(forItem: box) < 0,
            let index = parent.children.firstIndex(where: { $0 === box }) {
-            // Inside a collapsed box, AppKit can't collapse it and would expand it again
-            // together with that one. It only forgets that with a new box.
-            let node = OutlineNodeSnapshot(
-                id: box.id, symbolName: box.symbolName, title: box.title, mark: box.mark, detail: box.detail,
-                mayHaveChildren: box.mayHaveChildren, children: []
-            )
-            apply(OutlineUpdate.ChildChange(
-                parent: parent, removed: [index], inserted: [(index, node)]
-            ))
+            closeHidden([index], in: parent)
             return
         }
         outlineView.collapseItem(box)
@@ -420,8 +416,32 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         if opensLater {
             openNodes.wait(for: box.id)
         } else {
-            openNodes.remove(box.id)
+            openNodes.didClose(box.id)
         }
+    }
+
+    /// Closes some of the boxes in a closed one, with everything inside them. AppKit can't, and would
+    /// open them again together with that one. It only forgets that with new boxes.
+    private func closeHidden(_ indexes: IndexSet, in parent: OutlineNodeBox<ID>) {
+        func didClose(_ box: OutlineNodeBox<ID>) {
+            openNodes.didClose(box.id)
+            box.children.forEach(didClose)
+        }
+        let closed = indexes.map { parent.children[$0] }
+        apply(OutlineUpdate.ChildChange(
+            parent: parent, removed: indexes, inserted: zip(indexes, closed).map { ($0, $1.snapshot) }))
+        closed.forEach(didClose)
+    }
+
+    /// The user closed a node with everything inside. AppKit has done so with what had a row, but not
+    /// with what is open inside a closed one.
+    private func didCloseInside(_ item: Any?) {
+        guard let box = item as? OutlineNodeBox<ID> else {
+            return
+        }
+        let open = IndexSet(box.children.indices.filter { openNodes.contains(box.children[$0].id) })
+        if !open.isEmpty { closeHidden(open, in: box) }
+        box.children.forEach(didCloseInside)
     }
 
     /// Leaves the rows in view where they are while others appear above them.
@@ -450,6 +470,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         memory.shownSelection = syncedSelection
         if wasShown {
             restoreBindingSelectionIfNeeded()
+            // This view is a new one, and begins at the first row.
+            ids.first { row(for: $0) != nil }.map(show)
         } else {
             setSelection(ids)
         }
@@ -597,10 +619,14 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
 
     /// An Option-click doesn't open nodes that nobody has looked into. They would
-    /// look empty, because only the clicked one is looked into.
+    /// look empty, because only the clicked one is looked into. While those open that were
+    /// open before, no others do.
     func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
         guard let box = item as? OutlineNodeBox<ID> else {
             return false
+        }
+        if openNodes.isOpeningWaiting {
+            return openNodes.opensNow(box)
         }
         return !box.children.isEmpty || !childSearch.isInsideJustOpened(box)
     }
@@ -704,9 +730,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             return
         }
         rowsChanged()
-        openNodes.didOpen(box.id)
         // Expanding those that wait isn't the user's doing.
         let isUsers = !isApplyingState && !openNodes.isOpeningWaiting
+        // A drag closes again what it opened, and `finishLoading` what nobody could look into.
+        let mayFail = onExpand != nil && box.children.isEmpty && box.parent != nil
+        openNodes.didOpen(box.id, forNow: isUsers && (drag.isUnderWay || mayFail))
         openNodes.openWaiting(box.children, in: outlineView)
         if isUsers {
             loadChildren(of: box)
@@ -719,16 +747,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     /// Collapsing an item also reports every expanded item inside it, although
     /// AppKit expands those again together with it. They count as expanded, and
-    /// can be told by their parent, which is collapsed already. Option-click
-    /// really collapses them all but looks the same here, so a later reload
-    /// expands them again.
+    /// can be told by their parent, which is collapsed already. An Option-click
+    /// really collapses them all.
     func outlineViewItemDidCollapse(_ notification: Notification) {
         longestNames.rowsAreGone()
         rowsChanged()
         guard let box = notification.userInfo?["NSObject"] as? OutlineNodeBox<ID>,
-              box.parent.map(outlineView.isItemExpanded) ?? true else {
+              list.isClosingInside || box.parent.map(outlineView.isItemExpanded) ?? true else {
             return
         }
-        openNodes.remove(box.id)
+        openNodes.didClose(box.id)
     }
 }

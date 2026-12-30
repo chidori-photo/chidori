@@ -17,7 +17,6 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     let accessibilityLabel: String
     /// Above the first row, with which it scrolls. It stays as it is at first.
     var heading: SectionHeading<EmptyView>?
-    var initiallyExpandsRoot: Bool = true
     /// Finds the children of a node that the user expanded, and returns false if
     /// that failed. See `OutlineTreeController.onExpand`.
     var onExpand: ((ID) async -> Bool)?
@@ -47,11 +46,11 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var openID: ID?
     /// See `OutlineTreeController.reveal`.
     var revealed: OutlineReveal<ID>?
-    /// Keeps what is open in the tree while the view is gone. Without one, the next view begins anew.
-    var memory: OutlineMemory<ID>?
+    /// Keeps what is open in the tree while the view is gone. It stays as it is at first.
+    let memory: OutlineMemory<ID>
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(memory: memory ?? OutlineMemory())
+        Coordinator(memory: memory)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -60,7 +59,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.expandsOnlyKnown = expandsOnlyKnown
         if let heading { controller.scrollView.setHeading(NSHostingView(rootView: heading)) }
         wireCallbacks(controller)
-        controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
+        controller.setNodes(nodes)
         controller.setReplacedMarks(replacedMarks)
         controller.setReplacedDetails(replacedDetails)
         controller.setCounts(counts)
@@ -73,7 +72,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let controller = context.coordinator.controller
         wireCallbacks(controller)
-        controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
+        controller.setNodes(nodes)
         controller.setReplacedMarks(replacedMarks)
         controller.setReplacedDetails(replacedDetails)
         controller.setCounts(counts)
@@ -134,7 +133,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     OutlineTreeView(
         nodes: FolderList(rows: PreviewFixtures.folderRows()).nodes,
         selection: .constant([1]),
-        accessibilityLabel: "Folders"
+        accessibilityLabel: "Folders",
+        memory: OutlineMemory()
     )
     .frame(width: 280, height: 320)
 }
@@ -148,8 +148,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
             children: children)]
     }
     let memory = OutlineMemory<Int>()
-    memory.expandedIDs = Set(0..<13)
-    memory.isInUse = true
+    memory.begin(with: 0..<13)
     return OutlineTreeView(
         nodes: nodes,
         counts: Dictionary(uniqueKeysWithValues: (0..<13).map { ($0, 3_482_141 >> (2 * $0)) }),
@@ -176,7 +175,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         onExpand: { _ in
             try? await Task.sleep(for: .seconds(60))
             return false
-        }
+        },
+        memory: OutlineMemory()
     )
     .frame(width: 280, height: 320)
 }

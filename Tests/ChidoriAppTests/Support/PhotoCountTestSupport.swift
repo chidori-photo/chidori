@@ -162,13 +162,13 @@ struct CountedLibrary {
     /// Opens the library, which begins the first count.
     func start() async throws {
         await model.start()
-        try #require(model.folderCounting.task != nil || probe.startedCount > 0)
+        try #require(model.folderTree.counting.task != nil || probe.startedCount > 0)
     }
 
     /// Waits until everything is counted.
     func finishCounting() async {
         await waitUntil {
-            model.folderCounting.task == nil && model.keywordCounting.task == nil && model.collections.counts.isUpToDate
+            model.folderTree.counting.task == nil && model.keywordCounting.task == nil && model.collections.counts.isUpToDate
         }
     }
 
