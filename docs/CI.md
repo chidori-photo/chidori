@@ -32,7 +32,7 @@ Until 1.0, a merge doesn't run every test ([decision 0029](decisions/0029-two-la
 
 - are in a folder of `Tests/ChidoriAppTests` that the change touches, or
 - are in the folder of the same name for each folder of `Sources/ChidoriApp` that it touches: `Tests/ChidoriAppTests/Loupe` for `Sources/ChidoriApp/Loupe`, or
-- are in a file with the line `// just quick always runs this file.`, because they are about the whole app.
+- are in a file with the line `// just quick always runs this file.`, because a change anywhere, or only in a document, can break them.
 
 It is `just check`, with all tests, if
 
@@ -218,7 +218,7 @@ Each job of a `CI` run writes a summary: the toolchain, test counts, failed test
 
 ## Docs-only paths
 
-`docs/**`, any `*.md`, `features/**`, `.impeccable/**` and `.opencode/**` count as docs-only when *every* changed path matches. A stacked pull request must also be docs-only compared with `main`. Everything else — including `.github/workflows/**`, `scripts/**`, `Justfile`, Swift sources and tests — needs the full local check.
+`docs/**`, any `*.md`, `features/**`, `.impeccable/**` and `.opencode/**` count as docs-only when *every* changed path matches. Not `docs/RELEASING.md`, because the app opens one of its headings and a test looks for it, nor anything in `Sources` and `Tests`. A stacked pull request must also be docs-only compared with `main`. Everything else — including `.github/workflows/**`, `scripts/**`, `Justfile`, Swift sources and tests — needs the full local check.
 
 The checks and `just merge` run `changed-paths.sh`, `check-pr-title.sh`, `red-first.sh` and `nightly-result.sh` from `main`, not from the pull request, and `just merge` refuses to run with a `merge.sh`, `checks.sh` or `slot.sh` other than `main`'s. So a pull request cannot classify itself as docs-only or loosen those rules. A change to these scripts takes effect once merged.
 
