@@ -25,9 +25,13 @@ public struct RelativePath: Hashable, Sendable {
     /// The normalized comparison key (NFC, folded case, single `/` separators).
     public let canonicalKey: String
 
-    /// The final path component, preserving its display spelling.
+    /// The final path component, preserving its display spelling. It looks for the last `/` as
+    /// `canonicalName` does.
     public var lastComponent: String {
-        Self.components(of: displayPath).last ?? displayPath
+        guard let slash = displayPath.utf8.lastIndex(of: UInt8(ascii: "/")) else {
+            return displayPath
+        }
+        return String(displayPath[displayPath.utf8.index(after: slash)...])
     }
 
     /// The name part of `canonicalKey`. Two files have the same name, apart from
@@ -84,6 +88,35 @@ public struct RelativePath: Hashable, Sendable {
 
         displayPath = components.joined(separator: "/")
         canonicalKey = components.map(Self.canonicalComponent).joined(separator: "/")
+    }
+
+    /// Parses a path like `init(_:)`, with the same result or error for every text, but quicker if
+    /// it is directly inside `folder`. Whoever reads many paths mostly knows the folder already.
+    ///
+    /// `folder` was checked when it was made, so if the text is its path, one slash and one name,
+    /// only that name is left to check and to fold. Anything else goes the usual way, so a wrong
+    /// `folder` only costs time.
+    public init(_ raw: String, inside folder: RelativePath) throws {
+        let bytes = raw.utf8
+        let slash = UInt8(ascii: "/")
+        // Bytes, because `==` for strings calls two Unicode forms of a name equal, and because a
+        // slash followed by a combining mark isn't a `Character` of its own.
+        // `case let name = …` always matches: that is how a `guard` names a value between two conditions.
+        guard bytes.starts(with: folder.displayPath.utf8),
+              case let rest = bytes.dropFirst(folder.displayPath.utf8.count), rest.first == slash,
+              case let name = rest.dropFirst(), !name.isEmpty, !name.contains(slash), !name.contains(0),
+              case let component = String(Substring(name)), (try? Self.validateComponent(component)) != nil else {
+            try self.init(raw)
+            return
+        }
+        self.init(checked: raw, canonicalKey: folder.canonicalKey + "/" + Self.canonicalComponent(component))
+    }
+
+    /// Private, because it checks nothing. An `init` that calls another one can't set the
+    /// properties itself.
+    private init(checked displayPath: String, canonicalKey: String) {
+        self.displayPath = displayPath
+        self.canonicalKey = canonicalKey
     }
 
     /// Returns true when `self` is an immediate child of `parent`.

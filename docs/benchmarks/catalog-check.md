@@ -39,7 +39,22 @@ Measured on 2026-12-29 for [#1101](https://github.com/chidori-photo/chidori/issu
 | Changing the label of a folder, alone and during the check | 0.1 ms | 0.1 ms |
 
 - **The check still slows nothing down** that the user waits for: 0.1 seconds for all folders.
-- **Reading all folders takes three times as long,** with or without the check, and each launch does that. Their paths are longer and have more parts, which are all checked and compared again when they are read (`RelativePath`). Which part of it takes the time wasn't measured.
+- **Reading all folders takes three times as long,** with or without the check, and each launch does that. Their paths are longer and have more parts, which were all checked and folded again for each folder. Since #1218 that is [much quicker](#reading-all-folders).
+
+## Reading all folders
+
+Measured on 2026-12-30 for [#1218](https://github.com/chidori-photo/chidori/issues/1218) with `CHIDORI_SHUFFLE_COUNTS=40000 just bench-catalog-check`: the 40,000 folders of the real shape, but only 40,000 photos, because reading folders doesn't touch them. Same Mac as above, release build, one run before and one after the change, right after each other. "Nothing cached" is the first read of a new copy of the catalog, as after a restart of the Mac. "Again" is the next read, as in each later check or index job.
+
+| Median of 5 | Before | After |
+|---|---:|---:|
+| Reading all folders, nothing cached | 965 ms | **378 ms** |
+| Reading all folders again | 761 ms | **208 ms** |
+| Nothing cached, during the check | 939 ms | 383 ms |
+| Again, during the check | 761 ms | 215 ms |
+
+- **Where the time went,** by `sample` with nothing cached, before the change: 49% for making each `RelativePath`, 19% for taking the path apart once more to compare its name (`lastComponent`), 9% for the rest of `decodeFolder`, and 23% for SQLite, nearly all of it reading from the disk.
+- **What changed:** a folder's path is its parent's path and one name, so only that name is still checked and folded. A path that isn't goes the old way, and every folder gets the same checks as before.
+- **The goal of 300 ms is met once macOS has the catalog in memory, but not for the first read after a restart.** There, about 160 ms are SQLite waiting for the disk, which no change to the paths makes shorter.
 
 ## The thorough check of a copy
 
