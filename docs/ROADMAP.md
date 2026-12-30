@@ -142,6 +142,7 @@ In the versions between 0.3 and 0.4, decided by the maintainer on 2026-12-30 ([#
   - Show nearly identical photos as a group, so that they can be tagged together.
   - Straighten the horizon with one click when cropping (0.8, if it is simple).
 - Subfolders as tiles in the grid ([#66](https://github.com/chidori-photo/chidori/issues/66)). The folder tree covers this for now.
+- Statistics about the library ([#1169](https://github.com/nledford/chidori/issues/1169)): a window with totals, Pareto charts of keywords and folders, and a file-size histogram; more charts are still ideas.
 - Show a Live Photo (a photo with a short video beside it) as one item. Today they are two ([decision 0001](decisions/0001-media-handling.md)).
 
 ---

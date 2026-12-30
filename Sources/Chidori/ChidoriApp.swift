@@ -70,6 +70,11 @@ struct Chidori: App {
         }
         .defaultSize(width: 480, height: 640)
         .defaultLaunchBehavior(.suppressed)
+        Window(StatisticsView.title, id: StatisticsView.windowID) {
+            StatisticsView(model: model, showWindow: { delegate.showWindow() })
+        }
+        .defaultSize(width: 1_040, height: 760)
+        .defaultLaunchBehavior(.suppressed)
         Settings {
             SettingsView(model: model)
         }

@@ -45,32 +45,45 @@ extension CatalogDatabase: PhotoCountCatalog {
             while let row = try rows.next() {
                 keywords.append((row[0], row[1]))
             }
-            guard !keywords.isEmpty else {
-                return [:]
-            }
-            var count = KeywordPhotoCount(keywords: keywords)
-            let uncounted = try Int64.fetchSet(db, sql: Self.uncountedItemsSQL)
-            var itemID: Int64?
-            var keywordIDs: [Int64] = []
-            func addItem() {
-                if let itemID, !uncounted.contains(itemID) {
-                    count.addItem(with: keywordIDs)
-                }
-                // Keeps its memory, which a new array for each item would ask for again.
-                keywordIDs.removeAll(keepingCapacity: true)
-            }
-            let links = try Row.fetchCursor(db, sql: Self.keywordsByItemSQL)
-            while let link = try links.next() {
-                let next: Int64 = link[0]
-                if next != itemID {
-                    addItem()
-                    itemID = next
-                }
-                keywordIDs.append(link[1])
-            }
-            addItem()
-            return count.totals
+            return try Self.keywordPhotoCounts(db, keywords: keywords)
         }
+    }
+
+    /// Counts each keyword with those inside it, each photo once. Missing items and unsupported
+    /// files don't count. Callers inside one read of the catalog share this.
+    static func keywordPhotoCounts(
+        _ db: Database, keywords: [(id: Int64, parentID: Int64?)]
+    ) throws -> [Int64: Int] {
+        guard !keywords.isEmpty else {
+            return [:]
+        }
+        var count = KeywordPhotoCount(keywords: keywords)
+        let uncounted = try Int64.fetchSet(db, sql: Self.uncountedItemsSQL)
+        var itemID: Int64?
+        var keywordIDs: [Int64] = []
+        func addItem() {
+            if let itemID, !uncounted.contains(itemID) {
+                count.addItem(with: keywordIDs)
+            }
+            // Keeps its memory, which a new array for each item would ask for again.
+            keywordIDs.removeAll(keepingCapacity: true)
+        }
+        let links = try Row.fetchCursor(db, sql: Self.keywordsByItemSQL)
+        var seen = 0
+        while let link = try links.next() {
+            if seen & 0xFFF == 0 {
+                try Task.checkCancellation()
+            }
+            seen += 1
+            let next: Int64 = link[0]
+            if next != itemID {
+                addItem()
+                itemID = next
+            }
+            keywordIDs.append(link[1])
+        }
+        addItem()
+        return count.totals
     }
 
     public func photoCount(ofItems itemIDs: [Int64]) async throws -> Int {

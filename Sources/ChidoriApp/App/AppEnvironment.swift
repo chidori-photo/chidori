@@ -167,6 +167,8 @@ struct AppEnvironment: Sendable {
     var countPhotosOfKeywords: CountPhotosOfKeywords?
     /// The same for the list of collections.
     var countPhotosOfCollections: CountPhotosOfCollections?
+    /// What the Statistics window shows. Nil in previews and tests that make their report themselves.
+    var getStatistics: GetStatistics? = nil
     /// Nil in previews.
     var checkMoveReadiness: CheckMoveReadiness?
     /// Nil only in tests that make an environment of their own.
@@ -360,6 +362,7 @@ struct AppEnvironment: Sendable {
             countPhotosInFolders: CountPhotosInFolders(catalog: database),
             countPhotosOfKeywords: CountPhotosOfKeywords(catalog: database),
             countPhotosOfCollections: CountPhotosOfCollections(catalog: database),
+            getStatistics: GetStatistics(catalog: database),
             checkMoveReadiness: CheckMoveReadiness(catalog: database, indexer: indexer, clock: clock),
             smartCollections: SmartCollections(catalog: database, writer: database),
             thumbnailRequestBuilder: ThumbnailRequestBuilder(

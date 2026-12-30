@@ -1,0 +1,109 @@
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+private func draft(
+    _ name: String, _ kind: MediaKind, in folder: Folder, size: Int64
+) throws -> MediaItemDraft {
+    let metadata: TechnicalMetadata = switch kind {
+    case .photo: .photo(try PhotoMetadata())
+    case .video: .video(try VideoMetadata(durationMilliseconds: 1_000))
+    case .unsupported: .unsupported
+    }
+    return try MediaItemDraft(
+        volumeID: folder.volumeID,
+        folderID: folder.id,
+        kind: kind,
+        path: RelativePath("\(folder.path.displayPath)/\(name)"),
+        metadata: metadata,
+        fileSize: size,
+        modifiedAt: 1,
+        dateAdded: 1
+    )
+}
+
+@Test func statisticsCountWhatTheSidebarCountsAndIgnoreMissingFiles() async throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let root = try catalog.addRootFolder(AddRootFolderCommand(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+        rootPath: try RelativePath("Library")
+    ))
+    func seed(_ path: String, in parentID: Int64, _ state: IndexState = .indexed) throws -> Folder {
+        try catalog.seedFolder(parentID: parentID, path: "Library/\(path)", indexState: state)
+    }
+    let trips = try seed("Trips", in: root.id)
+    let rome = try seed("Trips/Rome", in: trips.id)
+    let gone = try seed("Gone", in: root.id)
+    _ = try seed("Empty", in: root.id)
+    _ = try seed("Later", in: root.id, .notIndexed)
+
+    try catalog.upsertMediaItems([
+        draft("a.jpg", .photo, in: trips, size: 1_000),
+        draft("b.mkv", .video, in: trips, size: 2_000),
+        draft("c.raw", .unsupported, in: trips, size: 9_999),
+        draft("d.jpg", .photo, in: rome, size: 3_000),
+        draft("e.jpg", .photo, in: rome, size: 4_000),
+        draft("f.jpg", .photo, in: rome, size: 5_000),
+        draft("g.jpg", .photo, in: gone, size: 6_000),
+    ])
+    let tripsItems = try catalog.mediaItems(inFolder: trips.id)
+    let romeItems = try catalog.mediaItems(inFolder: rome.id)
+    let a = try #require(tripsItems.first { $0.displayName == "a.jpg" })
+    let b = try #require(tripsItems.first { $0.displayName == "b.mkv" })
+    let d = try #require(romeItems.first { $0.displayName == "d.jpg" })
+    let e = try #require(romeItems.first { $0.displayName == "e.jpg" })
+    let f = try #require(romeItems.first { $0.displayName == "f.jpg" })
+
+    _ = try catalog.setMediaItemColorLabels([a], label: .red)
+    _ = try catalog.setMediaItemRatings([d], rating: .stars(.three))
+    _ = try catalog.addKeywords(
+        [.new(KeywordPath(KeywordName("Italy"), [KeywordName("Rome")]), inside: nil)], to: [e])
+    _ = try catalog.addKeywords(
+        [.new(KeywordPath(KeywordName("Travel")), inside: nil)], to: [b])
+
+    // A labeled photo that goes missing doesn't count, nor does a folder that is gone.
+    _ = try catalog.setMediaItemColorLabels([f], label: .blue)
+    try catalog.markMediaItemsMissing(ids: [f.id])
+    _ = try catalog.markFolderMissing(folderID: gone.id)
+
+    let raw = try await catalog.statistics()
+    #expect(raw.totals.photos == 3)
+    #expect(raw.totals.videos == 1)
+    #expect(raw.totals.sizeInBytes == 10_000)
+    #expect(raw.totals.folders == 5)
+    #expect(raw.totals.annotated == 4)
+    #expect(raw.fileSizes.sorted() == [1_000, 2_000, 3_000, 4_000])
+    #expect(raw.folders.map(\.path) == ["Library/Trips", "Library/Trips/Rome"])
+    #expect(raw.folders.map(\.photoCount) == [2, 2])
+    #expect(raw.keywords.map(\.photoCount) == [1, 1, 1])
+
+    let report = try await GetStatistics(catalog: catalog).execute()
+    #expect(report.totals == raw.totals)
+    #expect(report.keywords.bars.map(\.label) == ["Italy", "Italy > Rome", "Travel"])
+    #expect(report.keywords.bars.map(\.count) == [1, 1, 1])
+    #expect(report.keywords.totalCount == 3)
+    #expect(report.folders.bars.map(\.label) == ["Library/Trips", "Library/Trips/Rome"])
+    #expect(report.folders.bars.map(\.count) == [2, 2])
+    #expect(report.folders.totalCount == 4)
+    #expect(report.fileSizes.count == 4)
+    #expect(report.fileSizes.meanBytes == 2_500)
+    #expect(report.fileSizes.medianBytes == 2_500)
+    #expect(abs(report.fileSizes.standardDeviationBytes - 1_118.033_988_749_895) < 0.000_001)
+    #expect(report.fileSizes.bins.map(\.lowerBound) == [256, 1_024])
+    #expect(report.fileSizes.bins.map(\.count) == [1, 3])
+}
+
+@Test func statisticsWithoutPhotosHaveNoCharts() async throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
+    _ = try catalog.addRootFolder(AddRootFolderCommand(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+        rootPath: try RelativePath("Library")
+    ))
+    let report = try await GetStatistics(catalog: catalog).execute()
+    #expect(report.totals == LibraryTotals(
+        photos: 0, videos: 0, sizeInBytes: 0, folders: 1, annotated: 0))
+    #expect(report.keywords.bars.isEmpty)
+    #expect(report.folders.bars.isEmpty)
+    #expect(report.fileSizes.count == 0)
+}
