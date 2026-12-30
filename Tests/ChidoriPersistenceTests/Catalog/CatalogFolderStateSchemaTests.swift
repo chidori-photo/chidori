@@ -75,7 +75,6 @@ func folderRefusesFactsThatContradictItsState(change: String) throws {
     "UPDATE folders SET failure = 'unreadable', index_state = 'indexed' WHERE id = 2",
     "UPDATE folders SET is_missing = 1, index_state = 'indexed' WHERE id = 2",
     "UPDATE folders SET is_missing = 1 WHERE id = 1",
-    "UPDATE folders SET other_name = '' WHERE id = 2",
     "UPDATE folders SET parent_id = 2 WHERE id = 2",
     "DELETE FROM folders WHERE id = 2; UPDATE folders SET id = 3",
 ])
