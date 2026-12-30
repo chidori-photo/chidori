@@ -54,6 +54,12 @@ Feature: Refresh a folder without losing my place
       | the NAS doesn't say how large its file is or when it was saved |
 
   @ui
+  Scenario: The photo I selected disappears while the Mac is busy
+    Given I scrolled to a photo that I selected, and others are selected far away
+    When a check finds that this photo is gone
+    Then the photos in view stay where they are
+    And the grid doesn't jump to the photo that is active now
+
   Scenario: Some of the selected photos were replaced
     Given I selected several photos, in the grid or in Loupe view
     When a refresh finds other files under the names of some of them
