@@ -231,7 +231,7 @@ These come from the tested commit, so a pull request can loosen the check that j
 
 ## Local commands
 
-[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. While working, use `just quick`: it leaves out the app's tests, which take most of the time, except those in files that the branch changed and two that are about the whole app (13 seconds). `just merge` runs more of them ([Affected tests](#affected-tests)). These check single parts of the merge gate:
+[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. While working, use `just quick`: it leaves out the app's tests, which take most of the time, except those in files that the branch changed and a few that any change can break. `just merge` runs more of them ([Affected tests](#affected-tests)). These check single parts of the merge gate:
 
 | Command | Does |
 |---|---|

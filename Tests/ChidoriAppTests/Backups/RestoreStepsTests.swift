@@ -1,4 +1,5 @@
-// The link in Settings to docs/RELEASING.md, "Restore a backup from the NAS".
+// Covers "I restore a backup of a damaged catalog" in features/catalog/catalog-backup.feature: the link
+// to docs/RELEASING.md, "Restore a backup from the NAS".
 //
 // A change to only that document has to run this, and changes nothing else in the app.
 // just quick always runs this file.
