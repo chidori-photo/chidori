@@ -33,7 +33,7 @@ extension AppModel {
 }
 
 /// Reaches the window's panels from inside of it. SwiftUI neither tells a menu item
-/// whether the sidebar is hidden nor passes the keyboard on when a view goes away.
+/// whether the sidebar is hidden nor passes the keyboard on when a view goes away or comes.
 struct LibraryPanels: NSViewRepresentable {
     let model: AppModel
 
@@ -127,26 +127,51 @@ final class LibraryPanelsView: NSView {
         }
     }
 
-    /// The filter row or a message is gone, and one of its buttons had the keyboard.
-    func barWithKeyboardDidHide() {
-        if let photos {
-            window?.makeFirstResponder(photos)
+    // MARK: - The keyboard of the photos
+
+    /// Photos have come into the window: it opened, another folder is shown, or the grid and Loupe view
+    /// took each other's place. They get the keyboard if nothing else has it, so that their keys work and
+    /// the selection is blue. A user who is in the folder tree, a list or a text field stays there, and a
+    /// sheet is a window of its own.
+    ///
+    /// Only this decides it. `focusPhotos` is for when the user goes to the photos himself, or when what
+    /// has the keyboard goes away.
+    func photosCame() {
+        // Later, because SwiftUI is updating its views now. What goes away with the folder before can still
+        // have the keyboard, and the window itself gets it once that is gone.
+        Task { [weak self] in
+            if let self, let window, window.firstResponder === window {
+                focusPhotos()
+            }
         }
     }
 
-    /// Gives the keyboard to the grid or the large photo if a panel has it that goes
-    /// away. Otherwise no view would have it, and no key would do anything.
-    private func handOverKeyboard(from panel: NSView) {
-        guard let window, (window.firstResponder as? NSView)?.isDescendant(of: panel) == true,
-              let photos = photoViews.first(where: { !Self.isFilmstrip($0) }) else {
-            return
-        }
-        window.makeFirstResponder(photos)
-    }
-
-    /// Gives the keyboard to the grid or the large photo.
+    /// Gives the keyboard to the grid or the large photo, or to nothing if there are no photos. Then
+    /// the next ones get it (`photosCame`).
     func focusPhotos() {
         window?.makeFirstResponder(photos)
+    }
+
+    /// The filter row or a message is gone, and one of its buttons had the keyboard.
+    func barWithKeyboardDidHide() {
+        if photos != nil {
+            focusPhotos()
+        }
+    }
+
+    /// The user has chosen something for the photos in a menu below them. With Keyboard Navigation, its
+    /// button has the keyboard, and the keys for ratings and labels would do nothing there.
+    func menuOfPhotosWasUsed() {
+        if window?.firstResponder is NSPopUpButton {
+            focusPhotos()
+        }
+    }
+
+    /// Takes the keyboard from a panel that goes away. Otherwise no key would do anything.
+    private func handOverKeyboard(from panel: NSView) {
+        if (window?.firstResponder as? NSView)?.isDescendant(of: panel) == true {
+            focusPhotos()
+        }
     }
 
     /// Edit > Select All, from anywhere in the window (`LibraryApplication`). The grid

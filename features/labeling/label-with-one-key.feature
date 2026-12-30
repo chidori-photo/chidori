@@ -87,6 +87,23 @@ Feature: Labeling photos with one key
       | a sheet or another window     | nothing happens         |
 
   @ui
+  Scenario: A label key after opening chidori
+    Given a photo was selected when I quit
+    When I open chidori again, and press 8 once I see it selected
+    Then it has the green label
+
+  @ui
+  Scenario Outline: A label key labels only what I see selected
+    Given <this isn't in view yet>
+    When I press a key for a label or a rating
+    Then no photo changes, neither one of the folder before nor one that comes
+
+    Examples:
+      | this isn't in view yet                             |
+      | the folder that I opened                           |
+      | the photo that is selected again after a new start |
+
+  @ui
   Scenario: Without the window, the keys label nothing
     Given I selected a photo and closed the window
     When I press a key for a label
