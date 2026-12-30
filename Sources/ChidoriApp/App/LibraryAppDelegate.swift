@@ -87,6 +87,7 @@ public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
         model?.flushBrowserStateSave()
         model?.folderTree.memory.saveNow()
         model?.collections.memory.saveNow()
+        model?.keywordList.memory.saveNow()
         eventLog?.willQuit()
     }
 }

@@ -33,13 +33,13 @@ The collections and the choice of a folder for a rule do the same, and so does t
 
 ## What stays open
 
-The folder tree and the list of collections stay as the user left them.
+The folder tree, the list of collections and the [Keyword List](right-panel.md#keyword-list) stay as the user left them.
 What is open and closed is the same after the list was hidden, the window was closed, chidori was quit or a new version was installed.
 If everything was closed, everything is.
 
 - **The open folder:** when chidori opens, so do the folders above the open one.
   The user can close them again, and then they stay closed until the next time.
-- **The first time,** the root folder and the collection folders at the top level are open.
+- **The first time,** the root folder and the collection folders at the top level are open, and all keywords are closed.
   That is also so after a backup has taken the place of the catalog, because nothing says that its folders are the same ones.
 - **Something new** is closed.
   A folder that is missing for now is open again when it is back, if it was open.

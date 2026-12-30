@@ -27,7 +27,7 @@ private final class Names {
         var roomInView: CGFloat { room - covered }
     }
 
-    let list = KeywordListState()
+    let list = KeywordListState(defaults: nil)
     let tree: OutlineTreeController<Int64>
     private let window: PretendWindow
 
