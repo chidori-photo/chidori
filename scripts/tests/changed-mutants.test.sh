@@ -44,6 +44,7 @@ left_nothing() {
   if ! temp_empty; then echo "script temp left: $(ls -A "$work/script-tmp")"; ok=no; fi
   [[ $ok == yes ]]
 }
+ran_nothing() { [[ ! -e "$work/calls" ]] || ! grep -Eq '^(plan|run) ' "$work/calls"; }
 
 mkdir "$work/bin"
 # The fake tool reads its version and its outputs from $WORK. It notes every call,
@@ -192,6 +193,12 @@ changed() {
   status=0
   just changed-mutants main > "$work/output" 2>&1 || status=$?
 }
+# changed_without_tool — runs the script where Homebrew's swift-mutation-testing isn't on PATH.
+changed_without_tool() {
+  status=0
+  PATH="/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash scripts/changed-mutants.sh main \
+    > "$work/output" 2>&1 || status=$?
+}
 
 # A branch that changes nothing in the core says so, and doesn't look for the tool.
 git checkout --quiet -b elsewhere main
@@ -212,15 +219,15 @@ rm -f "$work/calls"
 changed
 check "a deletion-only change says it has no changed lines" test "$status" -eq 0
 check "and runs nothing" says "The changed Swift files in Sources/ChidoriDomain have no changed lines; nothing to try."
-check "without planning or running" test "$(grep -Ec '^(plan|run) ' "$work/calls" || true)" -eq 0
+check "without planning or running" ran_nothing
 git checkout --quiet topic
 
-# Another version is refused before it plans anything.
+# A missing tool is named before anything is planned. Use a PATH without Homebrew's copy.
 rm -f "$work/calls"
-FAKE_VERSION=1.7.1 changed
-check "another version of the tool is refused" test "$status" -eq 2
-check "and names the version it needs" says "needs swift-mutation-testing 1.8.0"
-check "after asking only for its version" test "$(wc -l < "$work/calls")" -eq 1
+changed_without_tool
+check "a missing tool ends with 2" test "$status" -eq 2
+check "and is named without asking for a version" says "error: swift-mutation-testing is not installed."
+check "without calling or planning anything" test ! -e "$work/calls"
 
 # Only the changed line's mutant survives and is listed; the unchanged line and file aren't.
 result <<'RESULT'
@@ -284,6 +291,14 @@ changed
 check "a changed < that a test notices isn't listed" test "$status" -eq 0
 check "the summary counts it as noticed" says "1 mutants, 1 noticed, 0 survived"
 check "and nothing is undetected" doesnt_say "Undetected mutants"
+
+# swift-mutation-testing is installed through Homebrew and updated routinely, so any
+# installed version is used and its version isn't asked.
+rm -f "$work/calls"
+FAKE_VERSION=1.8.1 changed
+check "another installed version is accepted" test "$status" -eq 0
+check "without asking it for its version" test -z "$(grep -F -- --version "$work/calls" || true)"
+check "and it plans and runs" test "$(grep -Ec '^(plan|run) ' "$work/calls")" -eq 2
 
 # No test reaches it: no coverage is listed too.
 result <<'RESULT'
@@ -451,7 +466,7 @@ reset
 printf '#!/usr/bin/env bash\n/usr/bin/mkfifo "$@"\nkill -TERM "$PPID"\n' > "$work/bin/mkfifo"
 chmod +x "$work/bin/mkfifo"
 changed
-check "a signal just before the start stops it too" test "$(grep -c '^run ' "$work/calls" || true)" -eq 0
+check "a signal just before the start stops it too" ran_nothing
 check "and says so" says "Stopped before the end; no result."
 rm "$work/bin/mkfifo"
 check "and leaves nothing behind" left_nothing

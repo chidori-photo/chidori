@@ -151,6 +151,17 @@ extension CatalogDatabase {
         try readCatalog { try Int64.fetchAll($0, sql: Self.missingItemsToFollowSQL, arguments: [Self.json(folderIDs)]) }
     }
 
+    public func missingSince(itemID: Int64) throws -> Int64? {
+        try readCatalog { db in
+            // SQLite reads the SQL only once for all photos of a large move.
+            try Int64.fetchOne(
+                db.cachedStatement(
+                    sql: "SELECT ifnull(missing_since, 0) FROM media_items WHERE id = ? AND is_missing = 1"),
+                arguments: [itemID]
+            )
+        }
+    }
+
     /// Like `annotatedItemsWithoutFingerprintSQL`. Those that were missing during a whole rescan were
     /// followed by it, and so were those without a time, from before it was saved.
     static let missingItemsToFollowSQL = """
