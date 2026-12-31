@@ -373,11 +373,11 @@ RESULT
 # The tool's errors are named and never look like a result.
 reset
 plan < "$work/plan-baseline.json"
-printf 'Error: The test suite fails before any mutation is applied, so every mutant would be reported killed by a failure that is already there. Fix these first:\n  - ChidoriDomainTests.RuleTests/fits()/RuleTests.swift:3:6\n  - ChidoriDomainTests.RuleTests/other()/RuleTests.swift:9:6\n\nTests run against a sandbox copy.\n' > "$work/run-output"
+printf 'Error: The test suite fails before any mutation is applied, so every mutant would be reported killed by a failure that is already there. Fix these first:\n  - ChidoriDomainTests.RuleTests/fits()/RuleTests.swift:3:6\n  - ChidoriDomainTests.RuleTests/other()/RuleTests.swift:9:6\n  - ChidoriDomainTests.RuleTests/third()\n\nTests run against a sandbox copy.\n' > "$work/run-output"
 echo 1 > "$work/run-fail"
 changed
 check "failing unmutated tests end with 1" test "$status" -eq 1
-check "and name the tests that fail" says_all "The unmutated tests fail" "ChidoriDomainTests.RuleTests/fits()" "ChidoriDomainTests.RuleTests/other()"
+check "and name the tests that fail" says_all "The unmutated tests fail" "RuleTests/fits()/RuleTests.swift:3:6, ChidoriDomainTests.RuleTests/other()/RuleTests.swift:9:6, ChidoriDomainTests.RuleTests/third(), so"
 check "and don't print a result" doesnt_say "Changed lines of commit"
 
 reset
@@ -423,7 +423,38 @@ changed
 check "no build slot ends with 75" test "$status" -eq 75
 check "and is named" says "No build slot was free for 15 minutes, so nothing ran."
 check "and doesn't print a result" doesnt_say "Changed lines of commit"
+# Waiting for a slot is said at once, and not only at the end.
+cat > scripts/slot.sh <<'SH'
+#!/usr/bin/env bash
+echo "Waiting for a build slot: somebody builds." >&2
+while [[ ! -e "$WORK/slot-free" ]]; do sleep 0.05; done
+exit 75
+SH
+just changed-mutants main > "$work/output" 2>&1 &
+waiting=$!
+check "waiting for a slot is said while it waits" wait_until says "Waiting for a build slot: somebody builds."
+touch "$work/slot-free"
+wait "$waiting" || true
 git checkout -- scripts/slot.sh
+
+# How git shows the files to people doesn't hide what changed.
+reset
+echo '*.swift diff=hide' > .git/info/attributes
+git config diff.hide.textconv 'printf same'
+changed
+check "a text conversion doesn't hide the changed lines" says "1 mutants"
+git config --unset diff.hide.textconv
+rm .git/info/attributes
+
+# A signal while nothing runs yet to be stopped.
+reset
+printf '#!/usr/bin/env bash\n/usr/bin/mkfifo "$@"\nkill -TERM "$PPID"\n' > "$work/bin/mkfifo"
+chmod +x "$work/bin/mkfifo"
+changed
+check "a signal just before the start stops it too" test "$(grep -c '^run ' "$work/calls" || true)" -eq 0
+check "and says so" says "Stopped before the end; no result."
+rm "$work/bin/mkfifo"
+check "and leaves nothing behind" left_nothing
 
 # The time limit covers the plan too, and leaves nothing behind.
 reset

@@ -38,9 +38,9 @@ name_failure() {
   if grep -Fq "The test suite fails before any mutation is applied" "$log"; then
     tests=$(LC_ALL=C awk '
       /The test suite fails before any mutation is applied/ { found = 1; next }
-      found && /^  - / { sub(/^  - /, ""); print; next }
+      found && /^  - / { sub(/^  - /, ""); printf "%s%s", separator, $0; separator = ", "; next }
       found { exit }
-    ' "$log" | paste -sd ', ' -)
+    ' "$log")
     echo "The unmutated tests fail${tests:+: $tests}, so no mutant was tried." >&2
   elif grep -Fq "The unmutated project does not build" "$log"; then
     echo "The project doesn't build without a mutant, so no mutant was tried." >&2
@@ -151,7 +151,9 @@ if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
   echo "error: $base isn't a commit." >&2
   exit 2
 fi
-if ! git diff --name-only "$base...HEAD" >/dev/null 2>&1; then
+# HEAD can move while this runs.
+commit=$(git rev-parse HEAD)
+if ! git diff --name-only "$base...$commit" >/dev/null 2>&1; then
   echo "error: git could not compare $base with HEAD." >&2
   exit 2
 fi
@@ -160,7 +162,7 @@ changed=()
 while IFS= read -r -d '' file; do
   if [[ $file == *.swift ]]; then changed+=("$file"); fi
 done < <(git -c core.quotePath=false diff -z --name-only --no-renames --diff-filter=ACMR \
-  "$base...HEAD" -- Sources/ChidoriDomain)
+  "$base...$commit" -- Sources/ChidoriDomain)
 
 if ((${#changed[@]} == 0)); then
   echo "No Swift files in Sources/ChidoriDomain changed between $base and HEAD; nothing to try."
@@ -181,7 +183,6 @@ if [[ -n "$(git status --porcelain)" ]]; then
   echo "Note: uncommitted changes are not part of this."
 fi
 
-commit=$(git rev-parse HEAD)
 deadline=$(($(date +%s) + limit))
 tmp=$(mktemp -d)
 tree="$tmp/tree"
@@ -204,7 +205,7 @@ fi
 # The new-side lines that the branch added or changed in each file, one "file<TAB>line" a row.
 : > "$tmp/lines"
 for file in "${changed[@]}"; do
-  git diff --unified=0 --no-color --no-ext-diff "$base...HEAD" -- "$file" |
+  git diff --unified=0 --no-color --no-ext-diff --no-textconv "$base...$commit" -- "$file" |
     LC_ALL=C awk -v file="$file" '
       /^@@ / {
         if (match($0, /\+[0-9]+(,[0-9]+)?/)) {
@@ -232,22 +233,31 @@ if ((left <= 0)); then
 fi
 mkdir -p "$tmp/tooltmp"
 
+# Through a pipe, so that messages about waiting for a slot show at once. With a terminal, slot.sh takes no slot.
+mkfifo "$tmp/output"
+# Kept open here, or `cat` would wait forever for a command that is stopped before it writes.
+exec 3<> "$tmp/output"
+cat "$tmp/output" 3>&- &
+reader=$!
 (
   cd "$tree" || exit 1
   exec env -u CHIDORI_SLOT -u CHIDORI_TEST_LOG -u CHIDORI_WAITED TMPDIR="$tmp/tooltmp" \
     bash "$slot" "$left" bash "$self" --in-slot "$tmp" "$base" "$commit"
-) > "$tmp/run.log" 2>&1 &
+) > "$tmp/output" 2>&1 3>&- &
 child=$!
+# A signal just before this had nothing to stop.
+if [[ $stopped == yes ]]; then kill "$child" 2>/dev/null || true; fi
 status=0
 wait "$child" || status=$?
 if [[ $stopped == yes ]]; then
   wait "$child" || true
   status=143
 fi
+exec 3>&-
+wait "$reader" || true
 
 case $status in
   0 | 1)
-    cat "$tmp/run.log"
     exit "$status"
     ;;
   75)
@@ -256,17 +266,14 @@ case $status in
     ;;
   124)
     echo "Stopped after the time limit of $((limit / 60)) minutes; no result." >&2
-    cat "$tmp/run.log" >&2
     exit 124
     ;;
   130 | 143)
     echo "Stopped before the end; no result." >&2
-    cat "$tmp/run.log" >&2
     exit "$status"
     ;;
   *)
     echo "swift-mutation-testing failed with status $status; no result." >&2
-    cat "$tmp/run.log" >&2
     exit 1
     ;;
 esac

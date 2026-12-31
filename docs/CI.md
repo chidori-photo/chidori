@@ -119,7 +119,7 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 | Benchmarks, so that nothing disturbs the times | 3 |
 | Everything else, such as `just mutants`, `just changed-mutants`, `just build`, `just quick`, `just check-affected` and with it most merge checks, `just test --filter …` and `just red-first` | 1 |
 
-So at most six processes run tests at once: one run of all tests and one of chosen tests. Who waits gets free slots in this order, however long the others have waited; what already runs finishes:
+So at most six processes run tests at once: one run of all tests and one of chosen tests. Only `just changed-mutants` runs up to four in its slot, each with the tests of the core, which are small. Who waits gets free slots in this order, however long the others have waited; what already runs finishes:
 
 1. what `just merge` and `just local-check` start,
 2. a benchmark; until these two have their slots, nobody after them gets one,
