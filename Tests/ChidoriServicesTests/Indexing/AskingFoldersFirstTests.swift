@@ -1151,7 +1151,8 @@ func aLabelWaitsForAPlaceAgainOnceItsPhotoWasFound(byOpening: Bool) async throws
 
 /// A check matches several times. Before a label moves, it asks the folders of the photos that it didn't look up
 /// once more, but not each time for one that waits anyway.
-@Test func foldersAreAskedAgainOnlyOnceForALabelThatWaits() async throws {
+@Test(arguments: [false, true])
+func foldersAreAskedAgainOnlyOnceForALabelThatWaits(hasSeveralCopies: Bool) async throws {
     let copies = try await CopyLibrary(waits: true)
     let (library, nas) = (copies.library, copies.nas)
     nas.addFile(second, size: 650, content: "f")
@@ -1163,6 +1164,7 @@ func aLabelWaitsForAPlaceAgainOnceItsPhotoWasFound(byOpening: Bool) async throws
     try await library.labelAndRead(second, other)
     nas.failLookup(of: second, .permissionDenied)
     nas.move(other, to: "Library/Z/moved.jpg")
+    if hasSeveralCopies { nas.addFile("Library/Z/copy.jpg", size: 700, content: "b") }
     let asked = nas.foldersAsked.count
     #expect(try await copies.check().count { $0 == second } > 2, "it matched several times")
     #expect(try library.missingWithLabel() == [other])

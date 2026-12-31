@@ -320,11 +320,14 @@ extension CatalogIndexer {
         sizes: inout MatchingSizes
     ) throws -> Bool {
         guard match.isForLabel else { return true }
+        // The only one. There can be several new ones, and then the label moves to none of them. But they wait like
+        // a single one: once they were compared, a copy that turns up later would be the only new one (issue #1335).
+        let missing = match.missing[0]
         guard !rescan.hasChangedFoldersToList else { return false }
         rememberedLookups.note(newItemIDs: match.new.map(\.id), like: fingerprint)
         guard sizes.areAllLookedUp else {
             // One that waits already in this check does so whatever the folders say, so none is asked for it.
-            if let missing = match.move?.missing, rescan.unknownPlaces.holdUp(missing.id) {
+            if rescan.unknownPlaces.holdUp(missing.id) {
                 sizes.hasLeftOutWaiting = true
                 return false
             }
@@ -332,7 +335,7 @@ extension CatalogIndexer {
             sizes.labeledFingerprints.insert(fingerprint)
             return false
         }
-        if let missing = match.move?.missing, try waitsForUnknownPlace(missing, rescan: &rescan) { return false }
+        if try waitsForUnknownPlace(missing, rescan: &rescan) { return false }
         guard sizes.skipped.allow(fingerprint) else {
             // A label was given, or a labeled photo found, only after the others of this round.
             sizes.needsAnotherRound = true

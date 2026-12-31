@@ -216,6 +216,15 @@ Feature: Changed folders
       | can't be read        |
 
   @services
+  Scenario: Many new copies of labeled photos don't wait for good
+    Given many labeled photos are gone, and each has several new copies
+    And the NAS always refuses to look up the place of another photo
+    When a check runs, and I keep opening folders
+    Then it gets to its end, and the copies stay new
+    When the next check runs in the same way, after one more copy appeared
+    Then that one gets to its end too, and all copies are ordinary photos
+
+  @services
   Scenario: A label waits for places that can't be looked up in only one check
     Given a label waited because a place couldn't be looked up
     When the next check can look that one up, but not another one
