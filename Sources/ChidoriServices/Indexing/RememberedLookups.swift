@@ -28,7 +28,10 @@ struct RememberedLookups {
         let fingerprint: ContentFingerprint?
         /// Whether the file was read, and not only its size and time compared.
         let readsFingerprint: Bool
-        let round: Int
+        /// Whether it stands only for what its folder said, and only until something can be decided about its
+        /// size. A folder doesn't say that a photo was overwritten in place.
+        var countsOnlyWhileSizeWaits = false
+        var round: Int
     }
 
     private struct NewItems {
@@ -91,11 +94,17 @@ struct RememberedLookups {
 
     /// Remembers that the photo of an item is still in its place.
     ///
-    /// - Parameter askedAt: When its folder was asked, if only that says so.
-    mutating func remember(_ item: MediaItem, readingFingerprint: Bool, becauseFolderSaidSoAt askedAt: Duration? = nil) {
+    /// - Parameters:
+    ///   - askedAt: When its folder was asked, if only that says so.
+    ///   - onlyWhileSizeWaits: Whether that is enough only as long as nothing can be decided about its size.
+    mutating func remember(
+        _ item: MediaItem, readingFingerprint: Bool, becauseFolderSaidSoAt askedAt: Duration? = nil,
+        onlyWhileSizeWaits: Bool = false
+    ) {
         if let askedAt { foldersAskedAt = min(foldersAskedAt ?? askedAt, askedAt) }
         lookups[item.id] = Lookup(
-            fingerprint: item.contentFingerprint, readsFingerprint: readingFingerprint, round: round
+            fingerprint: item.contentFingerprint, readsFingerprint: readingFingerprint,
+            countsOnlyWhileSizeWaits: onlyWhileSizeWaits, round: round
         )
     }
 
@@ -105,10 +114,11 @@ struct RememberedLookups {
     }
 
     /// The earlier round that looked up an item, or nil if it has to be looked up again: a new photo like
-    /// it is known only since then, and could be this one.
-    func roundOfEarlierLookup(of item: MediaItem, readingFingerprint: Bool) -> Int? {
+    /// it is known only since then, and could be this one. Or its size had to wait then and doesn't anymore.
+    func roundOfEarlierLookup(of item: MediaItem, readingFingerprint: Bool, sizeWaits: Bool) -> Int? {
         guard let lookup = lookups[item.id], lookup.fingerprint == item.contentFingerprint,
               lookup.readsFingerprint || !readingFingerprint,
+              sizeWaits || !lookup.countsOnlyWhileSizeWaits,
               lookup.round < round else {
             return nil
         }
@@ -177,9 +187,7 @@ struct RememberedLookups {
     /// Lets the next rounds look up all the same places again.
     mutating func demandNewLookups() {
         // Before the first round, so it is too old for everything.
-        lookups = lookups.mapValues {
-            Lookup(fingerprint: $0.fingerprint, readsFingerprint: $0.readsFingerprint, round: 0)
-        }
+        for id in lookups.keys { lookups[id]?.round = 0 }
         foldersAskedAt = nil
     }
 }
