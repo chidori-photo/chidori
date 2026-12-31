@@ -14,8 +14,9 @@ import ChidoriServices
         "SEARCH media_item_keywords USING PRIMARY KEY (item_id=?)",
     ])
     let uncounted = ["LIST SUBQUERY 1", "SCAN media_items USING COVERING INDEX idx_media_items_shuffle", "CREATE BLOOM FILTER"]
-    #expect(try plan(CatalogDatabase.fileSizeCountsSQL)
-        == ["SCAN media_items USING COVERING INDEX idx_media_items_file_size"] + uncounted)
+    for sizes in [CatalogDatabase.photoSizeCountsSQL, CatalogDatabase.videoSizeCountsSQL] {
+        #expect(try plan(sizes) == ["SCAN media_items USING COVERING INDEX idx_media_items_file_size"] + uncounted)
+    }
     #expect(try plan(CatalogDatabase.keywordOwnPhotoCountsSQL)
         == ["SCAN media_item_keywords USING COVERING INDEX idx_media_item_keywords_keyword"] + uncounted)
 }
