@@ -259,7 +259,7 @@ struct LogTest: Sendable {
 
         test.clock.advance(by: day)
         dayCame.yield()
-        while store.events.count > 1 { await Task.yield() }
+        try await waitUntil { store.events.count <= 1 }
         #expect(store.events.map(\.startedAt) == [1_000 * day])
         dayCame.finish()
     }

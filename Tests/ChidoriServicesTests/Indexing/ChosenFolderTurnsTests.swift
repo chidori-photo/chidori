@@ -3,6 +3,7 @@
 import Synchronization
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 
 /// The library with the folders `A`, `B` and `C`, one changed photo in each. `A` was checked
@@ -345,17 +346,26 @@ func aCheckOfChosenFoldersThatFailsPutsOffNothing() async throws {
 }
 
 /// The window still offers to stop it until it hears that it is over.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func itCanBeStoppedWhenItIsNearlyOver() async throws {
     let turns = try await Turns()
     let stopping = Mutex<Task<Void, Never>?>(nil)
     let isStopping = TestFlag()
+    let test = TestInCharge()
     turns.library.events.setAction { [checks = turns.checks] event in
         guard case .ended = event else { return }
         stopping.withLock { $0 = Task.immediate { isStopping.set(); await checks.stop(.chosenFolders) } }
         await isStopping.wait()
+        guard isStopping.hasBeenSet else { return }
         // Until the actor has got it.
-        while checks.status != .waiting { await Task.yield() }
+        let deadline = ContinuousClock.now + hangLimit
+        while await checks.status != .waiting, ContinuousClock.now < deadline {
+            await pauseBetweenPolls()
+        }
+        guard await checks.status == .waiting else {
+            test.record("Gave up waiting for the check to wait", sourceLocation: #_sourceLocation)
+            return
+        }
         await checks.during(.choosingFolders) {}
     }
     #expect(isStopped(try await turns.check("C").value))

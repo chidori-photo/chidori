@@ -249,6 +249,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var refusalRandom: SplitMix64
     /// The same for originals that have a label, rating or keywords themselves.
     private var originalRandom: SplitMix64
+    /// The same for the read right after a label whose first save the catalog refuses.
+    private var saveRandom: SplitMix64
     /// The folder or photo that the Mac still takes for gone.
     private var placeTakenForGone: String?
     /// Whether the NAS says them.
@@ -261,6 +263,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var markedID: Int64?
     /// How many photos got a fingerprint right after they got a label, rating or keyword.
     private(set) var earlyFingerprints = 0
+    /// Items that took the photo in their place right after a label, although the catalog refused that at first.
+    private(set) var takenAfterRefusal = 0
     // The share ignores case, so all paths here are lowercase. `spellings` has the
     // last part of each folder and file as the NAS spells it.
     private var files: [String: File] = [:]
@@ -518,7 +522,8 @@ private final class RandomLibrary: @unchecked Sendable {
         cacheRandom = SplitMix64(seed: seed &+ 14_000_000)
         lookupRandom = SplitMix64(seed: seed &+ 15_000_000)
         refusalRandom = SplitMix64(seed: seed &+ 16_000_000)
-        originalRandom = SplitMix64(seed: seed &+ 17_000_000)
+        originalRandom = SplitMix64(seed: seed &+ 18_000_000)
+        saveRandom = SplitMix64(seed: seed &+ 17_000_000)
         tellsFolderTimes = seed / 4 % 4 != 0
         // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
         // many of the cases that this test is about wouldn't happen.
@@ -2423,8 +2428,11 @@ private final class RandomLibrary: @unchecked Sendable {
             try library.catalog.database.mediaItems(ids: [id]).first?.contentFingerprint != nil
         }
         let hadOne = try hasFingerprint()
-        steps.append("read the fingerprint of item \(id)")
+        let isRefused = Int.random(in: 0..<3, using: &saveRandom) == 0
+        steps.append("read the fingerprint of item \(id)\(isRefused ? ", refused once" : "")")
         look()
+        let takenBefore = takenPhotos
+        if isRefused { library.catalog.writer.setMediaFailure(.storageFailure, times: 1) }
         let place = known[id].map(place) ?? ""
         let changesBefore = fileChanges[place]
         let isDone = await watch(interrupted: false) { [library] in
@@ -2433,6 +2441,7 @@ private final class RandomLibrary: @unchecked Sendable {
         }
         if try !hadOne && hasFingerprint() { earlyFingerprints += 1 }
         look()
+        if isRefused { takenAfterRefusal += takenPhotos - takenBefore }
         unread[id] = nil
         // Nothing is due anymore. If another photo was there, the item has to have taken it.
         guard problem == nil, let item = pending[id], let now = known[id] else { return }
@@ -2945,7 +2954,7 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.numberedKeywords)) keywords with a number.",
           "Twins changed places \(total(\.twinChanges)) times, \(total(\.markedTwinChanges)) times with a label, rating",
           "or keywords, and \(total(\.twinsInPlace)) were in the right place after a check.",
-          "\(total(\.takenPhotos)) items took the photo in their place.",
+          "\(total(\.takenPhotos)) items took the photo in their place, \(total(\.takenAfterRefusal)) after a refused save.",
           "\(total(\.twinsOfMissingPhotos)) twins of missing photos were right after a check.",
           "\(total(\.copiedAfterReturn)) photos were back when a copy was found, and \(total(\.keptAfterReturn))",
           "of them kept their place. \(total(\.swappedWhileAway)) had changed places with a twin.",
@@ -3012,6 +3021,7 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.markedTwinChanges) > 200)
     #expect(total(\.twinsInPlace) > 200)
     #expect(total(\.takenPhotos) > 20)
+    #expect(total(\.takenAfterRefusal) > 5)
     #expect(total(\.twinsOfMissingPhotos) > 100)
     #expect(total(\.copiedAfterReturn) > 50)
     #expect(total(\.keptAfterReturn) > 30)

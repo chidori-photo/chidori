@@ -179,8 +179,10 @@ struct ThumbnailDecodingTests {
         let first = try thumbnails.decode(1)
         try await waitUntil { !thumbnails.decoder.tags.isEmpty }
         let hasLeft = TestCounter()
+        let (waitingToStart, start) = AsyncStream.makeStream(of: Void.self)
         let gone = Task {
-            while !Task.isCancelled { await Task.yield() }
+            // Cancelled before it goes on, once the test says so.
+            for await _ in waitingToStart { break }
             defer { _ = hasLeft.increment() }
             let item = try request(itemID: 2, path: "2.jpg")
             let loaded = ThumbnailResult(data: jpeg(tag: 2), key: try key(for: item), cacheHit: true)
@@ -188,6 +190,7 @@ struct ThumbnailDecodingTests {
                 of: loaded, priority: CurrentThumbnailPriority(.visible), from: thumbnails.service) { item }
         }
         gone.cancel()
+        start.finish()
         try await waitUntil { hasLeft.value == 1 }
         #expect(await thumbnails.decoding.waitingCount == 0)
         gate.open()
