@@ -19,3 +19,17 @@ public func hangTimeout() -> DispatchTime {
 public func hangDeadline() -> Date {
     Date(timeIntervalSinceNow: hangSeconds)
 }
+
+/// Pauses briefly between looks at a condition, also when the task is canceled, so
+/// that a wait with a deadline does not spin after its task was canceled.
+public func pauseBetweenPolls() async {
+    if !Task.isCancelled {
+        do {
+            try await Task.sleep(for: .milliseconds(2))
+            return
+        } catch {}
+    }
+    await Task.detached {
+        try? await Task.sleep(for: .milliseconds(2))
+    }.value
+}

@@ -166,10 +166,10 @@ struct ShuffledLibrary {
 
     /// Returns once this many calls of `start` and `refresh` have begun. Each has
     /// then replaced or begun to wait for the one before.
-    func waitForRequest(_ number: Int) async throws {
+    func waitForRequest(_ number: Int, file: String = #fileID, line: Int = #line) async throws {
         let deadline = ContinuousClock.now + hangLimit
         while await sessions.lastRequest < number {
-            guard ContinuousClock.now < deadline else { throw WaitTimedOut() }
+            guard ContinuousClock.now < deadline else { throw WaitTimedOut(file: file, line: line) }
             try await Task.sleep(for: .milliseconds(1))
         }
     }

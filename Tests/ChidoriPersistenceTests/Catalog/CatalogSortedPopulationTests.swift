@@ -1,6 +1,7 @@
 // Covers sorting with subfolders in features/browsing/sort-order.feature.
 import Foundation
 import GRDB
+import Synchronization
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -86,7 +87,28 @@ func cancelingStopsSQLiteBeforeItHasSorted(order: StoredSortOrder) async throws 
             defer { begun.finish() }
             return try await database.sortedItemIDs(of: library, by: order)
         }
-        for await _ in hasBegun {}
+        let timedOut = Mutex(false)
+        let didBegin = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for await _ in hasBegun {}
+                return !timedOut.withLock { $0 }
+            }
+            group.addTask {
+                try? await Task.sleep(for: hangLimit)
+                timedOut.withLock { $0 = true }
+                begun.finish()
+                return false
+            }
+            let result = await group.next() ?? false
+            group.cancelAll()
+            return result
+        }
+        #expect(didBegin, "SQLite never began to sort")
+        guard didBegin else {
+            read.cancel()
+            isCanceled.signal()
+            return
+        }
         read.cancel()
         isCanceled.signal()
 

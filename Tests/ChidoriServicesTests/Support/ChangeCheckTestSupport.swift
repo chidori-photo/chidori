@@ -298,6 +298,7 @@ final class OngoingWork: @unchecked Sendable {
 /// Something that happens once, and that others can wait for.
 final class TestFlag: @unchecked Sendable {
     private let lock = NSLock()
+    private let test = TestInCharge()
     private var isSet = false
 
     var hasBeenSet: Bool { lock.withLock { isSet } }
@@ -306,11 +307,16 @@ final class TestFlag: @unchecked Sendable {
         lock.withLock { isSet = true }
     }
 
-    /// Also in a canceled task, where a sleep returns at once.
-    func wait() async {
+    /// Also in a canceled task, where a sleep returns at once. Gives up after the
+    /// hang limit and records the issue for the test that made the flag.
+    func wait(sourceLocation: SourceLocation = #_sourceLocation) async {
+        let deadline = ContinuousClock.now + hangLimit
         while !hasBeenSet {
-            try? await Task.sleep(for: .milliseconds(2))
-            await Task.yield()
+            guard ContinuousClock.now < deadline else {
+                test.record("\(test.name): the flag was never set", sourceLocation: sourceLocation)
+                return
+            }
+            await pauseBetweenPolls()
         }
     }
 }
