@@ -6,7 +6,8 @@ Its keys are in [keyboard.md](keyboard.md), and the context menu of a keyword is
 
 ## Panel
 
-**Right panel:** hidden until the user shows it with F8, in the View menu or with its button in the window's toolbar, 240 points wide and a line at its edge.
+**Right panel:** hidden until the user shows it with F8, in the View menu or with its button in the window's toolbar, with a line at its edge.
+It is 240 points wide until the user [drags that edge](window.md#width-of-both-sides).
 It is macOS's own inspector, with the same glass as the sidebar at the other side: both have the same tone, edge and corners, go up to the upper edge of the window, and get a little color from the photos beside them.
 Nothing in it has glass of its own.
 Like the filmstrip, it appears at once.

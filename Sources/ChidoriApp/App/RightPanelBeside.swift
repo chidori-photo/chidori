@@ -45,8 +45,7 @@ private struct RightPanelBeside: ViewModifier {
                     .toolbar {
                         RightPanelToolbar(model: model, snapshot: snapshot)
                     }
-                    // With the line that macOS draws at its edge.
-                    .inspectorColumnWidth(RightPanel.width + 1)
+                    .rightPanelWidth(model.sections.widths)
                 }
         }
     }

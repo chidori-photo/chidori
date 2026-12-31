@@ -169,17 +169,18 @@ final class HostedApp {
     }
 
     /// The least room that the photos and their toolbar can get: in the smallest window,
-    /// between the widest sidebar and the right panel, which has 240 points and a line.
+    /// between a sidebar of 300 points and the right panel, which has 240 and a line. With other
+    /// widths of both, the photos keep as much (`SideWidths.smallestPhotos`).
     nonisolated static let narrowestPhotos: CGFloat = 419
 
-    /// Shows the right panel beside the widest sidebar, and gives the window the width that
+    /// Shows the right panel beside a sidebar of 300 points, and gives the window the width that
     /// leaves the photos this much room. Fails if they get another width, or if the window
     /// can't be that small.
     func resizePhotos(
         to width: CGFloat, height: CGFloat = 600, sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
         model.showsRightPanel = true
-        try splitView().setPosition(1_000, ofDividerAt: 0)
+        try splitView().setPosition(300, ofDividerAt: 0)
         await settle()
         let size = NSSize(width: width - Self.narrowestPhotos + Self.smallest.width, height: height)
         try #require(size.width >= Self.smallest.width, sourceLocation: sourceLocation)
