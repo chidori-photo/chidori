@@ -118,3 +118,71 @@ private func library(
     #expect(status.transition(to: .running) == true)
     #expect(status == .running)
 }
+
+private func folder(
+    _ id: Int64,
+    in parentID: Int64?,
+    _ state: IndexState,
+    lastCheckedAt: Int64? = nil,
+    isChosen: Bool = true,
+    path: String? = nil
+) throws -> Folder {
+    try Folder(
+        id: id,
+        volumeID: 1,
+        parentID: parentID,
+        path: try RelativePath(path ?? (id == 1 ? "Library" : "Library/Folder \(id)")),
+        indexState: state,
+        lastCheckedAt: lastCheckedAt,
+        isChosen: isChosen
+    )
+}
+
+@Test func anAutomaticJobResumesOnlyChosenFoldersThatWereNeverFinished() throws {
+    let folders = [
+        try folder(1, in: nil, .indexed, lastCheckedAt: 5),
+        try folder(2, in: 1, .stale, lastCheckedAt: 5),
+        try folder(3, in: 1, .notIndexed, lastCheckedAt: nil),
+        try folder(4, in: 1, .notIndexed, lastCheckedAt: nil, isChosen: false),
+    ]
+    let scope = try IndexScope.folders([1])
+    let manual = try IndexJob(id: 1, rootID: 1, scope: scope, status: .running)
+    #expect(try manual.folderIDsToResume(in: folders) == [2, 3, 4])
+    let automatic = try IndexJob(id: 2, rootID: 1, scope: scope, status: .running, isAutomatic: true)
+    #expect(try automatic.folderIDsToResume(in: folders) == [3])
+}
+
+@Test func stoppingAJobStopsOnlyTheFoldersItStillIndexed() throws {
+    let folders = [
+        try folder(1, in: nil, .indexed, lastCheckedAt: 5),
+        try folder(2, in: 1, .indexing),
+        try folder(3, in: 1, .indexing),
+        try folder(4, in: 2, .stale, lastCheckedAt: 5, path: "Library/Folder 2/Folder 4"),
+    ]
+    let job = try IndexJob(id: 1, rootID: 1, scope: .folders([2]), status: .running)
+    let changed = try job.foldersAfterStopping(in: folders) { $0 == 2 }
+    #expect(changed.map(\.id) == [2])
+    #expect(changed.first?.indexState == .stale)
+}
+
+@Test func abandoningStopsIndexingAndUnchoosesUnfinishedFoldersInScope() throws {
+    let folders = [
+        try folder(1, in: nil, .stale, lastCheckedAt: nil),
+        try folder(2, in: 1, .stale, lastCheckedAt: nil),
+        try folder(3, in: 1, .stale, lastCheckedAt: 5),
+        try folder(4, in: 2, .stale, lastCheckedAt: nil),
+    ]
+    let job = try IndexJob(id: 1, rootID: 1, scope: .folders([2]), status: .running)
+    let changed = try job.foldersAfterStopping(in: folders, isAbandoned: true) { _ in false }
+    #expect(changed.map(\.id) == [2, 4])
+    #expect(changed.allSatisfy { !$0.isChosen })
+}
+
+@Test func stoppingAJobWithoutAbandoningLeavesItsFoldersChosen() throws {
+    let folders = [
+        try folder(1, in: nil, .indexed, lastCheckedAt: 5),
+        try folder(2, in: 1, .stale, lastCheckedAt: nil),
+    ]
+    let job = try IndexJob(id: 1, rootID: 1, scope: .folders([2]), status: .running)
+    #expect(try job.foldersAfterStopping(in: folders) { _ in false }.isEmpty)
+}

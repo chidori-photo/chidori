@@ -137,7 +137,9 @@ public struct RelativePath: Hashable, Sendable {
         let childCanonical = Self.components(of: canonicalKey)
         let parentCanonical = Self.components(of: parent.canonicalKey)
         return childCanonical.count == parentCanonical.count + 1
+            // swift-mutation-testing:disable-next-line the display scalars above fix the same canonical components
             && Array(childCanonical.dropLast()) == parentCanonical
+            // swift-mutation-testing:disable-next-line the display scalars above fix the same canonical components
             && childCanonical.last == Self.canonicalComponent(childName)
     }
 

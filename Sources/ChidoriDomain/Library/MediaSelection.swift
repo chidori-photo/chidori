@@ -136,6 +136,7 @@ public struct MediaSelection: Equatable, Sendable {
             replacements[itemID].flatMap { arrived.contains($0) ? $0 : nil }
         }
         // The same result either way, with fewer steps.
+        // swift-mutation-testing:disable-next-line both ways leave the same items; the shorter one is only faster
         if newOrder.count < gone.count {
             itemIDs.formIntersection(newOrder)
         } else {
@@ -256,6 +257,7 @@ public struct MediaSelection: Equatable, Sendable {
     /// Those of `itemIDs` that aren't in `order`.
     private static func items(_ itemIDs: Set<Int64>, missingFrom order: [Int64]) -> Set<Int64> {
         // Either way stops as soon as all are found.
+        // swift-mutation-testing:disable-next-line both ways find the same missing items; the shorter one is only faster
         itemIDs.count <= fewItems
             ? itemIDs.filter { !order.contains($0) } : itemIDs.subtracting(order)
     }
@@ -265,6 +267,7 @@ public struct MediaSelection: Equatable, Sendable {
         guard !isEmpty else {
             return nil
         }
+        // swift-mutation-testing:disable-next-line both ways find the same first selected item; the shorter one is only faster
         guard count <= Self.fewItems else {
             return items.first(where: contains)
         }
