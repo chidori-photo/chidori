@@ -29,7 +29,7 @@ A title of our own in the toolbar was rejected. SwiftUI's toolbar items don't sh
 It was a floating capsule of glass with 50 percent of the window's background color. Over photos in dark mode, its text had a contrast of only 4.1 to 4.3 ([#677](https://github.com/chidori-photo/chidori/issues/677)). The maintainer decided on 2026-12-27 to take macOS's own bar instead.
 
 - **The toolbar is a bar with macOS's strong scroll edge effect,** 44 points high as before and as wide as the photos, also in Loupe view and with the filmstrip. Measured in pictures of chidori's window over white, black, colorful and busy photos, all texts and symbols have at least 8.0 in dark and 9.0 in light mode. So the toolbar no longer has a `glassEffect` of its own.
-- **It is an accessory of a split view with a single item,** `PhotosAboveToolbar`. Only AppKit's accessory gives an AppKit grid this effect. The item that `NavigationSplitView` has for the photos can take one too, but it also has the filmstrip and the right panel, so the bar would lie at the window's lower edge, over both.
+- **It is an accessory of a split view with a single item,** `PhotosAboveToolbar`. Only AppKit's accessory gives an AppKit grid this effect. The item that `NavigationSplitView` has for the photos can take one too, but it also has the filmstrip, so the bar would lie at the window's lower edge, over it.
 - **The button for new photos above keeps a background of its own,** because it floats alone: 50 percent of the window's background color instead of 85. With that it has 5.2 over a white photo in dark mode, and with 40 percent only 4.2.
 
 The effect with the hard style came with macOS 26.1. In 26.0 the bar has the default one, which was never tried.
