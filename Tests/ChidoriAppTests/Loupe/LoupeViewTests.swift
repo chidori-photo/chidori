@@ -4,6 +4,7 @@ import AppKit
 import SwiftUI
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriApp
 
@@ -630,7 +631,7 @@ extension WindowTests {
         let photos = try #require(app.model.environment).largePhotos
         try await app.press(.escape)
         // The view asks for it in a task, so this waits for that.
-        let end = ContinuousClock.now + .seconds(20)
+        let end = ContinuousClock.now + hangLimit
         while await photos.cachedBytes > 0, ContinuousClock.now < end { await Task.yield() }
         #expect(await photos.cachedBytes == 0)
     }

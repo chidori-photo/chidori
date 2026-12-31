@@ -1,6 +1,7 @@
 // Covers the job's progress in features/indexing/indexing-flow.feature and features/app/dock-icon.feature.
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -137,7 +138,7 @@ struct IndexProgressTests {
 
     /// Storing a read file happens a moment after its read ended.
     private func untilProgress(of indexer: CatalogIndexer, is expected: IndexProgress) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
+        let deadline = ContinuousClock.now + hangLimit
         while indexer.progress != expected, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(2))
         }

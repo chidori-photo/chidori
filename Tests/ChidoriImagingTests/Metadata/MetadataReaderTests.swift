@@ -281,7 +281,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
 
     // The call blocks its thread, so another task cancels it.
     let canceling = Task {
-        let deadline = ContinuousClock.now + .seconds(20)
+        let deadline = ContinuousClock.now + hangLimit
         while !FileManager.default.fileExists(atPath: started.path), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(2))
         }

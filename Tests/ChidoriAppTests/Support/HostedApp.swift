@@ -4,6 +4,7 @@ import Observation
 import SwiftUI
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriApp
 
 /// The tests that lay out whole windows. That keeps the main thread busy, so they

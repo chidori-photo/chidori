@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -166,7 +167,7 @@ struct ShuffledLibrary {
     /// Returns once this many calls of `start` and `refresh` have begun. Each has
     /// then replaced or begun to wait for the one before.
     func waitForRequest(_ number: Int) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
+        let deadline = ContinuousClock.now + hangLimit
         while await sessions.lastRequest < number {
             guard ContinuousClock.now < deadline else { throw WaitTimedOut() }
             try await Task.sleep(for: .milliseconds(1))

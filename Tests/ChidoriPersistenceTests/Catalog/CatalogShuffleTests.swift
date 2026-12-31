@@ -4,6 +4,7 @@ import GRDB
 import Testing
 @testable import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 /// The steps that walk down the folder tree. `inside` is the list of folders
@@ -159,7 +160,7 @@ func aReadNoticesThatItsTaskWasCanceled(inMemory: Bool) async throws {
             }
             finished.signal()
         }
-        #expect(finished.wait(timeout: .now() + 5) == .success)
+        #expect(finished.wait(timeout: hangTimeout()) == .success)
     }
     try database.write { db in
         try insertVolume(db)

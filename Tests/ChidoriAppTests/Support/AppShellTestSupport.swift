@@ -492,11 +492,6 @@ func addLibraryRoot(to environment: AppEnvironment, path: String = "Library") th
     )
 }
 
-/// Ends a test that hangs. It says nothing about how fast something should be: a
-/// busy Mac can take 30 seconds for what normally takes a few milliseconds. A
-/// `.timeLimit` of a test is longer, so that a wait can say first what is missing.
-let hangLimit = Duration.seconds(180)
-
 /// The tests that reached the limit. Their other waits end at once, so that one
 /// hanging test doesn't use up the time limit of the whole run.
 @MainActor private var hangingTests: Set<Test.ID> = []

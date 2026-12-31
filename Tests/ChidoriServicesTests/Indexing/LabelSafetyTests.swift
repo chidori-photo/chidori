@@ -3,6 +3,7 @@
 import Foundation
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -99,19 +100,38 @@ func emptyFileIsNeverProvisional(hashingLimit: Int) async throws {
     #expect(try !library.item("Library/Inbox/empty.jpg").isProvisional)
 }
 
-/// Cancels a task that is only known after the callback was set.
+/// Cancels a task that is only known after the callback was set. It waits for the
+/// task, but only as long as other waits, and fails the test that made it if the
+/// task never appears.
 private final class CancelBox: @unchecked Sendable {
-    private let lock = NSLock()
+    private let condition = NSCondition()
+    private let test: TestInCharge
     private var task: Task<Void, any Error>?
+    /// Where the test made this. `cancelOnceSet` runs on another thread.
+    private let sourceLocation: SourceLocation
 
-    func set(_ task: Task<Void, any Error>) { lock.withLock { self.task = task } }
-    func cancelOnceSet() {
-        while true {
-            if let task = lock.withLock({ task }) {
-                return task.cancel()
-            }
-            Thread.sleep(forTimeInterval: 0.001)
+    init(sourceLocation: SourceLocation = #_sourceLocation) {
+        test = TestInCharge()
+        self.sourceLocation = sourceLocation
+    }
+
+    func set(_ task: Task<Void, any Error>) {
+        condition.withLock {
+            self.task = task
+            condition.broadcast()
         }
+    }
+
+    func cancelOnceSet() {
+        condition.lock()
+        defer { condition.unlock() }
+        let end = hangDeadline()
+        while task == nil, condition.wait(until: end) {}
+        guard let task else {
+            test.record("\(test.name): the task to cancel was never set", sourceLocation: sourceLocation)
+            return
+        }
+        task.cancel()
     }
 }
 

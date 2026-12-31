@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 
@@ -111,7 +112,7 @@ func waitUntilCanceled(_ cancellation: ReadCancellation) {
     let canceled = DispatchSemaphore(value: 0)
     cancellation.onCancel { canceled.signal() }
     // The time only ends a test that already fails.
-    if canceled.wait(timeout: .now() + 20) == .timedOut {
+    if canceled.wait(timeout: hangTimeout()) == .timedOut {
         Issue.record("the read was never canceled")
     }
 }
@@ -120,16 +121,23 @@ func waitUntilCanceled(_ cancellation: ReadCancellation) {
 final class TestGate: @unchecked Sendable {
     /// A lock that can also wait until another thread calls `broadcast`.
     private let condition = NSCondition()
+    private let test: TestInCharge
     private var isOpen = false
 
+    /// `test` is the test that made this. Pass its own when the gate is made in a
+    /// callback, so that an issue still names the test.
+    init(test: TestInCharge = TestInCharge()) {
+        self.test = test
+    }
+
     func wait() {
-        let end = Date(timeIntervalSinceNow: 20)
+        let end = hangDeadline()
         let opened = condition.withLock {
             while !isOpen, condition.wait(until: end) {}
             return isOpen
         }
         if !opened {
-            Issue.record("a gate was never opened")
+            test.record("Gave up waiting for \(test.name): a gate was never opened")
         }
     }
 
@@ -443,7 +451,7 @@ final class ObservedCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
 /// Polls until `condition` holds; the timeout only ends a run that is already
 /// failing.
 func waitUntil(_ condition: () async throws -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(20)
+    let deadline = ContinuousClock.now + hangLimit
     while try await !condition() {
         guard ContinuousClock.now < deadline else {
             Issue.record("condition was not met in time")

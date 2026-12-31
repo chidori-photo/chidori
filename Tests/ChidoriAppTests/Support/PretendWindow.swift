@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import TestSupport
 @testable import ChidoriApp
 
 /// A window that is never shown can't be the one in front, so a test says whether it is.

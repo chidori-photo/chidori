@@ -820,7 +820,7 @@ struct LargePhotosTests {
 
 /// Like the other `waitUntil`, for conditions that need an actor.
 private func waitUntil(_ condition: @Sendable () async -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(20)
+    let deadline = ContinuousClock.now + hangLimit
     while await !condition() {
         guard ContinuousClock.now < deadline else {
             throw WaitTimedOut()
