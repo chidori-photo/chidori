@@ -33,8 +33,9 @@ private struct MadeUpLibrary {
         var ids = [Self.folderPaths[0]: root.id]
         for path in Self.folderPaths.dropFirst() {
             let parent = path.split(separator: "/").dropLast().joined(separator: "/")
+            let parentID: Int64 = try #require(ids[parent])
             ids[path] = try catalog.seedFolder(
-                parentID: try #require(ids[parent]), path: path, indexState: .indexed).id
+                parentID: parentID, path: path, indexState: .indexed).id
         }
         folders = try ids.values.sorted().map { try #require(try catalog.folder(id: $0)) }
 

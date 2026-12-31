@@ -304,7 +304,7 @@ import ChidoriServices
     #expect(library.keywordProbe.startedCount > count)
     #expect((list.value, numbers.value) == (0, 0))
 
-    try library.environment.photoKeywords.add(
+    _ = try library.environment.photoKeywords.add(
         [.existing(model.keywordID("Italy"))],
         to: #require(model.folderContents?.items.filter { $0.displayName == "b.jpg" }))
     await model.refreshLibrary()

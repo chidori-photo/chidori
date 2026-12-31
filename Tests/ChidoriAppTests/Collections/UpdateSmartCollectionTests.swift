@@ -810,7 +810,7 @@ extension WindowTests {
         #expect(try app.tooltip(at: NSPoint(x: place.midX, y: place.midY)) == "Update Photos: 1 photo no longer fits")
 
         try await app.focusButton("Update Photos")
-        _ = try button().perform(Selector(("accessibilityPerformPress")))
+        _ = try button().perform(NSSelectorFromString("accessibilityPerformPress"))
         await waitUntil { browser.shown.count == 3 }
         await app.settle()
         #expect(try button().value(forKey: "accessibilityEnabled") as? Bool == false)
@@ -1105,7 +1105,7 @@ extension WindowTests {
         await app.settle()
         catalog.setFails(false)
         let button = try #require(try app.element("AXButton", "Try Again to Compare the Smart Collection"))
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         await browser.finishComparing()
         #expect(model.canUpdatePhotos)
     }

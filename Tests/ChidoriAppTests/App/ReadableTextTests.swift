@@ -49,7 +49,7 @@ final class DrawnView {
         var found: [(String, Double, NSRect)] = []
         func collect(_ element: NSObject) {
             // Rows of AppKit's lists don't answer.
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return }
             if element.value(forKey: "accessibilityRole") as? String == NSAccessibility.Role.staticText.rawValue,
                let frame = element.value(forKey: "accessibilityFrame") as? NSRect,
                let text = element.value(forKey: "accessibilityValue") as? String {
@@ -71,7 +71,7 @@ final class DrawnView {
         let roles = [NSAccessibility.Role.staticText, .unknown].map(\.rawValue) + ["AXHeading"]
         var found: [(String, Double)] = []
         func collect(_ element: NSObject) {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return }
             if !(element is NSView), let role = element.value(forKey: "accessibilityRole") as? String, roles.contains(role),
                let frame = element.value(forKey: "accessibilityFrame") as? NSRect,
                let text = ["accessibilityLabel", "accessibilityValue"]
@@ -89,7 +89,7 @@ final class DrawnView {
     func textsInPanel(named name: String) -> [NSRect] {
         var found: [NSRect] = []
         func collect(_ element: NSObject) {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return }
             if !(element is NSView), let frame = element.value(forKey: "accessibilityFrame") as? NSRect,
                ["accessibilityLabel", "accessibilityValue"].contains(where: { element.value(forKey: $0) as? String == name }) {
                 found.append(frame)
@@ -105,7 +105,7 @@ final class DrawnView {
     /// that, in the points of the picture.
     func frameInPanel(_ name: String) throws -> NSRect {
         func find(_ element: NSObject, _ fits: @escaping (String) -> Bool) -> NSRect? {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return nil }
             if !(element is NSView), ["accessibilityLabel", "accessibilityValue"].contains(where: {
                 (element.value(forKey: $0) as? String).map { fits($0) } == true
             }), let frame = element.value(forKey: "accessibilityFrame") as? NSRect {
@@ -123,7 +123,7 @@ final class DrawnView {
     /// Where the checkbox of a keyword is in the Keyword List.
     func keywordBox(_ path: String) throws -> NSRect {
         func find(_ element: NSObject) -> NSRect? {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return nil }
             if let box = KeywordBox(element, of: path) { return host.convert(window.convertFromScreen(box.frame), from: nil) }
             return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(find).first
         }

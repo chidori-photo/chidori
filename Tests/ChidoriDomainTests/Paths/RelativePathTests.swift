@@ -81,7 +81,7 @@ private func pathError(_ raw: String) -> PathError? {
     #expect(try !RelativePath("library/2024").isDirectChild(of: parent))
     #expect(try !RelativePath("Library/2024/deep").isDirectChild(of: parent))
     #expect(try !RelativePath("Elsewhere/2024").isDirectChild(of: parent))
-    #expect(try !parent.isDirectChild(of: parent))
+    #expect(!parent.isDirectChild(of: parent))
 
     let combiningChild = try RelativePath("Library/\u{0301}album")
     #expect(combiningChild.isDirectChild(of: parent))

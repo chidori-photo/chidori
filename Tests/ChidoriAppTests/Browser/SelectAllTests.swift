@@ -36,12 +36,15 @@ private extension HostedApp {
     }
 
     func giveKeyboard(to place: KeyboardPlace) throws {
-        let view: NSView? = switch place {
-        case .folderTree: try folderTree()
-        case .rightPanel: try panelLists()[0]
-        case .grid: try grid()
-        case .filmstrip: try #require(filmstrip)
-        case .nothing: nil
+        let view: NSView?
+        switch place {
+        case .folderTree: view = try folderTree()
+        case .rightPanel: view = try panelLists()[0]
+        case .grid: view = try grid()
+        case .filmstrip:
+            let filmstripView: NSCollectionView = try #require(filmstrip)
+            view = filmstripView
+        case .nothing: view = nil
         }
         try #require(window.makeFirstResponder(view))
     }

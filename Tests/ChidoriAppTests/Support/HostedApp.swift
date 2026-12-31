@@ -669,7 +669,7 @@ final class HostedApp {
         // they are asked by name.
         func collect(_ element: NSObject, isInside: Bool) {
             // The scroll bars of AppKit have parts that don't answer.
-            guard element.responds(to: Selector(("accessibilityRole"))),
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")),
                   let role = element.value(forKey: "accessibilityRole") as? String,
                   !["AXList", "AXScrollBar", "AXOutline"].contains(role) else {
                 return
@@ -726,11 +726,11 @@ final class HostedApp {
     /// functions aren't in the SDK.
     func tooltip(at point: NSPoint) throws -> String? {
         let content = try #require(window.contentView)
-        let ask = Selector(("dynamicToolTipStringAtPoint:trackingRect:"))
+        let ask = NSSelectorFromString("dynamicToolTipStringAtPoint:trackingRect:")
         typealias Ask = @convention(c) (NSObject, Selector, NSPoint, UnsafeMutablePointer<NSRect>) -> Unmanaged<AnyObject>?
         func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
         for view in all(content) where "\(type(of: view))".contains("NSHostingView") {
-            guard let manager = view.perform(Selector(("_dynamicToolTipManager")))?.takeUnretainedValue() as? NSObject,
+            guard let manager = view.perform(NSSelectorFromString("_dynamicToolTipManager"))?.takeUnretainedValue() as? NSObject,
                   let function = manager.method(for: ask) else { continue }
             var area = NSRect.zero
             let text = unsafeBitCast(function, to: Ask.self)(manager, ask, view.convert(point, from: nil), &area)
@@ -763,7 +763,7 @@ final class HostedApp {
     ) throws -> NSObject? {
         var found: [NSObject] = []
         func search(_ element: NSObject) {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return }
             if element.value(forKey: "accessibilityRole") as? String == role, matches(Self.name(of: element)) {
                 found.append(element)
             }

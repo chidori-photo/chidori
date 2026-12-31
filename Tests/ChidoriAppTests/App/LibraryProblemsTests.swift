@@ -123,12 +123,12 @@ extension NSWindow {
         // properties.
         func search(_ element: NSObject) -> NSObject? {
             func value(_ attribute: NSAccessibility.Attribute, _ property: String) -> Any? {
-                element is NSView || !element.responds(to: #selector(NSObject.accessibilityIsIgnored))
-                    ? element.responds(to: Selector((property))) ? element.value(forKey: property) : nil
+                element is NSView || !element.responds(to: NSSelectorFromString("accessibilityIsIgnored"))
+                    ? element.responds(to: NSSelectorFromString(property)) ? element.value(forKey: property) : nil
                     : element.accessibilityAttributeValue(attribute)
             }
             if value(.description, "accessibilityLabel") as? String == label,
-               element.responds(to: Selector(("accessibilityCustomActions"))) { return element }
+               element.responds(to: NSSelectorFromString("accessibilityCustomActions")) { return element }
             return (value(.children, "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(search).first
         }
         let list = try #require(all(NSTableView.self, in: contentView).first)

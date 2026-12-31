@@ -1138,7 +1138,7 @@ extension WindowTests {
         for _ in 1...2 {
             #expect(await !saysSo())
             let button = try #require(try app.element("AXButton", "Try Again to Filter the Photos"))
-            _ = button.perform(Selector(("accessibilityPerformPress")))
+            _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
             await model.waitForFilter()
             #expect(await saysSo())
         }
@@ -1179,7 +1179,7 @@ extension WindowTests {
         #expect(try app.tooltip(at: NSPoint(x: point.midX, y: point.midY)) == "Update Photos: 1 photo no longer fits")
         if isLoupe { #expect(model.selectedItemID == shown[2]) }
 
-        _ = try button().perform(Selector(("accessibilityPerformPress")))
+        _ = try button().perform(NSSelectorFromString("accessibilityPerformPress"))
         await waitUntil { browser.shown.count == 11 }
         await app.settle()
         #expect(try isOn() == false)

@@ -179,7 +179,7 @@ extension HostedApp {
     func pressButton(_ name: String) async throws {
         var found: NSObject?
         func search(_ element: NSObject) {
-            guard found == nil, element.responds(to: Selector(("accessibilityRole"))) else {
+            guard found == nil, element.responds(to: NSSelectorFromString("accessibilityRole")) else {
                 return
             }
             if element.value(forKey: "accessibilityRole") as? String == "AXButton",
@@ -191,7 +191,7 @@ extension HostedApp {
         }
         search(try #require(window.contentView))
         let button = try #require(found, "\(name)")
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         await settle()
     }
 

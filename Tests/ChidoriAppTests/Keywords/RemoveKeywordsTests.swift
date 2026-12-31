@@ -227,7 +227,7 @@ extension WindowTests {
             let button = try #require(app.panelElements().first {
                 $0.value(forKey: "accessibilityLabel") as? String == name
             }, "\(name)")
-            _ = button.perform(Selector(("accessibilityPerformPress")))
+            _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         }
         try press("Add Italy > Rome to All 3")
         await waitUntil { model.shownKeywords?.entries?.first?.count == 3 }

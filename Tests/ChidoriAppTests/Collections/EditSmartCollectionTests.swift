@@ -1061,7 +1061,8 @@ func twoSheetsNeverOpenAtOnce(second: String) async throws {
     let list = try await sheet.list()
     for name in ["How it is meant", "First day", "Add Rule"] {
         let control = try await sheet.controls()[name]
-        sheet.focused = try #require(control)
+        let focused: NSControl = try #require(control)
+        sheet.focused = focused
         try #require(sheet.focused !== list)
         try await sheet.press(nil, characters: "\u{1b}")
         #expect(sheet.focused === list, "\(name)")
@@ -1077,21 +1078,24 @@ func twoSheetsNeverOpenAtOnce(second: String) async throws {
     let sheet = EditorWindow(model, editor)
     defer { sheet.close() }
     let nested = try await sheet.controls()["Nested"]
-    sheet.focused = try #require(nested)
+    let focusedNested: NSControl = try #require(nested)
+    sheet.focused = focusedNested
     try await sheet.press(nil, characters: " ")
     #expect(editor.texts[1] == "Keyword has Italy, Rome. Rule 1 of 1 in All of")
     #expect((nested as? NSButton)?.state == .off && sheet.focused === nested)
     try await sheet.press(nil, characters: " ", isRepeat: true)
     #expect(editor.texts[1] == "Keyword has Italy, Rome. Rule 1 of 1 in All of", "once, however long it is held")
     let add = try await sheet.controls()["Add Rule"]
-    sheet.focused = try #require(add)
+    let focusedAdd: NSControl = try #require(add)
+    sheet.focused = focusedAdd
     try await sheet.press(nil, characters: " ")
     #expect(editor.lines.count == 3)
 
     // An open menu would be on the user's screen and wait for a key, so this takes the place of
     // what opens it.
     let menu = try await sheet.controls()["How it is meant"]
-    sheet.focused = try #require(menu)
+    let focusedMenu: NSControl = try #require(menu)
+    sheet.focused = focusedMenu
     var openedCount = 0
     let method = try #require(class_getInstanceMethod(NSPopUpButton.self, #selector(NSButton.performClick)))
     let opens: @convention(block) (AnyObject, AnyObject?) -> Void = { button, _ in
@@ -1372,7 +1376,7 @@ extension WindowTests {
         let sheet = try await app.editorSheet()
         #expect(!sheet.preventsApplicationTerminationWhenModal)
         // SwiftUI's answer to macOS, which has no public name.
-        let dismiss = Selector(("_dismissModalForTerminate"))
+        let dismiss = NSSelectorFromString("_dismissModalForTerminate")
         try #require(sheet.responds(to: dismiss))
         guard hasChanges else {
             _ = sheet.perform(dismiss)
@@ -1412,7 +1416,7 @@ extension WindowTests {
             app.closeForGood()
         } else {
             // As in `macOSCanQuitWhileTheSheetIsOpen`.
-            _ = sheet.perform(Selector(("_dismissModalForTerminate")))
+            _ = sheet.perform(NSSelectorFromString("_dismissModalForTerminate"))
         }
         await app.settle()
         #expect(model.collections.editor === editor && editor.saving == .waiting)

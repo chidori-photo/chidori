@@ -67,7 +67,7 @@ private extension HostedApp {
     func pressNewPhotosButton() async throws {
         let text = try #require(try newPhotosText())
         let button = try #require(try element("AXButton", text))
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         await settle()
     }
 

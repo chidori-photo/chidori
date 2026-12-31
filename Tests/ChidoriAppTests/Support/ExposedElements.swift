@@ -29,7 +29,7 @@ struct ExposedElement {
     /// Views answer through properties. The row of a table and the cell of a text field
     /// answer through the older attributes, and a view gets those wrong.
     private static func hasProperties(_ element: NSObject) -> Bool {
-        element is NSView || !element.responds(to: #selector(NSObject.accessibilityIsIgnored))
+        element is NSView || !element.responds(to: NSSelectorFromString("accessibilityIsIgnored"))
     }
 
     /// Not every element says in its type which properties it has, so they are asked for
@@ -40,7 +40,7 @@ struct ExposedElement {
         guard hasProperties(element) else {
             return element.accessibilityAttributeValue(attribute)
         }
-        return element.responds(to: Selector((property))) ? element.value(forKey: property) : nil
+        return element.responds(to: NSSelectorFromString(property)) ? element.value(forKey: property) : nil
     }
 
     /// Those that aren't elements are replaced by what is in them.

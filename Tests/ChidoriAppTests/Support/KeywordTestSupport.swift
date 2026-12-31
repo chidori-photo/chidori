@@ -205,7 +205,7 @@ struct KeywordBox {
 
     /// Nil if it is something else, or belongs to another keyword.
     init?(_ element: NSObject, of path: String) {
-        guard element.responds(to: Selector(("accessibilityRole"))),
+        guard element.responds(to: NSSelectorFromString("accessibilityRole")),
               element.value(forKey: "accessibilityRole") as? String == NSAccessibility.Role.checkBox.rawValue,
               let label = element.value(forKey: "accessibilityLabel") as? String,
               // What it says about the photos follows the path.
@@ -231,7 +231,7 @@ struct KeywordBox {
     var frame: NSRect {
         (element.value(forKey: "accessibilityFrame") as? NSRect ?? .zero).insetBy(dx: 1, dy: 1)
     }
-    func press() { _ = element.perform(Selector(("accessibilityPerformPress"))) }
+    func press() { _ = element.perform(NSSelectorFromString("accessibilityPerformPress")) }
 }
 
 /// Where in the row of a keyword.
@@ -384,7 +384,7 @@ extension HostedApp {
         let button = try #require(panelElements().first {
             $0.value(forKey: "accessibilityLabel") as? String == name
         }, "\(name)")
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
     }
 
     /// Opens or closes a keyword of the Keyword List.
@@ -440,7 +440,7 @@ extension HostedApp {
 
     private func panelElements(in list: NSOutlineView) -> [NSObject] {
         func collect(_ element: NSObject) -> [NSObject] {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return [] }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return [] }
             return [element]
                 + (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).flatMap(collect)
         }
@@ -468,7 +468,7 @@ extension HostedApp {
         let button = try #require(panelElements().first {
             ["Hide \(name)", "Show \(name)"].contains($0.value(forKey: "accessibilityLabel") as? String)
         })
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
     }
 
     func panelTexts() throws -> Set<String> {

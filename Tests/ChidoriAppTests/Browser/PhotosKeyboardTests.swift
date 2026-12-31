@@ -2,6 +2,7 @@
 #if DEBUG
 import AppKit
 import SwiftUI
+import Synchronization
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -111,11 +112,14 @@ extension WindowTests {
         defer { browser.remove() }
         let app = await HostedApp.open(browser)
         defer { app.close() }
-        let view: NSView? = switch before {
-        case "nothing": nil
-        case "grid": try app.grid()
-        case "filmstrip": try #require(app.filmstrip)
-        default: try #require(try await app.keyboardStops().first { $0.name == before }).view
+        let view: NSView?
+        switch before {
+        case "nothing": view = nil
+        case "grid": view = try app.grid()
+        case "filmstrip":
+            let filmstrip: NSCollectionView = try #require(app.filmstrip)
+            view = filmstrip
+        default: view = try #require(try await app.keyboardStops().first { $0.name == before }).view
         }
         try #require(app.window.makeFirstResponder(view))
         await app.settle()
@@ -411,16 +415,16 @@ extension WindowTests {
             let begun = (time: ProcessInfo.processInfo.systemUptime, seen: app.photosSeenSelected)
             let changing = Task { await change() }
             var pressing: Task<Void, any Error>?
-            var isOver = false
+            let isOver = Mutex(false)
             let moment = Int.random(in: 0..<3, using: &random)
             if moment == 0, #available(macOS 27, *) {
                 rightAfterChange(of: { model.selection }) {
-                    if !isOver { pressing = Task.immediate { _ = try await press(atOnce: true) } }
+                    if !isOver.withLock({ $0 }) { pressing = Task.immediate { _ = try await press(atOnce: true) } }
                 }
             } else if moment < 2 {
                 onNextChange(of: { (model.folderContents?.source, model.selection) }) {
                     // Not if nothing changed, and something else does later.
-                    if !isOver { pressing = Task.immediate { _ = try await press() } }
+                    if !isOver.withLock({ $0 }) { pressing = Task.immediate { _ = try await press() } }
                 }
             } else {
                 for _ in 0..<Int.random(in: 0..<40, using: &random) { await Task.yield() }
@@ -428,7 +432,7 @@ extension WindowTests {
             }
             await changing.value
             await app.settle()
-            isOver = true
+            isOver.withLock { $0 = true }
             try await pressing?.value
             if Bool.random(using: &random) { try await press(begun) }
         }

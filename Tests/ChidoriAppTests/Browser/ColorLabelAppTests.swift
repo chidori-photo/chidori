@@ -125,7 +125,8 @@ func theDotsOfTheFiveLabelsStayApart(appearance: NSAppearance.Name, background: 
 
     let loading = try shown(red, isLoading: true)
     #expect(texts(in: row) == [name, "Loading…"])
-    #expect(try #require(loading.dot) == labeled.dot)
+    let loadingDot: NSRect = try #require(loading.dot)
+    #expect(loadingDot == labeled.dot)
     #expect(try shown(red) == labeled)
 
     // Nor the ring that a dot has in a highlighted row.

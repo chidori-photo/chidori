@@ -191,7 +191,7 @@ func aKeywordIsNotOfferedAPlaceInsideItself(typed: String, target: Int64) throws
     let read = tree.read([], chosen: chosen, asksAboutChosen: true)
     #expect(read.parts == [nil])
     #expect(read.questions.count == 1)
-    #expect(try read.questions.first?.id == .init(part: 0, name: 1))
+    #expect(read.questions.first?.id == .init(part: 0, name: 1))
     #expect(read.choices == nil)
 }
 

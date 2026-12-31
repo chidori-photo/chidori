@@ -359,10 +359,10 @@ func itCanBeStoppedWhenItIsNearlyOver() async throws {
         guard isStopping.hasBeenSet else { return }
         // Until the actor has got it.
         let deadline = ContinuousClock.now + hangLimit
-        while await checks.status != .waiting, ContinuousClock.now < deadline {
+        while checks.status != .waiting, ContinuousClock.now < deadline {
             await pauseBetweenPolls()
         }
-        guard await checks.status == .waiting else {
+        guard checks.status == .waiting else {
             test.record("Gave up waiting for the check to wait", sourceLocation: #_sourceLocation)
             return
         }

@@ -359,7 +359,7 @@ func sortedPhotosOfSubfoldersAppearWhileTheyAreIndexed(isPaused: Bool) async thr
         gate.release()
         await running.value
         #expect(model.showsSubfolders == isOn)
-        #expect(try model.folderContents?.items.filter { $0.folderID == browser.trip.id }
+        #expect(model.folderContents?.items.filter { $0.folderID == browser.trip.id }
             .allSatisfy { $0.colorLabel == label } == true)
     }
 }

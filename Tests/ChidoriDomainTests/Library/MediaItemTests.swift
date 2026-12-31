@@ -189,14 +189,14 @@ private func validPhotoItem(
     )
     let samePath = try RelativePath("Library/2024/Caf\u{00E9}.jpg")
     let otherSpelling = try RelativePath("Library/2024/Cafe\u{0301}.jpg")
-    #expect(try named.isListed(as: samePath, otherName: "Cafe\u{0301}.jpg"))
-    #expect(try !named.isListed(as: samePath, otherName: nil))
-    #expect(try !named.isListed(as: otherSpelling, otherName: "Cafe\u{0301}.jpg"))
+    #expect(named.isListed(as: samePath, otherName: "Cafe\u{0301}.jpg"))
+    #expect(!named.isListed(as: samePath, otherName: nil))
+    #expect(!named.isListed(as: otherSpelling, otherName: "Cafe\u{0301}.jpg"))
 
     let plain = try validPhotoItem()
     let plainPath = try RelativePath("Library/2024/IMG_0001.JPG")
-    #expect(try plain.isListed(as: plainPath, otherName: nil))
-    #expect(try !plain.isListed(as: plainPath, otherName: "img_0001.jpg"))
+    #expect(plain.isListed(as: plainPath, otherName: nil))
+    #expect(!plain.isListed(as: plainPath, otherName: "img_0001.jpg"))
     #expect(try !plain.isListed(as: RelativePath("Library/2024/img_0001.jpg"), otherName: nil))
 }
 
@@ -219,15 +219,15 @@ private func validPhotoItem(
 
     let without = try validPhotoItem()
     #expect(try without.isSameFile(as: validPhotoItem()))
-    #expect(try without.isSameFile(as: base))
-    #expect(try base.isSameFile(as: without))
+    #expect(without.isSameFile(as: base))
+    #expect(base.isSameFile(as: without))
     #expect(try base.isSameFile(as: validPhotoItem(fingerprint: a)))
     #expect(try !base.isSameFile(as: validPhotoItem(fingerprint: b)))
 }
 
 @Test func anItemIsStillInPlaceOnlyInTheSameFolderWithTheSameNameAndFile() throws {
     let shown = try validPhotoItem()
-    #expect(try shown.isStillInPlace(shown))
+    #expect(shown.isStillInPlace(shown))
     #expect(try validPhotoItem(path: "Library/2024/img_0001.jpg").isStillInPlace(shown))
     #expect(try validPhotoItem(modifiedAt: 1_700_000_000_500).isStillInPlace(shown))
 

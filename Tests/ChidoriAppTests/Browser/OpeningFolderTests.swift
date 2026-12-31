@@ -753,7 +753,8 @@ extension WindowTests {
             to: browser.trip.id)
         _ = try writer.markFolderStale(folderID: browser.trip.id)
         await model.refreshLibrary()
-        model.selectItem(try #require(browser.ids(in: browser.day).first))
+        let first: Int64 = try #require(browser.ids(in: browser.day).first)
+        model.selectItem(first)
         await model.setSelectedItemLabel(.red)
         await model.filter(labels: [.red])
         #expect(browser.shown.count == 1)
@@ -832,7 +833,7 @@ extension WindowTests {
         #expect(app.window.title.hasPrefix("Day"))
 
         let cancel = try #require(try app.element("AXButton", "Cancel Opening"))
-        _ = cancel.perform(Selector(("accessibilityPerformPress")))
+        _ = cancel.perform(NSSelectorFromString("accessibilityPerformPress"))
         await waitUntil { model.pendingOrder == nil && model.selectedItem != nil }
         #expect(await announcements.said(in: app) == ["Opening has ended."])
         #expect(app.window.title.hasPrefix("Trip"))

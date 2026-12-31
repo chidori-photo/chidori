@@ -40,7 +40,7 @@ private final class MadeUpCounts: PhotoCountCatalog, @unchecked Sendable {
     }
 
     private func count<Value>(_ name: String, _ value: () throws -> Value) async throws -> Value {
-        let value = try lock.withLock {
+        let value = lock.withLock {
             log.append(name)
             running += 1
             mostAtOnce = max(mostAtOnce, running)

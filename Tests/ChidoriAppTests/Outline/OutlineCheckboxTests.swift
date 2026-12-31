@@ -20,7 +20,7 @@ func aPressEndsOnlyOnTheNodeWhereItBegan(next: Int) throws {
     }
     let button = try #require(view.subviews.lazy.compactMap { $0 as? NSButton }.first)
     // What AppKit sends when the mouse button goes down on the box, and when it goes up there.
-    func begin() { _ = button.perform(Selector(("beginPress"))) }
+    func begin() { _ = button.perform(NSSelectorFromString("beginPress")) }
     func end() { button.sendAction(button.action, to: button.target) }
 
     show(1)

@@ -127,7 +127,7 @@ private func run(seed: UInt64, reader: NASReader) async throws -> (stages: [Stag
     try await library.rescanAll()
     let unread = Set(somePaths(0...25))
     let unreadIDs = try library.allItems().filter { unread.contains($0.path.displayPath) }.map(\.id)
-    try await catalog.write { db in
+    try catalog.write { db in
         for id in unreadIDs {
             try db.execute(
                 sql: "UPDATE media_items SET quick_hash = NULL, is_provisional = 1 WHERE id = ?", arguments: [id]

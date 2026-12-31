@@ -32,7 +32,7 @@ enum WayToTheMenu: CaseIterable {
 private extension HostedApp {
     func button(_ name: String) throws -> NSObject? {
         func find(_ element: NSObject) -> NSObject? {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return nil }
             if KeywordBox(element, of: name) != nil
                 || element.value(forKey: "accessibilityRole") as? String == "AXButton"
                 && element.value(forKey: "accessibilityLabel") as? String == name {

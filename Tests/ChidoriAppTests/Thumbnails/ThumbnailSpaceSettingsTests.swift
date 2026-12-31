@@ -119,7 +119,7 @@ private final class HostedSettings {
     /// Presses the button as VoiceOver does.
     func press(_ name: String) throws {
         func search(_ element: NSObject) -> NSObject? {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return nil }
             if element.value(forKey: "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue,
                ["accessibilityLabel", "accessibilityTitle"].contains(where: { element.value(forKey: $0) as? String == name }) {
                 return element
@@ -127,7 +127,7 @@ private final class HostedSettings {
             return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(search).first
         }
         let button = try #require(window.contentView.flatMap(search), "\(name)")
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
     }
 
     func hasButton(_ name: String) -> Bool {

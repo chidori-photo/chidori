@@ -236,7 +236,7 @@ private func withGatedFolderPage(
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 
     gated.releaseGate()
-    await backgroundLoad.value
+    _ = await backgroundLoad.value
     #expect(model.folderSortOrder == .random)
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 
@@ -273,7 +273,7 @@ private func withGatedFolderPage(
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 
     gated.releaseGate()
-    await backgroundLoad.value
+    _ = await backgroundLoad.value
     #expect(model.folderSortOrder == .random)
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 }

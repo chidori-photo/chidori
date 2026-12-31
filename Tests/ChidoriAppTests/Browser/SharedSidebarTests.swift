@@ -148,7 +148,7 @@ private extension HostedApp {
     /// Presses the button of the heading, as a click on it does.
     func pressHeading(_ name: String) async throws {
         let button = try #require(try element("AXButton", name), "\(name)")
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         await settle()
     }
 }
@@ -621,7 +621,7 @@ extension WindowTests {
         let bar = try #require(tree.enclosingScrollView?.verticalScroller)
         #expect(bar.doubleValue == 0)
         try await app.scroll(tree, to: -52)
-        try #require(try app.frame(ofRow: 0, in: tree).maxY == app.sidebarHeight)
+        try #require(app.frame(ofRow: 0, in: tree).maxY == app.sidebarHeight)
         #expect(bar.doubleValue > 0, "the heading is above the first row in view")
     }
 

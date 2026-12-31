@@ -56,7 +56,7 @@ final class OffscreenWindow {
         guard let button = control(.button, name) else {
             return false
         }
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         return true
     }
 
@@ -65,7 +65,7 @@ final class OffscreenWindow {
         guard let checkBox = control(.checkBox, name) else {
             return false
         }
-        _ = checkBox.perform(Selector(("accessibilityPerformPress")))
+        _ = checkBox.perform(NSSelectorFromString("accessibilityPerformPress"))
         return true
     }
 
@@ -89,7 +89,7 @@ final class OffscreenWindow {
     private func control(_ role: NSAccessibility.Role, _ name: String) -> NSObject? {
         window.layoutIfNeeded()
         func search(_ element: NSObject) -> NSObject? {
-            guard element.responds(to: Selector(("accessibilityRole"))) else {
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else {
                 return nil
             }
             // The title of a menu's button has a style.
@@ -114,7 +114,7 @@ final class OffscreenWindow {
         // they are asked by name.
         func collect(_ element: NSObject) {
             // Rows of AppKit's lists don't answer.
-            guard element.responds(to: Selector(("accessibilityRole"))) else {
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else {
                 return
             }
             if element.value(forKey: "accessibilityRole") as? String == role.rawValue {
@@ -134,7 +134,7 @@ final class OffscreenWindow {
     func spokenValue(of name: String) -> String? {
         window.layoutIfNeeded()
         func search(_ element: NSObject) -> String? {
-            guard element.responds(to: Selector(("accessibilityRole"))) else {
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else {
                 return nil
             }
             if element.value(forKey: "accessibilityLabel") as? String == name,
@@ -152,8 +152,8 @@ final class OffscreenWindow {
         window.layoutIfNeeded()
         var found: [String] = []
         func collect(_ element: NSObject) {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
-            if element.responds(to: Selector(("accessibilityHelp"))),
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return }
+            if element.responds(to: NSSelectorFromString("accessibilityHelp")),
                let help = element.value(forKey: "accessibilityHelp") as? String, !help.isEmpty {
                 found.append(help)
             }

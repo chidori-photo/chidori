@@ -120,8 +120,9 @@ func photosAreReadAgainIfOnlyTheUnicodeFormOfTheirFolderChanged(plainOrder: Stor
 
     let newPath = try RelativePath("Library/Cafe\u{301}")
     let writer = try #require(environment.catalogStore as? any CatalogWriter)
+    let parentID: Int64 = try #require(cafe.parentID)
     _ = try writer.upsertFolder(
-        volumeID: cafe.volumeID, parentID: try #require(cafe.parentID), path: newPath, foundBy: .other)
+        volumeID: cafe.volumeID, parentID: parentID, path: newPath, foundBy: .other)
     let loaded = try await LibraryWorkspaceLoader.load(
         using: environment, preferredSelection: .folder(cafe.id), previousFolderList: list,
         folderListSnapshot: nil, postponingFolderList: false, previousContents: shown, plainOrder: plainOrder,

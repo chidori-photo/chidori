@@ -199,7 +199,7 @@ struct AppLargePhotosTests {
         let directory = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         var environment: AppEnvironment? = try makeEnvironment(in: directory)
-        weak var photos = environment?.largePhotos
+        weak let photos = environment?.largePhotos
         #expect(photos != nil)
         environment = nil
         #expect(photos == nil)

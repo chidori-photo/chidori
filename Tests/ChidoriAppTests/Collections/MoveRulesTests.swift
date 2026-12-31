@@ -19,7 +19,8 @@ private func parsed(_ text: String) throws -> CollectionRule {
                 rules.append(word == "any" ? .any(try group()) : .all(try group()))
             } else {
                 let label = ChidoriDomain.Label(rawValue: word)
-                rules.append(.label(try #require(label)))
+                let requiredLabel: ChidoriDomain.Label = try #require(label)
+                rules.append(.label(requiredLabel))
             }
         }
         return rules

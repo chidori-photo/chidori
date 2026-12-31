@@ -19,7 +19,7 @@ import ChidoriServices
     let keywords = try catalog.addKeywords([rome], moving: [], to: shown)
     // GRDB calls the closure for each query, as in `matchingReadsItsItemsWithAnIndex`.
     let queries = Mutex<[String]>([])
-    try catalog.dbQueue.writeWithoutTransaction { db in
+    catalog.dbQueue.writeWithoutTransaction { db in
         db.trace { event in
             if case .statement(let statement) = event, statement.sql.contains("FROM media_items")
                 || statement.sql.contains("JOIN media_items") {
@@ -29,7 +29,7 @@ import ChidoriServices
     }
     #expect(try catalog.undo(.keywords(keywords)).change.photoCount == 3)
     #expect(try catalog.undo(.colorLabels(labels)).change.photoCount == 3)
-    try catalog.dbQueue.writeWithoutTransaction { $0.trace(nil) }
+    catalog.dbQueue.writeWithoutTransaction { $0.trace(nil) }
 
     let sql = queries.withLock { $0 }
     #expect(sql.count == 2)

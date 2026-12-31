@@ -231,7 +231,7 @@ func labeledPhotoIsLeftAloneIfTheVolumeDisconnectsWhileItsReplacementIsRead(
     let library = try await makeLabeledInbox()
     let before = try library.item(inbox)
     library.nas.addPhoto(inbox, "b")
-    try await confirmation("the replacement is read") { wasRead in
+    await confirmation("the replacement is read") { wasRead in
         library.nas.setBeforeHash { [nas = library.nas] path in
             guard path == inbox else { return }
             wasRead()

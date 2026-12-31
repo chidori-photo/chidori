@@ -24,8 +24,9 @@ private struct Library {
         var ids = ["Library": root]
         for path in ["Library/Trip", "Library/Trip 2", "Library/Trip/Day", "Library/Trip/Day/Late", "Library/Zoo"] {
             let parent = path.split(separator: "/").dropLast().joined(separator: "/")
+            let parentID: Int64 = try #require(ids[parent])
             ids[path] = try catalog.seedFolder(
-                parentID: try #require(ids[parent]), path: path, indexState: .indexed).id
+                parentID: parentID, path: path, indexState: .indexed).id
         }
         var random = SplitMix64(seed: 7)
         func pick<Value>(_ values: [Value]) -> Value { values[Int(random.next() % UInt64(values.count))] }
