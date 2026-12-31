@@ -632,9 +632,9 @@ private struct LibraryWorkspaceView: View {
                 .sidebarWidth(model.sections.widths)
         } detail: {
             FolderContentsView(model: model, snapshot: snapshot)
-                // A little less than `SideWidths` leaves the photos. If SwiftUI ever needed more than there
-                // is, the right panel would end outside of the window.
-                .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
+                // Without a smallest width: `SideWidths` leaves the photos enough. With one, macOS 27.0
+                // never ends its layout beside the right panel in a small window, and ends the app instead.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // macOS shows both in the toolbar.
                 .navigationTitle(AppBuild.current.windowTitle(folder: model.openName))
                 .navigationSubtitle(model.librarySubtitle)
