@@ -363,6 +363,7 @@ extension CatalogIndexer {
     private func waitsForUnknownPlace(_ missing: MediaItem, rescan: inout ScheduledRescan) throws -> Bool {
         guard !rescan.unknownPlaces.itemIDs.isEmpty else { return false }
         // It is back since it was read. The next matching sees that.
+        // swift-mutation-testing:disable-next-line With false, the label stays too: its photo is found in its place.
         guard let since = try store.missingSince(itemID: missing.id) else { return true }
         if rescan.unknownPlaces.waitingSince[missing.id] == since { return true }
         if earlierUnknownPlaces.waitingSince[missing.id] == since { return false }

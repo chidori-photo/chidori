@@ -142,7 +142,8 @@ public protocol CatalogStore: Sendable {
     /// Items that went missing before the catalog saved when are left out.
     func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64]
     /// Returns when an item went missing, by the catalog's clock, or nil if it isn't missing. It has another time
-    /// each time it goes missing, and 0 if that was before the catalog saved when.
+    /// each time it goes missing, unless the clock is behind the last complete check, and 0 if that was before the
+    /// catalog saved when.
     func missingSince(itemID: Int64) throws -> Int64?
     /// Returns which of these items have a twin: another item, missing or not, with the same
     /// size and, to the second, the same modification time. An item with the same fingerprint
