@@ -194,6 +194,10 @@ public extension CatalogStore {
             .map(\.id)
     }
 
+    func missingSince(itemID: Int64) throws -> Int64? {
+        try mediaItems(ids: [itemID]).contains(where: \.isMissing) ? 0 : nil
+    }
+
     func itemIDsWithTwins(among itemIDs: [Int64], includingCopies: Bool) throws -> Set<Int64> {
         Set(try twins(ofItems: itemIDs, includingCopies: includingCopies).map(\.item.id))
     }

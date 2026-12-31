@@ -183,6 +183,36 @@ Feature: Changed folders
     Then the label follows its photo
 
   @services
+  Scenario Outline: A label waits again after its photo was found
+    Given a label waited because a place couldn't be looked up
+    And its photo came back, which <finder> found
+    When I move the photo again, and another place can't be looked up
+    Then the label waits until the check after that
+
+    Examples:
+      | finder                    |
+      | a check                   |
+      | only opening its folder   |
+
+  @services
+  Scenario: A check is stopped right after a label began to wait
+    Given a label waits because a place can't be looked up
+    When I stop the check, and the next one can't look up that place either
+    Then the label still waits in that one, and follows its photo in the one after it
+
+  @services
+  Scenario: A place can be looked up again before the check is over
+    Given a label waits because a place can't be looked up
+    When the same check looks there once more, and the NAS says what is there
+    Then the label follows its photo in this check
+
+  @services
+  Scenario: A label that waits doesn't have folders asked again and again
+    Given a label waits because a place can't be looked up
+    When the check compares photos several times
+    Then it asks unchanged folders once more only the first time
+
+  @services
   Scenario: The NAS goes away while a label waits for a place
     Given a label waits because a place can't be looked up
     When the NAS goes away, and the check goes on once it is back

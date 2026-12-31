@@ -153,6 +153,8 @@ private struct Twins {
         )
     }
     #expect(try toFollow().isEmpty)
+    #expect(try catalog.missingSince(itemID: id) == nil)
+    var times: Set<Int64> = []
     let ways: [() throws -> Void] = [
         { try catalog.markMediaItemsMissing(ids: [id]) },
         { _ = try catalog.applyRenameMoveAdoptions(markingMissingIDs: [id], adoptions: []) },
@@ -162,6 +164,8 @@ private struct Twins {
     for (number, leave) in ways.enumerated() {
         try leave()
         #expect(try toFollow() == [id], "way \(number)")
+        let since = try #require(try catalog.missingSince(itemID: id))
+        #expect(times.insert(since).inserted, "it is missing anew")
         try rescan(isComplete: false)
         #expect(try toFollow() == [id])
         try rescan()
@@ -169,6 +173,7 @@ private struct Twins {
         // It was missing before, so nothing has changed.
         try catalog.markMediaItemsMissing(ids: [id])
         #expect(try toFollow().isEmpty)
+        #expect(try catalog.missingSince(itemID: id) == since)
 
         if number == 2 {
             _ = try catalog.upsertFolder(
@@ -185,6 +190,7 @@ private struct Twins {
             _ = try catalog.adoptMissingMediaItem(item().copy(isMissing: false, isProvisional: false))
         }
         #expect(try !item().isMissing)
+        #expect(try catalog.missingSince(itemID: id) == nil)
         #expect(try toFollow().isEmpty)
     }
 }

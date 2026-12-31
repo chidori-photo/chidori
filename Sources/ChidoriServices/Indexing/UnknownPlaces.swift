@@ -6,6 +6,15 @@
 struct UnknownPlaces: Sendable {
     /// The items whose places these are.
     var itemIDs: Set<Int64> = []
-    /// The missing items that waited.
-    var waitingIDs: Set<Int64> = []
+    /// The missing items that waited, and since when each was missing. One that was found and went missing again has
+    /// another time, however it was found (`CatalogStore.missingSince`).
+    var waitingSince: [Int64: Int64] = [:]
+
+    /// Whether this missing item has waited for them already and still does.
+    func holdUp(_ itemID: Int64) -> Bool { !itemIDs.isEmpty && waitingSince[itemID] != nil }
+
+    mutating func add(_ other: UnknownPlaces) {
+        itemIDs.formUnion(other.itemIDs)
+        waitingSince.merge(other.waitingSince) { $1 }
+    }
 }
