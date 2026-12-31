@@ -232,13 +232,13 @@ extension AppModel {
     /// are compared in the background. A change that the filter doesn't ask about needs no search.
     func filterAfterChange(_ change: FilteredChange) async {
         // The window goes back to the filter in view if the search for the chosen one fails.
-        guard change.matters(to: filtering.chosen)
-                || folderContents.map({ change.matters(to: $0.filter) }) == true else {
-            return
+        if change.matters(to: filtering.chosen)
+            || folderContents.map({ change.matters(to: $0.filter) }) == true {
+            fitMayHaveChanged(byUser: true)
         }
-        fitMayHaveChanged(byUser: true)
+        // A keywords change reads the shared tree once before the next change is allowed.
         if change == .keywords {
-            await unlessQuitting { await $0.loadFilterKeywords() }
+            await unlessQuitting { await $0.readKeywordTree(force: false) }
         }
     }
 
@@ -557,20 +557,5 @@ extension AppModel {
         return NewPlace(
             place: new, isSameOrder: shown == found.itemIDs, highestID: all.itemIDs.max() ?? 0,
             returnCause: !hidesPlace ? nil : isAnotherPhoto ? .activePhotoHidden : .notedPhotoHidden)
-    }
-
-    // MARK: - Keywords
-
-    /// Reads all keywords, for the names in the bar and the suggestions.
-    func loadFilterKeywords() async {
-        guard let keywords = environment?.photoKeywords else {
-            return
-        }
-        let read = try? await Task.detached(priority: .userInitiated) { try keywords.all() }.value
-        filtering.couldNotReadKeywords = read == nil
-        // Old names are better than none.
-        if let read, read != filtering.keywords {
-            filtering.keywords = read
-        }
     }
 }

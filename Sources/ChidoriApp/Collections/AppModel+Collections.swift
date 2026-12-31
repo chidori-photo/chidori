@@ -122,7 +122,7 @@ extension AppModel {
                 rules: try RuleTree(filtering.chosen, in: population),
                 text: CollectionText.madeOf(
                     folder: folder.displayName, includesSubfolders: population.includesSubfolders,
-                    filter: FilterText.summary(filtering.chosen, in: filtering.keywords, labels: labelText)),
+                    filter: FilterText.summary(filtering.chosen, in: keywordTree, labels: labelText)),
                 folderID: collections.folderForNew(at: collections.highlighted))
         } catch {
             fail(.tooManyRules)

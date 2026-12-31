@@ -654,7 +654,7 @@ private struct LibraryWorkspaceView: View {
         .asksAboutCollections(model: model)
         .asksAboutCollectionFolders(model: model)
         .background(PhotoUndo(model: model))
-        .task(id: model.keywordRevision) { await model.readKeywordTree() }
+        .task(id: model.keywordRevision) { await model.readKeywordTree(force: false) }
         .showsShuffleSettings(model: model)
     }
 }

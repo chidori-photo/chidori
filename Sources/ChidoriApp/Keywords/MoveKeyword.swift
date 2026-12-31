@@ -201,7 +201,7 @@ extension AppModel {
                 // Asked before the list has the new place, where the keyword can be out of sight.
                 let isWaitedFor = model.keywordList.isAbout(keywordID)
                 model.keywordRevision += 1
-                await model.readKeywordTree()
+                await model.readKeywordTree(force: false)
                 guard !change.isEmpty else {
                     model.reportEmptyChange("Nothing changed, because “\(name)” is there already")
                     return

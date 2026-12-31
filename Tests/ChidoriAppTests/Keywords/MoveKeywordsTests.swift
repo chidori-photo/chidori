@@ -478,7 +478,7 @@ private func read(_ typed: String, in model: AppModel) throws -> KeywordQuestion
     let travel = try model.keywordID("Travel")
     func check(_ path: String, isOpen: Bool = true) async throws {
         #expect(model.chosenKeyword?.path == path)
-        #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords, labels: .colors) == path)
+        #expect(FilterText.summary(model.namedFilter, in: model.keywordTree, labels: .colors) == path)
         #expect(model.folderContents?.snapshot.itemIDs == shown)
         #expect(model.keywordList.rows.map(\.path).contains("\(path) > Forum") == isOpen)
         await model.readKeywords(of: model.itemsForKeywords)

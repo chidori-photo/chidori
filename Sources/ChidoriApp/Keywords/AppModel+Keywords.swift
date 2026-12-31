@@ -502,6 +502,12 @@ extension AppModel {
               let keywords = environment?.photoKeywords else {
             return
         }
+        if keywordTreeReads.revision != keywordRevision {
+            await readKeywordTree(force: false)
+            guard !Task.isCancelled, itemIDs == itemsForKeywords else {
+                return
+            }
+        }
         let revision = keywordRevision
         let known = upToDateKeywordTree
         let read = Task.detached(priority: .userInitiated) {
@@ -516,13 +522,16 @@ extension AppModel {
         }
     }
 
-    private var upToDateKeywordTree: KeywordTree? { keywordTreeRevision == keywordRevision ? keywordTree : nil }
+    private var upToDateKeywordTree: KeywordTree? { keywordTreeReads.revision == keywordRevision ? keywordTree : nil }
 
     /// The keywords of one photo as `Italy > Rome`, for the tooltip of its badge. Nil if the catalog
     /// couldn't be read.
     func keywordPaths(ofItem itemID: Int64) async -> [String]? {
         guard let keywords = environment?.photoKeywords else {
             return nil
+        }
+        if keywordTreeReads.revision != keywordRevision {
+            await readKeywordTree(force: false)
         }
         let (known, revision) = (upToDateKeywordTree, keywordRevision)
         return await Task.detached(priority: .userInitiated) {
@@ -545,10 +554,22 @@ extension AppModel {
     }
 
     func keepKeywordTree(_ tree: KeywordTree, from revision: Int) {
+        // A slow read from before a change must not replace a newer tree.
+        guard revision == keywordRevision else {
+            return
+        }
+        if let previous = keywordTree, previous != tree {
+            for keyword in previous.keywords where tree.keyword(id: keyword.id) == nil {
+                keywordTreeReads.lastKnownNames[keyword.id] = keyword.name.text
+            }
+            for keyword in tree.keywords {
+                keywordTreeReads.lastKnownNames.removeValue(forKey: keyword.id)
+            }
+        }
         if tree != keywordTree {
             keywordTree = tree
         }
-        keywordTreeRevision = revision
+        keywordTreeReads.revision = revision
         keywordList.couldNotRead = false
     }
 

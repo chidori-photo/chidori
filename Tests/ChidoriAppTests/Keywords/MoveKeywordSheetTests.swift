@@ -267,7 +267,7 @@ func aPlaceThatAKeywordCannotGetSaysWhy(path: String, typed: String, target: Str
     await model.updateFilteredPhotos(after: .keywords)
     let names = try #require(model.folderContents).items.map(\.displayName)
     #expect(names.contains("beach.jpg") && names.contains("missing.jpg"))
-    #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords, labels: .colors) == "Travel")
+    #expect(FilterText.summary(model.namedFilter, in: model.keywordTree, labels: .colors) == "Travel")
 }
 
 @MainActor

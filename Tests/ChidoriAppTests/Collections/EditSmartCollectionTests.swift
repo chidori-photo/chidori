@@ -1433,7 +1433,7 @@ extension WindowTests {
     @Test(arguments: ["editor", "filter", "delete", "replace", "name", "delete folder"])
     func whatOpensASheetIsOffWhileOneIsOpen(open: String) async throws {
         let model = PreviewFixtures.makeCollectionsModel()
-        await model.loadFilterKeywords()
+        await model.readKeywordTree()
         await model.filter(keywords: [], labels: [.red])
         let italy = try #require(model.collections.tree?.collections.first)
         model.collections.highlighted = .collection(italy.id)
