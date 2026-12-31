@@ -442,6 +442,8 @@ extension AppModel {
             return
         }
         let photos = text.photos
+        // From before the read: keywords that change during it aren't in the tree.
+        let revision = keywordRevision
         let questions: KeywordQuestions
         do {
             questions = try await Task.detached(priority: .userInitiated) {
@@ -458,7 +460,7 @@ extension AppModel {
             }
             return
         }
-        keepKeywordTree(questions.tree, from: keywordRevision)
+        keepKeywordTree(questions.tree, from: revision)
         guard let first = questions.current else {
             if let photos, isAgain {
                 // The answers were about something else, so it isn't clear what the user wants.
