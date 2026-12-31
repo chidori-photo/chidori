@@ -115,6 +115,9 @@ public actor CatalogIndexer {
     /// The twins that couldn't be read and have held up a match because of that. Each does so only
     /// in one check. After quitting, it can do it once more.
     var failedTwinIDs: Set<Int64> = []
+    /// The places that couldn't be looked up and have held up a label, rating or keyword because of that, and the
+    /// photos that waited. After quitting, both can happen once more.
+    var earlierUnknownPlaces = UnknownPlaces()
     /// IDs of items whose fingerprints wait to be read, and those being read.
     var itemsToFingerprint: Set<Int64> = []
     /// Reads them one after another. Nil if none wait.

@@ -12,6 +12,8 @@ extension CatalogIndexer {
     ) async throws -> MoveMatchSummary {
         var summary = MoveMatchSummary()
         while try await matchOnce(connection: connection, run: run, summary: &summary, rescan: &rescan) {}
+        // Places and photos together, and only now: if this was interrupted, neither has had its one check yet.
+        if !rescan.unknownPlaces.waitingSince.isEmpty { earlierUnknownPlaces.add(rescan.unknownPlaces) }
         // The next check looks everywhere again. Only one that was interrupted goes on with these.
         rememberedLookups.forget()
         return summary
@@ -125,6 +127,7 @@ extension CatalogIndexer {
         ) else {
             return true
         }
+        if sizes.hasLeftOutWaiting, rescan.unknownPlaces.itemIDs.isEmpty { sizes.needsAnotherRound = true }
         if sizes.needsNewLookups { rememberedLookups.demandNewLookups() }
         guard sizes.needsNewLookups || sizes.needsAnotherRound else { return false }
         rememberedLookups.demandNewAnswers(lookingUpInstead: sizes.hasNewsSinceFoldersWereAsked)
@@ -265,9 +268,12 @@ extension CatalogIndexer {
                       isAtEnd || fingerprint != items.last?.contentFingerprint {
                     let group = Array(items.prefix { $0.contentFingerprint == fingerprint })
                     items.removeFirst(group.count)
+                    if sizes.undecided.contains(fingerprint) { continue }
                     if let candidates = missing[fingerprint] {
                         let match = PossibleMatch(new: group, missing: candidates)
-                        if canDecide(match, like: fingerprint, rescan: rescan, sizes: &sizes) { possible.append(match) }
+                        if try canDecide(match, like: fingerprint, rescan: &rescan, sizes: &sizes) {
+                            possible.append(match)
+                        }
                     } else {
                         unmatched += group
                     }
@@ -304,19 +310,26 @@ extension CatalogIndexer {
     /// every size of the round, and nothing that an interrupted round has looked up may be too old for it.
     /// Neither may be what a folder said instead of a lookup, also in this round. And a folder that the check
     /// knows to have changed has to be listed first: a copy can be there. The match then stays for the matching
-    /// after that, and this one needs no other round for it.
+    /// after that, and this one needs no other round for it. So it does if the photo can be in a place that
+    /// couldn't be looked up (`waitsForUnknownPlace`).
     private func canDecide(
-        _ match: PossibleMatch, like fingerprint: ContentFingerprint, rescan: ScheduledRescan,
+        _ match: PossibleMatch, like fingerprint: ContentFingerprint, rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
-    ) -> Bool {
+    ) throws -> Bool {
         guard match.isForLabel else { return true }
         guard !rescan.hasChangedFoldersToList else { return false }
         rememberedLookups.note(newItemIDs: match.new.map(\.id), like: fingerprint)
         guard sizes.areAllLookedUp else {
+            // One that waits already in this check does so whatever the folders say, so none is asked for it.
+            if let missing = match.move?.missing, rescan.unknownPlaces.holdUp(missing.id) {
+                sizes.hasLeftOutWaiting = true
+                return false
+            }
             sizes.withLabels.insert(fingerprint.fileSize)
             sizes.labeledFingerprints.insert(fingerprint)
             return false
         }
+        if let missing = match.move?.missing, try waitsForUnknownPlace(missing, rescan: &rescan) { return false }
         guard sizes.skipped.allow(fingerprint) else {
             // A label was given, or a labeled photo found, only after the others of this round.
             sizes.needsAnotherRound = true
@@ -338,6 +351,23 @@ extension CatalogIndexer {
             sizes.needsAnotherRound = true
             return false
         }
+        return true
+    }
+
+    /// Whether this missing photo may be in a place that this check couldn't look up. Nobody knows even the size of
+    /// what is there, so it can be any photo, and a new one like it only a copy.
+    ///
+    /// Such a place can fail for good, and in a big library each check can have another one. So neither may
+    /// hold up a label again and again. A place does so in one check, and once more only after it could be
+    /// looked up. And each photo waits in one check, and once more only if it was found and went missing again.
+    private func waitsForUnknownPlace(_ missing: MediaItem, rescan: inout ScheduledRescan) throws -> Bool {
+        guard !rescan.unknownPlaces.itemIDs.isEmpty else { return false }
+        // It is back since it was read. The next matching sees that.
+        // swift-mutation-testing:disable-next-line With false, the label stays too: its photo is found in its place.
+        guard let since = try store.missingSince(itemID: missing.id) else { return true }
+        if rescan.unknownPlaces.waitingSince[missing.id] == since { return true }
+        if earlierUnknownPlaces.waitingSince[missing.id] == since { return false }
+        rescan.unknownPlaces.waitingSince[missing.id] = since
         return true
     }
 
@@ -479,7 +509,7 @@ extension CatalogIndexer {
                 case .changed:
                     rescan.changes.itemFolderIDs.insert(new.folderID)
                     return false
-                case .gone, .unknown:
+                case .gone, .unreadable, .unknown:
                     continue matches
                 }
             }
@@ -693,6 +723,9 @@ extension CatalogIndexer {
         var toMatch: Set<Int64> = []
         /// Sizes that wait for the next round.
         var blocked: Set<Int64> = []
+        /// The fingerprints of photos of which nobody can tell whether they are still in their places. New photos
+        /// like them can be the same ones, so they wait for the next round.
+        var undecided: Set<ContentFingerprint> = []
         /// How many items to match each size had during the lookups, corrected by what this
         /// round changed itself.
         var itemCounts: [Int64: Int] = [:]
@@ -724,6 +757,9 @@ extension CatalogIndexer {
         var skipped = SkippedLookups()
         /// Whether a match waits because photos like it were skipped, and a label was only noticed after that.
         var needsAnotherRound = false
+        /// Whether a label, rating or keyword was left out because it waits for a place that couldn't be looked up.
+        /// If this round finds out about that place after all, another one decides about it.
+        var hasLeftOutWaiting = false
 
         mutating func noteFoldersAsked(at time: Duration) {
             foldersAskedAt = min(foldersAskedAt ?? time, time)
@@ -782,7 +818,7 @@ extension CatalogIndexer {
     /// A size that this leads to may not have had its turn in this round yet. If it has other new
     /// items, its count is wrong until then, so nothing of it is decided before (`hasSameItems`).
     ///
-    /// Sizes for which it can't be decided are blocked, and so are those with a new item that has no
+    /// Fingerprints for which it can't be decided wait, and so do sizes with a new item that has no
     /// fingerprint yet. It could get one before its size is matched (`readFingerprints`), and nothing
     /// like it was looked up. The counts show whether that happened to any other item.
     private func follow(
@@ -865,7 +901,7 @@ extension CatalogIndexer {
             case .gone:
                 // During an outage, everything seems to be gone, and then nobody has read the twin.
                 try await requireConnection(connection, after: place.folder, absence: Absence(items: [place.item]))
-            case .unchanged, .unknown:
+            case .unchanged, .unreadable, .unknown:
                 break
             }
             rescan.recordRead(ofTwin: place.item.id)
@@ -1064,12 +1100,20 @@ extension CatalogIndexer {
             }
         }
         /// A twin of a missing photo is no candidate itself, so it holds up only that one (`isHeldUp`).
-        func noteUndecided(_ item: MediaItem) {
+        func noteUndecided(_ item: MediaItem, isPlaceUnknown: Bool) {
             if areTwinsOfMissingItems {
                 sizes.failedTwins.append(item)
-            } else {
-                sizes.blocked.insert(item.fileSize)
+                return
             }
+            if let fingerprint = item.contentFingerprint { sizes.undecided.insert(fingerprint) }
+            if isPlaceUnknown, !earlierUnknownPlaces.itemIDs.contains(item.id) {
+                rescan.unknownPlaces.itemIDs.insert(item.id)
+            }
+        }
+        /// If it fails again one day, that is another problem.
+        func notePlaceKnown(_ item: MediaItem) {
+            rescan.unknownPlaces.itemIDs.remove(item.id)
+            earlierUnknownPlaces.itemIDs.remove(item.id)
         }
         for start in stride(from: 0, to: present.count, by: lookupsPerStep) {
             var items = present[start..<min(start + lookupsPerStep, present.count)].makeIterator()
@@ -1081,6 +1125,7 @@ extension CatalogIndexer {
                 let result = try await decide(
                     about: place, content, connection: connection, run: run, rescan: &rescan, sizes: &sizes
                 )
+                if result.isPlaceKnown { notePlaceKnown(item) }
                 switch result {
                 case .unchanged: break
                 case .changed(let newSize, let fingerprint):
@@ -1091,7 +1136,8 @@ extension CatalogIndexer {
                         found.insert(fingerprint)
                     }
                 case .gone: goneItems.append(item)
-                case .unknown: noteUndecided(item)
+                case .unreadable: noteUndecided(item, isPlaceUnknown: false)
+                case .unknown: noteUndecided(item, isPlaceUnknown: true)
                 }
                 if case .unchanged = result {
                     if areTwinsOfMissingItems {
@@ -1125,7 +1171,13 @@ extension CatalogIndexer {
                         rescan.record(.missing(itemID: item.id, place: item.path.canonicalKey), in: folderID)
                     }
                 }
-                for item in items where !confirmedIDs.contains(item.id) { noteUndecided(item) }
+                for item in items {
+                    if confirmedIDs.contains(item.id) {
+                        notePlaceKnown(item)
+                    } else {
+                        noteUndecided(item, isPlaceUnknown: true)
+                    }
+                }
             }
         }
         return found
@@ -1137,7 +1189,18 @@ extension CatalogIndexer {
         /// Another file is there, which has this size, or the item had no fingerprint yet.
         /// The fingerprint is nil if it couldn't be read.
         case changed(fileSize: Int64, fingerprint: ContentFingerprint?)
+        /// A file with the same size and time is there, but can't be read.
+        case unreadable
+        /// Any photo can be there.
         case unknown
+
+        /// Whether it is clear which photos can be there. One that seems to be gone needs another look (`confirm`).
+        var isPlaceKnown: Bool {
+            switch self {
+            case .unchanged, .changed, .unreadable: true
+            case .gone, .unknown: false
+            }
+        }
     }
 
     /// An item that still counts as present, whose place is looked up on the NAS.
@@ -1270,7 +1333,7 @@ extension CatalogIndexer {
             }
             rescan.countRead()
             guard let fingerprint = reading.fingerprint else {
-                return .unknown
+                return .unreadable
             }
             guard item.contentFingerprint != nil else {
                 try countingChanges(of: [item.fileSize], in: &sizes) {
