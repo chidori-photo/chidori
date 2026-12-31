@@ -184,6 +184,17 @@ func aKeywordIsNotOfferedAPlaceInsideItself(typed: String, target: Int64) throws
     #expect(tree.read([], chosen: .existing(5)).choices == [.existing(5)])
 }
 
+/// The chosen path asks about a name that exists elsewhere, and nothing after that is looked at.
+@Test func aChosenPathStopsAtTheFirstOpenQuestion() throws {
+    let tree = try makeTree()
+    let chosen = try new("Travel > Japan > Kyoto")
+    let read = tree.read([], chosen: chosen, asksAboutChosen: true)
+    #expect(read.parts == [nil])
+    #expect(read.questions.count == 1)
+    #expect(try read.questions.first?.id == .init(part: 0, name: 1))
+    #expect(read.choices == nil)
+}
+
 /// For ⇧K, nothing is moved.
 @Test func withoutMovingTheExistingOnesAreOffered() throws {
     let open = try read("Kyoto > Japan", offersMoves: false)

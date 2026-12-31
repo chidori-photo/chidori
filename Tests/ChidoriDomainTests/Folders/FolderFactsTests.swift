@@ -10,18 +10,20 @@ private func folder(
     lastCheckedAt: Int64? = 5,
     failure: FolderFailure? = nil,
     isMissing: Bool = false,
-    otherName: String? = nil
+    otherName: String? = nil,
+    subfoldersKnown: Bool = false
 ) throws -> Folder {
     try Folder(
         id: id,
         volumeID: volumeID,
         parentID: parentID,
-        path: try RelativePath("Library/Trip"),
+        path: try RelativePath(id == 1 ? "Library" : "Library/Trip"),
         indexState: state,
         lastCheckedAt: lastCheckedAt,
         failure: failure,
         isMissing: isMissing,
-        otherName: otherName
+        otherName: otherName,
+        subfoldersKnown: subfoldersKnown
     )
 }
 
@@ -83,4 +85,59 @@ private func folder(
 @Test func missingFolderHasNoSecondName() throws {
     let folder = try folder(isMissing: true, otherName: "trip")
     #expect(folder.isMissing && folder.otherName == nil)
+}
+
+@Test func folderIsListedOnlyWithTheSameSpellingAndSecondName() throws {
+    let named = try folder(otherName: "trip")
+    #expect(try named.isListed(as: RelativePath("Library/Trip"), otherName: "trip"))
+    #expect(try !named.isListed(as: RelativePath("Library/Trip"), otherName: nil))
+    #expect(try !named.isListed(as: RelativePath("Library/TRIP"), otherName: "trip"))
+
+    let plain = try folder()
+    #expect(try plain.isListed(as: RelativePath("Library/Trip"), otherName: nil))
+    #expect(try !plain.isListed(as: RelativePath("Library/Trip"), otherName: "trip"))
+    #expect(try !plain.isListed(as: RelativePath("Library/TRIP"), otherName: nil))
+}
+
+@Test func folderTakesANewSpellingButNotAnotherPath() throws {
+    var folder = try folder()
+    try folder.updateNames(path: try RelativePath("Library/TRIP"), otherName: "trip")
+    #expect(folder.path.displayPath == "Library/TRIP" && folder.otherName == "trip")
+
+    let named = folder
+    for path in ["Library/Other", "Library/Trip/Deep", "Other/Trip"] {
+        var unchanged = named
+        #expect(throws: CatalogError.invalidFolder) {
+            try unchanged.updateNames(path: RelativePath(path), otherName: nil)
+        }
+        #expect(unchanged == named)
+    }
+}
+
+@Test func onlyACompletelyIndexedFolderThatIsNotMissingCanBeRescanned() throws {
+    #expect(try folder(.indexed).canBeRescanned)
+    #expect(try folder(.stale, lastCheckedAt: 5).canBeRescanned)
+    #expect(try !folder(.stale, lastCheckedAt: nil).canBeRescanned)
+    #expect(try !folder(.notIndexed, lastCheckedAt: nil).canBeRescanned)
+    #expect(try !folder(.stale, lastCheckedAt: 5, isMissing: true).canBeRescanned)
+}
+
+@Test func onlyAFolderThatCouldBeChosenAgainIsLeftToChoose() throws {
+    #expect(try folder(.notIndexed, lastCheckedAt: nil).isLeftToChoose)
+    #expect(try folder(.stale, lastCheckedAt: nil).isLeftToChoose)
+    #expect(try !folder(id: 1, in: nil, .notIndexed, lastCheckedAt: nil).isLeftToChoose)
+    #expect(try !folder(.notIndexed, lastCheckedAt: nil, isMissing: true).isLeftToChoose)
+    #expect(try !folder(.notIndexed, lastCheckedAt: nil, failure: .timedOut).isLeftToChoose)
+    #expect(try !folder(.stale, lastCheckedAt: 5).isLeftToChoose)
+    #expect(try !folder(.indexing, lastCheckedAt: nil).isLeftToChoose)
+}
+
+@Test func onlyFoldersThatMayHaveSubfoldersCanBeExpanded() throws {
+    #expect(try folder(.notIndexed, lastCheckedAt: nil).mayHaveMoreSubfolders)
+    #expect(try folder(.indexed).mayHaveMoreSubfolders)
+    #expect(try !folder(.notIndexed, lastCheckedAt: nil, subfoldersKnown: true).mayHaveMoreSubfolders)
+    #expect(try !folder(.stale, lastCheckedAt: 5, subfoldersKnown: true).mayHaveMoreSubfolders)
+    #expect(try folder(id: 1, in: nil, .notIndexed, lastCheckedAt: nil, subfoldersKnown: true).mayHaveMoreSubfolders)
+    #expect(try !folder(id: 1, in: nil, .indexed, subfoldersKnown: true).mayHaveMoreSubfolders)
+    #expect(try !folder(.stale, lastCheckedAt: nil, isMissing: true).mayHaveMoreSubfolders)
 }

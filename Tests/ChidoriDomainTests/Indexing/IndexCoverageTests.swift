@@ -68,18 +68,95 @@ import Testing
         failure: .timedOut,
         isChosen: true
     )
+    let unchosen = try Folder(
+        id: 4,
+        volumeID: 1,
+        parentID: 1,
+        path: try RelativePath("Library/C"),
+        indexState: .stale,
+        failure: .timedOut
+    )
+    let notStale = try Folder(
+        id: 3,
+        volumeID: 1,
+        parentID: 1,
+        path: try RelativePath("Library/B"),
+        indexState: .notIndexed,
+        failure: .timedOut
+    )
     let coverage = try IndexCoverage(
         rootID: 1,
         indexedFolderCount: 0,
         indexingFolderCount: 0,
-        staleFolderCount: 2,
+        staleFolderCount: 3,
         notIndexedFolderCount: 0,
         activeJob: nil,
-        failedFolders: [failed],
+        failedFolders: [failed, unchosen, notStale],
         chosenFolderCounts: [.stale: 2]
     )
     #expect(coverage.onlyStaleFolderCount == 1)
-    #expect(coverage.staleFolderCount == 2)
+    #expect(coverage.staleFolderCount == 3)
+}
+
+@Test func coverageFromAFolderCountsUsesTheUnindexedFoldersForWhatIsLeft() throws {
+    let unfinished = try Folder(
+        id: 1,
+        volumeID: 1,
+        parentID: nil,
+        path: try RelativePath("Library"),
+        indexState: .notIndexed,
+        subfoldersKnown: true
+    )
+    let one = try IndexCoverage(
+        root: unfinished,
+        folderCounts: [.indexed: 5, .notIndexed: 1],
+        activeJob: nil,
+        failedFolders: [],
+        nameConflicts: [],
+        hasMissingFolders: false,
+        chosenFolderCounts: [:],
+        hasFoldersToChoose: false
+    )
+    #expect(one.left == .onlyDirectlyInRoot(name: "Library"))
+    #expect(one.indexedFolderCount == 5)
+
+    let looked = try Folder(
+        id: 1,
+        volumeID: 1,
+        parentID: nil,
+        path: try RelativePath("Library"),
+        indexState: .indexed,
+        lastCheckedAt: 5
+    )
+    let none = try IndexCoverage(
+        root: looked,
+        folderCounts: [.indexed: 2],
+        activeJob: nil,
+        failedFolders: [],
+        nameConflicts: [],
+        hasMissingFolders: false,
+        chosenFolderCounts: [:],
+        hasFoldersToChoose: false
+    )
+    #expect(none.left == .nothing)
+}
+
+@Test func changesCanBeCheckedWithAnIndexedFolderOrAMissingOne() throws {
+    func coverage(indexed: Int, missing: Bool) throws -> IndexCoverage {
+        try IndexCoverage(
+            rootID: 1,
+            indexedFolderCount: indexed,
+            indexingFolderCount: 0,
+            staleFolderCount: 0,
+            notIndexedFolderCount: 0,
+            activeJob: nil,
+            hasMissingFolders: missing
+        )
+    }
+    #expect(try coverage(indexed: 1, missing: false).canCheckForChanges)
+    #expect(try coverage(indexed: 0, missing: true).canCheckForChanges)
+    #expect(try coverage(indexed: 1, missing: true).canCheckForChanges)
+    #expect(try !coverage(indexed: 0, missing: false).canCheckForChanges)
 }
 
 @Test(arguments: [
