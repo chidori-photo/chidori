@@ -338,6 +338,7 @@ Feature: Scheduled rescans
     Given chidori has just reached its hashing limit and would go on reading a moment later
     When I choose Stop Reading Photos
     Then it doesn't go on until all folders were checked again
+    But if I chose Stop Checking for a check of folders that was just over, it goes on
 
   @services
   Scenario Outline: Reading that ended early doesn't go on a moment later

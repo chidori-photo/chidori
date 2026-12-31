@@ -89,7 +89,8 @@ public actor ChangeChecks {
         case over(End)
     }
 
-    /// How long a check that made way waits at least.
+    /// How long a check that made way waits at least, and one that reached its hashing limit before the rest
+    /// is read.
     public static let pauseLength = Duration.seconds(2)
     /// How many pauses it waits for the user to stop opening folders.
     static let maxPausesForClicks = 10
@@ -318,7 +319,8 @@ public actor ChangeChecks {
     }
 
     /// Ends this check, also while it waits to go on, and returns then. Does nothing if there is no
-    /// such check anymore, whatever else goes on.
+    /// such check anymore, whatever else goes on. Only reading photos goes on by itself a moment after it
+    /// reached the hashing limit, so stopping it in between holds as well.
     public func stop(_ stopped: StoppedCheck) async {
         switch stopped {
         case .chosenFolders:
@@ -327,7 +329,11 @@ public actor ChangeChecks {
             folderCheck.cancel()
             _ = await folderCheck.value
         case .allFolders, .onlyReading:
-            guard let check, isOnlyReading == (stopped == .onlyReading) else { return }
+            guard let check else {
+                if stopped == .onlyReading { isReadingGivenUp = true }
+                return
+            }
+            guard isOnlyReading == (stopped == .onlyReading) else { return }
             isStopped = true
             check.cancel()
             _ = await check.value
@@ -567,7 +573,9 @@ public actor ChangeChecks {
     private static let pauseAfterLaunch = Duration.seconds(30)
     /// How often to look whether a check is due. That is cheap, and a check that
     /// couldn't run is made soon after the NAS is back or indexing is done. It is
-    /// also the pause before the photos that a check left are read.
+    /// also the pause before the photos that a check left are read, unless that check reached its
+    /// hashing limit. Then the next one comes after `pauseLength`: reading makes way for everything that the
+    /// user waits for anyway, and with a pause of minutes it would stand still for a quarter of the time.
     private static let pauseBetweenLooks = Duration.seconds(5 * 60)
 
     /// Runs each check that is due, until its caller is canceled, which also ends a
@@ -586,13 +594,16 @@ public actor ChangeChecks {
     ) async {
         var length = pauseAfterLaunch
         while (try? await pause(length)) != nil {
-            length = pauseBetweenLooks
-            await current()?.runDueCheck(if: canStart)
+            let goesOn = await current()?.runDueCheck(if: canStart) ?? false
+            length = goesOn ? pauseLength : pauseBetweenLooks
         }
     }
 
     /// Next to other work, it does nothing: the check stays due.
-    private func runDueCheck(if canStart: @Sendable () async -> Bool) async {
+    ///
+    /// Returns whether the last check that it ran got through, but reached its hashing limit, so that more
+    /// photos are left to read. After an outage or a failure, trying again at once wouldn't help.
+    private func runDueCheck(if canStart: @Sendable () async -> Bool) async -> Bool {
         if interruptedFolderCheck != nil, await canStart(), !Task.isCancelled, ongoingWork.isEmpty,
            let rescan = interruptedFolderCheck, let folderIDs = rescan.folderIDs {
             _ = await run(rescan, inFolders: folderIDs, isAutomatic: true)
@@ -600,12 +611,15 @@ public actor ChangeChecks {
         // Left by a check that lost the volume and was dropped for one of all folders.
         if !waitingMoves.isEmpty, await canStart(), !Task.isCancelled { startNextMove() }
         var next = await dueCheck()
+        var goesOn = false
         // While the window was asked, the loop may have been canceled, or other work started.
         while let rescan = next, await canStart(), !Task.isCancelled, ongoingWork.isEmpty,
-              await run(rescan, isAutomatic: true) != nil {
+              let end = await run(rescan, isAutomatic: true) {
+            goesOn = if case .gotThrough = end { last?.hasReachedLimit == true } else { false }
             // Reading photos ends when a check of all folders is due, which then doesn't wait for another look.
             next = rescan.looksForChanges ? nil : try? dueCheckOfAllFolders()
         }
+        return goesOn
     }
 
     // MARK: - Which check is due

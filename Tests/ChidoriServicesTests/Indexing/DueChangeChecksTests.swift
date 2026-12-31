@@ -144,6 +144,16 @@ func stoppingTheReadingRightAfterItReachedTheHashingLimitHolds() async throws {
     await loop.close()
 }
 
+/// The click was about a check that is over.
+@Test(.timeLimit(.minutes(1)))
+func stoppingACheckOfFoldersTooLateDoesNotStopTheReading() async throws {
+    let loop = try await readTheFirstNewPhotos()
+    await loop.checks.stop(.allFolders)
+    try await loop.look()
+    #expect(loop.library.files.takeNames().sorted() == ["3.jpg", "4.jpg"])
+    await loop.close()
+}
+
 /// What one part of the reading reached says nothing about how the next one ended.
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])
 func readingThatEndedEarlyIsLookedAtMinutesLater(byOutage: Bool) async throws {
