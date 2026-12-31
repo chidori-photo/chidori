@@ -251,6 +251,9 @@ private func quittingBetweenTwoStepsLosesNothing(change: JobChange) throws {
             #expect(error as? CatalogError == .storageFailure)
         }
         let opened = try Library(afterQuitting: library)
+        // No other job would ever index a folder that is `indexing` without one.
+        let isIndexing = try opened.catalog.folders().contains { $0.indexState == .indexing }
+        #expect(try !isIndexing || opened.catalog.activeIndexJob() != nil, "after \(count)")
         try change.finish(opened)
         #expect(try opened.catalog.folders() == undisturbed.catalog.folders(), "after \(count)")
         #expect(try opened.catalog.activeIndexJob() == undisturbed.catalog.activeIndexJob(), "after \(count)")
