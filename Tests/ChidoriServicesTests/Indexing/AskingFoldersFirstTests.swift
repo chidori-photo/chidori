@@ -172,6 +172,116 @@ func aCopyInAnUnchangedFolderIsComparedWithoutALookup(waits: Bool) async throws 
     #expect(copies.nas.foldersAsked.count == asked)
 }
 
+// MARK: - Sizes that have to wait
+
+private enum Mark: CaseIterable {
+    case label, rating, keyword
+
+    func give(to path: String, in library: MoveLibrary) async throws {
+        let item = try library.item(path)
+        switch self {
+        case .label: try library.label(path)
+        case .rating: _ = try library.catalog.database.setMediaItemRatings([item], rating: .rejected)
+        case .keyword: try library.give("Rome", to: item)
+        }
+        await library.indexer.readFingerprints(ofItems: [item.id])
+        await library.indexer.waitForFingerprints()
+    }
+}
+
+private enum Check: CaseIterable {
+    case ofAllFolders, ofChosenFolders, ofWhatIsLeft
+
+    /// Reading what is left ends before it reads anything, or `unread` would get its fingerprint.
+    func rescan(in library: MoveLibrary) throws -> ScheduledRescan {
+        switch self {
+        case .ofAllFolders: ScheduledRescan(isDaily: false)
+        case .ofChosenFolders: ScheduledRescan(ofFolders: [try library.folder("Library/Z").id])
+        case .ofWhatIsLeft: ScheduledRescan(readingWhatIsLeftAfter: nil, hashingLimit: 0)
+        }
+    }
+}
+
+/// Whatever a lookup said, nothing could be decided about these two before the third photo is read.
+@Test(arguments: Mark.allCases, Check.allCases)
+private func copiesThatCannotBeComparedYetAreNotLookedUp(_ mark: Mark, _ check: Check) async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    for path in [original, copy] { try await mark.give(to: path, in: library) }
+    let before = nas.lookups.count
+    var rescan = try check.rescan(in: library)
+    try await library.indexer.rescanScheduledFolders(&rescan)
+    #expect(nas.lookups[before...].filter { [original, copy].contains($0) } == [])
+    #expect(try library.isNew(copy))
+
+    try library.saveFingerprints(unread)
+    let wasNew = Mutex<[Bool]>([])
+    nas.setBeforeLookup { name in
+        guard name == original else { return }
+        #expect(throws: Never.self) { try wasNew.withLock { $0.append(try library.isNew(copy)) } }
+    }
+    rescan = try check.rescan(in: library)
+    try await library.indexer.rescanScheduledFolders(&rescan)
+    #expect(wasNew.withLock { $0.first } == true, "it is looked up before anything is decided")
+    #expect(try !library.isNew(copy))
+}
+
+/// A hundredth of a big library some weeks after its first index: most photos have no fingerprint yet, and
+/// hundreds with a label have a new copy each, whose size waits for one of those.
+@Test(arguments: [false, true])
+func aCheckOfALibraryInWhichMostPhotosAreUnreadLooksUpHardlyAny(movesALabel: Bool) async throws {
+    let (folderCount, photoCount, labeledCount, unreadCount) = (480, 34_560, 265, 22_750)
+    let library = try MoveLibrary(clock: FakeClock(1_800_000_000_000))
+    let nas = library.nas
+    for folder in 0..<folderCount { nas.addFolders("Library/F\(folder)") }
+    nas.addFolders("Library/C", "Library/Z")
+    nas.addFile(other, size: 700, content: "b")
+    nas.tellFolderTimes(by: library.clock)
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try await library.indexer.fingerprintWhatIsLeft()
+    try await library.labelAndRead(other)
+    // As if they had been there before, because indexing them would take most of the time. The first three times
+    // `labeledCount` are the labeled photos, their copies and the unread ones of the same sizes, each in another
+    // folder. All others have a size of their own.
+    let times = (0..<folderCount).map { nas.folderTime("Library/F\($0)") ?? 0 }
+    for number in 0..<photoCount {
+        nas.addFile(
+            "Library/F\(number % folderCount)/\(number).jpg",
+            size: Int64(10_000 + (number < 3 * labeledCount ? number % labeledCount : number)),
+            modified: Int64(1_000 * (number + 1)))
+    }
+    for (folder, time) in times.enumerated() { nas.setFolderTime(time, of: "Library/F\(folder)") }
+    try await library.catalog.database.dbQueue.write { db in
+        try db.execute(
+            sql: """
+                WITH RECURSIVE photos (number) AS (SELECT 0 UNION ALL SELECT number + 1 FROM photos WHERE number < ?1 - 1)
+                INSERT INTO media_items (folder_id, kind, display_name, canonical_name, file_size, modified_at,
+                    date_added, quick_hash, is_provisional, color_label)
+                SELECT folders.id, 'photo', number || '.jpg', number || '.jpg',
+                    10000 + iif(number < 3 * ?2, number % ?2, number), 1000 * (number + 1), 1000,
+                    iif(number >= 2 * ?2 AND number < 2 * ?2 + ?3, NULL,
+                        unhex(printf('%064x', iif(number < 2 * ?2, number % ?2, number)))),
+                    number >= ?2 AND number < 2 * ?2 + ?3, iif(number < ?2, 'red', NULL)
+                FROM photos JOIN folders ON folders.display_name = 'F' || (number % ?4)
+                """,
+            arguments: [photoCount, labeledCount, unreadCount, folderCount])
+    }
+    library.clock.advance(by: 10 * minute)
+    // So the check compares photos at its beginning, after listing this one, and at its end.
+    nas.addFile("Library/Z/new.jpg", size: 900, content: "f")
+    if movesALabel { nas.move(other, to: "Library/Z/moved.jpg") }
+    let (lookedUp, asked) = (nas.lookups.count, nas.foldersAsked.count)
+    var check = ScheduledRescan(isDaily: false)
+    try await library.indexer.rescanScheduledFolders(&check)
+    print("Of \(labeledCount) labeled photos with a new copy, moved label: \(movesALabel),",
+          "\(nas.lookups.count - lookedUp) lookups, \(nas.foldersAsked.count - asked) folders asked")
+    #expect(nas.lookups.count - lookedUp < 10)
+    #expect(try library.missingPaths() == [])
+    #expect(try library.presentWithLabel().count == labeledCount + 1)
+    #expect(try library.presentWithLabel().contains("Library/Z/moved.jpg") == movesALabel)
+}
+
 // MARK: - What is looked up
 
 private enum Doubt: CaseIterable {
