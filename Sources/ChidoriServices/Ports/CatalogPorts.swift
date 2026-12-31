@@ -61,6 +61,9 @@ public protocol CatalogStore: Sendable {
         outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath?
+    /// Returns all folders inside a folder, at any depth, also missing ones. Throws
+    /// `CatalogError.invalidStoredData` if one of them is damaged, or if the folder is inside itself.
+    func foldersInside(folderID: Int64) throws -> [Folder]
     /// Returns whether any folder is missing.
     func hasMissingFolders() throws -> Bool
     /// Returns the IDs of missing folders that have items directly inside them.
@@ -308,11 +311,18 @@ public protocol CatalogWriter: Sendable {
     /// Returns the IDs of those folders inside it.
     func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64>
     /// Marks a folder that is gone from the NAS missing, together with all
-    /// folders and items inside it, in one transaction (`Folder.markMissing`).
-    /// IDs, color labels and dates added stay. Returns the IDs of the folder and
-    /// of all folders inside it. The root folder is refused with
+    /// folders and items inside it (`Folder.markMissing`). IDs, color labels and
+    /// dates added stay. The root folder is refused with
     /// `CatalogError.invalidFolder`.
-    func markFolderMissing(folderID: Int64) throws -> Set<Int64>
+    ///
+    /// One call is one transaction. It marks at most `limit` items and folders, so that a label doesn't
+    /// wait for thousands of them, and returns whether everything is missing by now. If not, call it
+    /// again: it goes on with what is left, also after quitting.
+    ///
+    /// The folder itself goes missing last, and each folder in it after everything inside. So whatever
+    /// is saved at any moment could also be found by a check: photos that are gone from a folder, and
+    /// folders that are gone.
+    func markFolderMissing(folderID: Int64, limit: Int) throws -> Bool
     /// Registers a child folder that is on the NAS, idempotently. An existing
     /// folder is no longer missing, and `Folder.markFound` decides whether it is
     /// indexed; what is inside it stays missing until it is found too. A new

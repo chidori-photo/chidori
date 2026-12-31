@@ -45,8 +45,7 @@ extension CatalogIndexer {
             run: run
         )
         for subfolder in gone.folders {
-            _ = try currentWriter(for: run).markFolderMissing(folderID: subfolder.id)
-            rememberedLookups.notePhotoLeft()
+            _ = try await markMissing(subfolder, run: run)
         }
         return !found.isEmpty || !gone.folders.isEmpty
     }

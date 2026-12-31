@@ -270,6 +270,12 @@ public extension CatalogStore {
         }
     }
 
+    func foldersInside(folderID: Int64) throws -> [Folder] {
+        let folders = try folders()
+        guard let path = folders.first(where: { $0.id == folderID })?.path else { return [] }
+        return folders.filter { $0.path.isInside(path) }
+    }
+
     func hasMissingFolders() throws -> Bool {
         try folders().contains(where: \.isMissing)
     }

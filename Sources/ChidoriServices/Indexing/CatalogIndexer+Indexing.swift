@@ -72,9 +72,7 @@ extension CatalogIndexer {
         try currentWriter(for: run).markMediaItemsMissing(ids: gone.items.map(\.id))
         var missingFolderIDs: Set<Int64> = []
         for subfolder in gone.folders {
-            missingFolderIDs.formUnion(
-                try currentWriter(for: run).markFolderMissing(folderID: subfolder.id)
-            )
+            missingFolderIDs.formUnion(try await markMissing(subfolder, run: run))
         }
         return FolderIndexResult(
             mediaCount: mediaCount,

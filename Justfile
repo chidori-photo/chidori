@@ -226,3 +226,8 @@ bench-changed-folders:
 [group('Benchmarks')]
 bench-blocked-sizes count="300000":
     @CHIDORI_BLOCKED_SIZES={{quote(count)}} {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench
+
+# Time how long a label waits while a folder with 270,000 photos, or thousands of folders, goes missing (release; synthetic).
+[group('Benchmarks')]
+bench-missing-folders:
+    @CHIDORI_MISSING_FOLDERS=1 {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench

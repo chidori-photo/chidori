@@ -205,6 +205,8 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var refusals = 0
     private var beforeMatch: (@Sendable () -> Void)?
     private var afterFolderFailure: (@Sendable () -> Void)?
+    private var missingLimit = Int.max
+    private var beforeMissing: (@Sendable () throws -> Void)?
     private var fingerprintedIDs: [Int64] = []
     private var afterFingerprint: (@Sendable () -> Void)?
 
@@ -344,9 +346,17 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         return stopped
     }
 
-    func markFolderMissing(folderID: Int64) throws -> Set<Int64> {
+    /// Marks only so many photos and folders missing in each step, and calls `action` before each,
+    /// which can throw as if chidori quit.
+    func setMissingSteps(of limit: Int, before action: (@Sendable () throws -> Void)? = nil) {
+        lock.withLock { (missingLimit, beforeMissing) = (limit, action) }
+    }
+
+    func markFolderMissing(folderID: Int64, limit: Int) throws -> Bool {
+        let (most, before) = lock.withLock { (missingLimit, beforeMissing) }
+        try before?()
         try countWrite()
-        return try base.markFolderMissing(folderID: folderID)
+        return try base.markFolderMissing(folderID: folderID, limit: min(limit, most))
     }
 
     func upsertFolder(

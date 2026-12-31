@@ -389,8 +389,9 @@ extension CatalogDatabase {
         }
     }
 
-    /// Marks a folder and everything inside it missing.
-    public func markFolderMissing(folderID: Int64) throws -> Set<Int64> {
+    /// Marks a folder and everything inside it missing, but at most so many photos and folders
+    /// (`CatalogWriter.markFolderMissing`).
+    public func markFolderMissing(folderID: Int64, limit: Int = .max) throws -> Bool {
         try writeCatalog { db in
             guard let row = try Row.fetchOne(
                 db,
@@ -399,17 +400,68 @@ extension CatalogDatabase {
             ) else {
                 throw CatalogError.folderNotFound(folderID)
             }
-            let folders = [try Self.decodeFolder(row)] + (try Self.foldersInside(db, folderID))
-            for var folder in folders {
-                try folder.markMissing(hasItems: try Self.hasItems(db, inFolder: folder.id))
-                try Self.saveFolderIndexState(db, folder)
-                try db.execute(
-                    sql: "UPDATE folders SET other_name = NULL WHERE id = ?",
-                    arguments: [folder.id]
-                )
-                try markMediaItemsMissing(db, inFolder: folder.id)
+            let folder = try Self.decodeFolder(row)
+            // Before anything inside it goes missing.
+            guard !folder.isRoot else {
+                throw CatalogError.invalidFolder
             }
-            return Set(folders.map(\.id))
+            var left = max(1, limit)
+            return try markMissing(db, folder, in: folderID, left: &left)
+        }
+    }
+
+    /// Goes from the inside out: the folders in this one, then its photos, then the folder itself. So
+    /// nothing is ever present inside a missing folder, and whoever is told to go on needs to remember
+    /// nothing: what is left is still present. That is also so if somebody adds a folder in between.
+    ///
+    /// - Parameters:
+    ///   - topID: The folder that this began with.
+    ///   - left: How many photos and folders may still change.
+    /// - Returns: Whether the folder is missing now, with everything inside it.
+    private func markMissing(_ db: Database, _ folder: Folder, in topID: Int64, left: inout Int) throws -> Bool {
+        for row in try Row.fetchAll(
+            db.cachedStatement(sql: """
+                SELECT \(Self.folderColumns)
+                FROM folders WHERE parent_id = ? AND is_missing = 0 ORDER BY id LIMIT ?
+                """),
+            arguments: [folder.id, left]
+        ) {
+            let inner = try Self.decodeFolder(row, parentPath: folder.path)
+            // Damaged data: this would never end.
+            guard inner.id != topID else {
+                throw CatalogError.invalidStoredData
+            }
+            guard try markMissing(db, inner, in: topID, left: &left) else {
+                return false
+            }
+        }
+        left -= try markMediaItemsMissing(db, inFolder: folder.id, limit: left)
+        var changed = folder
+        guard left > 0 else {
+            // Perhaps only some of its photos are missing. If chidori quits now and the folder comes back, a
+            // check has to list it, although the folder's time says that nothing has changed.
+            if folder.indexState == .indexed {
+                try changed.markStale()
+                try Self.saveFolderIndexState(db, changed)
+            }
+            return false
+        }
+        left -= 1
+        try changed.markMissing(hasItems: try Self.hasItems(db, inFolder: folder.id))
+        try Self.saveFolderIndexState(db, changed)
+        try db.cachedStatement(sql: "UPDATE folders SET other_name = NULL WHERE id = ? AND other_name IS NOT NULL")
+            .execute(arguments: [folder.id])
+        return true
+    }
+
+    public func foldersInside(folderID: Int64) throws -> [Folder] {
+        try readCatalog { db in
+            let inside = try Self.foldersInside(db, folderID)
+            // Following the parents upward has to end at the root folder.
+            guard !inside.contains(where: { $0.id == folderID }) else {
+                throw CatalogError.invalidStoredData
+            }
+            return inside
         }
     }
 

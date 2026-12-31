@@ -270,12 +270,13 @@ extension CatalogDatabase {
         }
     }
 
-    /// The same for all items in a folder that are still present.
-    func markMediaItemsMissing(_ db: Database, inFolder folderID: Int64) throws {
-        try db.execute(
-            sql: Self.markMissingSQL + " WHERE folder_id = ? AND is_missing = 0",
-            arguments: [clock.nowMilliseconds(), folderID]
-        )
+    /// The same for the items in a folder that are still present, but at most so many. Returns how
+    /// many these were.
+    func markMediaItemsMissing(_ db: Database, inFolder folderID: Int64, limit: Int) throws -> Int {
+        try db.cachedStatement(sql: Self.markMissingSQL + """
+             WHERE id IN (SELECT id FROM media_items WHERE folder_id = ? AND is_missing = 0 LIMIT ?)
+            """).execute(arguments: [clock.nowMilliseconds(), folderID, limit])
+        return db.changesCount
     }
 
     /// Every item goes missing with this. The first argument is the time now.
