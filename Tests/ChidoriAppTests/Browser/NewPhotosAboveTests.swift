@@ -200,7 +200,7 @@ extension WindowTests {
         let button = try #require(try app.newPhotosButton()).frame
         #expect(try button.maxY < app.barsEnd() && button.maxY > app.barsEnd() - 20, "\(button)")
         #expect(try abs(button.midX - app.gridFrame().midX) < 1)
-        #expect(try app.gridFrame().maxY == app.window.contentLayoutRect.maxY, "nothing is pushed")
+        #expect(try app.gridFrame().maxY == app.window.frame.height, "nothing is pushed")
     }
 
     @Test func theNumberFollowsEachRefreshAndIsSaidOnce() async throws {
@@ -896,7 +896,7 @@ extension WindowTests {
         #expect(try app.newPhotosButton() == nil, "it leaves in a time of its own")
     }
 
-    /// The title of the window has no background.
+    /// The title of the window must stay readable.
     @Test(.enabled(if: PretendWindow.canBePictured, "The display is asleep"))
     func theButtonComesFromBehindTheToolbar() async throws {
         let app = try await HostedApp.open()

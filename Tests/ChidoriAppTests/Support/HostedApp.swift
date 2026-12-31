@@ -524,7 +524,9 @@ final class HostedApp {
         }
     }
 
-    /// The whole grid, including what scrolls under its own toolbar.
+    var windowToolbarHeight: CGFloat { window.frame.height - window.contentLayoutRect.maxY }
+
+    /// The whole grid, including what scrolls under the window's toolbar and its own.
     func gridFrame() throws -> NSRect {
         let scrollView = try #require(try grid().enclosingScrollView)
         return scrollView.convert(scrollView.bounds, to: nil)
@@ -618,9 +620,11 @@ final class HostedApp {
     }
 
     /// Scrolls the grid as the user does, and lets it note the topmost photo.
+    ///
+    /// - Parameter y: How far down in the grid is what then begins right below the window's toolbar.
     func scrollGrid(to y: CGFloat) throws {
         let scrollView = try #require(try grid().enclosingScrollView)
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: y - windowToolbarHeight))
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 

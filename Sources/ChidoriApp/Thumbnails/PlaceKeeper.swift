@@ -57,6 +57,9 @@ final class PlaceKeeper: NSObject {
     private var lastNotedIndex: Int?
     /// A new view has no size yet and can't scroll to the selection.
     private var revealsSelectionOnceSized = false
+    /// How much the window's toolbar covers. All that is noted about the bars leaves it out:
+    /// the photos move along with it.
+    private var windowToolbar = 0.0
     /// How much taller the grid is, because the filmstrip gave way to the bars.
     private var gainedAtBottom = 0.0
     /// The same after the next layout.
@@ -132,20 +135,26 @@ final class PlaceKeeper: NSObject {
     /// Bars cover so much of the grid's upper edge from now on. No photo moves: a message
     /// covers a part of the first row until the user scrolls there.
     ///
-    /// - Parameter gainedAtBottom: How much taller the grid gets in the layout that follows,
-    ///   because the filmstrip gives way to them.
-    func cover(_ top: Double, gainedAtBottom: Double = 0) {
+    /// - Parameters:
+    ///   - windowToolbar: What the window's toolbar covers above them. When it comes, goes or
+    ///     gets another height, the photos move along with its lower edge.
+    ///   - gainedAtBottom: How much taller the grid gets in the layout that follows, because
+    ///     the filmstrip gives way to them.
+    func cover(_ top: Double, below windowToolbar: Double = 0, gainedAtBottom: Double = 0) {
         nextGainedAtBottom = gainedAtBottom
         // Until the grid has its new height, the photos may be where either one allows.
         self.gainedAtBottom = max(self.gainedAtBottom, gainedAtBottom)
-        guard let scrollView, scrollView.additionalSafeAreaInsets.top != top else {
+        let covered = windowToolbar + top
+        guard let scrollView,
+              scrollView.contentInsets.top != covered || self.windowToolbar != windowToolbar else {
             return
         }
         let clip = scrollView.contentView
         guard clip.bounds.height > 0, !hasPendingScrollRestore else {
             // A new view, which begins below them, or goes to the noted place as soon as
             // there is room for them.
-            scrollView.additionalSafeAreaInsets.top = top
+            self.windowToolbar = windowToolbar
+            scrollView.contentInsets.top = covered
             return
         }
         // A view that nobody scrolled has noted no place yet. This is the last chance to
@@ -156,12 +165,14 @@ final class PlaceKeeper: NSObject {
         if gridLimits?.wasAllowed(at: clip.bounds.minY) == false {
             barsAtOtherPlace = bars
         }
-        let origin = clip.bounds.origin
+        var origin = clip.bounds.origin
+        origin.y -= windowToolbar - self.windowToolbar
         let width = rowWidth
         // What AppKit scrolls on the way isn't the user's doing.
         isApplyingScrollRestore = true
         defer { isApplyingScrollRestore = false }
-        scrollView.additionalSafeAreaInsets.top = top
+        self.windowToolbar = windowToolbar
+        scrollView.contentInsets.top = covered
         // AppKit scrolls along with the space that it makes for the bars.
         scrollView.layoutSubtreeIfNeeded()
         if rowWidth != width {
@@ -174,10 +185,9 @@ final class PlaceKeeper: NSObject {
         }
     }
 
-    /// How much the bars cover at the upper edge. A new view has no `contentInsets` before
-    /// its first layout, and then macOS scrolls along with them.
+    /// How much the bars cover below the window's toolbar.
     private var coveredAtTop: Double {
-        scrollView.map { Double($0.additionalSafeAreaInsets.top) } ?? 0
+        scrollView.map { Double($0.contentInsets.top) - windowToolbar } ?? 0
     }
 
     private var bars: BarsOverGrid { BarsOverGrid(covered: coveredAtTop, gained: gainedAtBottom) }
@@ -584,17 +594,15 @@ final class PlaceKeeper: NSObject {
         }
     }
 
-    /// macOS has made room for the bars, and has scrolled for that as far as it wanted.
-    func scrollViewDidMakeRoom() {
+    /// macOS has laid out the view, and has scrolled for the bars as far as it wanted.
+    func scrollViewDidLayOut() {
         attemptPendingScrollRestore()
     }
 
     /// Shows the active photo after a launch or Loupe view, if it isn't in view. That can only
-    /// be told once macOS has said how much the toolbars cover.
+    /// be told in a window.
     func scrollViewDidTile() {
-        guard showsActiveItemOnceCovered, let scrollView, let collectionView, scrollView.window != nil,
-              // Nothing covers the filmstrip.
-              layout == .filmstrip || scrollView.contentInsets.bottom > 0 else {
+        guard showsActiveItemOnceCovered, let scrollView, let collectionView, scrollView.window != nil else {
             return
         }
         showsActiveItemOnceCovered = false
@@ -613,9 +621,9 @@ final class PlaceKeeper: NSObject {
 
     /// The part of the content that is in view and not under a bar.
     ///
-    /// The grid scrolls under its own toolbar, the messages and the filter row, not under
-    /// the window's toolbar. macOS says how
-    /// much is covered in `contentInsets`, and lets the content scroll that much further.
+    /// The grid scrolls under the window's toolbar, the messages, the filter row and its own
+    /// toolbar. `contentInsets` says how much is covered, and macOS lets the content scroll that
+    /// much further.
     static func uncoveredRect(of scrollView: NSScrollView) -> NSRect {
         let bounds = scrollView.contentView.bounds
         let insets = scrollView.contentInsets
@@ -680,10 +688,9 @@ final class PlaceKeeper: NSObject {
               collectionView.frame.height > 0,
               scrollView.contentView.bounds.width > 0,
               scrollView.contentView.bounds.height > 0,
-              // A new view gets the room for the bars only in its first layout, and macOS
-              // scrolls it then. `scrollViewDidMakeRoom` comes after that.
-              scrollView.contentInsets.top >= scrollView.additionalSafeAreaInsets.top,
-              scrollView.contentInsets.bottom >= scrollView.additionalSafeAreaInsets.bottom else {
+              // Until its first layout, messages can still come to a new view, and it has to
+              // begin below them. `scrollViewDidLayOut` comes after that.
+              (scrollView as? ThumbnailScrollView)?.isLaidOut != false else {
             return
         }
         let place = PlaceAfterChange.place(

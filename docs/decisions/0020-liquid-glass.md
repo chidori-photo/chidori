@@ -17,6 +17,8 @@ The design seed ruled out glass, together with gradients and textures, to keep t
 
 ## Amended on 2026-12-24: photos end at the window's toolbar
 
+Photos scroll beneath it again since 2026-12-31 (below). The color of the status stays.
+
 The grid used to scroll under both toolbars. The buttons in the window's toolbar have glass, but its title and status have no background, only the system's scroll edge effect between them and the photos. Measured over white, gray and black photos, the status had a contrast of 2.8 to 4.0 in light mode and 2.3 to 4.1 in dark mode ([#363](https://github.com/chidori-photo/chidori/issues/363)); the accessibility floor is 4.5. A hard edge effect or a visible toolbar background changed nothing.
 
 - **The grid ends at the lower edge of the window's toolbar.** It still scrolls under its own toolbar, whose glass is mixed with the window's background color.
@@ -44,6 +46,19 @@ It was a plain column beside the photos, whose list had AppKit's older sidebar m
 - **What is behind the window** wasn't measured: the pictures are of windows away from every screen, which have nothing behind them.
 
 A glass view of our own was not needed.
+
+## Amended on 2026-12-31: photos scroll beneath the window's toolbar
+
+They ended there since 2026-12-24, because the default scroll edge effect was too weak for the title. The strong one, which came with the toolbar below the grid, is enough. The maintainer decided on 2026-12-27 to use it here too if everything stays readable ([#922](https://github.com/chidori-photo/chidori/issues/922)).
+
+- **An empty accessory asks for the strong effect.** It is the second one of the split view in `PhotosAboveToolbar`, as high as the window's toolbar and right beneath it. In a trial, an accessory of 1 point had made the bar about 20 points higher. macOS puts accessories below the toolbar; without the room that it leaves there, the bar is exactly as high as the toolbar.
+- **Measured** on 2026-12-31 on macOS 27.4 in pictures of chidori's window, at 960, 1,100 and 1,440 points, over white, black, colorful, finely checkered and made-up photos: title and status have at least 7.0 in dark and 6.0 in light mode, and the buttons without color 4.9 and 10.7. With the default effect, the status had 5.0 over white photos in dark mode.
+- **The blue button** for the next step of the index has white text on macOS's blue glass, which gets brighter over bright photos: 3.7 over white ones in dark mode, 4.8 without photos beneath it. In light mode it has 4.0 either way.
+- **Scrolling takes as long as before,** measured on the same day in a debug build on a busy Mac, with 10,000 made-up photos at 120 frames per second, four times each way in turn. At 30, 120 and 600 points per frame, the main thread worked for 2.5, 4.8 and 9.4 ms per frame before (medians), and for 2.5, 4.7 and 9.2 ms now. That leaves out what the window server and the graphics chip do.
+- **The messages aren't in the safe area,** only in the grid's `contentInsets`: macOS has the effect in all of the safe area, and photos were blurred there before a message had slid in.
+- **What the toolbar covers counts apart from the messages,** because photos stay in place when a message comes but move along with the toolbar when it is hidden.
+
+In macOS 26.0, which has no strong effect, the title lies over photos with the default one. That was never tried.
 
 ## Rejected
 

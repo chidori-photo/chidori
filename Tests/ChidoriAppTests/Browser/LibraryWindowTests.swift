@@ -69,8 +69,8 @@ extension WindowTests {
             defer { app.close() }
             try await app.showPhotos(200)
             #expect(try app.showsWholeCell(ofItem: 0), "opens with the first photo in \(size)")
-            // The grid itself ends at the window's toolbar and goes on under its own.
-            #expect(try app.gridFrame().maxY == app.window.contentLayoutRect.maxY)
+            // The grid itself goes on under the window's toolbar and under its own.
+            #expect(try app.gridFrame().maxY == app.window.frame.height)
             #expect(try app.gridFrame().minY < app.uncoveredGridFrame().minY)
 
             try await app.scrollGrid(toEnd: true)
@@ -233,8 +233,6 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 850))
         defer { app.close() }
         try await app.showPhotos(10_000)
-        // The grid starts below the window's toolbar, which is 52 points high. So this shows
-        // what 100,000 did while the photos went on under it.
         try app.scrollGrid(to: 100_052)
         await app.settle()
 

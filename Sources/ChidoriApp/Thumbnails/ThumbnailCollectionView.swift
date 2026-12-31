@@ -218,22 +218,21 @@ final class ThumbnailClipView: NSClipView {
 
 /// Tells when macOS has arranged its parts, which it does after the toolbars began to cover
 /// more or less of the photos too.
+///
+/// What covers the photos is in `contentInsets`, which `PlaceKeeper` sets. macOS could work it out
+/// from the safe area, but not always: while the grid is new or gets another height, the bars
+/// aren't in their place yet, and the photos would move. The messages must not be in the safe area
+/// at all, because macOS blurs and dims the photos in all of it.
 final class ThumbnailScrollView: NSScrollView {
     var onTile: (() -> Void)?
-    /// Called when macOS has set `contentInsets` and is done with everything that follows.
-    var onInsetsChange: (() -> Void)?
+    var onLayout: (() -> Void)?
+    /// Whether it had its first layout.
+    private(set) var isLaidOut = false
 
-    override var contentInsets: NSEdgeInsets {
-        didSet { onInsetsChange?() }
-    }
-
-    /// macOS makes room for the grid's toolbar by itself, but not always: while the grid is new or gets
-    /// another height, the bar isn't in its place yet, and the last photos would move. So only what
-    /// `ThumbnailGridView` says counts at the lower edge.
-    override var safeAreaInsets: NSEdgeInsets {
-        var insets = super.safeAreaInsets
-        insets.bottom = additionalSafeAreaInsets.bottom
-        return insets
+    override func layout() {
+        super.layout()
+        isLaidOut = true
+        onLayout?()
     }
 
     override func tile() {

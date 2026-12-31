@@ -170,7 +170,7 @@ Feature: The library window
       Given a folder with more photos than fit
       When I scroll to its <end>
       Then I see the whole <photo> photo, with its name
-      And photos go on under the toolbar below them only while I'm in between
+      And photos go on under the toolbars above and below them only while I'm in between
 
       Examples:
         | end   | photo |

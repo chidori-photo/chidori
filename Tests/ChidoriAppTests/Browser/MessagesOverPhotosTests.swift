@@ -245,7 +245,7 @@ extension WindowTests {
             change.apply(to: app.model)
             await app.settle()
             #expect(try app.places(of: photos) == before, "\(change)")
-            #expect(try app.gridFrame().maxY == app.window.contentLayoutRect.maxY, "the grid keeps its place")
+            #expect(try app.gridFrame().maxY == app.window.frame.height, "the grid keeps its place")
         }
     }
 
@@ -405,7 +405,10 @@ extension WindowTests {
         app.model.folderSnapshotRevision += 1
         await app.settle()
         #expect(try app.places(of: photos) == before, "a refresh")
-        let whole = try #require(try photos.first { try app.showsWholeCell(ofItem: $0) } ?? photos.first)
+        let uncovered = try app.uncoveredGridFrame()
+        let whole = try #require(
+            try photos.first { try app.showsWholeCell(ofItem: $0) }
+                ?? photos.first { HostedApp.isHalf(try app.cellFrame(ofItem: $0), in: uncovered) })
         try await app.click(whole, in: app.grid())
         try #require(try app.places(of: photos) == before, "a click")
         // A photo that is partly covered would be shown whole.
@@ -539,7 +542,7 @@ extension WindowTests {
         #expect(edge() == origin)
         let outward: CGFloat = place == .start ? -1 : 1
         for distance in [CGFloat(8), 30, 12] {
-            try app.scrollGrid(to: origin + outward * distance)
+            try app.scrollGrid(to: origin + app.windowToolbarHeight + outward * distance)
             await app.settle()
             #expect(clip.constrainBoundsRect(clip.bounds).minY == origin, "\(distance)")
             #expect(edge() == origin, "\(distance)")
@@ -547,7 +550,7 @@ extension WindowTests {
         // Without the space once I have scrolled away.
         try app.scrollGrid(to: 1_330)
         await app.settle()
-        #expect(edge() == (place == .start ? 0 : clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: 1_000_000)).minY))
+        #expect(edge() == (place == .start ? -app.windowToolbarHeight : clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: 1_000_000)).minY))
         #expect(abs(edge() - origin) > 20)
     }
 
@@ -1177,7 +1180,7 @@ extension WindowTests {
         let grid = try app.gridFrame()
         let column = NSRect(
             x: grid.minX, y: grid.minY, width: grid.width - 20, height: app.window.frame.height - grid.minY)
-        let title = NSRect(x: grid.minX, y: grid.maxY, width: 200, height: app.window.frame.height - grid.maxY)
+        let title = NSRect(x: grid.minX, y: app.window.contentLayoutRect.maxY, width: 200, height: app.windowToolbarHeight)
         var before = try await app.window.picture(showing: [title])
         try await withStoppedMotion { () async throws in
             app.model.sortError = .notChanged(.sorting)

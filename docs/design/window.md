@@ -31,6 +31,10 @@ Neither gets wider than the other side at its smallest leaves room for, also whi
   Checks, reading photos, backups and index jobs that chidori starts by itself are only in the details.
   macOS draws title and subtitle and shortens them if they are too long; the tooltip then has the whole text.
   Both have the color of all text, unlike in other apps, where the subtitle is gray.
+- **Photos scroll beneath it** ([#922](https://github.com/chidori-photo/chidori/issues/922)), up to the window's edge, but not beneath the sidebar or the right panel.
+  macOS's own strong scroll edge effect blurs and dims them there, as beneath the grid's toolbar, so that title and subtitle have a contrast of at least 4.5:1 over white, black and colorful photos.
+  A folder opens with its first row below the toolbar, and whatever goes to a photo shows it below the toolbar and the messages.
+  When the user hides the toolbar or shows it again, the photos move along with its lower edge.
 - **Right side of the window toolbar,** from left to right: the index button, the button for the filter bar, the switch between the grid and Loupe view, a menu with the other index actions, the details, and the button for the right panel, each on a piece of glass of its own.
   They stand at the right edge, so when the index button comes, goes or gets another title, nothing else moves.
   A check, whoever started it, changes only the symbol of the details.
