@@ -915,30 +915,32 @@ extension CatalogIndexer {
             }
             try save(&unsaved, in: folder, policy: policy, run: run, rescan: &rescan)
         } catch {
-            // What was already read is kept, while the run still owns the catalog.
+            // What was already read is kept, while the run still owns the catalog. If saving is what failed,
+            // it is tried once more, and only once. Should this fail, it is left to the next check, which
+            // reads the files again because nothing was noted about them. The first error counts, because
+            // it says why the check ended: an outage, or being canceled, must not become another one.
             try? save(&unsaved, in: folder, policy: policy, run: run, rescan: &rescan)
             throw error
         }
     }
 
-    /// Saves what was read, and then notes what that means for the check. If it can't be saved, it
-    /// isn't tried again, except that the sizes are kept.
+    /// Saves what was read, and then notes what that means for the check. If the catalog refuses it, nothing
+    /// is noted, and `unsaved` stays as it is.
     private func save(
         _ unsaved: inout UnsavedFiles, in folder: Folder, policy: RescanPolicy, run: RunToken,
         rescan: inout ScheduledRescan
     ) throws {
-        let files = unsaved
-        unsaved = UnsavedFiles(newSizes: files.newSizes)
-        if !files.drafts.isEmpty {
-            try save(files.drafts, using: currentWriter(for: run))
+        if !unsaved.drafts.isEmpty {
+            try save(unsaved.drafts, using: currentWriter(for: run))
         }
         if policy == .folderOpen {
-            openedFileSizes.formUnion(files.newSizes)
+            openedFileSizes.formUnion(unsaved.newSizes)
         } else if rescan.folderIDs != nil {
-            rescan.newFileSizes.formUnion(files.newSizes)
+            rescan.newFileSizes.formUnion(unsaved.newSizes)
         }
-        for one in files.found { rescan.record(one, in: folder.id) }
-        for id in files.readTwinIDs { rescan.recordRead(ofTwin: id) }
+        for one in unsaved.found { rescan.record(one, in: folder.id) }
+        for id in unsaved.readTwinIDs { rescan.recordRead(ofTwin: id) }
+        unsaved = UnsavedFiles()
     }
 }
 

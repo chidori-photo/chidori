@@ -297,6 +297,28 @@ Feature: Folder rescan for external changes
     And the next rescan finishes the rest
 
   @services
+  Scenario Outline: Saving new photos fails while a folder is checked
+    Given an indexed folder with new photos
+    When I open the folder or it is checked for changes, and saving what was read fails <how often>
+    Then the check ends and says that it failed
+    And of the photos that it has read, <result>
+    And what the check found has only photos that are in the catalog
+    When saving works again and the next check runs
+    Then all new photos are in the catalog
+
+    Examples:
+      | how often  | result                 |
+      | once       | all are in the catalog |
+      | every time | none is in the catalog |
+
+  @services
+  Scenario: The NAS goes away, and what was read can't be saved
+    Given a check that has read some of the new photos in a folder
+    When the NAS goes away and the catalog can't be changed
+    Then the check says that the volume disconnected
+    And the next check reads these photos again
+
+  @services
   Scenario: A photo is replaced between reading its details and its content
     When a photo is replaced while a scheduled rescan reads it
     Then its item never has the capture date of one and the fingerprint of the other

@@ -200,6 +200,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var interruptFailure = false
     private var staleFailure: CatalogError?
     private var mediaFailure: CatalogError?
+    private var mediaFailuresLeft = 0
     private var writesLeft: Int?
     private var refusals = 0
     private var beforeMatch: (@Sendable () -> Void)?
@@ -246,9 +247,17 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Makes every media write fail, as with a full disk.
-    func setMediaFailure(_ error: CatalogError?) {
-        lock.withLock { mediaFailure = error }
+    /// Makes every media write fail, as with a full disk, or only the next few.
+    func setMediaFailure(_ error: CatalogError?, times: Int = .max) {
+        lock.withLock { (mediaFailure, mediaFailuresLeft) = (error, times) }
+    }
+
+    private func failMediaWrite() throws {
+        try lock.withLock {
+            guard let mediaFailure, mediaFailuresLeft > 0 else { return }
+            mediaFailuresLeft -= 1
+            throw mediaFailure
+        }
     }
 
     /// Lets only so many more writes of items and folders through, as if chidori
@@ -362,21 +371,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     }
 
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
-        lock.lock()
-        batches.append(drafts.count)
-        let failure = mediaFailure
-        lock.unlock()
-        if let failure {
-            throw failure
-        }
+        lock.withLock { batches.append(drafts.count) }
+        try failMediaWrite()
         try countWrite()
         try base.upsertMediaItems(drafts)
     }
 
     func markCompared(_ compared: [MediaItem]) throws {
-        if let failure = lock.withLock({ mediaFailure }) {
-            throw failure
-        }
+        try failMediaWrite()
         try countWrite()
         try base.markCompared(compared)
     }
@@ -509,9 +511,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     }
 
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {
-        if let failure = lock.withLock({ mediaFailure }) {
-            throw failure
-        }
+        try failMediaWrite()
         try countWrite()
         let isSaved = try base.saveFingerprint(fingerprint, of: item)
         let action = lock.withLock {

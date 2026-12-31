@@ -137,7 +137,7 @@ public struct ScheduledRescan: Sendable {
     /// Which place the folders have that a check begins with. All others have none.
     private(set) var ranks: [Int64: Int] = [:]
     /// The sizes of the files that were new or changed in the folders that a check of chosen ones
-    /// looked at. Unread photos of these sizes can be the same ones, wherever they are.
+    /// looked at, once they are saved. Unread photos of these sizes can be the same ones, wherever they are.
     var newFileSizes: Set<Int64> = []
     /// What it found in the chosen folders. Unlike `changes`, it is kept until the end.
     private var findings = FolderCheckFindings()

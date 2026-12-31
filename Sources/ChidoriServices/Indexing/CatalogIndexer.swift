@@ -100,7 +100,7 @@ public actor CatalogIndexer {
     let batchSize: Int
     let connectionChecker: ConnectionChecker
     private let slowFolderStore: any SlowFolderStore
-    /// The sizes of new and changed files that opening a folder found and no check has compared
+    /// The sizes of new and changed files that opening a folder saved and no check has compared
     /// yet. One of them may be a moved photo that waits for its label. The next check begins with
     /// them (`matchLeftovers`).
     ///
