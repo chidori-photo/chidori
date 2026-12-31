@@ -166,7 +166,7 @@ extension WindowTests {
             await app.settle()
             #expect(try app.framesInToolbar() == hidden, "\(name): the panel moves nothing")
             // The line before the panel goes up to the edge of the window, between two buttons.
-            let line = try app.photoColumn().end - 1
+            let line = try app.photoColumn().end
             for item in try #require(app.window.toolbar).items {
                 guard let view = item.view else { continue }
                 let frame = view.convert(view.bounds, to: nil)

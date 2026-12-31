@@ -34,6 +34,17 @@ It was a floating capsule of glass with 50 percent of the window's background co
 
 The effect with the hard style came with macOS 26.1. In 26.0 the bar has the default one, which was never tried.
 
+## Amended on 2026-12-30: the right panel is an inspector
+
+It was a plain column beside the photos, whose list had AppKit's older sidebar material. In dark mode that was `#585858` beside a sidebar of `#323232` ([#919](https://github.com/chidori-photo/chidori/issues/919)). macOS's inspector had been given up because it slides and ignores F8 meanwhile.
+
+- **The right panel is macOS's own inspector,** around the whole split view, so its glass goes up to the window's upper edge as the sidebar's does. Measured in pictures of chidori's window, both sides are `#323232` in dark and `#f0f0f0` in light mode, and `#313131` and `#f4f4f4` in an inactive window. Beside white, black, red, blue and yellow photos, all texts in it have at least 6.3.
+- **It doesn't slide,** because a SwiftUI transaction turns off its animation, and F8 pressed two, three, five or six times, 0 to 120 ms apart, always ended as it should.
+- **It never makes the window wider.** AppKit would do that below 1,200 points, so chidori takes away the window's smallest width for the moment in which the panel appears.
+- **What is behind the window** wasn't measured: the pictures are of windows away from every screen, which have nothing behind them.
+
+A glass view of our own was not needed.
+
 ## Rejected
 
 - **Glass backgrounds behind the present bars.** That is glass stacked on glass, takes as much space, and makes text harder to read.

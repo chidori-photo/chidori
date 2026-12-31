@@ -6,8 +6,11 @@ Its keys are in [keyboard.md](keyboard.md), and the context menu of a keyword is
 
 ## Panel
 
-**Right panel:** hidden until the user shows it with F8, in the View menu or with its button in the window's toolbar, 240 points wide.
+**Right panel:** hidden until the user shows it with F8, in the View menu or with its button in the window's toolbar, 240 points wide and a line at its edge.
+It is macOS's own inspector, with the same glass as the sidebar at the other side: both have the same tone, edge and corners, go up to the upper edge of the window, and get a little color from the photos beside them.
+Nothing in it has glass of its own.
 Like the filmstrip, it appears at once.
+Dragging its edge to that of the window hides it too, as with the sidebar.
 The smallest window has room for it, so showing or hiding it never changes the size or place of the window.
 It has sections as in Lightroom Classic, each with a heading that closes it, which looks as those [in the sidebar](sidebar.md#list-of-collections).
 So far these are Keywording, Recent Keywords and the Keyword List.

@@ -34,7 +34,8 @@ One that was narrower when it closed opens 960 points wide, inside the screen.
     It says what a click does, Show Filter Bar or Hide Filter Bar, and is gray in a smart collection.
   - **The switch** is macOS's own for toolbars, with `square.grid.2x2` for Grid and `squares.below.rectangle` for Loupe, as Finder has them for icons and its gallery.
     It does the same as `G` and `E`, which its tooltips name, and is gray while there is no photo to show large.
-    It is just wide enough that the line between the photos and the right panel runs between two buttons and not through one.
+    It is just wide enough that it and what is right of it fill the toolbar above the right panel, so the panel's edge runs between two buttons and not through one.
+    The gap before it is wider than the others, because macOS leaves this much space at the panel's edge, and it is the same without the panel, so that no button moves.
     What joins the toolbar next goes to the left of the filter button.
   - **The menu “…”** has Check for Changes, Stop Checking or Stop Reading Photos while that goes on, Abandon Indexing…, and the other ways to start indexing.
     What can't be done at the moment is gray there.
