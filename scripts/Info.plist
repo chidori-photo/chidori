@@ -30,6 +30,9 @@
 	<string>@CATALOG_NUMBER@</string>
 	<key>ChidoriCommit</key>
 	<string>@COMMIT@</string>
+	<!-- When this version was made, in UTC: 2027-01-05T19:00:00Z. For the About window. -->
+	<key>ChidoriReleaseDate</key>
+	<string>@RELEASE_DATE@</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.photography</string>
 	<!-- The same as `platforms` in Package.swift; scripts/swift-build.sh passes it to the linker. -->
