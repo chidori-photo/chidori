@@ -280,8 +280,8 @@ public protocol CatalogWriter: Sendable {
     /// stay chosen, so that they are queued again later. Returns whether there
     /// was such a job; any other stays as it is.
     func discardAutomaticIndexJob() throws -> Bool
-    /// Starts the queued or interrupted job. Failed folders in its
-    /// scope, and everything inside them, stay as they are.
+    /// Starts the queued or interrupted job. Failed folders in its scope, and
+    /// everything inside them, keep their state. The user's own job chooses them.
     func startNextIndexJob() throws -> IndexJob?
     /// Interrupts the running job and applies the stop rule
     /// (`Folder.stopIndexing`) to the folders it was still indexing.
