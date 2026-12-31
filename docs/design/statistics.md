@@ -6,14 +6,16 @@ Library > Statistics, and macOS's own item in the Window menu, open a window of 
 It calculates when it opens, only reads the catalog, and stops when it closes ([#1169](https://github.com/nledford/chidori/issues/1169)).
 
 From top to bottom it has totals, keywords, folders and file sizes.
-Each chart has one sentence above it that says what it shows.
+The charts of keywords and folders have one sentence above them that says what they show.
+It has the weight of a heading, so that it stands out from the lines around it, and the headings of the sections are a size larger.
 Bars, lines and areas are tones of the color of text, never the live blue, and labels have the color of text.
 Numbers count as in the sidebar: missing and unsupported files don't count, and copies are separate photos.
 Where a chart says photos, videos count too, except for the file sizes, which have them apart.
 
 ## Totals
 
-- Photos, videos, size, folders, and how many photos have a label, rating or keyword.
+- Photos, videos, size, folders, and how many photos have a label, rating or keyword, how many have a keyword, and how many have none.
+- Numbers of photos and videos have their share of all photos and videos beside them.
 
 ## Keywords
 
@@ -21,7 +23,7 @@ Where a chart says photos, videos count too, except for the file sizes, which ha
 - The largest bar takes all the room there is, and the others are in proportion to it.
 - The cumulative share has a place and an axis of its own beside the bars, from 0% to 100%, with a dot for each row and a dashed line at 80%.
   It isn't drawn over the bars: its axis would be wrong for them, and the line would go through their numbers.
-- The sentence is "45 of 104 keywords cover 80%."
+- The sentence is "45 of 104 keywords cover 80% of all uses of keywords."
   Both numbers leave out keywords that no photo has.
 - **A photo counts for each keyword it has itself,** not for the ones around it, and one line says so.
   In the Keyword List a photo of Rome counts for Italy too, but here it would be in two bars at once, and a cumulative share would mean nothing.
@@ -39,12 +41,16 @@ Where a chart says photos, videos count too, except for the file sizes, which ha
   A dashed line is at 80%, and a dot with the number of folders is where the curve reaches it.
 - The sentence is "The largest 12,856 folders (27%) hold 80% of the photos."
 - The curve has a few hundred points, more of them where it is steep.
-- Below it are the 12 largest folders as bars in proportion to the largest one, with number and share.
+- Under the pointer, the curve has a line and a dot at its nearest point, and beside them stand how many folders that is and how much of the photos they hold.
+- Below it are the 12 largest folders as bars in proportion to the largest one, with the number.
+  They have no share, because all of them have a few tenths of a percent.
 
 ## Rows
 
 - A bar is called by the last part of its path.
-  Two with the same name have as much of the path before it as tells them apart, such as "2024/Rome" and "2025/Rome".
+- A folder has the one above it in small text below its name.
+  If two are called the same there too, it has as much of the path before it as tells them apart, such as "Italy/2024" and "Spain/2024".
+- Two keywords with the same name have as much of what is around them as tells them apart, such as "Italy > Rome" and "Songs > Rome".
 - A long name of a folder takes two lines, and what doesn't fit is left out in the middle.
 - The tooltip has the full path or keyword, the number and the share.
 - The whole row is a button: under the pointer it is pale gray, and the pointer is a hand.

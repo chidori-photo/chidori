@@ -17,6 +17,7 @@ import ChidoriServices
     for sizes in [CatalogDatabase.photoSizeCountsSQL, CatalogDatabase.videoSizeCountsSQL] {
         #expect(try plan(sizes) == ["SCAN media_items USING COVERING INDEX idx_media_items_file_size"] + uncounted)
     }
+    #expect(try plan(CatalogDatabase.itemsWithKeywordCountSQL) == ["SCAN media_item_keywords"] + uncounted)
     #expect(try plan(CatalogDatabase.keywordOwnPhotoCountsSQL)
         == ["SCAN media_item_keywords USING COVERING INDEX idx_media_item_keywords_keyword"] + uncounted)
 }

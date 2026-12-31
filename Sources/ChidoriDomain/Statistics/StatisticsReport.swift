@@ -7,13 +7,20 @@ public struct LibraryTotals: Equatable, Sendable {
     public let folders: Int
     /// Photos and videos that have a label, a rating or keywords.
     public let annotated: Int
+    /// Photos and videos that have at least one keyword.
+    public let withKeyword: Int
 
-    public init(photos: Int, videos: Int, sizeInBytes: Int64, folders: Int, annotated: Int) {
+    /// All photos and videos, of which the numbers above are parts.
+    public var files: Int { photos + videos }
+    public var withoutKeyword: Int { files - withKeyword }
+
+    public init(photos: Int, videos: Int, sizeInBytes: Int64, folders: Int, annotated: Int, withKeyword: Int) {
         self.photos = photos
         self.videos = videos
         self.sizeInBytes = sizeInBytes
         self.folders = folders
         self.annotated = annotated
+        self.withKeyword = withKeyword
     }
 }
 

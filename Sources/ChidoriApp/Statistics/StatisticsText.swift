@@ -43,26 +43,48 @@ enum StatisticsText {
 
     // MARK: Pareto charts
 
-    /// Names for the bars of a chart: the last part of the path, such as `Rome`. Bars that would
-    /// be called the same have as much of the path before it as tells them apart, such as
-    /// `2024/Rome` and `2025/Rome`. The full path is in the tooltip.
-    static func chartLabels(_ bars: [ParetoBar], isKeyword: Bool) -> [String] {
-        let separator = isKeyword ? " > " : "/"
-        // What fits: a keyword has one line, a folder two.
-        let limit = isKeyword ? 30 : 60
+    /// Names for the bars of the keywords: the last part, such as `Rome`. Bars that would be called
+    /// the same have as much of the keywords around it as tells them apart, such as
+    /// `Italy > Rome` and `Songs > Rome`. The full keyword is in the tooltip.
+    static func keywordLabels(_ bars: [ParetoBar]) -> [String] {
+        let separator = " > "
         let paths = bars.map { $0.label.split(separator: separator) }
         return zip(bars, paths).map { bar, path in
             guard let name = path.last else { return bar.label }
-            var length = 1
-            while length < path.count,
-                  paths.count(where: { $0.suffix(length) == path.suffix(length) }) > 1 {
-                length += 1
-            }
+            let length = lengthThatDiffers(path, among: paths, from: 1)
             guard length > 1 else { return String(name) }
             let before = path.suffix(length).dropLast().joined(separator: separator) + separator
-            // Only the name, which the others have too, gives way.
-            return before + (before.count + name.count > limit ? shortened(String(name), to: 24) : String(name))
+            // Only the name, which the others have too, gives way. About 30 letters fit.
+            return before + (before.count + name.count > 30 ? shortened(String(name), to: 24) : String(name))
         }
+    }
+
+    /// What a bar of a folder is called, and the folder above it.
+    struct FolderLabel: Equatable {
+        let name: String
+        /// Nil for the root folder, which has none.
+        let above: String?
+    }
+
+    /// Names for the bars of the folders, each with the folder above it. If that is called the same
+    /// for two of them too, it has as much of the path before it as tells them apart.
+    static func folderLabels(_ bars: [ParetoBar]) -> [FolderLabel] {
+        let paths = bars.map { $0.label.split(separator: "/") }
+        return zip(bars, paths).map { bar, path in
+            guard let name = path.last else { return FolderLabel(name: bar.label, above: nil) }
+            let above = path.suffix(lengthThatDiffers(path, among: paths, from: 2)).dropLast()
+            return FolderLabel(name: String(name), above: above.isEmpty ? nil : above.joined(separator: "/"))
+        }
+    }
+
+    /// How many parts at the end of a path it takes, at least `length`, so that no other path
+    /// ends the same way. All of them, if that isn't enough.
+    private static func lengthThatDiffers(_ path: [Substring], among paths: [[Substring]], from length: Int) -> Int {
+        var length = length
+        while length < path.count, paths.count(where: { $0.suffix(length) == path.suffix(length) }) > 1 {
+            length += 1
+        }
+        return length
     }
 
     /// Leaves out the middle, because names often differ only in a number at the end.
@@ -72,13 +94,13 @@ enum StatisticsText {
     }
 
     static let keywordExplanation =
-        "A photo counts for each keyword it has itself, not for the ones around it. Shares are of all these counts."
+        "A photo counts as one use of each keyword it has itself, not of the ones around it. Shares are of all uses."
 
     /// What the keyword chart shows, in one sentence.
     static func keywordFinding(_ series: ParetoSeries) -> String {
         let few = series.categoriesForEightyPercent
         let all = series.categoryCount == 1 ? "1 keyword" : "\(count(series.categoryCount)) keywords"
-        return "\(count(few)) of \(all) \(few == 1 ? "covers" : "cover") 80%."
+        return "\(count(few)) of \(all) \(few == 1 ? "covers" : "cover") 80% of all uses of keywords."
     }
 
     /// What the folder curve shows, in one sentence.
@@ -88,6 +110,17 @@ enum StatisticsText {
         return few == 1
             ? "The largest folder (\(share)) holds 80% of the photos."
             : "The largest \(count(few)) folders (\(share)) hold 80% of the photos."
+    }
+
+    /// What a point of the folder curve says: "The largest 5,000 folders (10%)".
+    static func curveFolders(_ point: ConcentrationPoint, of series: ParetoSeries) -> String {
+        let number = series.categoryCount(at: point)
+        return "The largest \(number == 1 ? "folder" : "\(count(number)) folders") (\(percent(point.categoryShare)))"
+    }
+
+    /// The other half of it: "62% of the photos".
+    static func curvePhotos(_ point: ConcentrationPoint) -> String {
+        "\(percent(point.cumulativeShare)) of the photos"
     }
 
     /// The last row of the keyword chart, for those without a bar.

@@ -24,7 +24,8 @@ extension CatalogDatabase: StatisticsCatalog {
                     videos: photos.videos,
                     sizeInBytes: sizeInBytes,
                     folders: photos.folders,
-                    annotated: photos.annotated
+                    annotated: photos.annotated,
+                    withKeyword: try Int.fetchOne(db, sql: Self.itemsWithKeywordCountSQL) ?? 0
                 ),
                 folders: photos.ofFolders,
                 keywords: try Self.statisticsKeywords(db),
@@ -119,6 +120,14 @@ extension CatalogDatabase: StatisticsCatalog {
                 keywordID: row[0], parentID: row[1], name: row[2], photoCount: counts[row[0]] ?? 0)
         }
     }
+
+    /// How many photos have a keyword, each counted once. `NOT INDEXED` leaves only the primary
+    /// key, which has all keywords of a photo one after another, so SQLite needn't remember which
+    /// photos it has counted.
+    static let itemsWithKeywordCountSQL = """
+        SELECT COUNT(DISTINCT item_id) FROM media_item_keywords NOT INDEXED
+        WHERE item_id NOT IN (\(uncountedItemsSQL))
+        """
 
     static let keywordOwnPhotoCountsSQL = """
         SELECT keyword_id, COUNT(*) FROM media_item_keywords INDEXED BY idx_media_item_keywords_keyword

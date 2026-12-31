@@ -8,7 +8,7 @@ import SwiftUI
 /// `.font(.role(.small))` in a SwiftUI view and `field.font = .role(.small)` in an AppKit one look
 /// the same. They are made from macOS's own text styles, which know the right spacing for each size.
 enum TextRole: CaseIterable {
-    /// Screens that stand in place of the library, such as at the start. 17 points, semibold.
+    /// Screens that stand in place of the library, such as at the start, and sections of the statistics. 17 points, semibold.
     case title
     /// Sections and sheets. 13 points, bold as macOS draws its headline.
     case heading

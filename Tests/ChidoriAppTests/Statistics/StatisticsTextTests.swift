@@ -3,31 +3,47 @@ import ChidoriDomain
 @testable import ChidoriApp
 
 @Suite struct StatisticsTextTests {
-    private func labels(_ paths: [String], isKeyword: Bool = false) -> [String] {
-        let series = ParetoSeries(categories: paths.enumerated().map { index, path in
+    private func series(_ paths: [String]) -> ParetoSeries {
+        ParetoSeries(categories: paths.enumerated().map { index, path in
             ParetoCategory(id: Int64(index), label: path, count: paths.count - index)
         })
-        return StatisticsText.chartLabels(series.bars, isKeyword: isKeyword)
     }
 
-    @Test func barsAreCalledByTheLastPartOfTheirPath() {
-        #expect(labels(["Library/Trips/Rome", "Library/Family", "Library"]) == ["Rome", "Family", "Library"])
-        #expect(labels(["Italy > Rome", "Italy"], isKeyword: true) == ["Rome", "Italy"])
+    private func keywords(_ paths: [String]) -> [String] { StatisticsText.keywordLabels(series(paths).bars) }
+
+    private func folders(_ paths: [String]) -> [[String?]] {
+        StatisticsText.folderLabels(series(paths).bars).map { [$0.name, $0.above] }
     }
 
-    @Test func barsWithTheSameNameKeepThePartOfThePathThatDiffers() {
-        #expect(labels([
-            "Library/Trips/Photographs/2024/Rome", "Library/Trips/Photographs/2025/Rome", "Library/Family",
-        ]) == ["2024/Rome", "2025/Rome", "Family"])
-        #expect(labels(["A/2024/Rome", "A/2025/Rome", "B/2024/Rome", "Rome"])
-            == ["A/2024/Rome", "2025/Rome", "B/2024/Rome", "Rome"])
-        #expect(labels(["Italy > Rome", "Songs > Rome"], isKeyword: true) == ["Italy > Rome", "Songs > Rome"])
+    @Test func aFolderHasTheOneAboveIt() {
+        #expect(folders(["Library/Trips/Rome", "Library/Family", "Library"])
+            == [["Rome", "Trips"], ["Family", "Library"], ["Library", nil]])
+    }
+
+    @Test func foldersThatAreCalledTheSameHaveThePartOfThePathThatDiffers() {
+        #expect(folders(["A/2024/Rome", "A/2025/Rome", "B/2024/Rome", "Rome"])
+            == [["Rome", "A/2024"], ["Rome", "2025"], ["Rome", "B/2024"], ["Rome", nil]])
+    }
+
+    @Test func keywordsWithTheSameNameKeepThePartThatDiffers() {
+        #expect(keywords(["Italy > Rome", "Italy"]) == ["Rome", "Italy"])
+        #expect(keywords(["Italy > Rome", "Songs > Rome"]) == ["Italy > Rome", "Songs > Rome"])
     }
 
     @Test func aLongNameGivesWayToThePartThatDiffers() {
         let name = "Summer holiday at the lake with the whole family"
-        let made = labels(["Library/Photographs of 2024/\(name)", "Library/Photographs of 2025/\(name)"])
-        #expect(made == ["Photographs of 2024/Summer holid…hole family", "Photographs of 2025/Summer holid…hole family"])
+        #expect(keywords(["Photographs of 2024 > \(name)", "Photographs of 2025 > \(name)"])
+            == ["Photographs of 2024 > Summer holid…hole family", "Photographs of 2025 > Summer holid…hole family"])
+    }
+
+    @Test func aPointOfTheCurveSaysHowManyFoldersHoldWhat() throws {
+        let series = series(["A", "B", "C", "D"])
+        func text(_ place: Double) throws -> [String] {
+            let point = try #require(series.curvePoint(nearestTo: place))
+            return [StatisticsText.curveFolders(point, of: series), StatisticsText.curvePhotos(point)]
+        }
+        #expect(try text(0) == ["The largest folder (25%)", "40% of the photos"])
+        #expect(try text(0.5) == ["The largest 2 folders (50%)", "70% of the photos"])
     }
 
     @Test(arguments: [
@@ -41,8 +57,8 @@ import ChidoriDomain
         func series(_ counts: [Int]) -> ParetoSeries {
             ParetoSeries(categories: counts.enumerated().map { ParetoCategory(id: Int64($0), label: "\($0)", count: $1) })
         }
-        #expect(StatisticsText.keywordFinding(series([5, 4, 1])) == "2 of 3 keywords cover 80%.")
-        #expect(StatisticsText.keywordFinding(series([9, 1])) == "1 of 2 keywords covers 80%.")
+        #expect(StatisticsText.keywordFinding(series([5, 4, 1])) == "2 of 3 keywords cover 80% of all uses of keywords.")
+        #expect(StatisticsText.keywordFinding(series([9, 1])) == "1 of 2 keywords covers 80% of all uses of keywords.")
         #expect(StatisticsText.folderFinding(series([5, 4, 1, 1])) == "The largest 2 folders (50%) hold 80% of the photos.")
         #expect(StatisticsText.folderFinding(series([9, 1])) == "The largest folder (50%) holds 80% of the photos.")
     }
