@@ -245,6 +245,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var cacheRandom: SplitMix64
     /// The same for a place about which the Mac still gives the answer from before a change.
     private var lookupRandom: SplitMix64
+    /// The same for a place that the NAS refuses to look up right then.
+    private var refusalRandom: SplitMix64
     /// The folder or photo that the Mac still takes for gone.
     private var placeTakenForGone: String?
     /// Whether the NAS says them.
@@ -472,6 +474,8 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many labeled photos took the place of another one while a copy of them appeared elsewhere, and were
     /// in neither place after the check.
     private(set) var undecidedMoves = 0
+    /// How many of them the check couldn't find in the place of the other one, because the NAS refused to look that up.
+    private(set) var undecidedMovesToUnknownPlaces = 0
     /// How many lookups there had been at each match and after each listing.
     private var lookupCounts: [Int] = []
     /// How many folders kept their old time after a change, or got one in the future.
@@ -503,6 +507,7 @@ private final class RandomLibrary: @unchecked Sendable {
         copyRandom = SplitMix64(seed: seed &+ 13_000_000)
         cacheRandom = SplitMix64(seed: seed &+ 14_000_000)
         lookupRandom = SplitMix64(seed: seed &+ 15_000_000)
+        refusalRandom = SplitMix64(seed: seed &+ 16_000_000)
         tellsFolderTimes = seed / 4 % 4 != 0
         // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
         // many of the cases that this test is about wouldn't happen.
@@ -659,6 +664,9 @@ private final class RandomLibrary: @unchecked Sendable {
         let asked = library.nas.foldersAsked.count
         let isCached = isBetween && Bool.random(using: &cacheRandom)
         let markedItem = known.values.first { !$0.isMissing && place($0) == marked && isSame(files[place($0)], version(of: $0)) }
+        let isRefused = isBetween && Int.random(in: 0..<3, using: &refusalRandom) == 0
+        // Such a place holds up a label only in one check.
+        let wasUnknown = unknownPaths.contains(original)
         var newPlaces: [String] = []
         changeAfterAsking = (isBetween ? home : nil, count, { [self] in
             guard let old = files[original] else { return }
@@ -676,6 +684,11 @@ private final class RandomLibrary: @unchecked Sendable {
                 put(labeled, original)
                 if kind == 0 { put(old, marked) }
                 if kind > 1, let elsewhere { put(labeled, elsewhere) }
+                if isRefused {
+                    steps.append("  no lookup of \(original)")
+                    unknownPaths.insert(original)
+                    library.nas.failLookup(of: spelled(original), .permissionDenied)
+                }
             } else if let elsewhere {
                 steps.append("  \(original) moves to \(elsewhere)")
                 delete(original)
@@ -684,28 +697,40 @@ private final class RandomLibrary: @unchecked Sendable {
         })
         defer { changeAfterAsking = nil }
         try await rescan(limit: 50_000, interrupted: !isBetween && Int.random(in: 0..<4, using: &copyRandom) == 0)
+        library.nas.failLookup(of: spelled(original), nil)
         guard !newPlaces.isEmpty else { return }
         if library.nas.foldersAsked[asked...].count(where: { $0.lowercased() == home }) > 1 {
             if isCached { cachedFoldersAskedAgain += 1 }
             // So a label was about to move, and the check had to find the photo in the place of the original
-            // before. If it has found the copy too, nobody can tell which of them is the one that was moved. It
-            // hasn't if that folder still said its old time (`cachesFolders`), and it can't know about the original
-            // if the NAS refused to look that up.
-            let time = markedItem.map { $0.modifiedAt / 1_000 }
-            if problem == nil, let markedItem, let item = known[markedItem.id], isMarked(item),
-               !unknownPaths.contains(original), newPlaces.allSatisfy({ files[$0]?.time == time }),
-               known.values.contains(where: {
-                   !$0.isMissing && place($0) == newPlaces.last && $0.modifiedAt / 1_000 == time
-               }) {
-                if item.isMissing {
-                    undecidedMoves += 1
-                } else if newPlaces.contains(place(item)) {
-                    problem = "item \(item.id) moved to \(place(item)), although it can be any of \(newPlaces)"
+            // before. If the NAS refused to look that up, the label waits for the next check.
+            if !wasUnknown, expectUndecided(markedItem, among: newPlaces) {
+                undecidedMoves += 1
+                if isRefused {
+                    undecidedMovesToUnknownPlaces += 1
+                    library.clock.advance(by: 10_000)
+                    try await rescan(limit: 50_000, interrupted: false)
+                    if !unknownPaths.contains(original) { _ = expectUndecided(markedItem, among: newPlaces) }
                 }
             }
         }
         // Or the next steps would find other folders in the cache than those of `cachesFolders`.
         if isCached { library.clock.advance(by: 10_000) }
+    }
+
+    /// A labeled photo is in both of these places now. If a check has found the last one, nobody can tell which of
+    /// them is the one that was moved, so its label must be in neither. It hasn't if that folder still said its
+    /// old time (`cachesFolders`). Returns whether the label had to stay with the missing photo, and did.
+    private func expectUndecided(_ marked: MediaItem?, among newPlaces: [String]) -> Bool {
+        let time = marked.map { $0.modifiedAt / 1_000 }
+        guard problem == nil, let marked, let item = known[marked.id], isMarked(item),
+              newPlaces.allSatisfy({ files[$0]?.time == time }),
+              known.values.contains(where: {
+                  !$0.isMissing && place($0) == newPlaces.last && $0.modifiedAt / 1_000 == time
+              }) else { return false }
+        if !item.isMissing, newPlaces.contains(place(item)) {
+            problem = "item \(item.id) moved to \(place(item)), although it can be any of \(newPlaces)"
+        }
+        return item.isMissing
     }
 
     private func someMarkedFile(notIn folder: String) -> String? {
@@ -2821,7 +2846,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.cachedFoldersAskedAgain)) were asked again although the Mac's cache had just kept their old time.",
           "\(total(\.oldLookups)) missing photos or their folders were back while the Mac still said that they were gone,",
           "and \(total(\.unnoticedReturns)) photos in a folder that no check had missed.",
-          "\(total(\.undecidedMoves)) moved photos had a copy, so their labels, ratings and keywords stayed.")
+          "\(total(\.undecidedMoves)) moved photos had a copy, so their labels, ratings and keywords stayed,",
+          "\(total(\.undecidedMovesToUnknownPlaces)) of them in a place that the NAS refused to look up.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
     print("Checks went on after:", goneOn)
     let byLevel = results.reduce(into: [:]) { $0.merge($1.folderChangesByLevel, uniquingKeysWith: +) }
@@ -2887,6 +2913,7 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.oldLookups) > 50)
     #expect(total(\.unnoticedReturns) > 20)
     #expect(total(\.undecidedMoves) > 0)
+    #expect(total(\.undecidedMovesToUnknownPlaces) > 0)
     for level in 1...3 {
         #expect(byLevel["renamed at level \(level)", default: 0] > 30, "\(level)")
         #expect(byLevel["moved at level \(level)", default: 0] > 30, "\(level)")

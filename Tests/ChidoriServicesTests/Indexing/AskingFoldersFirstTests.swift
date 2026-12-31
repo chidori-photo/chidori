@@ -518,6 +518,222 @@ func aLabeledPhotoThatIsFoundWhileFoldersAreAskedAgainWaitsUntilAllWereAskedOnce
     #expect(try library.missingWithLabel() == [other])
 }
 
+// MARK: - Places that can't be looked up
+
+private enum Answer: CaseIterable {
+    case refused, withoutSize
+}
+
+/// The labeled photo is in the place of another one, and just then nobody can say what is there. Its size isn't
+/// known either, so any label can belong there (issue #1274).
+@Test(arguments: Answer.allCases)
+private func aLabelWaitsIfAPlaceThatItsPhotoMayHaveTakenCannotBeLookedUp(_ answer: Answer) async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    try await library.labelAndRead(other)
+    copies.before(asking: "Library/C") {
+        $0.move(other, to: original)
+        $0.addFile("Library/Z/copy.jpg", size: 700, content: "b")
+        switch answer {
+        case .refused: $0.failLookup(of: original, .permissionDenied)
+        case .withoutSize: $0.setUnknownDetail(.size, of: original)
+        }
+    }
+    try await copies.check()
+    #expect(try library.presentWithLabel() == [])
+    #expect(try library.missingWithLabel() == [other])
+    #expect(try library.isNew("Library/Z/copy.jpg"), "or the next check would take the other one for the moved photo")
+
+    nas.failLookup(of: original, nil)
+    nas.setUnknownDetail(nil, of: original)
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    #expect(try library.item(original).fileSize == 700)
+    #expect(try library.presentWithLabel() == [])
+    #expect(try library.missingWithLabel() == [other])
+}
+
+/// Minutes after the check, chidori reads the photos that are left. The other photo is like no new one, so
+/// that doesn't look up its place once more, and nobody knows yet what is there.
+@Test func aLabelStillWaitsForAPlaceWhileTheRestIsRead() async throws {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    nas.addFile(plain, size: 600, content: "e")
+    nas.addFile(unread, size: 500, content: "c")
+    try await library.settle(copies)
+    try library.makeNew(copy)
+    try library.makeNew(unread, isRead: false)
+    try await library.labelAndRead(other)
+    copies.before(asking: "Library/C") {
+        $0.move(other, to: plain)
+        $0.addFile("Library/Z/copy.jpg", size: 700, content: "b")
+        $0.failLookup(of: plain, .permissionDenied)
+    }
+    var check = ScheduledRescan()
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.missingWithLabel() == [other])
+
+    nas.failLookup(of: plain, nil)
+    for _ in 1...2 {
+        check = ScheduledRescan(readingWhatIsLeftAfter: check)
+        try await library.indexer.rescanScheduledFolders(&check)
+        #expect(try library.missingWithLabel() == [other])
+    }
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    #expect(try library.item(plain).fileSize == 700)
+    #expect(try library.missingWithLabel() == [other])
+}
+
+/// Nothing is there at first, and the lookup that has to confirm that is refused.
+@Test func aLabelWaitsIfAPhotoMayBeGone() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    try await library.labelAndRead(original, other)
+    nas.move(other, to: "Library/Z/moved.jpg")
+    nas.remove(original)
+    let lookups = Mutex(0)
+    nas.setBeforeLookup { [nas] name in
+        guard name == original else { return }
+        nas.failLookup(of: original, lookups.withLock { $0 += 1; return $0 } % 2 == 0 ? .ioFailure(5) : nil)
+    }
+    // Only matching looks it up, and not the listing of its folder.
+    nas.rememberFolderTime(try library.folder("Library/A").listedModifiedAt, of: "Library/A")
+    try await copies.check()
+    #expect(lookups.withLock { $0 } > 1, "otherwise this shows nothing")
+    #expect(try library.missingWithLabel() == [other])
+
+    nas.setBeforeLookup(nil)
+    nas.failLookup(of: original, nil)
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    #expect(try library.labels("Library/Z/moved.jpg") == [.red])
+}
+
+/// A photo has a label and a new copy, so each check looks up its place, and the NAS refuses that.
+private func makeLibraryWithRefusedPlaces(_ places: String...) async throws -> CopyLibrary {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    nas.addFile(second, size: 650, content: "f")
+    nas.addFile("Library/B/second.jpg", size: 650, content: "f")
+    try await library.settle(copies)
+    try library.makeNew(copy)
+    try library.makeNew(unread, isRead: false)
+    try library.makeNew("Library/B/second.jpg")
+    try await library.labelAndRead(original, second, other, "Library/Z/1.jpg")
+    for place in places { nas.failLookup(of: place, .permissionDenied) }
+    return copies
+}
+
+/// It is like a new one too, and has another size.
+private let second = "Library/A/second.jpg"
+
+@Test func aPlaceThatCanNeverBeLookedUpHoldsUpLabelsOnlyInOneCheck() async throws {
+    let copies = try await makeLibraryWithRefusedPlaces(original)
+    let (library, nas) = (copies.library, copies.nas)
+    let unlabeledID = try library.item("Library/Z/2.jpg").id
+    nas.move(other, to: "Library/Z/moved.jpg")
+    nas.move("Library/Z/2.jpg", to: "Library/C/2.jpg")
+    try await copies.check()
+    #expect(try library.missingWithLabel() == [other])
+    #expect(try library.item("Library/C/2.jpg").id == unlabeledID, "nothing can end on the wrong photo then")
+
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    #expect(try library.missingWithLabel() == [])
+    #expect(try library.labels("Library/Z/moved.jpg") == [.red])
+
+    nas.move("Library/Z/1.jpg", to: "Library/C/1.jpg")
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    #expect(try library.missingWithLabel() == [])
+    #expect(try library.labels("Library/C/1.jpg") == [.red])
+}
+
+/// Whether the NAS refuses to look up a photo or to read it, for good.
+private enum Problem: CaseIterable {
+    case cannotBeLookedUp, cannotBeRead
+}
+
+/// Another labeled photo of the same size moves. Only the new copy of the first one waits as long as that lasts,
+/// because it can be the same photo.
+@Test(arguments: Problem.allCases)
+private func aPhotoThatIsNeverFoundOutHoldsUpNoOtherOfItsSizeForGood(_ problem: Problem) async throws {
+    let copies = try await CopyLibrary()
+    let (library, nas) = (copies.library, copies.nas)
+    let (moving, new) = ("Library/C/moving.jpg", "Library/Z/new.jpg")
+    nas.addFile(moving, size: 500, modified: 3_000, content: "c")
+    // With the size and time of the first. So its label rests on reading it.
+    nas.addFile("Library/Other/twin.jpg", size: 500, content: "e")
+    try await library.settle(copies)
+    try await library.indexer.fingerprintWhatIsLeft()
+    try library.makeNew(copy)
+    try await library.labelAndRead(original, moving)
+    switch problem {
+    case .cannotBeLookedUp: nas.failLookup(of: original, .permissionDenied)
+    case .cannotBeRead: nas.setBeforeHash { if $0 == original { throw ContentHashingError.permissionDenied } }
+    }
+    nas.move(moving, to: new)
+    for _ in 1...2 {
+        library.clock.advance(by: 10 * minute)
+        try await copies.check()
+        try await library.indexer.fingerprintWhatIsLeft()
+    }
+    #expect(try library.labels(new) == [.red])
+    #expect(try library.missingWithLabel() == [])
+    #expect(try library.labels(original) == [.red])
+    #expect(try library.isNew(copy))
+}
+
+/// In a big library, each check can have a place that it can't look up, and always another one.
+@Test func aLabelWaitsForPlacesOnlyInOneCheck() async throws {
+    let copies = try await makeLibraryWithRefusedPlaces(original)
+    let (library, nas) = (copies.library, copies.nas)
+    nas.move(other, to: "Library/Z/moved.jpg")
+    try await copies.check()
+    #expect(try library.missingWithLabel() == [other])
+
+    nas.failLookup(of: original, nil)
+    nas.failLookup(of: second, .permissionDenied)
+    try library.makeNew("Library/B/second.jpg")
+    library.clock.advance(by: 10 * minute)
+    #expect(try await copies.check().contains(second), "otherwise this shows nothing")
+    #expect(try library.missingWithLabel() == [])
+    #expect(try library.labels("Library/Z/moved.jpg") == [.red])
+
+    // Another label still waits for the second place, and for the first once that fails anew.
+    for (place, name) in [(second, "1.jpg"), (original, "3.jpg")] {
+        nas.failLookup(of: second, place == second ? .permissionDenied : nil)
+        nas.failLookup(of: original, place == original ? .permissionDenied : nil)
+        if name != "1.jpg" { try await library.labelAndRead("Library/Z/\(name)") }
+        nas.move("Library/Z/\(name)", to: "Library/C/\(name)")
+        library.clock.advance(by: 10 * minute)
+        try await copies.check()
+        #expect(try library.missingWithLabel().contains("Library/Z/\(name)"), "\(place)")
+    }
+}
+
+@Test func aLabelStillWaitsForAPlaceAfterAnOutage() async throws {
+    let copies = try await makeLibraryWithRefusedPlaces(original)
+    let (library, nas) = (copies.library, copies.nas)
+    nas.move(other, to: "Library/Z/moved.jpg")
+    let start = library.clock.nowMilliseconds()
+    var check = ScheduledRescan(goingOnSince: start)
+    try await library.indexer.checkChangedFolders(&check)
+    #expect(try library.missingWithLabel() == [other])
+    nas.setConnected(false)
+    await #expect(throws: IndexingError.self) { try await library.indexer.rescanScheduledFolders(&check) }
+    nas.setConnected(true)
+
+    check = ScheduledRescan(goingOnSince: start, with: check)
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.missingWithLabel() == [other])
+
+    library.clock.advance(by: 10 * minute)
+    try await copies.check()
+    #expect(try library.labels("Library/Z/moved.jpg") == [.red])
+}
+
 // MARK: - Waiting until the Mac's cache is over
 
 /// A library in which a labeled photo has moved and the copy still waits, so that a check has to wait.

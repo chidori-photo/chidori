@@ -139,6 +139,57 @@ Feature: Changed folders
     Then the label goes to neither of the two
 
   @services
+  Scenario Outline: A place can't be looked up while a label is about to move
+    Given a labeled photo was moved over another photo, and a copy of it appeared elsewhere
+    When a check looks up the place of that other photo, and <answer>
+    Then the label stays with the missing photo until the next check of all folders
+    And if that finds the labeled photo there, the label goes to neither of the two
+
+    Examples:
+      | answer                                                        |
+      | the NAS refuses to say what is there                          |
+      | the NAS doesn't say how large the file is                     |
+
+  @services
+  Scenario: A photo may be gone while a label is about to move
+    Given a labeled photo that I moved
+    When a check finds nothing in the place of another photo, and the NAS refuses to confirm that
+    Then the label stays with the missing photo until the next check, and follows its photo then
+
+  @services
+  Scenario: A place that can never be looked up doesn't hold up labels for good
+    Given a photo in a place that the NAS always refuses to look up, and a new copy of it
+    When I move a labeled photo of another size, and one without a label
+    Then the photo without a label is recognized in the first check
+    And the label follows its photo in the second one
+    And a label that I move after that doesn't wait anymore
+
+  @services
+  Scenario Outline: A photo that chidori can't find out about holds up no others of its size for good
+    Given a labeled photo that <problem>, and a new copy of it
+    When I move another labeled photo of the same size
+    Then its label follows it in the second check at the latest
+    But the copy stays new, because it can be the first photo
+
+    Examples:
+      | problem              |
+      | can't be looked up   |
+      | can't be read        |
+
+  @services
+  Scenario: A label waits for places that can't be looked up in only one check
+    Given a label waited because a place couldn't be looked up
+    When the next check can look that one up, but not another one
+    Then the label follows its photo
+
+  @services
+  Scenario: The NAS goes away while a label waits for a place
+    Given a label waits because a place can't be looked up
+    When the NAS goes away, and the check goes on once it is back
+    Then the label still waits, because it is the same check
+    And also while chidori reads what the check has left
+
+  @services
   Scenario: A copy is in a changed folder that isn't listed yet
     Given a check that knows that a folder has changed and hasn't listed it yet
     When a labeled photo was moved over another labeled one, and a copy of it is in that folder
