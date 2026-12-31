@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// Holds whatever waits for it until the test opens it.

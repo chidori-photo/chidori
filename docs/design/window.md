@@ -34,7 +34,8 @@ One that was narrower when it closed opens 960 points wide, inside the screen.
     It says what a click does, Show Filter Bar or Hide Filter Bar, and is gray in a smart collection.
   - **The switch** is macOS's own for toolbars, with `square.grid.2x2` for Grid and `squares.below.rectangle` for Loupe, as Finder has them for icons and its gallery.
     It does the same as `G` and `E`, which its tooltips name, and is gray while there is no photo to show large.
-    It is just wide enough that the line between the photos and the right panel runs between two buttons and not through one.
+    It is just wide enough that it and what is right of it fill the toolbar above the right panel, so the panel's edge runs between two buttons and not through one.
+    The gap before it is wider than the others, because macOS leaves this much space at the panel's edge, and it is the same without the panel, so that no button moves.
     What joins the toolbar next goes to the left of the filter button.
   - **The menu “…”** has Check for Changes, Stop Checking or Stop Reading Photos while that goes on, Abandon Indexing…, and the other ways to start indexing.
     What can't be done at the moment is gray there.
@@ -107,7 +108,9 @@ With several photos selected, it says right before the rating how many of all in
 Only the empty middle is before the number, so nothing moves when it comes, changes or goes.
 A rating or label chosen there goes to all that were selected when the menu opened.
 When photos of subfolders are shown, it also says where the active one is: at the left of the middle, with a symbol if the window is wide enough, whatever is selected.
-In Loupe view it names the photo shown, a rating or label goes only to that one, and the zoom takes the place of the thumbnail size.
+In Loupe view it also names the photo shown, at the left of the middle, and the zoom takes the place of the thumbnail size.
+The number is there too, because a rating, label or keyword goes to all selected photos, and most of them can be out of sight.
+Where there isn't room for both, the name is cut off or goes, and the number stays.
 For a video, that is the button that opens the external player.
 
 ## The Closed Window Rule

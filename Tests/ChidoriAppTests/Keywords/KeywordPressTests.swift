@@ -125,7 +125,10 @@ extension WindowTests {
         case .nothing, .otherKeyword:
             #expect(after[1].contains("Italy > Rome") && model.keywordError == nil)
             #expect([after[0], after[2], after[3]] == [before[0], before[2], before[3]])
-        case .otherPhoto, .onePhotoMore, .loupe:
+        case .loupe:
+            #expect([after[1], after[3]].allSatisfy { $0.contains("Italy > Rome") } && model.keywordError == nil)
+            #expect([after[0], after[2]] == [before[0], before[2]])
+        case .otherPhoto, .onePhotoMore:
             #expect(after == before)
             #expect(model.keywordError == .notAdded(["Rome"], .selectionChanged))
         case .sameKeyword:
@@ -135,7 +138,7 @@ extension WindowTests {
         // The box says what the photos have, and not what the click wanted.
         await app.showNewMarks()
         app.expectKeyboard(in: try app.largePhoto ?? app.grid())
-        let isChecked = event != .onePhotoMore && event != .loupe
+        let isChecked = event != .onePhotoMore
         #expect(try app.keywordBox("Italy > Rome").state == (isChecked ? "checked" : "unchecked"))
         #expect(try app.checkbox(of: "Italy > Rome").state == (isChecked ? .on : .off), "and it looks like that")
     }

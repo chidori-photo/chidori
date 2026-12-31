@@ -7,29 +7,71 @@ import ChidoriServices
 import TestSupport
 @testable import ChidoriPersistence
 
-/// Reads photos slowly, and counts how many at the same time. The details depend on the number in
-/// the name, so a test notices swapped results.
+/// Counts how many photos are read at the same time. The details depend on the number in the
+/// name, so a test notices swapped results. With `waitsForPair`, the two reads of each pair wait
+/// for each other, so two are in progress at once even on a busy Mac, without a sleep, and the
+/// later entry returns first.
 private final class CountedReads: @unchecked Sendable {
-    private let lock = NSLock()
-    private let delayForIndex: @Sendable (Int) -> TimeInterval
+    private let condition = NSCondition()
+    private let waitsForPair: Bool
+    /// The test that made this, for an issue on a read's thread, which belongs to no test.
+    private let test: TestInCharge
+    /// Where the test made this. Reads run on threads that belong to no test.
+    private let sourceLocation: SourceLocation
     private var active = 0
     private var peak = 0
+    private var arrived: Set<Int> = []
+    private var completed: Set<Int> = []
 
-    init(delayForIndex: @escaping @Sendable (Int) -> TimeInterval) {
-        self.delayForIndex = delayForIndex
+    init(waitsForPair: Bool, sourceLocation: SourceLocation = #_sourceLocation) {
+        test = TestInCharge()
+        self.waitsForPair = waitsForPair
+        self.sourceLocation = sourceLocation
     }
 
-    var maxActive: Int { lock.withLock { peak } }
+    var maxActive: Int { condition.withLock { peak } }
     var decoder: FakeDecoder { FakeDecoder(photo: { try self.photo(atPath: $0) }) }
 
     private func photo(atPath path: String) throws -> PhotoMetadata {
-        lock.withLock {
-            active += 1
-            peak = max(peak, active)
-        }
-        defer { lock.withLock { active -= 1 } }
         let index = Int((path as NSString).deletingPathExtension.suffix(2)) ?? 0
-        Thread.sleep(forTimeInterval: delayForIndex(index))
+        condition.lock()
+        active += 1
+        peak = max(peak, active)
+        defer {
+            active -= 1
+            condition.broadcast()
+            condition.unlock()
+        }
+        if waitsForPair {
+            let pair = index / 2 * 2
+            let end = hangDeadline()
+            arrived.insert(index)
+            condition.broadcast()
+            var met = arrived.isSuperset(of: [pair, pair + 1])
+            while !met {
+                guard condition.wait(until: end) else {
+                    test.record(
+                        "\(test.name): read \(index) never met the other read of its pair",
+                        sourceLocation: sourceLocation)
+                    break
+                }
+                met = arrived.isSuperset(of: [pair, pair + 1])
+            }
+            if met, index == pair {
+                // The later entry returns first, so completion order differs from entry order.
+                while !completed.contains(pair + 1) {
+                    guard condition.wait(until: end) else {
+                        test.record(
+                            "\(test.name): read \(index) never saw read \(pair + 1) finish",
+                            sourceLocation: sourceLocation)
+                        break
+                    }
+                }
+            } else if index != pair {
+                completed.insert(index)
+                condition.broadcast()
+            }
+        }
         return try PhotoMetadata(captureDate: Int64(index), width: 100 + index, height: 50, orientation: .up)
     }
 }
@@ -42,10 +84,7 @@ private final class CountedReads: @unchecked Sendable {
         let fileSystem = TestFileSystem()
         fileSystem.set(absolute("Library"), fileNames.map { file($0) })
         _ = try queueEverything(catalog)
-        // Later entries finish first so completion order differs from entry order.
-        let reads = CountedReads { index in
-            Double(11 - index) * 0.005
-        }
+        let reads = CountedReads(waitsForPair: concurrency > 1)
         let indexer = makeIndexer(
             catalog: catalog,
             fileSystem: fileSystem,

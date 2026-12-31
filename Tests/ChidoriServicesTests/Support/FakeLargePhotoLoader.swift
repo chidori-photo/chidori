@@ -1,5 +1,6 @@
 import Foundation
 import ChidoriServices
+import TestSupport
 
 /// Photo files in memory. The content of one is only its size as text, such as
 /// "40 30", and it decodes to gray pixels.
@@ -62,7 +63,7 @@ final class FakeLargePhotoLoader: LargePhotoLoader, @unchecked Sendable {
         }
         try action?(name)
         // Gives up after a while, so that a failing test can't go on forever.
-        let end = Date(timeIntervalSinceNow: 10)
+        let end = hangDeadline()
         while isSlow, Date() < end {
             guard !isCanceled() else {
                 lock.withLock { canceledNames.append(name) }

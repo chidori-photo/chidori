@@ -53,7 +53,7 @@ func everyKeyGivesItsLabel(key: TypedKey, label: ChidoriDomain.Label?) async thr
 }
 
 extension WindowTests {
-    @Test(arguments: [(.grid, .eight, .green), (.filmstrip, .p, .purple), (.grid, .u, nil)]
+    @Test(arguments: [(.grid, .eight, .green), (.filmstrip, .p, .purple), (.grid, .u, nil), (.loupe, .eight, .green)]
         as [(PhotoPlace, TypedKey, ChidoriDomain.Label?)])
     func oneKeyLabelsAllSelectedPhotos(place: PhotoPlace, key: TypedKey, label: ChidoriDomain.Label?) async throws {
         let app = try await openApp()
@@ -63,6 +63,7 @@ extension WindowTests {
         let selected = ["beach.jpg", "sunset.jpg", "clip.mkv"]
         try #require(Set(selected.map { before[$0] }).count > 1, "their labels differ")
         try model.select(selected)
+        if place == .loupe { model.openLoupe() }
         await app.settle()
         try app.focusPhotos(in: place)
         try app.press(key)
@@ -76,22 +77,6 @@ extension WindowTests {
         #expect(try model.savedLabels() == before)
         await model.takeBack(.redo).value
         #expect(try model.savedLabels() == expected)
-    }
-
-    @Test func inLoupeViewALabelKeyIsOnlyAboutThePhotoShown() async throws {
-        let app = try await openApp()
-        defer { app.close() }
-        let model = app.model
-        var expected = try model.savedLabels()
-        try model.select(["beach.jpg", "sunset.jpg", "harbor.jpg"])
-        model.openLoupe()
-        await app.settle()
-        try app.focusPhotos(in: .loupe)
-        try app.press(.eight)
-        await model.newestChange?.value
-        expected[try #require(model.selectedItem).displayName] = .green
-        #expect(try model.savedLabels() == expected)
-        #expect(model.selection.count == 3)
     }
 
     /// As quickly as I like: none waits until the one before is saved.

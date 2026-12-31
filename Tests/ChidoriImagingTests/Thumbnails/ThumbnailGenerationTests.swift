@@ -5,6 +5,7 @@ import Testing
 import UniformTypeIdentifiers
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriImaging
 
 private enum FixtureError: Error {
@@ -297,7 +298,7 @@ func videoThumbnailIsGeneratedAtSpecAndNeverUpscaled() throws {
 
     // The call blocks its thread, so another task cancels it.
     let canceling = Task {
-        let deadline = ContinuousClock.now + .seconds(20)
+        let deadline = ContinuousClock.now + hangLimit
         while !FileManager.default.fileExists(atPath: started.path), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(2))
         }

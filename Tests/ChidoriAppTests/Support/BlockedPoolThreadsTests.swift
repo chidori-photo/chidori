@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 
 /// Each of these holds up a thread of Swift's shared pool, and there are twice as many of
 /// them as threads. If all ran at once, none would find a thread to go on.

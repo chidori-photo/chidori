@@ -5,6 +5,7 @@ import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 private func withCatalogFile(_ body: (String) throws -> Void) throws {
@@ -47,7 +48,8 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
                 seen.value = try? catalog.folder(id: root.id)?.indexState
                 finished.signal()
             }
-            return finished.wait(timeout: .now() + 5) == .success
+            // The limit only ends this test when a read does wait for the write.
+            return finished.wait(timeout: hangTimeout()) == .success
         }
 
         #expect(readFinished)

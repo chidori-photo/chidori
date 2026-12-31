@@ -65,7 +65,7 @@ final class DrawnView {
     /// The headings and texts of the right panel, with the contrast that each has. Its rows are
     /// views of their own in AppKit's list, so each view is asked for what is in it.
     ///
-    /// The fields are left out: macOS chooses the color of their placeholders.
+    /// The fields are left out: their hints have the gray of the numbers (`CountStyle`).
     func textsInPanel() -> [(text: String, contrast: Double)] {
         // SwiftUI has no role for a row whose parts are read as one, such as "New: Boats".
         let roles = [NSAccessibility.Role.staticText, .unknown].map(\.rawValue) + ["AXHeading"]

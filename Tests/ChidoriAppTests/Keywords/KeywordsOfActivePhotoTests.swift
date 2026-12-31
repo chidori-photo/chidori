@@ -215,9 +215,11 @@ func nothingChangesIfTheMenuWasAboutSomethingElse(isActiveOnly: Bool) async thro
 }
 
 extension WindowTests {
-    @Test func theItemSaysToHowManyAndDoesIt() async throws {
+    @Test(arguments: [false, true])
+    func theItemSaysToHowManyAndDoesIt(isLoupe: Bool) async throws {
         _ = NSApplication.shared
         let model = try await makeSeries()
+        if isLoupe { model.openLoupe() }
         for item in try model.items() {
             #expect(item.title == "\(title) to 2 Others")
             #expect(item.isEnabled)
@@ -239,7 +241,6 @@ extension WindowTests {
         case onlyOne = "Select more photos. They get the keywords that the active one has."
         case none = "The active photo has no keywords."
         case otherFiles = "Files that chidori can't show can't get keywords."
-        case loupe = "In Loupe view, keywords only go to the photo shown."
     }
 
     @Test(arguments: WhyNothingIsGiven.allCases)
@@ -249,7 +250,6 @@ extension WindowTests {
         case .onlyOne: try model.select(["beach.jpg"])
         case .none: try model.selectSeries(["beach.jpg", "harbor.jpg"])
         case .otherFiles: try model.selectSeries(["notes.xyz", "beach.jpg"])
-        case .loupe: model.openLoupe()
         }
         for item in try model.items() {
             #expect(!item.isEnabled)

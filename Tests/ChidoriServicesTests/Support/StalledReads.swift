@@ -24,6 +24,8 @@ final class StalledReads: ContentHasher, @unchecked Sendable {
     private var mostBlocked = 0
     private var newReadsPass = false
     private var paths: [String] = []
+    /// The test that made this, for an issue on a read's thread, which belongs to no test.
+    private let test: TestInCharge
     /// Where the test made this. A read runs on a thread that belongs to no test.
     private let sourceLocation: SourceLocation
 
@@ -32,6 +34,7 @@ final class StalledReads: ContentHasher, @unchecked Sendable {
         sourceLocation: SourceLocation = #_sourceLocation,
         blocks: @escaping @Sendable (String) -> Bool = { _ in true }
     ) {
+        test = TestInCharge()
         self.sourceLocation = sourceLocation
         self.blocks = blocks
     }
@@ -95,10 +98,10 @@ final class StalledReads: ContentHasher, @unchecked Sendable {
         let number = started
         blocked.insert(number)
         mostBlocked = max(mostBlocked, blocked.count)
-        let end = Date(timeIntervalSinceNow: 180)
+        let end = hangDeadline()
         while blocked.contains(number), condition.wait(until: end) {}
         if blocked.remove(number) != nil {
-            Issue.record("Read \(number) was never released", sourceLocation: sourceLocation)
+            test.record("\(test.name): read \(number) was never released", sourceLocation: sourceLocation)
         }
         if let error = errors.removeValue(forKey: number) {
             throw error
@@ -176,7 +179,7 @@ struct WaitTimedOut: Error {}
 
 /// Returns once `condition` is true, and throws if that takes far too long.
 func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(20)
+    let deadline = ContinuousClock.now + hangLimit
     while !condition() {
         guard ContinuousClock.now < deadline else {
             throw WaitTimedOut()

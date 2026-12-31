@@ -6,13 +6,13 @@ import Testing
 /// Swift Testing finds the test of an issue through a value of the current task. Threads that
 /// the app starts don't have it, and an issue there counts for a test "«unknown»". A task gets
 /// the values of the one that starts it. So this starts one, which waits for issues.
-final class TestInCharge: Sendable {
-    let name: String
+public final class TestInCharge: Sendable {
+    public let name: String
     /// Differs between the cases of a test with arguments, which can run side by side.
-    let id: String
+    public let id: String
     private let issues: AsyncStream<@Sendable () -> Void>.Continuation
 
-    init() {
+    public init() {
         name = Test.current?.name ?? "a test"
         id = "\(Test.current.map { "\($0.id)" } ?? "") \(Test.Case.current.map { String(reflecting: $0) } ?? "")"
         let (reports, issues) = AsyncStream<@Sendable () -> Void>.makeStream()
@@ -25,7 +25,7 @@ final class TestInCharge: Sendable {
     deinit { issues.finish() }
 
     /// Returns once it is recorded, so that the test can't end before.
-    func record(_ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) {
+    public func record(_ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation) {
         let isRecorded = DispatchSemaphore(value: 0)
         issues.yield {
             Issue.record(comment, sourceLocation: sourceLocation)

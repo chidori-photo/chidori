@@ -190,7 +190,9 @@ struct LoupeView: View {
     private func photo(_ item: MediaItem?, in area: CGSize) -> some View {
         let picture = picture(of: item, in: area)
         // Also there without a photo, because it has the keyboard.
-        return LoupePhotoArea(model: model, picture: picture, selectionRevision: model.selectionRevision) { isResizingWindow = $0 }
+        return LoupePhotoArea(
+            model: model, picture: picture, selection: model.selection, selectionRevision: model.selectionRevision
+        ) { isResizingWindow = $0 }
             .onChange(of: LoupeZoom.Room(area: area, scale: displayScale), initial: true) { _, room in
                 model.loupeZoom.room = room
             }

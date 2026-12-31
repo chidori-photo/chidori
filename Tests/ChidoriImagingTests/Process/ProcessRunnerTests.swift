@@ -2,6 +2,7 @@
 import Darwin
 import Foundation
 import Testing
+import TestSupport
 @testable import ChidoriImaging
 
 /// Blocks more work on the global queue than it ever has threads (64), until
@@ -43,7 +44,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
 
 /// Returns whether `condition` became true. The limit only ends a failing test.
 private func waitUntil(
-    within limit: Duration = .seconds(20),
+    within limit: Duration = hangLimit,
     _ condition: () -> Bool
 ) async -> Bool {
     let deadline = ContinuousClock.now + limit

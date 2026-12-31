@@ -51,6 +51,7 @@ private func makeUnratedModel() throws -> AppModel {
 extension WindowTests {
     @Test(arguments: [
         (PhotoPlace.grid, TypedKey.four, Rating.stars(.four)), (.filmstrip, .x, .rejected), (.grid, .zero, .unrated),
+        (.loupe, .x, .rejected),
     ])
     func oneKeyRatesAllSelectedPhotos(place: PhotoPlace, key: TypedKey, rating: Rating) async throws {
         let app = try await openApp()
@@ -60,6 +61,7 @@ extension WindowTests {
         try model.seed(before)
         let selected = ["beach.jpg", "sunset.jpg", "clip.mkv"]
         try model.select(selected)
+        if place == .loupe { model.openLoupe() }
         await app.settle()
         try app.focusPhotos(in: place)
         try app.press(key)
@@ -74,21 +76,6 @@ extension WindowTests {
         #expect(model.folderContents?.items.first { $0.displayName == "clip.mkv" }?.rating == .rejected, "the cells show it")
         await model.takeBack(.redo).value
         #expect(try model.savedRatings() == expected)
-    }
-
-    @Test func inLoupeViewAKeyIsOnlyAboutThePhotoShown() async throws {
-        let app = try await openApp()
-        defer { app.close() }
-        let model = app.model
-        try model.select(["beach.jpg", "sunset.jpg", "harbor.jpg"])
-        model.openLoupe()
-        await app.settle()
-        try app.focusPhotos(in: .loupe)
-        try app.press(.x)
-        await model.newestChange?.value
-        let shown = try #require(model.selectedItem).displayName
-        #expect(try model.savedRatings() == [shown: .rejected])
-        #expect(model.selection.count == 3)
     }
 
     @Test func starsAndRejectedReplaceEachOther() async throws {
@@ -129,20 +116,48 @@ extension WindowTests {
         #expect(model.selection.count == 1)
     }
 
-    @Test func withShiftLoupeViewStaysAmongTheSelectedPhotos() async throws {
+    /// The next key must not replace what all of them have just got.
+    @Test(arguments: [PhotoPlace.grid, .loupe])
+    func withShiftOnlyTheNextPhotoIsSelectedAfterSeveral(place: PhotoPlace) async throws {
         let app = try await openApp()
         defer { app.close() }
         let model = app.model
         let selected = ["beach.jpg", "forest.jpg", "sunset.jpg"]
         try model.select(selected)
         model.chooseItem(try model.itemID("beach.jpg"))
-        model.openLoupe()
+        if place == .loupe { model.openLoupe() }
         await app.settle()
-        try app.focusPhotos(in: .loupe)
-        for _ in 1...3 { try app.press(.x, .shift) }
+        try app.focusPhotos(in: place)
+        try app.press(.x, .shift)
+        #expect(model.selection == MediaSelection(try model.itemID("clip.mkv")))
+        try app.press(.two, .shift)
         await model.newestChange?.value
-        #expect(try Set(model.savedRatings().keys) == Set(selected))
-        #expect(model.selectedItem?.displayName == "sunset.jpg" && model.selection.count == 3)
+        #expect(try model.savedRatings() == [
+            "beach.jpg": .rejected, "forest.jpg": .rejected, "sunset.jpg": .rejected, "clip.mkv": .stars(.two),
+        ])
+    }
+
+    /// Where no photo follows, the next key must not replace it either.
+    @Test(arguments: [PhotoPlace.grid, .loupe])
+    func withShiftAtTheEndOnlyTheLastPhotoStaysSelected(place: PhotoPlace) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        let shown = try #require(model.openContents?.snapshot.itemIDs)
+        let last = shown[shown.count - 1]
+        let chosen = [shown[0], shown[shown.count - 2], last]
+        try model.select(chosen.map { id in try #require(model.folderContents?.items.first { $0.id == id }).displayName })
+        model.chooseItem(last)
+        if place == .loupe { model.openLoupe() }
+        await app.settle()
+        try app.focusPhotos(in: place)
+        try app.press(.x, .shift)
+        #expect(model.selection == MediaSelection(last))
+        try app.press(.two, .shift)
+        await model.newestChange?.value
+        let ratings = try model.savedRatings()
+        let names = try chosen.map { id in try #require(model.folderContents?.items.first { $0.id == id }).displayName }
+        #expect(ratings == [names[0]: .rejected, names[1]: .rejected, names[2]: .stars(.two)])
     }
 
     @Test func holdingAKeyDownRatesOnce() async throws {

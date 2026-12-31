@@ -90,16 +90,19 @@ private let ofActivePhoto = "Add Keywords of Active Photo"
 private let onlyOne = "Select more photos. They get the keywords that the active one has."
 
 extension WindowTests {
-    @Test(arguments: [PhotoPlace.grid, .filmstrip])
-    func aRightClickIsAboutTheClickedPhoto(place: PhotoPlace) async throws {
+    @Test(arguments: [(PhotoPlace.grid, false), (.filmstrip, false), (.filmstrip, true), (.loupe, true)])
+    func aRightClickIsAboutTheClickedPhoto(place: PhotoPlace, isLoupe: Bool) async throws {
         let app = try await openApp()
         defer { app.close() }
         let model = app.model
         let both = [try app.id("beach.jpg"), try app.id("sunset.jpg")]
         model.selectItem(both[0])
         model.toggleItem(both[1])
+        // The large photo is always the active one. In the filmstrip, the click makes it that.
+        if place == .loupe { model.chooseItem(both[1]) }
+        if isLoupe { model.openLoupe() }
         await app.settle()
-        let photo = try await app.menu(of: "sunset.jpg", in: place)
+        let photo = try await app.menuOfSelected("sunset.jpg", in: place)
         #expect(menuTitles(photo) == [
             "Color Label for 2 Photos", "Rating for 2 Photos", "Add Keywords to 2 Photos…",
             "Add Keywords of Active Photo to 1 Other", "-", "Reveal in Finder",
@@ -199,11 +202,11 @@ extension WindowTests {
         if showsRightPanel { await waitUntil { model.shownKeywords != nil } }
         await app.settle()
         let menu = try await app.menuOfSelected("harbor.jpg", in: place)
-        #expect(menuTitles(menu) == (place == .loupe
-            ? ["Color Label", "Rating", "Add Keywords…", "Add Keywords of Active Photo", "-", "Reveal in Finder"]
-            : ["Color Label for 4 Photos", "Rating for 3 Photos", "Add Keywords to 3 Photos…",
-               // It has none to give, so there is no number.
-               "Add Keywords of Active Photo", "-", "Reveal in Finder"]))
+        #expect(menuTitles(menu) == [
+            "Color Label for 4 Photos", "Rating for 3 Photos", "Add Keywords to 3 Photos…",
+            // It has none to give, so there is no number.
+            "Add Keywords of Active Photo", "-", "Reveal in Finder",
+        ])
         #expect(model.selection.count == 4)
     }
 
@@ -217,16 +220,16 @@ extension WindowTests {
         model.chooseItem(try app.id("sunset.jpg"))
         if place == .loupe { model.openLoupe() }
         await app.settle()
-        let title = place == .loupe ? "Color Label" : "Color Label for 2 Photos"
+        let title = "Color Label for 2 Photos"
         let menu = try await app.menuOfSelected("sunset.jpg", in: place)
-        #expect(checkedItems(in: title, of: menu) == (place == .loupe ? ["Yellow label"] : []))
+        #expect(checkedItems(in: title, of: menu) == [])
         try app.choose("Green label", in: try #require(menu.items.first { $0.title == title }?.submenu))
         await model.newestChange?.value
         func saved() throws -> [ChidoriDomain.Label?] {
             let store = try #require(model.environment).catalogStore
             return try names.map { name in try store.mediaItems(ids: [app.id(name)]).first?.colorLabel }
         }
-        #expect(try saved() == [place == .loupe ? .red : .green, .green])
+        #expect(try saved() == [.green, .green])
         let now = try await app.menuOfSelected("sunset.jpg", in: place)
         #expect(checkedItems(in: title, of: now) == ["Green label"])
         await model.takeBack(.undo).value

@@ -195,16 +195,18 @@ func theMenuBarChecksALabelOnlyIfAllSelectedPhotosHaveIt(
 }
 
 @MainActor
-@Test func theMenuBarIsAboutThePhotoShownInLoupeView() async throws {
+@Test func theMenuBarIsAboutAllSelectedPhotosInLoupeView() async throws {
     let (folder, _) = try await selectAll([.red, .blue, .red, .red, .red, .red])
     defer { folder.remove() }
     let model = folder.model
     let photo = PhotoMenu(model)
-    model.chooseItem(try #require(folder.items.last).id)
-    await photo.open()
-    #expect(checkedItems(in: title, of: photo.menu) == [])
+    let blue = try #require(folder.items.last).id
+    model.chooseItem(blue)
     model.openLoupe()
     try #require(model.loupe != nil)
+    await photo.open()
+    #expect(checkedItems(in: title, of: photo.menu) == [])
+    model.selectItem(blue)
     await photo.open()
     #expect(checkedItems(in: "Color Label", of: photo.menu) == ["Blue label"])
 }

@@ -27,6 +27,9 @@ extension WindowTests {
         try await app.toggleSidebar(photosStartAt: 300)
         #expect(try app.gridFrame().minX == 300)
         #expect(try app.folderPaneWidth() == 300)
+        // The photos make room for it, and not the window.
+        #expect(try app.gridFrame().width == 700)
+        #expect(app.window.frame.width == 1_000)
     }
 
     @Test func theFirstFolderIsInView() async throws {

@@ -120,8 +120,11 @@ struct KeywordTextField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.view = self
-        if field.placeholderString != label || field.toolTip != help {
-            field.placeholderString = label
+        if field.placeholderAttributedString?.string != label || field.toolTip != help {
+            // macOS's own color for it has a contrast of only 3.8:1 on glass in light mode.
+            field.placeholderAttributedString = NSAttributedString(string: label, attributes: [
+                .foregroundColor: CountStyle.gray, .font: field.font ?? .systemFont(ofSize: NSFont.systemFontSize),
+            ])
             field.setAccessibilityLabel(label)
             field.toolTip = help
             field.setAccessibilityHelp(help)

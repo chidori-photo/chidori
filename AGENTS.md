@@ -57,7 +57,7 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 | `just check` | Build, and run all Swift tests |
 | `just check-affected` | What `just merge` runs for most changes: like `just quick`, plus all app tests of each area that the branch changed ([docs/CI.md](docs/CI.md#affected-tests)) |
 | `just mutants <list>` | Try mistakes put into the code on purpose, all in one build, and say which ones their tests don't notice ([docs/CI.md](docs/CI.md#mutants)) |
-| `just changed-mutants [base]` | Run swift-mutation-testing 1.8.0 on the lines that the branch changed in the core, and list the surviving mutants, at most two per line ([docs/CI.md](docs/CI.md#the-tool-on-changed-lines)) |
+| `just changed-mutants [base]` | Run swift-mutation-testing on the lines that the branch changed in the core, and list the surviving mutants, at most two per line ([docs/CI.md](docs/CI.md#the-tool-on-changed-lines)) |
 | `just test-scripts` | Test the scripts in `scripts/` |
 | `just local-check` | Try a commit before asking for a merge: the check of `just merge` in a clean worktree. It only prints the result. Includes `just red-first` if the commit's open pull request has the `behavior` label |
 | `just merge <number>…` | Check up to three finished pull requests together, on top of the current `main`, post the required `Merge check` status and merge them ([docs/CI.md](docs/CI.md#merging)) |

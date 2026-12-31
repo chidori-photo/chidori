@@ -108,7 +108,7 @@ func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
             isSaved.signal()
         }
         // The limit only ends a test that fails.
-        #expect(isSaved.wait(timeout: .now() + 10) == .success)
+        #expect(isSaved.wait(timeout: hangTimeout()) == .success)
     })
 
     #expect(try catalog.read(labelCount) == 10)

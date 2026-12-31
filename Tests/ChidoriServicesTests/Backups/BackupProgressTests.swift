@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 
 /// Asks a backup how far it is, from a thread of `NASReader` that the backup waits for.
@@ -30,7 +31,7 @@ private final class ProgressProbe: Sendable {
             isDone.signal()
         }
         // The limit only ends a test that fails.
-        #expect(isDone.wait(timeout: .now() + 30) == .success, "looking has to wait for the backup")
+        #expect(isDone.wait(timeout: hangTimeout()) == .success, "looking has to wait for the backup")
         return found.last ?? nil
     }
 }
@@ -200,7 +201,7 @@ struct BackupProgressTests {
                 if isOther { try await backups.setFolder(other) } else { await backups.setBacksUpToFolder(false) }
                 isDone.signal()
             }
-            #expect(isDone.wait(timeout: .now() + 30) == .success)
+            #expect(isDone.wait(timeout: hangTimeout()) == .success)
         }
         #expect(await !backups.backUp())
 

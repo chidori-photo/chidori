@@ -77,10 +77,10 @@ Feature: The Keyword List
       Then the box of Italy has the dot only while a keyword inside it is on my photos
 
     @ui
-    Scenario: Loupe view is about one photo
+    Scenario: Loupe view is about all selected photos too
       Given several selected photos
-      When I open Loupe view
-      Then the boxes are about the photo I see
+      When I open Loupe view, and go from one of them to the next
+      Then the boxes are still about all of them
 
     @ui
     Scenario: Going to another photo
@@ -122,7 +122,7 @@ Feature: The Keyword List
       Examples:
         | something happens                              |
         | another photo is selected, or one more         |
-        | Loupe view opens for one of my selected photos |
+        | I click another photo in Loupe view            |
         | the photo gets Rome in another way             |
 
     @ui
@@ -140,10 +140,10 @@ Feature: The Keyword List
       And while the boxes are off, neither a click nor Return changes anything
 
     @ui
-    Scenario: In Loupe view only the photo I see changes
+    Scenario: In Loupe view all selected photos change
       Given several selected photos
       When I click on a box in Loupe view
-      Then only the photo that I see changes
+      Then all of them change, and no other photo
 
     @ui
     Scenario: The same rules as for the field

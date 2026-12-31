@@ -4,11 +4,12 @@
 #
 # Usage: scripts/changed-mutants.sh [BASE]    (default origin/main)
 #
-# It needs swift-mutation-testing 1.8.0 and refuses any other version. In a temporary
-# worktree of HEAD it takes one build slot (scripts/slot.sh), plans Sources/ChidoriDomain,
-# leaves out the mutants beside the changed lines, and runs only those against
-# ChidoriDomainTests. The plan keeps the file hashes, so the tool still refuses code that
-# differs from the plan. The slot holds the plan, the run and their time limit together.
+# It uses whichever swift-mutation-testing is installed (Homebrew updates it routinely).
+# In a temporary worktree of HEAD it takes one build slot (scripts/slot.sh), plans
+# Sources/ChidoriDomain, leaves out the mutants beside the changed lines, and runs only
+# those against ChidoriDomainTests. The plan keeps the file hashes, so the tool still
+# refuses code that differs from the plan. The slot holds the plan, the run and their
+# time limit together.
 #
 # The run has four mutants at once, 120 seconds for one mutant's tests and 900 for a
 # build, and 45 minutes for the work; the wait for a slot is up to 15 minutes more. Test
@@ -20,8 +21,8 @@
 # out because it doesn't compile, with no timeout. It ends with 1 when one survived, none
 # was reached, timed out, or the tool, its plan or its unmutated tests failed. A branch
 # with no mutants on changed lines says so and ends with 0. It ends with 2 for a usage
-# mistake or an installed tool of another version, 75 without a build slot, and 124
-# after the time limit.
+# mistake or when the tool isn't installed, 75 without a build slot, and 124 after the
+# time limit.
 set -euo pipefail
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
@@ -29,7 +30,6 @@ self="$scripts/$(basename "$0")"
 py="$scripts/changed-mutants.py"
 slot="$scripts/slot.sh"
 tool=swift-mutation-testing
-want=1.8.0
 limit=2700
 
 # name_failure LOG — says what made the tool end without a result, and shows its output.
@@ -170,12 +170,7 @@ if ((${#changed[@]} == 0)); then
 fi
 
 if ! command -v "$tool" >/dev/null 2>&1; then
-  echo "error: $tool is not installed; this recipe needs version $want." >&2
-  exit 2
-fi
-installed=$("$tool" --version 2>/dev/null || true)
-if [[ $installed != "$tool $want" && $installed != "$tool $want "* ]]; then
-  echo "error: this recipe needs $tool $want, not ${installed:-an unknown version}." >&2
+  echo "error: $tool is not installed." >&2
   exit 2
 fi
 

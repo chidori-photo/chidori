@@ -41,11 +41,9 @@ extension HostedApp {
     /// The bar below the photos, as wide as their column.
     func toolbarBar() throws -> NSRect {
         let column = try photoColumn()
-        // The line before the right panel belongs to neither.
-        let end = model.showsRightPanel ? column.end - 1 : column.end
         let sort = try #require(try photoToolbar()["Sort order"])
         let height = ThumbnailGridMetrics.gridToolbarHeight
-        return NSRect(x: column.start, y: (sort.midY - height / 2).rounded(), width: end - column.start, height: height)
+        return NSRect(x: column.start, y: (sort.midY - height / 2).rounded(), width: column.end - column.start, height: height)
     }
 
     /// The bars that macOS draws over the lower edge of this view, strong enough for text.

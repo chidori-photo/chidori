@@ -145,12 +145,6 @@ extension AppModel {
     /// meanwhile.
     nonisolated static let labelLimit = 100_000
 
-    /// What a label goes to: the selection, but in Loupe view only the photo shown.
-    /// The others aren't in sight there.
-    var itemsToLabel: MediaSelection {
-        loupe == nil ? selection : MediaSelection(selectedItemID)
-    }
-
     /// The details of the active photo may still be on their way. It can be seen already.
     var canLabelSelectedItem: Bool {
         selectedItemID != nil && canChangePhotos
@@ -258,7 +252,7 @@ extension AppModel {
         }
         let change = afterEarlierChanges { await $0.setLabel(label, for: photos) }
         if goesOn {
-            OtherPhotoMenuItems.step(forward: true, in: self)
+            OtherPhotoMenuItems.step(forward: true, leavingSelection: true, in: self)
         }
         await change.value
     }
@@ -274,8 +268,7 @@ extension AppModel {
     /// Sets the label that the user was asked about, unless a check changed the
     /// selection meanwhile. Then the question named another number of photos.
     ///
-    /// The menu bar can open Loupe view while the question is open. The answer is still
-    /// about the photos that the question named, not about the one shown by then.
+    /// The menu bar can open or close Loupe view while the question is open. That selects nothing else.
     func confirmLabel(_ confirmed: LabelToConfirm) async {
         guard confirmed.photos.itemIDs == selection.itemIDs else {
             setLabelError(.itemsMoved)
@@ -286,7 +279,7 @@ extension AppModel {
         }
         let change = afterEarlierChanges { await $0.setLabel(confirmed.label, for: confirmed.photos) }
         if confirmed.goesOn {
-            stepToPhoto(forward: true)
+            stepToPhoto(forward: true, leavingSelection: true)
         }
         await change.value
     }

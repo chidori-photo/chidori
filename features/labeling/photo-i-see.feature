@@ -44,6 +44,15 @@ Feature: What I give to a photo goes to the photo that I see
       | I look at the earlier photo in Loupe view, and only its thumbnail is the new one |
 
   @ui
+  Scenario: Another selected photo while I look at one in Loupe view
+    Given Loupe view is open and I selected several photos
+    And the thumbnail of one that isn't shown large is that of a new photo that chidori doesn't know yet
+    When I give them a label, a rating or a keyword
+    Then none of them gets it, and I read that some have moved or changed
+    When chidori has checked the folder, and I give it once more
+    Then all of them have it, and also the new photo that I see in the filmstrip
+
+  @ui
   Scenario: I still see the earlier photo
     Given a photo whose thumbnail I see
     When another photo is saved in its place, and I label the one that I see
@@ -111,7 +120,7 @@ Feature: What I give to a photo goes to the photo that I see
   Scenario: Looking at one photo after the other with very many selected
     Given I selected more than 100,000 photos, and looked at one of them in Loupe view
     When I look at so many others that chidori has let go of its details
-    And I go back to it and label it before its details are there
+    And I go back to it, select only this one, and label it before its details are there
     Then it gets the label, also if it was moved meanwhile
     But if another photo is in its place by then, neither gets it, and I read that it has moved or changed
 
@@ -119,7 +128,7 @@ Feature: What I give to a photo goes to the photo that I see
   Scenario Outline: The details of such a photo are read again before I go back to it
     Given I selected more than 100,000 photos, and looked at one of them in Loupe view
     And I went on until chidori let go of its details, and another photo was saved in its place
-    When <chidori reads them again>, and I go back and press the key of a label at once
+    When <chidori reads them again>, and I go back, select only the photo shown, and press the key of a label at once
     Then the photo in that place doesn't get the label, because it isn't selected anymore
 
     Examples:
@@ -131,5 +140,6 @@ Feature: What I give to a photo goes to the photo that I see
   @ui
   Scenario: Files are replaced and put back in any order
     Given a folder in which photos are replaced, deleted and put back at any time
-    When I look at them in the grid and in Loupe view, scroll, select one or too many, give them labels, ratings and keywords, and chidori checks the folder, in any order
+    When I look at them in the grid and in Loupe view, scroll, select one, several or too many, give them labels, ratings and keywords, and chidori checks the folder, in any order
     Then each of these is on the photo that I saw last in that place when I gave it
+    And all selected photos have it, or none got it and I read why

@@ -179,7 +179,7 @@ struct AppLargePhotosTests {
 
         pressure.occur()
         // The app frees them a moment later, so look until the photo is read again.
-        let end = ContinuousClock.now + .seconds(20)
+        let end = ContinuousClock.now + hangLimit
         while loader.readCount == 1, ContinuousClock.now < end {
             _ = try await environment.largePhotos.show(photo, fitting: box)
         }
