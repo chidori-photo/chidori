@@ -1,3 +1,4 @@
+// Covers features/paths/canonical-paths.feature.
 import Testing
 @testable import ChidoriDomain
 
@@ -94,4 +95,27 @@ private func pathError(_ raw: String) -> PathError? {
     let expected = try RelativePath("i\u{0307}stanbul/i")
     #expect(dotted.canonicalKey == expected.canonicalKey)
     #expect(dotted.canonicalKey == "i\u{0307}stanbul/i")
+}
+
+@Test func foldersComeBeforeEverythingInsideThemInTheTree() throws {
+    let before = [
+        ("A", "B"), ("A", "A/c"), ("A", "A b"), ("A/c", "A b"), ("A/B", "A/B/c"),
+        ("a", "B"), ("A/c", "B"),
+    ]
+    for (first, second) in before {
+        #expect(try RelativePath(first).isBeforeInTree(try RelativePath(second)), "\(first) before \(second)")
+        #expect(try !RelativePath(second).isBeforeInTree(try RelativePath(first)), "\(second) after \(first)")
+    }
+    #expect(try !RelativePath("A/B").isBeforeInTree(try RelativePath("A/B")))
+    #expect(try !RelativePath("a/b").isBeforeInTree(try RelativePath("A/B")))
+    #expect(try !RelativePath("A/B").isBeforeInTree(try RelativePath("a/b")))
+}
+
+@Test func optionalNamesMatchOnlyByTheirExactScalars() {
+    #expect(RelativePath.isSameSpelling(nil, nil))
+    #expect(!RelativePath.isSameSpelling(nil, "a"))
+    #expect(!RelativePath.isSameSpelling("a", nil))
+    #expect(RelativePath.isSameSpelling("Cafe\u{0301}", "Cafe\u{0301}"))
+    #expect(!RelativePath.isSameSpelling("Café", "Cafe\u{0301}"))
+    #expect(!RelativePath.isSameSpelling("a", "A"))
 }

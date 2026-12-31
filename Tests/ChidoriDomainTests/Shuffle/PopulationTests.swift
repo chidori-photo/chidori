@@ -35,3 +35,9 @@ func aPopulationOnlyIncludesItemsOfItsFolders(includesSubfolders: Bool) throws {
     #expect(!population.includes(
         try item(in: 1, "Library/Trip/a.jpg"), in: .folder(try folder(1, "Library"))))
 }
+
+@Test func aPopulationSpansFoldersWithSubfoldersOrACollection() {
+    #expect(Population(folderID: 2, includesSubfolders: true).spansFolders)
+    #expect(!Population(folderID: 2, includesSubfolders: false).spansFolders)
+    #expect(Population.collection(7).spansFolders)
+}
