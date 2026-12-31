@@ -476,6 +476,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private(set) var undecidedMoves = 0
     /// How many of them the check couldn't find in the place of the other one, because the NAS refused to look that up.
     private(set) var undecidedMovesToUnknownPlaces = 0
+    /// For how many of those the next check found the photo there, and the label still stayed.
+    private(set) var undecidedMovesFoundLater = 0
     /// How many lookups there had been at each match and after each listing.
     private var lookupCounts: [Int] = []
     /// How many folders kept their old time after a change, or got one in the future.
@@ -667,6 +669,7 @@ private final class RandomLibrary: @unchecked Sendable {
         let isRefused = isBetween && Int.random(in: 0..<3, using: &refusalRandom) == 0
         // Such a place holds up a label only in one check.
         let wasUnknown = unknownPaths.contains(original)
+        var lookupsBefore = 0
         var newPlaces: [String] = []
         changeAfterAsking = (isBetween ? home : nil, count, { [self] in
             guard let old = files[original] else { return }
@@ -688,6 +691,7 @@ private final class RandomLibrary: @unchecked Sendable {
                     steps.append("  no lookup of \(original)")
                     unknownPaths.insert(original)
                     library.nas.failLookup(of: spelled(original), .permissionDenied)
+                    lookupsBefore = library.nas.lookups.count
                 }
             } else if let elsewhere {
                 steps.append("  \(original) moves to \(elsewhere)")
@@ -703,13 +707,18 @@ private final class RandomLibrary: @unchecked Sendable {
             if isCached { cachedFoldersAskedAgain += 1 }
             // So a label was about to move, and the check had to find the photo in the place of the original
             // before. If the NAS refused to look that up, the label waits for the next check.
-            if !wasUnknown, expectUndecided(markedItem, among: newPlaces) {
+            // One that ended with an error may have compared nothing, so it shows nothing.
+            if !wasUnknown, expectUndecided(markedItem, among: newPlaces), check == nil {
                 undecidedMoves += 1
-                if isRefused {
+                if isRefused, library.nas.lookups[lookupsBefore...].contains(where: { $0.lowercased() == original }) {
                     undecidedMovesToUnknownPlaces += 1
                     library.clock.advance(by: 10_000)
                     try await rescan(limit: 50_000, interrupted: false)
-                    if !unknownPaths.contains(original) { _ = expectUndecided(markedItem, among: newPlaces) }
+                    // A second refusal, by chance, would let the label go to the copy.
+                    if check == nil, !unknownPaths.contains(original),
+                       expectUndecided(markedItem, among: newPlaces) {
+                        undecidedMovesFoundLater += 1
+                    }
                 }
             }
         }
@@ -2847,7 +2856,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.oldLookups)) missing photos or their folders were back while the Mac still said that they were gone,",
           "and \(total(\.unnoticedReturns)) photos in a folder that no check had missed.",
           "\(total(\.undecidedMoves)) moved photos had a copy, so their labels, ratings and keywords stayed,",
-          "\(total(\.undecidedMovesToUnknownPlaces)) of them in a place that the NAS refused to look up.")
+          "\(total(\.undecidedMovesToUnknownPlaces)) of them in a place that the NAS refused to look up,",
+          "\(total(\.undecidedMovesFoundLater)) also after a second check that could.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
     print("Checks went on after:", goneOn)
     let byLevel = results.reduce(into: [:]) { $0.merge($1.folderChangesByLevel, uniquingKeysWith: +) }
@@ -2914,6 +2924,7 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.unnoticedReturns) > 20)
     #expect(total(\.undecidedMoves) > 0)
     #expect(total(\.undecidedMovesToUnknownPlaces) > 0)
+    #expect(total(\.undecidedMovesFoundLater) > 0)
     for level in 1...3 {
         #expect(byLevel["renamed at level \(level)", default: 0] > 30, "\(level)")
         #expect(byLevel["moved at level \(level)", default: 0] > 30, "\(level)")
