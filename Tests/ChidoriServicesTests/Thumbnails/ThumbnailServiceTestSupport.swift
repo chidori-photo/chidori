@@ -450,11 +450,14 @@ final class ObservedCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
 
 /// Polls until `condition` holds; the timeout only ends a run that is already
 /// failing.
-func waitUntil(_ condition: () async throws -> Bool) async throws {
+func waitUntil(
+    sourceLocation: SourceLocation = #_sourceLocation,
+    _ condition: () async throws -> Bool
+) async throws {
     let deadline = ContinuousClock.now + hangLimit
     while try await !condition() {
         guard ContinuousClock.now < deadline else {
-            Issue.record("condition was not met in time")
+            Issue.record("Gave up waiting", sourceLocation: sourceLocation)
             return
         }
         try await Task.sleep(for: .milliseconds(2))

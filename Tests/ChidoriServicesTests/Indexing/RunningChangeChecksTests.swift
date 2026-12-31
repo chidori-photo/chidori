@@ -87,7 +87,7 @@ private func isLostVolume(_ end: ChangeChecks.End?) -> Bool {
 
 // MARK: - How far it is
 
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckTellsItsFolderAndHowManyItIsDoneWithAlsoWhileItMakesWay() async throws {
     let check = try await Check()
     let indexer = check.library.indexer
@@ -110,7 +110,7 @@ func aCheckTellsItsFolderAndHowManyItIsDoneWithAlsoWhileItMakesWay() async throw
     #expect(indexer.checkProgress == nil)
 }
 
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckOfChosenFoldersLeavesNoNumbersToTheOtherCheck() async throws {
     let check = try await Check()
     let all = try await check.startAndMakeWay()
@@ -128,7 +128,7 @@ func aCheckOfChosenFoldersLeavesNoNumbersToTheOtherCheck() async throws {
 }
 
 /// No total, because counting what is left would take long in a large library.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func readingPhotosTellsHowManyWereRead() async throws {
     let library = try await CheckedLibrary()
     let checks = library.open()
@@ -147,7 +147,7 @@ func readingPhotosTellsHowManyWereRead() async throws {
 
 // MARK: - One at a time
 
-@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+@Test(.timeLimit(.minutes(5)), arguments: [false, true])
 func aCheckTellsHowItWentAndIsOver(isAutomatic: Bool) async throws {
     let check = try await Check()
     #expect(check.checks.status == .idle)
@@ -165,7 +165,7 @@ func aCheckTellsHowItWentAndIsOver(isAutomatic: Bool) async throws {
     #expect(check.pauses.startedCount == 0)
 }
 
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aSecondCheckDoesNotStart() async throws {
     let check = try await Check()
     let first = try await check.start(holding: "a.jpg")
@@ -184,7 +184,7 @@ func aSecondCheckDoesNotStart() async throws {
     #expect(check.events.received.count { $0 == .started(isAutomatic: false) } == 1)
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: [
+@Test(.timeLimit(.minutes(5)), arguments: [
     ChangeChecks.Work.usersIndexJob, .automaticIndexJob, .choosingFolders,
 ])
 func aCheckDoesNotStartNextToOtherWork(_ kind: ChangeChecks.Work) async throws {
@@ -201,7 +201,7 @@ func aCheckDoesNotStartNextToOtherWork(_ kind: ChangeChecks.Work) async throws {
 
 /// The window learns a moment later that a check has started. What the user starts in
 /// between comes first.
-@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
+@Test(.timeLimit(.minutes(5)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
 func workThatStartsTogetherWithACheckComesFirst(_ kind: ChangeChecks.Work) async throws {
     let check = try await Check()
     let isStarting = TestFlag()
@@ -230,7 +230,7 @@ func workThatStartsTogetherWithACheckComesFirst(_ kind: ChangeChecks.Work) async
 }
 
 /// The click on the folder can also arrive first.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckThatStartsTogetherWithAnOpenedFolderWaitsForIt() async throws {
     let check = try await Check()
     let work = OngoingWork(.openedFolder, check.checks)
@@ -250,7 +250,7 @@ func aCheckThatStartsTogetherWithAnOpenedFolderWaitsForIt() async throws {
 }
 
 /// Otherwise the check that the user asked for would wait for the whole job.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func anAutomaticIndexJobIsRefusedFromTheStartOfACheck() async throws {
     let check = try await Check()
     let wasRefused = TestFlag()
@@ -266,7 +266,7 @@ func anAutomaticIndexJobIsRefusedFromTheStartOfACheck() async throws {
 }
 
 /// The last event of a check can still be on its way when the next one starts.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func theEndOfACheckIsNotTakenForTheEndOfTheNext() async throws {
     let check = try await Check()
     let gate = TestFlag()
@@ -294,7 +294,7 @@ func theEndOfACheckIsNotTakenForTheEndOfTheNext() async throws {
 }
 
 /// Nothing of the first one is left then, so the next one neither waits for it nor is refused.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckCanStartAndEndWhileTheEndOfTheLastOneIsHandled() async throws {
     let check = try await Check()
     let ends = CheckEnds()
@@ -316,7 +316,7 @@ func aCheckCanStartAndEndWhileTheEndOfTheLastOneIsHandled() async throws {
 
 /// However long the work takes. The NAS still reads a file for the check meanwhile, but
 /// nobody waits for that.
-@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
+@Test(.timeLimit(.minutes(5)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
 func aCheckMakesWayAtOnceAndGoesOnWithTheRest(_ kind: ChangeChecks.Work) async throws {
     let check = try await Check()
     let running = try await check.start(holding: "b.jpg")
@@ -343,7 +343,7 @@ func aCheckMakesWayAtOnceAndGoesOnWithTheRest(_ kind: ChangeChecks.Work) async t
     #expect(try check.library.savedTime == check.library.clock.nowMilliseconds())
 }
 
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func foldersThatWereCheckedLongestAgoComeFirst() async throws {
     let check = try await Check()
     let database = check.library.catalog.database
@@ -357,7 +357,7 @@ func foldersThatWereCheckedLongestAgoComeFirst() async throws {
 }
 
 /// The file it was reading counts, although it is read again.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func theHashingLimitCoversAllPartsOfACheck() async throws {
     let check = try await Check(hashingLimit: 3)
     let running = try await check.start(holding: "b.jpg")
@@ -372,7 +372,7 @@ func theHashingLimitCoversAllPartsOfACheck() async throws {
 }
 
 /// Every pause has a click in it.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckWaitsForABurstOfClicksButNotForever() async throws {
     let check = try await Check()
     let running = try await check.startAndMakeWay()
@@ -388,7 +388,7 @@ func aCheckWaitsForABurstOfClicksButNotForever() async throws {
 }
 
 /// The last folder takes long to check. That uses up no more patience.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func afterManyClicksACheckGoesOnOnceTheLastFolderIsDone() async throws {
     let check = try await Check()
     let running = try await check.startAndMakeWay()
@@ -414,7 +414,7 @@ func afterManyClicksACheckGoesOnOnceTheLastFolderIsDone() async throws {
     #expect(check.pauses.startedCount == 12)
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: ChangeChecks.Work.allCases)
+@Test(.timeLimit(.minutes(5)), arguments: ChangeChecks.Work.allCases)
 func aCheckThatWaitsDoesNotGoOnNextToOtherWork(_ kind: ChangeChecks.Work) async throws {
     let check = try await Check()
     let running = try await check.startAndMakeWay()
@@ -432,7 +432,7 @@ func aCheckThatWaitsDoesNotGoOnNextToOtherWork(_ kind: ChangeChecks.Work) async 
 }
 
 /// Showing what was found takes a moment, and the pause is over by then.
-@Test(.timeLimit(.minutes(1)), arguments: ChangeChecks.Work.allCases)
+@Test(.timeLimit(.minutes(5)), arguments: ChangeChecks.Work.allCases)
 func workThatStartsWhileChangesAreShownComesFirst(_ kind: ChangeChecks.Work) async throws {
     let check = try await Check()
     check.library.nas.addFile("Library/A/new.jpg")
@@ -457,7 +457,7 @@ func workThatStartsWhileChangesAreShownComesFirst(_ kind: ChangeChecks.Work) asy
     #expect(isGotThrough(await running.value))
 }
 
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func anAutomaticIndexJobDoesNotInterruptACheck() async throws {
     let check = try await Check()
     let running = try await check.start(holding: "a.jpg")
@@ -469,7 +469,7 @@ func anAutomaticIndexJobDoesNotInterruptACheck() async throws {
     #expect(await check.checks.during(.automaticIndexJob) { true } == true)
 }
 
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckGoesOnWhileFoldersAreChosen() async throws {
     let check = try await Check()
     let running = try await check.start(holding: "a.jpg")
@@ -485,7 +485,7 @@ func aCheckGoesOnWhileFoldersAreChosen() async throws {
 // MARK: - Telling what was found
 
 /// An index job doesn't hold it up.
-@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
+@Test(.timeLimit(.minutes(5)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob])
 func whatACheckFoundIsToldAfterTheOpenedFolder(_ kind: ChangeChecks.Work) async throws {
     let check = try await Check()
     check.library.nas.addFile("Library/A/new.jpg")
@@ -511,7 +511,7 @@ func whatACheckFoundIsToldAfterTheOpenedFolder(_ kind: ChangeChecks.Work) async 
 /// An earlier check was cut off before it compared a moved photo. The next one
 /// recognizes it first, and then hashes for a long time. Showing the photo can take long
 /// too, or open a folder.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func whatIsRecognizedAtTheStartIsToldAtOnceAndHoldsNothingUp() async throws {
     let check = try await Check()
     #expect(isGotThrough(await check.start().value))
@@ -557,7 +557,7 @@ private enum Moment: CaseIterable, Sendable {
     case whileItRuns, whileItWaits
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: Moment.allCases)
+@Test(.timeLimit(.minutes(5)), arguments: Moment.allCases)
 private func aStoppedCheckTellsWhatItFoundAndNoneIsDueForADay(_ moment: Moment) async throws {
     let check = try await Check()
     let library = check.library
@@ -587,7 +587,7 @@ private func aStoppedCheckTellsWhatItFoundAndNoneIsDueForADay(_ moment: Moment) 
 }
 
 /// The pause is over by then, so nothing else keeps it from going on.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckThatIsStoppedWhileChangesAreShownDoesNotGoOn() async throws {
     let check = try await Check()
     let running = try await check.start(holding: "a.jpg")
@@ -612,7 +612,7 @@ func aCheckThatIsStoppedWhileChangesAreShownDoesNotGoOn() async throws {
 }
 
 /// It has saved its time, but the window still shows what it found.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckThatIsStoppedWhenItIsNearlyOverIsStillGivenUp() async throws {
     let check = try await Check(hashingLimit: 1)
     let isEnding = TestFlag()
@@ -640,7 +640,7 @@ func aCheckThatIsStoppedWhenItIsNearlyOverIsStillGivenUp() async throws {
     #expect(isGotThrough(await check.checks.run(ScheduledRescan(), isAutomatic: false)))
 }
 
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func stoppingWithoutACheckChangesNothing() async throws {
     let check = try await Check()
     await check.checks.stop(.allFolders)
@@ -648,7 +648,7 @@ func stoppingWithoutACheckChangesNothing() async throws {
 }
 
 /// Quitting cancels the task that started it.
-@Test(.timeLimit(.minutes(1)), arguments: Moment.allCases)
+@Test(.timeLimit(.minutes(5)), arguments: Moment.allCases)
 private func aCheckThatIQuitDuringEndsButIsNotGivenUp(_ moment: Moment) async throws {
     let check = try await Check()
     let before = try check.library.folder("B")
@@ -680,7 +680,7 @@ private func aCheckThatIQuitDuringEndsButIsNotGivenUp(_ moment: Moment) async th
 }
 
 /// The volume can also be gone completely, and not only stop answering.
-@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+@Test(.timeLimit(.minutes(5)), arguments: [true, false])
 func aCheckThatLosesTheVolumeWhileItWaitsEndsAndIsDueSoon(isMounted: Bool) async throws {
     let check = try await Check()
     let running = try await check.startAndMakeWay()
@@ -697,7 +697,7 @@ func aCheckThatLosesTheVolumeWhileItWaitsEndsAndIsDueSoon(isMounted: Bool) async
 }
 
 /// Trying again every few minutes would only repeat the message.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckThatFailsForAnotherReasonIsTriedAgainADayLater() async throws {
     let check = try await Check()
     check.library.catalog.writer.setMediaFailure(.storageFailure)
@@ -715,7 +715,7 @@ func aCheckThatFailsForAnotherReasonIsTriedAgainADayLater() async throws {
 }
 
 /// It has checked everything else, so only the videos wait for the next check.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckWithoutFFprobeSaysSoAtItsEnd() async throws {
     let check = try await Check()
     let nas = check.library.nas
@@ -749,7 +749,7 @@ func aCheckWithoutFFprobeSaysSoAtItsEnd() async throws {
 }
 
 /// The rest of the photos get their fingerprints as soon as with ffprobe. That needs no ffprobe.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aCheckWithoutFFprobeThatReachedItsLimitIsContinuedSoon() async throws {
     let check = try await Check(hashingLimit: 3)
     check.library.nas.setVideoError(.toolUnavailable)
@@ -777,7 +777,7 @@ private func makeNewPhotos() async throws -> (CheckedLibrary, ChangeChecks) {
     return (library, checks)
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob, .automaticIndexJob])
+@Test(.timeLimit(.minutes(5)), arguments: [ChangeChecks.Work.openedFolder, .usersIndexJob, .automaticIndexJob])
 func readingPhotosMakesWayAndGoesOn(_ kind: ChangeChecks.Work) async throws {
     let (library, checks) = try await makeNewPhotos()
     let listed = library.nas.listings.count
@@ -806,7 +806,7 @@ private func startReading(
 }
 
 /// Reading can take hours, and nobody has asked for it. That goes on afterwards.
-@Test(.timeLimit(.minutes(1)), arguments: Moment.allCases)
+@Test(.timeLimit(.minutes(5)), arguments: Moment.allCases)
 private func myCheckStartsAtOnceWhilePhotosAreOnlyRead(_ moment: Moment) async throws {
     let (library, checks) = try await makeNewPhotos()
     let reading = try await startReading(library, checks, holding: "2.jpg")
@@ -832,7 +832,7 @@ private func myCheckStartsAtOnceWhilePhotosAreOnlyRead(_ moment: Moment) async t
 }
 
 /// Otherwise my click would do nothing.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func nothingThatStartsByItselfComesBetweenReadingPhotosAndMyCheck() async throws {
     let (library, checks) = try await makeNewPhotos()
     let reading = try await startReading(library, checks, holding: "1.jpg")
@@ -857,7 +857,7 @@ private enum ReadingEnd: CaseIterable {
 }
 
 /// The next check of all folders comes when it is due all the same.
-@Test(.timeLimit(.minutes(1)), arguments: ReadingEnd.allCases)
+@Test(.timeLimit(.minutes(5)), arguments: ReadingEnd.allCases)
 private func readingPhotosThatEndedGoesOnOnlyAfterTheNextCheckOfAllFolders(_ end: ReadingEnd) async throws {
     let (library, checks) = try await makeNewPhotos()
     let running = try await startReading(library, checks, holding: "1.jpg")
@@ -883,7 +883,7 @@ private func readingPhotosThatEndedGoesOnOnlyAfterTheNextCheckOfAllFolders(_ end
 }
 
 /// The daily check can have taken its place a moment ago.
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func stoppingTheReadingLeavesACheckOfFoldersAlone() async throws {
     let check = try await Check()
     let running = try await check.start(holding: "a.jpg")

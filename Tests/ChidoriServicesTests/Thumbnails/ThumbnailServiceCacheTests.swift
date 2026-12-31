@@ -289,11 +289,14 @@ private func catalogItem(of item: ThumbnailRequest) throws -> MediaItem {
     let wanted = try request(itemID: 1, path: "a.jpg")
     let item = try catalogItem(of: wanted)
     _ = try await service.requestThumbnail(for: wanted)
+    let (waitingToStart, start) = AsyncStream.makeStream(of: Void.self)
     let gone = Task {
-        while !Task.isCancelled { await Task.yield() }
+        // Cancelled before it goes on, once the test says so.
+        for await _ in waitingToStart { break }
         return try await service.cachedThumbnail(for: item)
     }
     gone.cancel()
+    start.finish()
     await #expect(throws: CancellationError.self) { try await gone.value }
 }
 

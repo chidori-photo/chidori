@@ -175,14 +175,28 @@ final class ManualTimeLimit: @unchecked Sendable {
     }
 }
 
-struct WaitTimedOut: Error {}
+struct WaitTimedOut: Error, CustomStringConvertible {
+    let file: String
+    let line: Int
+
+    init(file: String = #fileID, line: Int = #line) {
+        self.file = file
+        self.line = line
+    }
+
+    var description: String { "Gave up waiting at \(file):\(line)" }
+}
 
 /// Returns once `condition` is true, and throws if that takes far too long.
-func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {
+func waitUntil(
+    file: String = #fileID,
+    line: Int = #line,
+    _ condition: @escaping @Sendable () -> Bool
+) async throws {
     let deadline = ContinuousClock.now + hangLimit
     while !condition() {
         guard ContinuousClock.now < deadline else {
-            throw WaitTimedOut()
+            throw WaitTimedOut(file: file, line: line)
         }
         try await Task.sleep(for: .milliseconds(2))
     }

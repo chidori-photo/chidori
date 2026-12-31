@@ -84,13 +84,20 @@ final class AppTestGate: @unchecked Sendable {
     var isBlocking: Bool { lock.withLock { blockedThreads > 0 } }
 
     /// Opens it, and returns once no thread waits in `blockUntilOpen` anymore. Then the
-    /// caller may hold up one itself, without a moment in which both are held up.
-    func openAndLetGo() {
+    /// caller may hold up one itself, without a moment in which both are held up. It gives
+    /// up after the hang limit and names the test still waiting for the threads to let go.
+    func openAndLetGo(sourceLocation: SourceLocation = #_sourceLocation) {
         open()
-        lock.withLock {
-            while blockedThreads > 0 {
-                lock.wait()
+        let deadline = hangDeadline()
+        let hasLetGo = lock.withLock { () -> Bool in
+            while blockedThreads > 0, Date() < deadline {
+                _ = lock.wait(until: deadline)
             }
+            return blockedThreads == 0
+        }
+        if !hasLetGo {
+            test.record("Gave up waiting for \(test.name): a blocked thread did not let go",
+                sourceLocation: sourceLocation)
         }
     }
 }

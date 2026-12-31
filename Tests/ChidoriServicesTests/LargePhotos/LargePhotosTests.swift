@@ -100,7 +100,7 @@ struct LargePhotosTests {
     }
 
     private func waitUntilIdle(_ photos: LargePhotos) async throws {
-        try await waitUntil { await !photos.isLoading }
+        try await waitForState { await !photos.isLoading }
     }
 
     // MARK: - Twins
@@ -238,7 +238,7 @@ struct LargePhotosTests {
         try await stall.waitForBlocked(1)
 
         let next = Task { try await photos.show(items[1], fitting: Self.box) }
-        try await waitUntil { await photos.callCount == 2 }
+        try await waitForState { await photos.callCount == 2 }
         stall.open()
         _ = try await next.value
         #expect(loader.reads == ["0.jpg", "1.jpg"])
@@ -252,7 +252,7 @@ struct LargePhotosTests {
         let first = Task { try await photos.show(items[0], fitting: Self.box) }
         try await stall.waitForBlocked(1)
         let second = Task { try await photos.show(items[0], fitting: Self.box) }
-        try await waitUntil { await photos.callCount == 2 }
+        try await waitForState { await photos.callCount == 2 }
         stall.open()
         _ = try await second.value
         await #expect(throws: CancellationError.self) { try await first.value }
@@ -277,7 +277,7 @@ struct LargePhotosTests {
 
         // Now the user goes to it, and then on before it is there.
         let second = Task { try await photos.show(items[1], fitting: Self.box) }
-        try await waitUntil { userWaits.isWaiting }
+        try await waitForState { userWaits.isWaiting }
         let third = Task { try await photos.show(items[2], fitting: Self.box) }
         await #expect(throws: CancellationError.self) { try await second.value }
         try await stall.waitForRead(3)
@@ -401,9 +401,9 @@ struct LargePhotosTests {
         loader.setSlow("0.jpg")
         let photos = makePhotos()
         let first = Task { try await photos.show(items[0], fitting: Self.box) }
-        try await waitUntil { loader.reads == ["0.jpg"] }
+        try await waitForState { loader.reads == ["0.jpg"] }
         _ = try await photos.show(items[1], fitting: Self.box)
-        try await waitUntil { loader.canceledReads == ["0.jpg"] }
+        try await waitForState { loader.canceledReads == ["0.jpg"] }
         await #expect(throws: CancellationError.self) { try await first.value }
     }
 
@@ -416,7 +416,7 @@ struct LargePhotosTests {
         for item in items {
             calls.append(Task { try await photos.show(item, fitting: Self.box) })
             let count = calls.count
-            try await waitUntil { await photos.callCount == count }
+            try await waitForState { await photos.callCount == count }
         }
         let last = calls.removeLast()
         for call in calls {
@@ -439,7 +439,7 @@ struct LargePhotosTests {
         for (number, item) in items.enumerated() {
             calls.append(Task { try await photos.show(item, fitting: Self.box) })
             // Each file is read before the next photo is asked for.
-            try await waitUntil { loader.reads.count == number + 1 }
+            try await waitForState { loader.reads.count == number + 1 }
         }
         try await stall.waitForBlocked(2)
         stall.open()
@@ -818,12 +818,16 @@ struct LargePhotosTests {
     }
 }
 
-/// Like the other `waitUntil`, for conditions that need an actor.
-private func waitUntil(_ condition: @Sendable () async -> Bool) async throws {
+/// Like the other `waitUntil` helpers, for conditions that need an actor.
+private func waitForState(
+    file: String = #fileID,
+    line: Int = #line,
+    _ condition: @Sendable () async -> Bool
+) async throws {
     let deadline = ContinuousClock.now + hangLimit
     while await !condition() {
         guard ContinuousClock.now < deadline else {
-            throw WaitTimedOut()
+            throw WaitTimedOut(file: file, line: line)
         }
         try await Task.sleep(for: .milliseconds(2))
     }

@@ -155,7 +155,14 @@ struct AppLargePhotosTests {
         for number in 0..<10 {
             let photo = try makePhoto("\(number).jpg", in: environment)
             calls.append(Task { try await photos.show(photo, fitting: box) })
-            while await photos.callCount == number { await Task.yield() }
+            // The limit only ends a test that fails.
+            let deadline = SuspendingClock.now + hangLimit
+            while await photos.callCount == number, SuspendingClock.now < deadline {
+                await pauseBetweenPolls()
+            }
+            let didStart = await photos.callCount > number
+            #expect(didStart, "photo \(number) was never asked for")
+            guard didStart else { return }
         }
         let last = calls.removeLast()
         for call in calls {
