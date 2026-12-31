@@ -233,7 +233,7 @@ extension WindowTests {
         }
     }
 
-    @Test func theSmallestWindowHasRoomForThePanel() async throws {
+    @Test(.likeOnTheMaintainersMac) func theSmallestWindowHasRoomForThePanel() async throws {
         let (model, _) = try makeKeywordModel()
         let app = await openApp(model, size: HostedApp.smallest)
         defer { app.close() }

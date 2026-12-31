@@ -307,7 +307,7 @@ extension WindowTests {
     /// The messages have fewer lines in a wider window. So they and the grid change in the same
     /// layout, and what macOS scrolls for one of them isn't my scrolling. Neither is that it
     /// scrolls to whole pixels, which are larger on a display with one for each point.
-    @Test(arguments: [
+    @Test(.likeOnTheMaintainersMac, arguments: [
         (GridPlace.middle, false, 2), (.middle, true, 2), (.middle, true, 1), (.end, false, 2),
     ], PreferredScrollBars.all)
     fileprivate func aWiderWindowBelowMessagesAndBackEndsWhereItBegan(
@@ -559,7 +559,7 @@ extension WindowTests {
     ///
     /// The first twelve seeds have each kind of window with few and many photos, and with either
     /// kind of scroll bars. Half of all seeds have a display with one pixel for each point.
-    @Test(arguments: layoutSeeds(1...24, inMerge: 12))
+    @Test(.likeOnTheMaintainersMac, arguments: layoutSeeds(1...24, inMerge: 12))
     func thePhotosStayThroughAnyOrderOfChanges(seed: UInt64) async throws {
         var random = SplitMix64(seed: seed)
         var kind = WindowKind.all[Int(seed) % WindowKind.all.count]

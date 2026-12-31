@@ -81,7 +81,7 @@ private extension HostedApp {
 }
 
 extension WindowTests {
-    @Test func bothSidesAreAsWideAsIDragThem() async throws {
+    @Test(.likeOnTheMaintainersMac) func bothSidesAreAsWideAsIDragThem() async throws {
         let app = await openApp()
         defer { app.close() }
         try app.expectWidths([260, 939, 240])

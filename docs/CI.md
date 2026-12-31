@@ -49,6 +49,8 @@ So a change can break an app test in another folder, and a change to the core an
 
 A skipped test proves nothing, so the status says how many there were and a short reason, such as "12 tests skipped (display asleep)", and the output of `just merge` and `just local-check` names each of them with its reason. If the log shows no finished test run, both say "skipped tests unknown". GitHub takes at most 140 characters, so a longer status is cut between two of its parts, or else between two words, and ends with "...". The output has all of it.
 
+GitHub's Mac has an older macOS than the maintainer's, which lays out the right panel in another way. So tests with `.likeOnTheMaintainersMac` are skipped there, with that reason, and run again once GitHub has macOS 27.4 ([#1328](https://github.com/nledford/chidori/issues/1328)). `just merge` and `just release` run them as before, because they run on the maintainer's Mac.
+
 Some tests take pictures of the window, which macOS doesn't draw while the display is off. So both commands keep the display on until they end (`caffeinate -d`). That doesn't turn on a display that is off already, for example at night: then these tests are skipped and named, and the change is merged all the same. So a change to the window can be merged although the tests of the window didn't run. Refusing it would stop nearly all work at night, because most changes touch the window. Nothing makes up for the skipped tests by itself: after merges with this reason, run `just check` on `main` once the display is on. It runs them, but a failure can then be the fault of an earlier change.
 
 ## Compiler warnings
