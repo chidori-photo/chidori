@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TestSupport
 
 /// Counts the threads of Swift's shared pool that tests hold up at the same time.
 ///

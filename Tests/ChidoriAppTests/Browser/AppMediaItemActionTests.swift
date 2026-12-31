@@ -532,7 +532,7 @@ private func blockMainThread(untilEndOf lookup: Task<some Sendable, any Error>) 
         _ = await lookup.result
         ended.signal()
     }
-    return ended.wait(timeout: .now() + 60) == .success
+    return ended.wait(timeout: hangTimeout()) == .success
 }
 
 @MainActor

@@ -8,6 +8,7 @@ import TestSupport
 /// although the NAS is there. One can be held up until the test releases it.
 final class HashedFiles: @unchecked Sendable {
     private let lock = NSLock()
+    private let test = TestInCharge()
     private var names: [String] = []
     private var unreadable: Set<String> = []
     private var held: (name: String, gate: TestGate)?
@@ -18,7 +19,7 @@ final class HashedFiles: @unchecked Sendable {
 
     /// Holds up the next read of the file.
     func hold(_ name: String) {
-        lock.withLock { held = (name, TestGate()) }
+        lock.withLock { held = (name, TestGate(test: test)) }
     }
 
     func release() {

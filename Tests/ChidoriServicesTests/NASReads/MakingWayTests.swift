@@ -4,6 +4,7 @@ import Foundation
 import Synchronization
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 
 /// A reader for work in the background, whose times pass when the test says so.
@@ -328,7 +329,7 @@ struct MakingWayTests {
 
         var job = startJob()
         var waits: [UserWaits.Wait] = []
-        let deadline = ContinuousClock.now + .seconds(40)
+        let deadline = ContinuousClock.now + hangLimit
         while ended.withLock({ $0.count }) < 60 {
             switch Int.random(in: 0..<8, using: &random) {
             case 0, 1: waits.append(background.startWaiting())

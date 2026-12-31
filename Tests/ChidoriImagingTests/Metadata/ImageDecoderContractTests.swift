@@ -37,7 +37,7 @@ private func assertImageDecoderContract(_ fixture: DecoderFixture) async throws 
     let cancellation = ReadCancellation()
     // The call blocks its thread, so another task cancels it, also if the read never begins.
     let canceling = Task {
-        let deadline = ContinuousClock.now + .seconds(20)
+        let deadline = ContinuousClock.now + hangLimit
         while !fixture.hasBegun(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(2))
         }
@@ -77,7 +77,7 @@ private func assertImageDecoderContract(_ fixture: DecoderFixture) async throws 
         let canceled = DispatchSemaphore(value: 0)
         cancellation.onCancel { canceled.signal() }
         // The limit only ends a failing test.
-        _ = canceled.wait(timeout: .now() + 40)
+        _ = canceled.wait(timeout: hangTimeout())
         // What a tool that is stopped halfway looks like.
         throw ImageDecodingError.unreadable
     }, before: {

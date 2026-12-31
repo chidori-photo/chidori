@@ -179,7 +179,7 @@ func newThumbnailLeavesRemovalsToTheRunningCleanup(limitChanges: Int) async thro
     // saved, so the cleanup can't finish before that. The deadline only ends a
     // run that is already failing, because requests never get a turn.
     let oldest = try fixture.index.oldestEntries(limit: batchSize)
-    let deadline = ContinuousClock.now + .seconds(20)
+    let deadline = ContinuousClock.now + hangLimit
     fixture.index.beforeEachRead { index in
         guard !store.contains(itemKey), ContinuousClock.now < deadline else { return }
         for entry in oldest {

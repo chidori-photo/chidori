@@ -4,6 +4,7 @@ import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriPersistence
 
 private let library = Population(folderID: 1, includesSubfolders: true)
@@ -77,7 +78,7 @@ func cancelingStopsSQLiteBeforeItHasSorted(order: StoredSortOrder) async throws 
             guard number == 1 else { return }
             begun.finish()
             // SQLite waits in the middle of its work until the task was canceled.
-            #expect(isCanceled.wait(timeout: .now() + 20) == .success)
+            #expect(isCanceled.wait(timeout: hangTimeout()) == .success)
         }
 
         let read = Task {
@@ -111,7 +112,7 @@ func cancelingStopsSQLiteBeforeItHasSorted(order: StoredSortOrder) async throws 
                 try? database.write { try insertMediaItem($0, displayName: "new", canonicalName: "new") }
                 finished.signal()
             }
-            #expect(finished.wait(timeout: .now() + 20) == .success)
+            #expect(finished.wait(timeout: hangTimeout()) == .success)
         }
 
         let read = try await database.sortedItemIDs(of: library, by: .filename)

@@ -18,6 +18,8 @@ private final class HeldPhotos: Sendable {
     }
 
     private let state = Mutex(State())
+    /// The test that made this. The gates are made on NAS callbacks.
+    private let test = TestInCharge()
 
     /// The photos whose reading began, in that order.
     var started: [String] { state.withLock { $0.started } }
@@ -30,7 +32,7 @@ private final class HeldPhotos: Sendable {
             state.reading.insert(path)
             state.mostAtOnce = max(state.mostAtOnce, state.reading.count)
             guard !state.isOpen else { return nil }
-            let gate = TestGate()
+            let gate = TestGate(test: test)
             state.gates[path] = gate
             return gate
         }
@@ -640,6 +642,7 @@ func readingEightTwinsAtOnceEndsWhenTheDailyCheckIsDue() async throws {
 func manyPhotosThatWaitedForAnotherAreNotSavedInOneGo() async throws {
     let held = HeldPhotos()
     defer { held.open() }
+    let test = TestInCharge()
     let count = 64
     let (library, paths, _) = try await makeLabeled(count, reader: NASReader())
     library.nas.setBeforeHash { if $0 == paths[0] { held.hold($0) } }
@@ -651,7 +654,7 @@ func manyPhotosThatWaitedForAnotherAreNotSavedInOneGo() async throws {
     writer.setAfterFingerprint {
         opened.withLock { opened in
             guard opened == nil else { return }
-            let hasStarted = TestGate()
+            let hasStarted = TestGate(test: test)
             opened = Task(priority: .high) {
                 hasStarted.open()
                 // Any other call to the indexer.
