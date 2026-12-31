@@ -82,10 +82,10 @@ private func seedPagedItems(
     }
 }
 
-@Test func legacyFolderContentsIncludeSnapshotForEveryItem() throws {
+@Test func folderContentsPageIncludesSnapshotForEveryItem() throws {
     let catalog = try CatalogDatabase(path: ":memory:")
     let folder = try seedPagedItems(catalog)
-    let contents = try GetFolderContents(store: catalog).execute(folderID: folder.id)
+    let contents = try GetFolderContentsPage(store: catalog).execute(folderID: folder.id)
     #expect(contents.snapshot.itemIDs == contents.items.map(\.id))
     #expect(contents.items.map(\.displayName) == ["a.jpg", "b.jpg", "c.jpg", "e.jpg", "z.jpg"])
 }
@@ -104,9 +104,6 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
     }
 
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
-    func volume(matching identity: VolumeIdentity) throws -> Volume? {
-        try base.volume(matching: identity)
-    }
     func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
     func folder(id: Int64) throws -> Folder? {
         try staleFolder ?? base.folder(id: id)

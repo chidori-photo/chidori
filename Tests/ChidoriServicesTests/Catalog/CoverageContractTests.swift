@@ -146,9 +146,6 @@ private struct MismatchedJobStore: CatalogStore {
         )
     }
 
-    func volume(matching identity: VolumeIdentity) throws -> Volume? {
-        nil
-    }
 
     func volume(id: Int64) throws -> Volume? {
         nil

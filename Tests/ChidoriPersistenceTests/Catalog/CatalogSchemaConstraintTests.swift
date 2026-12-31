@@ -537,8 +537,7 @@ func allFoldersAreCheckedLikeOne(change: String, isRead: Bool) throws {
             sql: "INSERT INTO volumes (id, identity_key, kind) VALUES (1, 'NAS.LOCAL/Photos', 'network')"
         )
     }
-    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     #expect(throws: CatalogError.invalidStoredData) {
-        _ = try database.volume(matching: identity)
+        _ = try database.volume(id: 1)
     }
 }

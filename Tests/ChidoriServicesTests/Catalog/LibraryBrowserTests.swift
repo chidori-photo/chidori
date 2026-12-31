@@ -109,7 +109,6 @@ private struct AddedFolderStore: CatalogStore {
     func folders() throws -> [Folder] { try base.folders() + [added] }
 
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
-    func volume(matching identity: VolumeIdentity) throws -> Volume? { try base.volume(matching: identity) }
     func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
     func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
     func folderIndexStateCounts() throws -> [IndexState: Int] { try base.folderIndexStateCounts() }
@@ -146,12 +145,13 @@ private func photoDraft(
         try photoDraft(folder: rootFolder, name: "a.jpg"),
     ])
 
-    let contents = try GetFolderContents(store: catalog).execute(folderID: root.id)
+    let contents = try GetFolderContentsPage(store: catalog).execute(folderID: root.id)
     #expect(contents.folder.id == root.id)
+    #expect(contents.snapshot.itemIDs == contents.items.map(\.id))
     #expect(contents.items.map(\.displayName) == ["a.jpg", "b.jpg"])
     #expect(contents.items.allSatisfy { $0.kind == .photo })
 
     #expect(throws: CatalogError.folderNotFound(999)) {
-        _ = try GetFolderContents(store: catalog).execute(folderID: 999)
+        _ = try GetFolderContentsPage(store: catalog).execute(folderID: 999)
     }
 }

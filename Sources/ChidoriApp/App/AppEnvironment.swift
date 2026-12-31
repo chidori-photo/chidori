@@ -137,7 +137,6 @@ struct AppEnvironment: Sendable {
     var getLibrarySnapshot: GetLibrarySnapshot
     var getLibraryFolders: GetLibraryFolders
     let listSubfolders: ListSubfolders
-    let getFolderContents: GetFolderContents
     var getFolderContentsPage: GetFolderContentsPage
     var getMediaItems: GetMediaItems
     let setFolderColorLabel: SetFolderColorLabel
@@ -332,7 +331,6 @@ struct AppEnvironment: Sendable {
                 connection: connection,
                 reader: folderTreeReader
             ),
-            getFolderContents: GetFolderContents(store: database),
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: folderPageSize),
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),

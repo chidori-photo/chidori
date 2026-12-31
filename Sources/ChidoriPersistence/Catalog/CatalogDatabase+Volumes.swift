@@ -26,26 +26,6 @@ extension CatalogDatabase {
         }
     }
 
-    /// Finds a volume by its normalized identity, matching across case and
-    /// Unicode spelling variants because both sides are canonical keys.
-    public func volume(matching identity: VolumeIdentity) throws -> Volume? {
-        try readCatalog { db in
-            let row = try Row.fetchOne(
-                db,
-                sql: "SELECT id, identity_key, kind FROM volumes WHERE identity_key = ? LIMIT 1",
-                arguments: [identity.canonicalKey]
-            )
-            guard let row else {
-                return nil
-            }
-            let id: Int64 = row["id"]
-            let key: String = row["identity_key"]
-            let kindRaw: String = row["kind"]
-            let storedIdentity = try Self.decodeIdentity(kindRaw: kindRaw, key: key)
-            return Volume(id: id, identity: storedIdentity)
-        }
-    }
-
     /// Returns when the last scheduled rescan finished or reached its hashing
     /// limit, or nil if none has finished yet.
     public func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {

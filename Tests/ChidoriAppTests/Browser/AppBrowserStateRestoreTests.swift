@@ -461,9 +461,6 @@ private final class FailingRootStore: CatalogStore, @unchecked Sendable {
         guard !fails else { throw CatalogError.storageFailure }
         return try base.rootFolder()
     }
-    func volume(matching identity: VolumeIdentity) throws -> Volume? {
-        try base.volume(matching: identity)
-    }
     func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
     func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
     func folders() throws -> [Folder] { try base.folders() }
@@ -496,9 +493,6 @@ private final class FailFirstMediaItemsStore: CatalogStore, @unchecked Sendable 
     }
 
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
-    func volume(matching identity: VolumeIdentity) throws -> Volume? {
-        try base.volume(matching: identity)
-    }
     func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
     func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
     func folders() throws -> [Folder] { try base.folders() }
@@ -550,7 +544,6 @@ private func copyStateEnvironment(
         getLibrarySnapshot: getLibrarySnapshot ?? environment.getLibrarySnapshot,
         getLibraryFolders: getLibraryFolders ?? environment.getLibraryFolders,
         listSubfolders: environment.listSubfolders,
-        getFolderContents: environment.getFolderContents,
         getFolderContentsPage: getFolderContentsPage ?? environment.getFolderContentsPage,
         getMediaItems: getMediaItems ?? environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,

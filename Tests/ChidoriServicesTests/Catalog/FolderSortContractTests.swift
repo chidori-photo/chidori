@@ -145,7 +145,7 @@ private func makeSortFixture(
         #expect(page.snapshot.itemIDs == expected)
         #expect(page.items.map(\.id) == Array(expected.prefix(2)))
 
-        let contents = try GetFolderContents(store: catalog)
+        let contents = try GetFolderContentsPage(store: catalog, pageSize: expected.count)
             .execute(folderID: fixture.rootID, sortOrder: order)
         #expect(contents.items.map(\.id) == expected)
     }

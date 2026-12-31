@@ -113,7 +113,10 @@ private struct UnsupportedKeywordTest {
     let test = try UnsupportedKeywordTest()
     let shown = try test.items(3)
     try test.catalog.markMediaItemsMissing(ids: [3])
-    _ = try test.catalog.adoptMissingMediaItem(shown[0].copy(path: RelativePath("Library/z")))
+    _ = try test.catalog.applyRenameMoveAdoptions(
+        markingMissingIDs: [],
+        adoptions: [RenameMoveAdoption(item: shown[0].copy(path: RelativePath("Library/z")))]
+    )
     #expect(throws: CatalogError.mediaItemMoved(3)) { try test.keywords.add(typed: "Rome", to: shown) }
 }
 

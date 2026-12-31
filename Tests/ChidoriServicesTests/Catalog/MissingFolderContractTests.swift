@@ -381,7 +381,12 @@ private struct LibraryWithMissingFolder {
         case .changedPhoto: try upsert(library.draft("a.jpg", in: trip, size: 200, number: 9))
         case .adoptedPhoto: try adopt(as: "b.jpg", removing: nil)
         case .photoAdoptedOverANewItem: try adopt(as: "new.jpg", removing: provisional.id)
-        case .photoAdoptedAlone: _ = try catalog.adoptMissingMediaItem(movedItem(as: "b.jpg"))
+        case .photoAdoptedAlone:
+            let adopted = try catalog.applyRenameMoveAdoptions(
+                markingMissingIDs: [],
+                adoptions: [RenameMoveAdoption(item: movedItem(as: "b.jpg"))]
+            )
+            #expect(adopted.map(\.id) == [moved.id])
         }
     }
 

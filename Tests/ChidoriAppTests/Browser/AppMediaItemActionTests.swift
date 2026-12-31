@@ -132,7 +132,6 @@ private func copyEnvironment(
         getLibrarySnapshot: environment.getLibrarySnapshot,
         getLibraryFolders: environment.getLibraryFolders,
         listSubfolders: environment.listSubfolders,
-        getFolderContents: environment.getFolderContents,
         getFolderContentsPage: environment.getFolderContentsPage,
         getMediaItems: environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,

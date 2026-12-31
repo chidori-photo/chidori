@@ -18,7 +18,7 @@ private func makeCommand(
     let catalog = try CatalogDatabase(path: ":memory:")
     #expect(try catalog.rootFolder() == nil)
     let command = try makeCommand()
-    #expect(try catalog.volume(matching: command.volumeIdentity) == nil)
+    #expect(try catalog.volume(id: 1) == nil)
 
     let root = try catalog.addRootFolder(command)
     #expect(root.id == 1)
@@ -28,12 +28,10 @@ private func makeCommand(
     #expect(root.displayName == "Library")
     #expect(try catalog.rootFolder() == root)
 
-    let volume = try #require(try catalog.volume(matching: command.volumeIdentity))
+    let volume = try #require(try catalog.volume(id: root.volumeID))
     #expect(volume.id == root.volumeID)
     #expect(volume.identity == command.volumeIdentity)
-
-    let variant = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    #expect(try catalog.volume(matching: variant) == volume)
+    #expect(try catalog.volume(id: 999_999) == nil)
 
     let otherIdentity = try #require(VolumeIdentity(networkServer: "other.local", share: "Other"))
     #expect(throws: CatalogError.rootFolderAlreadyExists) {
@@ -44,7 +42,6 @@ private func makeCommand(
             )
         )
     }
-    #expect(try catalog.volume(matching: otherIdentity) == nil)
     #expect(try catalog.rootFolder() == root)
     #expect(try catalog.lastScheduledRescanAt(volumeID: root.volumeID) == nil)
     try catalog.recordScheduledRescan(volumeID: root.volumeID, at: 12_345, isComplete: false)
@@ -58,7 +55,7 @@ private func makeCommand(
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Shared"))
     )
-    let volume = try #require(try catalog.volume(matching: identity))
+    let volume = try #require(try catalog.volume(id: root.volumeID))
     #expect(volume.id == root.volumeID)
     #expect(volume.identity.kind == .local)
     #expect(volume.identity.canonicalKey == uuid.lowercased())

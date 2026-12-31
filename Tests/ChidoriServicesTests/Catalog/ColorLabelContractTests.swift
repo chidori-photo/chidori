@@ -117,8 +117,12 @@ private func makeDraft(
         dateAdded: missing.dateAdded,
         contentFingerprint: missing.contentFingerprint
     )
-    let adoptedResult = try catalog.adoptMissingMediaItem(adopted)
-    #expect(adoptedResult.colorLabel == .blue)
+    let adoptedResults = try catalog.applyRenameMoveAdoptions(
+        markingMissingIDs: [],
+        adoptions: [RenameMoveAdoption(item: adopted)]
+    )
+    #expect(adoptedResults.count == 1)
+    #expect(adoptedResults.first?.colorLabel == .blue)
     #expect(try catalog.mediaItems(ids: [first.id]).first?.colorLabel == .blue)
     #expect(try catalog.mediaItems(ids: [first.id]).first?.displayName == "a-renamed.jpg")
 }
