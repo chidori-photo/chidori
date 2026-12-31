@@ -90,11 +90,8 @@ extension CatalogIndexer {
             let hasFailed = FolderFailure(indexingError: error) != nil
             if hasFailed { readFailures.note(folderID: folder.id, hasFailed: true) }
             if folder.indexState == .indexed, hasFailed {
-                do {
-                    _ = try writer.markFolderStale(folderID: folder.id)
-                } catch {
-                    throw IndexingError.staleUpdateFailed
-                }
+                // If that can't be saved, the catalog's error says why.
+                _ = try writer.markFolderStale(folderID: folder.id)
             }
             throw error
         }
@@ -616,9 +613,14 @@ extension CatalogIndexer {
                 // An outage, for example, which says nothing about the folder.
                 throw error
             }
+            // After losing its token, this check says nothing about the folder, because a newer run may
+            // be working on it.
+            let writer = try currentWriter(for: run)
             readFailures.note(folderID: folder.id, hasFailed: true)
             if folder.indexState == .indexed {
-                _ = try? currentWriter(for: run).markFolderStale(folderID: folder.id)
+                // If that can't be saved, the check ends with the catalog's error. Otherwise the folder would
+                // seem to be in order, and the catalog would refuse the next one too.
+                _ = try writer.markFolderStale(folderID: folder.id)
                 rescan.changes.hasFolderChanges = true
             }
             rescan.checkedFolderIDs.insert(folder.id)

@@ -91,6 +91,29 @@ Feature: Folder rescan for external changes
       | the folder can't be read | stale         |
 
   @services
+  Scenario Outline: Chidori can't save that a folder couldn't be read
+    Given an indexed folder that can't be read anymore
+    And the catalog can't be changed because <reason>
+    When I open the folder, check it for changes or check all folders
+    Then the check ends and says that it failed
+    And the folder doesn't count as checked
+    And nothing starts again by itself for a day
+    When the catalog can be changed again and I check for changes
+    Then the folder is stale
+
+    Examples:
+      | reason                 |
+      | the Mac's disk is full |
+      | it is damaged          |
+
+  @services
+  Scenario: Another check takes over while a folder can't be read
+    Given a check that waits for a folder that can't be read
+    When another check takes over
+    Then the first one says nothing about the folder
+    And it tries the folder again when it goes on
+
+  @services
   Scenario: A photo that couldn't be read is tried again
     Given a photo shown as an unsupported file because reading it failed once
     When it can be read again and a scheduled rescan runs
