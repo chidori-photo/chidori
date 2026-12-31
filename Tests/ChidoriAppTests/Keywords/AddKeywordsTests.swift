@@ -491,19 +491,19 @@ private func makeFoodModel() async throws -> AppModel {
     #expect(model.keywordEntry.text == "Food")
 }
 
-/// The selection stays the same, but the photo that I see is the only one meant.
+/// The question is about all selected photos, there too.
 @MainActor
-@Test func theQuestionEndsWhenIOpenLoupeView() async throws {
+@Test func theQuestionStaysWhenIOpenLoupeView() async throws {
     let model = try await makeFoodModel()
     try model.select(["sunset.jpg", "forest.jpg"])
-    let selection = model.selection
     await model.addKeywords("Boats, Food")
-    try #require(model.keywordQuestions != nil)
+    let question = try #require(model.keywordQuestions?.current)
     model.openLoupe()
-    try #require(model.loupe != nil && model.selection == selection)
-    #expect(model.keywordQuestions == nil)
-    #expect(model.keywordError == .notAdded(["Boats, Food"], .notPicked(["Food"])))
-    #expect(try model.savedKeywords(of: ["sunset.jpg", "forest.jpg"]) == [["Family"], ["Family"]])
+    try #require(model.loupe != nil)
+    #expect(model.keywordQuestions != nil && model.keywordError == nil)
+    model.pickKeyword(question.options[0], for: question.id)
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["sunset.jpg", "forest.jpg"]).allSatisfy { $0.contains("Boats") })
 }
 
 /// I did nothing then, so the message can't say that I went on.
@@ -660,25 +660,25 @@ private func makeFoodModel() async throws -> AppModel {
 }
 
 @MainActor
-@Test func inLoupeViewOnlyThePhotoShownGetsTheKeyword() async throws {
+@Test func inLoupeViewAllSelectedPhotosGetTheKeyword() async throws {
     let (model, _) = try makeKeywordModel()
     try model.select(["harbor.jpg", "sunset.jpg"])
     model.openLoupe()
     await model.addKeywords("Boats")
-    #expect(try model.savedKeywords(of: ["harbor.jpg", "sunset.jpg"]) == [["Boats"], ["Family"]])
+    #expect(try model.savedKeywords(of: ["harbor.jpg", "sunset.jpg", "forest.jpg"])
+        == [["Boats"], ["Boats", "Family"], ["Family"]])
 }
 
 @MainActor
-@Test func inLoupeViewAPhotoIHaveNotSeenBeforeGetsTheKeyword() async throws {
+@Test func inLoupeViewPhotosIHaveNotSeenBeforeGetTheKeyword() async throws {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     folder.model.selectAllItems(activating: folder.ids[5])
     try #require(folder.model.folderContents?.loadedItems[folder.ids[5]] == nil)
     folder.model.openLoupe()
     await folder.model.addKeywords("Boats")
-    #expect(folder.model.keywordsToConfirm == nil, "it is a single photo that I see")
-    #expect(try folder.environment.photoKeywords.counts(ofSelection: [folder.ids[5]]).onAll.count == 1)
-    #expect(try folder.counts() == ["Boats": 1])
+    #expect(folder.model.keywordsToConfirm == nil, "adding never asks")
+    #expect(try folder.counts() == ["Boats": 12])
 }
 
 @MainActor
@@ -734,7 +734,7 @@ func aQuestionIsOnlyAboutPhotosThatAreStillSelected(isAsked: Bool) async throws 
     #expect(model.keywordError == .notRemoved(["Boats"], .selectionChanged))
 }
 
-/// Loupe view shows one of them, but the question named them all, as for a label.
+/// I still have the same photos selected.
 @MainActor
 @Test func openingLoupeViewDoesNotEndTheQuestionBeforeManyPhotos() async throws {
     let folder = try await LargeFolder(names: names)

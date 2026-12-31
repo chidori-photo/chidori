@@ -751,36 +751,43 @@ extension WindowTests {
         #expect(!loader.reads.contains("clip.mkv"))
     }
 
-    @Test func aLabelGoesOnlyToThePhotoShown() async throws {
+    @Test func aLabelGoesToAllSelectedPhotosAndNoOther() async throws {
         let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), size: windowSize)
         defer { app.close() }
+        let model = app.model
         try await app.select("beach.jpg")
-        app.model.selectAllItems(activating: nil)
-        let selection = app.model.selection
-        app.model.openLoupe()
-        let store = try #require(app.model.environment).catalogStore
-        let others = { try store.mediaItems(ids: Array(selection.itemIDs)).filter { $0.displayName != "beach.jpg" } }
-        let before = try others()
-        await app.model.chooseSelectedItemLabel(.purple)
-        #expect(app.model.labelToConfirm == nil)
-        #expect(app.model.selectedItem?.colorLabel == .purple)
-        #expect(try others() == before)
-        #expect(app.model.selection == selection)
+        let all = try #require(model.folderContents?.snapshot.itemIDs)
+        model.selectAllItems(activating: nil)
+        model.toggleItem(try #require(all.last))
+        let selection = model.selection
+        model.openLoupe()
+        await app.settle()
+        let store = try #require(model.environment).catalogStore
+        func labels() throws -> [Int64: ChidoriDomain.Label?] {
+            Dictionary(uniqueKeysWithValues: try store.mediaItems(ids: all).map { ($0.id, $0.colorLabel) })
+        }
+        let before = try labels()
+        await model.chooseSelectedItemLabel(.purple)
+        #expect(model.labelToConfirm == nil)
+        #expect(try labels() == before.reduce(into: [:]) { $0[$1.key] = selection.contains($1.key) ? .purple : $1.value })
+        #expect(model.selection == selection)
+        await model.takeBack(.undo).value
+        #expect(try labels() == before)
     }
 
-    /// The grid asks before it labels so many.
-    @Test func aLabelHereNeedsNoQuestion() async throws {
+    /// As the grid does for so many.
+    @Test func aLabelForManyPhotosAsksFirst() async throws {
         let app = try await openApp()
         defer { app.close() }
         func isLabelMenu(for target: String) -> Bool {
             (try? app.buttons().keys.contains("Color label for \(target)")) == true
         }
-        app.model.selectAllItems(activating: nil)
-        await waitUntil { isLabelMenu(for: "200 photos and videos") }
         app.model.openLoupe()
         await waitUntil { isLabelMenu(for: "photo-1.jpg") }
+        app.model.selectAllItems(activating: nil)
+        await waitUntil { isLabelMenu(for: "200 photos and videos") }
         await app.model.chooseSelectedItemLabel(.red)
-        #expect(app.model.labelToConfirm == nil)
+        #expect(app.model.labelToConfirm?.photos.count == 200)
         #expect(app.model.loupe != nil)
     }
 

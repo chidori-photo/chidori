@@ -62,16 +62,21 @@ Feature: Giving the keywords of the active photo to all selected ones
       Then the item says to 2 Others, and both photos get Rome
 
     @ui
+    Scenario: In Loupe view
+      Given several photos are selected and the active one is shown large
+      When I choose the command
+      Then the others get what they lack, as in the grid
+
+    @ui
     Scenario Outline: When there is nothing to give
       Given <case>
       Then the item is gray, and its tooltip says why
 
       Examples:
-        | case                                                      |
-        | only one photo is selected                                |
-        | the active photo has no keywords                          |
-        | none of the others can get keywords                       |
-        | Loupe view is open, where a keyword goes to one photo only |
+        | case                                |
+        | only one photo is selected          |
+        | the active photo has no keywords    |
+        | none of the others can get keywords |
 
     @ui
     Scenario: Another selection by then

@@ -11,16 +11,11 @@ Feature: Rating photos with one key
     And Undo gives each back what it had before
 
     Examples:
-      | place     | key | have                  |
-      | grid      | 4   | have four stars       |
-      | filmstrip | X   | are rejected          |
-      | grid      | 0   | have no rating        |
-
-  @ui
-  Scenario: In Loupe view, a key is only about the photo shown
-    Given several photos are selected and one of them is shown large
-    When I press X
-    Then only that photo is rejected
+      | place      | key | have                  |
+      | grid       | 4   | have four stars       |
+      | filmstrip  | X   | are rejected          |
+      | grid       | 0   | have no rating        |
+      | Loupe view | X   | are rejected          |
 
   @ui
   Scenario: Stars and rejected replace each other
@@ -50,10 +45,17 @@ Feature: Rating photos with one key
       | Loupe view | 2   | have two stars  |
 
   @ui
-  Scenario: With Shift, Loupe view stays among several selected photos
-    Given three photos are selected and the first one is shown large
-    When I press Shift and X three times
-    Then these three are rejected, and the last one is still shown
+  Scenario Outline: With Shift after several selected photos
+    Given three photos are selected and the first one is the active one, in <view>
+    When I press Shift and X
+    Then these three are rejected, and only the photo after the first one is selected
+    When I press Shift and 2
+    Then only that one has two stars, and the others are still rejected
+
+    Examples:
+      | view       |
+      | the grid   |
+      | Loupe view |
 
   @ui
   Scenario: Holding a key down rates once

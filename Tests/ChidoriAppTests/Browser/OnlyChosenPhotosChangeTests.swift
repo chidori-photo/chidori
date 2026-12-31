@@ -63,7 +63,8 @@ private final class Scene {
     private let all: [Int64]
     var model: AppModel { browser.model }
 
-    /// Selects three photos of Trip with a click and a Shift click. Loupe view shows the second one.
+    /// Selects three photos of Trip with a click and a Shift click. Loupe view shows the second one, or the
+    /// first if that has what the others get.
     init(_ command: PhotoCommand) async throws {
         browser = try await ShuffledBrowser(order: .filename)
         let (browser, model) = (browser, browser.model)
@@ -98,9 +99,9 @@ private final class Scene {
         model.extendSelection(to: chosen[2])
         try #require(model.selection.itemIDs == Set(chosen) && model.selection.activeID == chosen[0])
         if command.isInLoupe {
-            model.chooseItem(chosen[1])
+            if command.given != .activeHasIt { model.chooseItem(chosen[1]) }
             model.openLoupe()
-            try #require(model.loupe != nil && model.itemsToLabel.itemIDs == [chosen[1]])
+            try #require(model.loupe != nil && model.selection.itemIDs == Set(chosen))
         }
         // What they were is read in the background.
         _ = await model.photosToChange.details().items
@@ -207,7 +208,7 @@ private final class Scene {
     }
 
     func menuOfSelection() -> PhotosInMenu {
-        model.photosInMenu(model.itemsToLabel, areSelected: true, clicked: model.selectedItem)
+        model.photosInMenu(model.selection, areSelected: true, clicked: model.selectedItem)
     }
 
     func menuOfClicked() throws -> PhotosInMenu {
@@ -231,7 +232,7 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
     let asks: Bool
     /// What it says if other photos are selected by now than the menu, box or question was about.
     let ifOthersAreSelected: Refusal
-    /// Whether Loupe view is open. A command is only for the photo shown there.
+    /// Whether Loupe view is open. A command is for all selected photos there too.
     private(set) var isInLoupe = false
     /// What the user does before the event. Returns what he does after it.
     let begin: @MainActor @Sendable (Scene) async throws -> Step
@@ -255,9 +256,7 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
 
     static let all = labels + ratings + keywords + undo + inLoupe
 
-    /// Those for what is selected, but not those that need several photos.
     static let inLoupe = (labels + ratings + keywords)
-        .filter { $0.target != .clicked && $0.given != .activeHasIt && !$0.asks }
         .map { command in
             var command = command
             command.testDescription += ", in Loupe view"
@@ -461,7 +460,7 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
 /// The photos that change, by their numbers. None if the command has to be refused.
 @MainActor
 private func expectedChanges(_ command: PhotoCommand, _ event: Event) -> Set<Int64> {
-    let targets: Set<Int64> = command.isInLoupe ? [1_004] : command.target == .clicked ? [1_008] : [1_003, 1_004, 1_005]
+    let targets: Set<Int64> = command.target == .clicked ? [1_008] : [1_003, 1_004, 1_005]
     // A photo that has something keeps its item, which is missing now. The other file gets its own.
     let keepsItem = command.target == .undone || command.given == .allHaveIt && command.target != .gotBack
     let reached: Set<Int64> = switch (event, command.target) {
@@ -470,8 +469,6 @@ private func expectedChanges(_ command: PhotoCommand, _ event: Event) -> Set<Int
     case (.newPicture, .undone), (.newPicture, .gotBack): targets
     case (.newPicture, _): command.asks || command.testDescription.contains("after a question") ? targets : []
     case (.fileReplaced, _) where keepsItem, (.refresh, _) where keepsItem: targets
-    case (.refresh, .selected) where command.isInLoupe: [1_005] // It shows the next one by then.
-    case (.deselected, _) where command.isInLoupe: targets // That was another one.
     case (.fileReplaced, .gotBack), (.refresh, .gotBack), (.refresh, .selected): targets.subtracting([1_004])
     case (.fileReplaced, _), (.refresh, _), (.deselected, .named): []
     case (.deselected, .selected): targets.subtracting([1_005])
@@ -499,7 +496,7 @@ private func aCommandChangesOnlyThePhotosThatIChose(command: PhotoCommand, event
         #expect(changed == expected)
         #expect(scene.hasError == expected.isEmpty)
     } when: {
-        command.testDescription == "keywords of the active photo" && event == .newOrder
+        command.testDescription.hasPrefix("keywords of the active photo") && event == .newOrder
     }
     if expected.isEmpty {
         let othersAreSelected = command.target == .named && ![.fileReplaced, .newPicture].contains(event)

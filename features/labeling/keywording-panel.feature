@@ -1,7 +1,7 @@
 Feature: The Keywording panel
   A panel on the right shows the keywords of what I selected, and I add and remove
-  them there, as in Lightroom Classic. In the grid it is about the whole selection, in
-  Loupe view only about the photo I see.
+  them there, as in Lightroom Classic. It is about the whole selection, in the grid and in
+  Loupe view.
 
   Rule: The panel shows the keywords of the selection
 
@@ -58,12 +58,14 @@ Feature: The Keywording panel
       And the shape changes while the pointer is on it
 
     @ui
-    Scenario: Loupe view is about one photo
+    Scenario: Loupe view is about all selected photos too
       Given several selected photos
       When I open Loupe view
-      Then the panel shows the keywords of the photo I see, and only that one
-      When I go to the next photo
-      Then it shows those of that one
+      Then the panel says of how many photos the keywords are, and shows those of all of them
+      When I go to the next selected photo
+      Then it stays as it is
+      When I click one photo in the filmstrip
+      Then it shows the keywords of that one
 
     @ui
     Scenario: Moving on quickly
@@ -169,7 +171,7 @@ Feature: The Keywording panel
       And I pick a keyword for each, with the arrow keys and Return or with the mouse
       And nothing changes until I picked the last one
       But if I press Escape, the text is still in the field
-      And if I select other photos or open Loupe view, the question is gone
+      And if I select other photos, the question is gone, but not if I open Loupe view
       And I read which text wasn't added
 
     @ui
@@ -228,7 +230,7 @@ Feature: The Keywording panel
       And I read that also if the panel shows the keywords, but not for a few photos that I all see
       And the message stays when I open another folder or refresh the library, until I change something, press Undo or dismiss it
       But with more than 100,000, I read that these are too many, and nothing changes
-      And in Loupe view the photo shown gets it, also while its details are still loading
+      And all of this is the same in Loupe view, also while the details of the photo shown are still loading
 
     @ui
     Scenario: Undo in the message
@@ -655,10 +657,10 @@ Feature: The Keywording panel
       Then the photos that were selected before get the keyword, and the others don't
 
     @ui
-    Scenario: In Loupe view only the photo I see changes
+    Scenario: In Loupe view all selected photos get the keyword
       Given several selected photos
       When I add a keyword in Loupe view
-      Then only the photo that I see has it
+      Then all of them have it, and no other photo
 
     @ui
     Scenario Outline: One of the photos isn't the one I selected

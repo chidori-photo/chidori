@@ -21,6 +21,7 @@ Feature: Select several photos
       Given several photos are selected
       When I click one of them, or open its context menu
       Then it becomes the active one, and all of them stay selected
+      But in Loupe view, a click selects only that one
 
     @ui
     Scenario: The context menu of a photo that isn't selected
@@ -244,7 +245,7 @@ Feature: Select several photos
 
     @ui
     Scenario: The number of selected photos
-      When I select several photos
+      When I select several photos, in the grid or in Loupe view
       Then I read how many of all that I see are selected, such as "12 of 240 selected"
       And where there is no room for that, I read how many are selected, also in the narrowest window
       And its tooltip and VoiceOver say all of it
