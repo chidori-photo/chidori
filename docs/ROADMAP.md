@@ -1,17 +1,14 @@
 # chidori roadmap
 
-How chidori gets from an empty repository to a full MVP: releases, milestones, exit criteria, risks and the decisions behind them. See [PRODUCT.md](../PRODUCT.md) for what chidori is and isn't.
+What each version of chidori promises, when it is done, the risks, and the decisions behind it all. See [PRODUCT.md](../PRODUCT.md) for what chidori is and isn't.
 
 ## Assumptions
 - **No dates.** Development started on 2026-12-20 and has moved much faster than the first estimates, so there are no weeks here. What takes calendar time are the steps only the maintainer can do, listed below.
 - **Each release includes its own testing and bug fixing.**
 
 ### Steps only the maintainer can do
-- Index the first real group and check it on the NAS ([#125](https://github.com/chidori-photo/chidori/issues/125)), and later measure thumbnails on it ([#145](https://github.com/chidori-photo/chidori/issues/145)).
-- Try each new part of the window by hand, also with the keyboard.
-- Restore a backup once, by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
-- Use chidori every day for two weeks. This follows 0.1.0 and doesn't hold it up.
-- Provide a writable test folder on the NAS, away from the library, before 0.3.
+- Try each new part of the window by hand.
+- Look through the whole window, then use chidori every day for two weeks ([#267](https://github.com/nledford/chidori/issues/267)). The promise of 0.3 needs this.
 
 ## Summary
 
@@ -35,37 +32,13 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 ---
 
 ## MVP: Browse and keyword
-**Goal:** use chidori every day to give photos keywords and find them again, without fear of losing that work.
+**Goal:** use chidori every day to give photos keywords and find them again, without fear of losing that work. (done)
 
-A fix or feature belongs here only if that goal needs it. Everything else waits, however useful it is.
+Released as 0.1.0 on 2026-12-24. Since then, the whole library was indexed, a backup was restored ([#70](https://github.com/nledford/chidori/issues/70)), and keywords can be renamed, moved and deleted. Still open:
+- Two weeks of daily use ([#267](https://github.com/nledford/chidori/issues/267)), now part of [0.3](#03-what-i-add-stays-whatever-happens-outside). In that time, macOS records no hang over 2 seconds, `PRAGMA integrity_check` passes, and the numbers of labels and keywords only change between backups as the maintainer changed them.
+- Small things in keywords, undo and the filter ([#323](https://github.com/nledford/chidori/issues/323)).
 
-**0.1.0 doesn't wait for everything below.** The maintainer decided on 2026-12-24 that these don't hold it up. They stay open and are done afterwards:
-- Restoring a backup by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
-- 2,000 real photos with keywords in one session, the checks by hand with the keyboard, and two weeks of daily use ([#267](https://github.com/chidori-photo/chidori/issues/267)).
-- Renaming and deleting keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)), and small things in keywords ([#323](https://github.com/chidori-photo/chidori/issues/323)).
-
-Small milestones, each of which ends in something the user can do. Their issues are in [GitHub's milestones](https://github.com/chidori-photo/chidori/milestones), and [Up next](https://github.com/chidori-photo/chidori/issues/243) has the order of work.
-
-**Built so far:** the catalog, indexing by groups of folders, daily checks for changes that recognize moved photos and also come due while chidori is closed, thumbnails, the grid, the filmstrip and the folder tree with the number of photos in each folder, the number of photos of each keyword, sorting and shuffling with or without the photos of subfolders, color labels, a filter for the open folder, Loupe view, daily catalog backups, releases, and the Liquid Glass window. Until 2026-12-23 the plan had the milestones M0 to M5, which older documents still name. M0 to M3 is what is built; what was left of M1 to M5 is below. Benchmarks are in [docs/benchmarks/](benchmarks/).
-
-### 1. First real group
-- Index one group of about 50,000 photos, including one of the largest folders, and use it ([#125](https://github.com/chidori-photo/chidori/issues/125)). Whatever bothers there moves up.
-- **Exit:** the group is completely indexed, survived an interruption, and is browsed. A labeled photo that moves to another folder keeps its label.
-
-### 2. Keywords
-As in Lightroom Classic: switch between the grid and the large view, with the same selection and the same keywords panel on the right.
-- Decide how nested keywords are stored, and how they survive moves and renames on the NAS ([#246](https://github.com/chidori-photo/chidori/issues/246)).
-- Select several photos ([#247](https://github.com/chidori-photo/chidori/issues/247)).
-- Add and remove keywords, with autocomplete, in the right-hand panel ([#248](https://github.com/chidori-photo/chidori/issues/248)), and see all keywords there as a tree ([#268](https://github.com/chidori-photo/chidori/issues/268)). In the grid they go to the whole selection, in Loupe view only to the photo shown.
-- Loupe view for one photo at a time, with zoom and the next and previous photos loaded ahead ([#207](https://github.com/chidori-photo/chidori/issues/207)).
-- Undo and redo ([#249](https://github.com/chidori-photo/chidori/issues/249)); rename and delete keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)); move a keyword that a typed path would create a second time ([#389](https://github.com/chidori-photo/chidori/issues/389)), or that I choose a new place for ([#531](https://github.com/chidori-photo/chidori/issues/531)).
-- Filter the open folder, with or without its subfolders, by keyword and color label ([#250](https://github.com/chidori-photo/chidori/issues/250)).
-- **Exit:** 2,000 real photos get keywords in one session with the keyboard only, in the grid and in Loupe view. 10,000 selected photos get one within a second, ⌘Z restores what each had before, and the filter finds them.
-
-### 3. Two weeks of daily use
-- Soon after 0.1.0, and before thousands of photos have keywords, restore a backup once by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
-- One look at the whole window: with the keyboard only, in full screen, and whether everything is easy to read.
-- **Exit:** two weeks of daily use in which macOS records no hang over 2 seconds, `PRAGMA integrity_check` passes, and the numbers of labels and keywords only change between backups as the maintainer changed them.
+Until 2026-12-23 the plan had the milestones M0 to M5, which older documents still name. The issues of each version are in [GitHub's milestones](https://github.com/nledford/chidori/milestones), and [Up next](https://github.com/nledford/chidori/issues/243) has the order of work. Benchmarks are in [docs/benchmarks/](benchmarks/).
 
 ---
 
@@ -83,7 +56,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - The rules behind this are invariants with tests ([#965](https://github.com/chidori-photo/chidori/issues/965)). (done)
 - Another backup after a lot of work ([#915](https://github.com/chidori-photo/chidori/issues/915)). (done)
 - A label never lands on a photo that only took the place of another one ([#1117](https://github.com/nledford/chidori/issues/1117)), and doesn't wait for indexing ([#903](https://github.com/nledford/chidori/issues/903)).
-- An event log says what chidori did ([#1150](https://github.com/nledford/chidori/issues/1150)).
+- An event log says what chidori did ([#1150](https://github.com/nledford/chidori/issues/1150); built for labels, ratings, keywords and changed folders, checks and backups are still missing).
 - Changes outside chidori are noticed soon, also the first ones of a check ([#1180](https://github.com/nledford/chidori/issues/1180)), and I can say which folder to check first ([#630](https://github.com/chidori-photo/chidori/issues/630), [#637](https://github.com/chidori-photo/chidori/issues/637), done).
 - The rest about outages of the NAS ([#113](https://github.com/chidori-photo/chidori/issues/113), [#395](https://github.com/chidori-photo/chidori/issues/395), [#535](https://github.com/chidori-photo/chidori/issues/535)).
 - **Exit:** renamed folders and replaced files in a test folder on the NAS lose nothing. A changed folder is noticed within minutes. A real outage and a stall cause no hang and no false "missing". Two weeks of daily use without lost work ([#267](https://github.com/chidori-photo/chidori/issues/267)).
