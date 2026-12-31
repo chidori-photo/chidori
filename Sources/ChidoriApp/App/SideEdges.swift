@@ -108,10 +108,10 @@ final class SideEdgesView: NSView {
                 }
             }
         }
-        observations = sides.map { side in
+        observations = sides.enumerated().map { index, side in
             side.item.observe(\.isCollapsed) { [weak self] _, _ in
                 // AppKit changes its views on the main thread only.
-                MainActor.assumeIsolated { self?.sideCameOrWent(side) }
+                MainActor.assumeIsolated { self?.sideCameOrWent(at: index) }
             }
         }
         doubleClicks.sides = sides
@@ -153,6 +153,11 @@ final class SideEdgesView: NSView {
     }
 
     /// The panel does so at once. The sidebar begins to slide.
+    private func sideCameOrWent(at index: Int) {
+        guard sides.indices.contains(index) else { return }
+        sideCameOrWent(sides[index])
+    }
+
     private func sideCameOrWent(_ side: Side) {
         // Dragged to the edge of the window, it went through its smallest width, which nobody chose.
         if side.item.isCollapsed, let beforeDrag, beforeDrag.side == side.side {

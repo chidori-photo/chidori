@@ -51,6 +51,10 @@ A skipped test proves nothing, so the status says how many there were and a shor
 
 Some tests take pictures of the window, which macOS doesn't draw while the display is off. So both commands keep the display on until they end (`caffeinate -d`). That doesn't turn on a display that is off already, for example at night: then these tests are skipped and named, and the change is merged all the same. So a change to the window can be merged although the tests of the window didn't run. Refusing it would stop nearly all work at night, because most changes touch the window. Nothing makes up for the skipped tests by itself: after merges with this reason, run `just check` on `main` once the display is on. It runs them, but a failure can then be the fault of an earlier change.
 
+## Compiler warnings
+
+Every target in `Package.swift` sets `.treatAllWarnings(as: .error)`, so `just build`, `just test`, `just local-check` and the nightly `CI` run fail when a change adds a Swift compiler warning. No log parsing is needed. `DeprecatedDeclaration` warnings stay warnings, so a newer macOS SDK or Xcode doesn't stop the build before its replacements are found; the AppKit accessibility test helpers still call a few deprecated methods on purpose. Fix a non-deprecation warning before asking for a review or a merge.
+
 ## Merging
 
 `just merge 12 14 15` merges up to three finished pull requests with one check, in this order. One is the usual case, docs-only or not. It only looks at what is on GitHub and changes nobody's branch, so it can be started in any worktree whose `merge.sh`, `checks.sh` and `slot.sh` are those of the current `main`. In another one it refuses and says how to get them. So a pull request that changes these scripts is judged and merged by `main`'s copies.

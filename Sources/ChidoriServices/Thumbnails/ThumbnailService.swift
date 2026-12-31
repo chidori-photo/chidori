@@ -454,7 +454,7 @@ public actor ThumbnailService {
     /// isn't kept, or the item would still show that photo once it is missing itself.
     private func generate(
         _ request: ThumbnailRequest, key: ThumbnailKey, spec: ThumbnailSpec, waiters: Waiters
-    ) async throws -> (data: Data, source: PictureSource) {
+    ) async throws -> (picture: Data, source: PictureSource) {
         let cancellation = ReadCancellation()
         do {
             return try await reader.read(wantedSince: { waiters.visibleSince }) { [generator, fileSystem] in
