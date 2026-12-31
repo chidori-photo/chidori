@@ -312,10 +312,14 @@ final class OutlineScrollView: SidewaysScrollView {
         guard row >= 0, rowView.numberOfColumns > 0, let cell = rowView.view(atColumn: 0) as? OutlineRowCellView else {
             return
         }
-        cell.frame = rowView.convert(list.frameOfCell(atColumn: 0, row: row), from: list)
+        // From the place that the row has in the list, and not from where it is on the screen: while a node opens
+        // or closes, AppKit slides the rows, and what was put too low or too high in one of them would stay there,
+        // out of view.
+        let rowOrigin = list.rect(ofRow: row).origin
+        cell.frame = list.frameOfCell(atColumn: 0, row: row).offsetBy(dx: -rowOrigin.x, dy: -rowOrigin.y)
         cell.scrollSideways(covered: list.covered(ofRow: row), isScrolled: list.sideways > 0)
         if let triangle = rowView.subviews.first(where: { $0.identifier == NSOutlineView.disclosureButtonIdentifier }) {
-            triangle.frame = rowView.convert(list.frameOfOutlineCell(atRow: row), from: list)
+            triangle.frame = list.frameOfOutlineCell(atRow: row).offsetBy(dx: -rowOrigin.x, dy: -rowOrigin.y)
             // It would stick out of the highlight.
             triangle.isHidden = triangle.frame.midX < OutlineListView.firstLetter
         }

@@ -50,6 +50,11 @@ check-affected base="origin/main":
 mutants *args:
     @bash scripts/try-mutants.sh "$@"
 
+# Try swift-mutation-testing 1.8.0 on the lines that the branch changed in Sources/ChidoriDomain, and list the survivors; takes one build slot and ends after 45 minutes of work.
+[group('Develop')]
+changed-mutants base="origin/main":
+    @bash scripts/changed-mutants.sh {{quote(base)}}
+
 # Build and test the production package.
 [group('Develop')]
 check:
