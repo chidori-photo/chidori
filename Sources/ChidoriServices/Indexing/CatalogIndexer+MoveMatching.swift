@@ -1069,8 +1069,12 @@ extension CatalogIndexer {
     ///
     /// Nor does it ask a folder that has changed and whose photos an interrupted round has begun to look up. So
     /// there, a photo that has to be looked up once more is.
-    private func canWaitForLookup(_ item: MediaItem, sizes: MatchingSizes) throws -> Bool {
+    ///
+    /// Nor does it hold in a folder that this check has listed. A check of chosen folders keeps the old stored time,
+    /// so asking that folder would have all its photos looked up, after a wait.
+    private func canWaitForLookup(_ item: MediaItem, rescan: ScheduledRescan, sizes: MatchingSizes) throws -> Bool {
         guard sizes.blocked.contains(item.fileSize),
+              !rescan.checkedFolderIDs.contains(item.folderID),
               rememberedLookups.placesInChangedFolders[item.folderID] == nil else { return false }
         return try store.folder(id: item.folderID)?.listedModifiedAt != nil
     }
@@ -1117,7 +1121,7 @@ extension CatalogIndexer {
             }
             if mayBeSkipped {
                 try present.removeAll { item in
-                    guard try canWaitForLookup(item, sizes: sizes)
+                    guard try canWaitForLookup(item, rescan: rescan, sizes: sizes)
                             || isStillThere(item, rescan: rescan, sizes: sizes) else { return false }
                     sizes.skipped.insert(item)
                     return true

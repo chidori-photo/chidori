@@ -373,6 +373,42 @@ private func aLabeledPhotoInThePlaceOfALabeledOneIsFoundBeforeItsLabelMoves(
     #expect(copies.nas.lookups[before...].contains(original))
 }
 
+private enum ListedFolders: CaseIterable {
+    case chosen, single
+}
+
+/// These checks keep the stored time of a folder that they list, although it has another one by now. If the first
+/// photo was left out there, asking the folder would have every photo in it looked up, after a wait of 45 seconds.
+@Test(arguments: ListedFolders.allCases)
+private func aPhotoInAFolderThatWasJustListedIsLookedUpWithoutTheOthersAndWithoutAWait(
+    _ listed: ListedFolders
+) async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    for number in 0..<30 { nas.addFile("Library/A/\(number).jpg", size: 10_000 + Int64(number), content: "e") }
+    try await library.settle(copies)
+    try library.makeNew(copy)
+    try library.makeNew(unread, isRead: false)
+    try await library.labelAndRead(original, other)
+    nas.move(other, to: "Library/A/moved.jpg")
+    let storedTime = try library.folder("Library/A").listedModifiedAt
+    let before = nas.lookups.count
+    switch listed {
+    case .chosen:
+        var check = ScheduledRescan(
+            ofFolders: [try library.folder("Library/A").id, try library.folder("Library/C").id])
+        try await library.indexer.rescanScheduledFolders(&check)
+    case .single: _ = try await library.rescan("Library/A")
+    }
+    #expect(try library.folder("Library/A").listedModifiedAt == storedTime, "otherwise this shows nothing")
+    #expect(storedTime != nil)
+    #expect(try library.isNew(copy), "or its size didn't wait")
+    #expect(nas.lookups[before...].filter { $0.hasPrefix("Library/A/") } == [original])
+    #expect(library.clock.waits == [])
+    #expect(try library.presentWithLabel() == ["Library/A/moved.jpg", original])
+    #expect(try library.missingWithLabel() == [])
+}
+
 private enum LastPhoto: CaseIterable {
     case hasAFingerprint, cannotBeRead, isGone
 }
