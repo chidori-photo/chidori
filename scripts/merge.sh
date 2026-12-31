@@ -214,7 +214,7 @@ comments() {
     | (.nodes | map(select(.isResolved != true))) as $open
     | if $open != [] then "it has an unresolved review comment in " + ($open[0].path | gsub("\\p{C}"; "?"))
       elif .pageInfo.hasNextPage == false then "none"
-      else "it has more than 100 review comments, too many to tell whether all are resolved" end') && [[ -n $unresolved ]]
+      else "it has more than 100 review threads, too many to tell whether all are resolved" end') && [[ -n $unresolved ]]
 }
 # ready PR — whether it could be merged, apart from the check. Otherwise `why`
 # says why not. `others` is "green" or "waiting" for the other checks. The title

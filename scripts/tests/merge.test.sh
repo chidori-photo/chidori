@@ -555,7 +555,7 @@ review_comments() {
   jq -n --argjson one "$(thread true docs/a.md)" '[range(101) | $one]' > "$WORK/pulls/2/threads"
   run 1 2
   expect "more review comments than GitHub lists at once" 1 "1" "check ffmpeg 0 1" \
-    "#2 not merged: it has more than 100 review comments, too many to tell whether all are resolved"
+    "#2 not merged: it has more than 100 review threads, too many to tell whether all are resolved"
 
   fresh
   pull 1 Sources/1
