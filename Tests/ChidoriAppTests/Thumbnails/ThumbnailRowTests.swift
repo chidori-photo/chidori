@@ -294,7 +294,7 @@ extension WindowTests {
         let index = 400
         let cell = try app.frame(index)
         let clip = try #require(app.grid().enclosingScrollView)
-        let covered = PlaceKeeper.uncoveredRect(of: clip).minY - clip.contentView.bounds.minY
+        let covered = PlaceKeeper.uncoveredRect(of: clip).minY - clip.contentView.bounds.minY - app.windowToolbarHeight
         try app.scrollGrid(to: cell.minY + cell.height * 0.45 - covered)
         #expect(app.model.browserScrollAnchors[.grid]?.itemID == Int64(10_001 + index))
         app.model.thumbnailSize = 96

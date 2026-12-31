@@ -42,11 +42,9 @@ private extension HostedApp {
 
     /// Scrolls until the third row of photos is behind the title, as far as it can be.
     func scrollPhotosBehindTheTitle() async throws {
-        let scrollView = try #require(try grid().enclosingScrollView)
         let photo = try cellFrame(ofItem: 2 * model.gridRow.columns)
         let title = try titleFrame(window.title).union(titleFrame(window.subtitle))
-        try scrollGrid(to: scrollView.contentView.bounds.minY + title.midY - photo.midY)
-        await settle()
+        try await scrollGrid(by: title.midY - photo.midY)
     }
 
     /// What View > Hide Toolbar and Show Toolbar do.
@@ -87,11 +85,11 @@ extension WindowTests {
         arguments: [NSAppearance.Name.aqua, .darkAqua]
     )
     func titleAndStatusAreReadableWhateverPhotosThereAre(appearance: NSAppearance.Name) async throws {
-        for brightness in [1, 0.5, 0] {
+        let gray = try loadedThumbnail(.square, color: NSColor(white: 0.5, alpha: 1))
+        for photos in PhotosBeneath.allCases + [nil] {
             let model = PreviewFixtures.makeModel()
-            let photo = try loadedThumbnail(.square, color: NSColor(white: brightness, alpha: 1))
-            for id in 10_001...10_200 {
-                model.thumbnails[Int64(id)] = photo
+            for number in 1...200 {
+                model.thumbnails[Int64(10_000 + number)] = try photos?.thumbnail(number) ?? gray
             }
             let app = await HostedApp(model, size: NSSize(width: 1_100, height: 648))
             defer { app.close() }
@@ -100,16 +98,23 @@ extension WindowTests {
             app.window.isInFront = true
             try await app.scrollPhotosBehindTheTitle()
             let texts = [app.window.title, app.window.subtitle]
+            let title = try app.titleFrame(app.window.title)
+            try #require(try app.cellFrame(ofItem: 2 * app.model.gridRow.columns).intersects(title), "a photo is beneath it")
             let picture = try await app.window.picture(showing: texts.map(app.titleFrame))
+            // Below the texts, from one end of the photos to the other: another photo can be beneath
+            // each letter.
+            let (toolbar, grid) = (app.window.contentLayoutRect.maxY, try app.gridFrame())
+            let free = NSRect(x: grid.minX + 2, y: toolbar + 2, width: grid.width - 4, height: 5)
             for text in texts {
-                let contrast = picture.contrast(in: try app.titleFrame(text))
-                #expect(contrast >= 4.5, "“\(text)” has \(contrast) over photos with a brightness of \(brightness)")
+                let frame = try app.titleFrame(text)
+                let contrast = min(picture.contrast(in: frame), picture.leastContrast(ofTextIn: frame, over: free))
+                #expect(contrast >= 4.5, "“\(text)” has \(contrast) over \(photos?.rawValue ?? "gray") photos")
             }
         }
     }
 
     @Test(arguments: [NSScroller.Style.overlay, .legacy])
-    func thePhotosEndBelowTheTitleAndTheButtonsStayAtTheRight(scrollBars: NSScroller.Style) async throws {
+    func thePhotosGoOnBeneathTheTitleAndTheButtonsStayAtTheRight(scrollBars: NSScroller.Style) async throws {
         for size in [HostedApp.smallest, NSSize(width: 1_440, height: 848), NSSize(width: 2_560, height: 1_390)] {
             let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
             defer { app.close() }
@@ -120,12 +125,18 @@ extension WindowTests {
             for toEnd in [false, true] {
                 try await app.scrollGrid(toEnd: toEnd)
                 let photos = try app.gridFrame()
-                #expect(photos.maxY == app.window.contentLayoutRect.maxY, "\(size)")
+                let toolbar = app.window.contentLayoutRect.maxY
+                #expect(photos.maxY == app.window.frame.height && photos.maxY > toolbar, "\(size)")
+                // The bar that makes the title readable is as high as the toolbar, not higher.
+                #expect(try app.strongBars(over: app.grid(), atTop: true) == [
+                    NSRect(x: photos.minX, y: toolbar, width: photos.width, height: photos.maxY - toolbar)
+                ], "\(size)")
+                #expect(try photos.minX == app.folderPaneWidth() && photos.maxX == size.width, "not beneath the sidebar")
                 #expect(try photos.minY < app.uncoveredGridFrame().minY, "they go on under their own toolbar")
                 #expect(try app.showsWholeCell(ofItem: toEnd ? 399 : 0), "\(size)")
             }
             try await app.scrollGrid(toEnd: false)
-            #expect(try app.gridFrame().maxY - app.cellFrame(ofItem: 0).maxY == ThumbnailGridMetrics.gridInset)
+            #expect(try app.window.contentLayoutRect.maxY - app.cellFrame(ofItem: 0).maxY == ThumbnailGridMetrics.gridInset)
 
             let title = try app.titleFrame(app.window.title)
             let status = try app.titleFrame(app.window.subtitle)
@@ -172,6 +183,25 @@ extension WindowTests {
         await app.settle()
         let place = isFullScreen ? other.contentView : nil
         #expect(try app.titleField(app.window.subtitle, in: place).textColor == .labelColor)
+    }
+
+    /// They keep their place below it, unlike when a message comes: that covers them.
+    @Test(arguments: [0.0, 700])
+    func thePhotosMoveAlongWithTheToolbarThatIHide(scrolled: Double) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_100, height: 648))
+        defer { app.close() }
+        try await app.showPhotos(400)
+        try await app.scrollGrid(by: scrolled)
+        let photo = try app.photosInView().range.lowerBound
+        func distance() throws -> CGFloat { try app.window.contentLayoutRect.maxY - app.cellFrame(ofItem: photo).maxY }
+        let (before, toolbar) = (try distance(), app.window.contentLayoutRect.maxY)
+        for isVisible in [false, true] {
+            app.window.toggleToolbarShown(nil)
+            await app.settle()
+            try #require((app.window.contentLayoutRect.maxY == toolbar) == isVisible)
+            #expect(try distance() == before, "shown: \(isVisible)")
+            #expect(try app.strongBars(over: app.grid(), atTop: true).map(\.minY) == [app.window.contentLayoutRect.maxY])
+        }
     }
 
     /// macOS makes new texts for the toolbar when it comes back, in its own gray.

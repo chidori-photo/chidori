@@ -38,7 +38,10 @@ struct ThumbnailGridView: NSViewRepresentable {
     let thumbnailSize: Double
     let accessibilityLabel: String
     let scrollRestore: BrowserScrollRestore?
-    /// How much the messages and the filter row cover at the upper edge.
+    /// How much the window's toolbar covers at the upper edge. Photos move with it, unlike with
+    /// what follows below it.
+    let windowToolbar: Double
+    /// How much the messages and the filter row cover below that.
     let coveredAtTop: Double
     /// How much taller the grid is, because the filmstrip gave way to them.
     let gainedAtBottom: Double
@@ -57,6 +60,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         layout: ThumbnailGridViewLayout = .grid,
         thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
         scrollRestore: BrowserScrollRestore? = nil,
+        windowToolbar: Double = 0,
         coveredAtTop: Double = 0,
         gainedAtBottom: Double = 0,
         coveredAtBottom: Double = 0
@@ -76,6 +80,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.thumbnailSize = thumbnailSize
         self.accessibilityLabel = accessibilityLabel
         self.scrollRestore = scrollRestore
+        self.windowToolbar = windowToolbar
         self.coveredAtTop = coveredAtTop
         self.gainedAtBottom = gainedAtBottom
         self.coveredAtBottom = coveredAtBottom
@@ -118,8 +123,8 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.onTile = { [weak coordinator = context.coordinator] in
             coordinator?.place.scrollViewDidTile()
         }
-        scrollView.onInsetsChange = { [weak coordinator = context.coordinator] in
-            coordinator?.place.scrollViewDidMakeRoom()
+        scrollView.onLayout = { [weak coordinator = context.coordinator] in
+            coordinator?.place.scrollViewDidLayOut()
         }
         scrollView.hasVerticalScroller = layout == .grid
         scrollView.hasHorizontalScroller = layout == .filmstrip
@@ -127,8 +132,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.contentView = ThumbnailClipView()
         scrollView.drawsBackground = false
         scrollView.documentView = collectionView
+        scrollView.automaticallyAdjustsContentInsets = false
         // `updateNSView`, which follows, adds what changes at the upper edge.
-        scrollView.additionalSafeAreaInsets.bottom = coveredAtBottom
+        scrollView.contentInsets.bottom = coveredAtBottom
         context.coordinator.collectionView = collectionView
         if layout == .grid {
             model.seenPhotos.selection.noteComing(of: ObjectIdentifier(context.coordinator))
@@ -155,7 +161,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         // SwiftUI calls this function again when something changes that it read from the model, here
         // the names of the labels.
         context.coordinator.labels = model.labelText
-        context.coordinator.place.cover(coveredAtTop, gainedAtBottom: gainedAtBottom)
+        context.coordinator.place.cover(coveredAtTop, below: windowToolbar, gainedAtBottom: gainedAtBottom)
         context.coordinator.update(
             source: source,
             snapshot: snapshot,

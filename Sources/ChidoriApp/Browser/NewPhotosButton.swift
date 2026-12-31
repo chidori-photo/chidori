@@ -36,7 +36,7 @@ struct NewPhotosButton: View {
         .frame(maxWidth: .infinity)
         // Only for coming and going: another number is there at once.
         .animation(Motion.isReduced() ? nil : Motion.overPhotos(isLeaving: count == 0), value: count > 0)
-        // It comes from behind the messages or the window's toolbar, whose title has no background.
+        // It comes from behind the messages or the window's toolbar, whose title must stay readable.
         .clipShape(BelowUpperEdge())
         .onChange(of: count) { old, new in
             // Only the first number is news. It can grow several times a second.

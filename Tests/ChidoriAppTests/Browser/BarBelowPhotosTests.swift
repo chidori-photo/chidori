@@ -46,11 +46,13 @@ extension HostedApp {
         return NSRect(x: column.start, y: (sort.midY - height / 2).rounded(), width: column.end - column.start, height: height)
     }
 
-    /// The bars that macOS draws over the lower edge of this view, strong enough for text.
-    func strongBars(over photos: NSView) -> [NSRect] {
+    /// The bars that macOS draws over the lower edge of this view, strong enough for text. Or over
+    /// the upper one, beneath the window's toolbar.
+    func strongBars(over photos: NSView, atTop: Bool = false) -> [NSRect] {
         sequence(first: photos, next: \.superview)
             .compactMap { ($0 as? NSSplitView)?.delegate as? NSSplitViewController }
-            .flatMap(\.splitViewItems).flatMap(\.bottomAlignedAccessoryViewControllers)
+            .flatMap(\.splitViewItems)
+            .flatMap { atTop ? $0.topAlignedAccessoryViewControllers : $0.bottomAlignedAccessoryViewControllers }
             .filter { if #available(macOS 26.1, *) { $0.preferredScrollEdgeEffectStyle === NSScrollEdgeEffectStyle.hard } else { true } }
             .map { $0.view.convert($0.view.bounds, to: nil) }
     }

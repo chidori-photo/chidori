@@ -366,7 +366,7 @@ private struct MotionOverPhotos: ViewModifier {
                 isOn && !Motion.isReduced() ? Motion.overPhotos(isLeaving: !before.allSatisfy(parts.contains)) : nil,
                 value: parts)
             .onChange(of: parts, initial: true) { before = parts }
-            // They come from behind the window's toolbar, whose title has no background.
+            // They come from behind the window's toolbar, whose title must stay readable.
             .clipShape(BelowUpperEdge())
     }
 }

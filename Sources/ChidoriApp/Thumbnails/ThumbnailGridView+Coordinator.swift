@@ -612,14 +612,14 @@ extension ThumbnailGridView {
         ///
         /// - Returns: The part of its cell that can be seen, or nil if no photo is active.
         func showActiveCell() -> NSRect? {
-            guard let collectionView, let selectedIndexPath,
+            guard let collectionView, let scrollView = collectionView.enclosingScrollView, let selectedIndexPath,
                   let cell = collectionView.layoutAttributesForItem(at: selectedIndexPath)?.frame else {
                 return nil
             }
             collectionView.scrollToVisible(cell)
             // Otherwise the cell isn't there yet, and AppKit finds no photo at its place.
             collectionView.layoutSubtreeIfNeeded()
-            return cell.intersection(collectionView.visibleRect)
+            return cell.intersection(PlaceKeeper.uncoveredRect(of: scrollView))
         }
 
         /// The collection view may call these from inside a SwiftUI update or

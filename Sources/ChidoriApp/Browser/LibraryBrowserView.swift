@@ -26,7 +26,7 @@ struct FolderContentsView: View {
                     isAnimated: model.loupe == nil
                 )
                 .zIndex(1)
-                content(height: space.size.height)
+                content(height: space.size.height, windowToolbar: space.safeAreaInsets.top)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -39,11 +39,13 @@ struct FolderContentsView: View {
         }
     }
 
-    /// - Parameter height: With the messages and the filter row.
-    private func content(height: CGFloat) -> some View {
+    /// - Parameters:
+    ///   - height: With the messages and the filter row.
+    ///   - windowToolbar: The height of the window's toolbar, which is above that.
+    private func content(height: CGFloat, windowToolbar: CGFloat) -> some View {
         Group {
             if let contents = model.shownContents {
-                photos(contents, height: height)
+                photos(contents, height: height, windowToolbar: windowToolbar)
                     // Each folder and smart collection gets views of its own, so none begins where the last
                     // one was scrolled to.
                     .id(contents.source)
@@ -92,7 +94,7 @@ struct FolderContentsView: View {
             && !contents.allItems.isEmpty
     }
 
-    private func photos(_ contents: OpenFolderContents, height: CGFloat) -> some View {
+    private func photos(_ contents: OpenFolderContents, height: CGFloat, windowToolbar: CGFloat) -> some View {
         // Measures the height between the messages, or else the window's
         // toolbar, and the lower edge of the window.
         GeometryReader { space in
@@ -103,15 +105,17 @@ struct FolderContentsView: View {
                 let coveredAtTop = height - space.size.height
                 PhotosAboveToolbar(
                     photos: gridOrEmptyText(
-                        contents, coveredAtTop: coveredAtTop,
+                        contents, coveredAtTop: coveredAtTop, windowToolbar: windowToolbar,
                         gainedAtBottom: filmstripHeight(in: height) - filmstripHeight(in: space.size.height))
                         // Otherwise the grid may stay behind Loupe view, where it gets the keyboard,
                         // and be shown again later, when it doesn't take it.
                         .transition(.identity)
                         .frame(maxWidth: .infinity, maxHeight: .infinity),
-                    toolbar: GridToolbar(model: model))
-                    // Under the messages and the filter row, so that no photo moves for them.
-                    .padding(.top, -coveredAtTop)
+                    toolbar: GridToolbar(model: model),
+                    windowToolbar: windowToolbar)
+                    // Under the messages and the filter row, so that no photo moves for them, and
+                    // under the window's toolbar, up to the window's edge.
+                    .padding(.top, -coveredAtTop - windowToolbar)
                 if !contents.snapshot.isEmpty, Self.showsItems(of: contents),
                    let largestSide = largestFilmstripSide(in: space.size.height) {
                     FilmstripPane(
@@ -139,17 +143,16 @@ struct FolderContentsView: View {
 
     @ViewBuilder
     private func gridOrEmptyText(
-        _ contents: OpenFolderContents, coveredAtTop: CGFloat, gainedAtBottom: CGFloat
+        _ contents: OpenFolderContents, coveredAtTop: CGFloat, windowToolbar: CGFloat, gainedAtBottom: CGFloat
     ) -> some View {
         if model.loupe == nil, !contents.snapshot.isEmpty, Self.showsItems(of: contents) {
-            grid(contents, coveredAtTop: coveredAtTop, gainedAtBottom: gainedAtBottom)
+            grid(contents, coveredAtTop: coveredAtTop, windowToolbar: windowToolbar, gainedAtBottom: gainedAtBottom)
                 .overlay(alignment: .top) {
                     NewPhotosButton(model: model)
-                        .padding(.top, coveredAtTop)
+                        .padding(.top, coveredAtTop + windowToolbar)
                 }
-                // Photos scroll under the grid's own toolbar, but not under the window's:
-                // its title has no background and would be hard to read over them.
-                .ignoresSafeArea(edges: .bottom)
+                // Photos scroll under the window's toolbar and under the grid's own.
+                .ignoresSafeArea(edges: .vertical)
         } else {
             Group {
                 if !Self.showsItems(of: contents) {
@@ -167,14 +170,16 @@ struct FolderContentsView: View {
                     LoupeView(model: model, contents: contents)
                 }
             }
-            // Between the messages and the toolbar, so that nothing covers them.
-            .padding(.top, coveredAtTop)
+            // Between the messages, or else the window's toolbar, and the grid's, so that nothing
+            // covers them.
+            .padding(.top, coveredAtTop + windowToolbar)
+            .ignoresSafeArea(edges: .top)
             .transition(.identity)
         }
     }
 
     private func grid(
-        _ contents: OpenFolderContents, coveredAtTop: CGFloat, gainedAtBottom: CGFloat
+        _ contents: OpenFolderContents, coveredAtTop: CGFloat, windowToolbar: CGFloat, gainedAtBottom: CGFloat
     ) -> some View {
         ThumbnailGridView(
             model: model,
@@ -189,6 +194,7 @@ struct FolderContentsView: View {
             layout: .grid,
             thumbnailSize: model.thumbnailSize,
             scrollRestore: model.gridScrollRestore,
+            windowToolbar: windowToolbar,
             coveredAtTop: coveredAtTop,
             gainedAtBottom: gainedAtBottom,
             coveredAtBottom: ThumbnailGridMetrics.gridToolbarHeight
