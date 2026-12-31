@@ -363,9 +363,9 @@ Feature: Loupe view
     Scenario: The context menu
       Given a photo or a video is shown large
       When I right-click it
-      Then I can choose the same as in the grid with only this photo selected
-      And what isn't possible for it isn't there
-      And the choice is for the one that I clicked
+      Then I can choose the same as in the grid
+      And what isn't possible isn't there
+      And the choice is for the photo that I clicked, or for all selected photos if there are several
 
   Rule: What I change goes to all photos that I selected
 
