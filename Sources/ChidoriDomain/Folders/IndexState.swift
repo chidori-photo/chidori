@@ -24,15 +24,4 @@ public enum IndexState: String, CaseIterable, Hashable, Sendable {
             return false
         }
     }
-
-    /// Applies `next` only when the transition is legal.
-    /// - Returns: `true` if the state changed, `false` if it was refused.
-    @discardableResult
-    public mutating func transition(to next: IndexState) -> Bool {
-        guard canTransition(to: next) else {
-            return false
-        }
-        self = next
-        return true
-    }
 }

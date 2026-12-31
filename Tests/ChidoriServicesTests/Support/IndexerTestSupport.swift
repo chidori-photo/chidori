@@ -388,10 +388,6 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.markMediaItemsMissing(ids: ids)
     }
 
-    func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
-        try base.adoptMissingMediaItem(item)
-    }
-
     func applyRenameMoveAdoptions(
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]
@@ -657,10 +653,6 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
 
     func indexCoverage() throws -> IndexCoverage? {
         try base.indexCoverage()
-    }
-
-    func volume(matching identity: VolumeIdentity) throws -> Volume? {
-        try base.volume(matching: identity)
     }
 
     func volume(id: Int64) throws -> Volume? {

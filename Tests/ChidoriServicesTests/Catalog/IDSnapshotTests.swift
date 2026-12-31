@@ -75,7 +75,6 @@ private struct CorruptIDStore: CatalogStore {
     let ids: [Int64]
 
     func rootFolder() throws -> RootFolder? { nil }
-    func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
     func volume(id: Int64) throws -> Volume? { nil }
     func folder(id: Int64) throws -> Folder? {
         try Folder(

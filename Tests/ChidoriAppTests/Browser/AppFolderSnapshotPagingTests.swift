@@ -81,9 +81,6 @@ private final class FailingMediaIDStore: CatalogStore, @unchecked Sendable {
     }
 
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
-    func volume(matching identity: VolumeIdentity) throws -> Volume? {
-        try base.volume(matching: identity)
-    }
     func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
     func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
     func folders() throws -> [Folder] { try base.folders() }
@@ -127,7 +124,6 @@ private func withFailingMediaLookups(
         getLibrarySnapshot: environment.getLibrarySnapshot,
         getLibraryFolders: environment.getLibraryFolders,
         listSubfolders: environment.listSubfolders,
-        getFolderContents: environment.getFolderContents,
         getFolderContentsPage: environment.getFolderContentsPage,
         getMediaItems: GetMediaItems(store: store),
         setFolderColorLabel: environment.setFolderColorLabel,

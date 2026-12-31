@@ -124,35 +124,6 @@ public struct FolderContents: Equatable, Sendable {
     }
 }
 
-/// Use case: read a folder and its currently cataloged items.
-///
-/// Items are ordered by `sortOrder` (filename by default) so partial results
-/// stay stable while indexing continues. A missing folder throws
-/// `CatalogError.folderNotFound`.
-public struct GetFolderContents: Sendable {
-    private let store: any CatalogStore
-
-    public init(store: any CatalogStore) {
-        self.store = store
-    }
-
-    public func execute(
-        folderID: Int64,
-        sortOrder: StoredSortOrder = .filename
-    ) throws -> FolderContents {
-        guard let folder = try store.folder(id: folderID) else {
-            throw CatalogError.folderNotFound(folderID)
-        }
-        let items = try store.mediaItems(inFolder: folderID)
-        let sorted = FolderSort.sorted(items, by: sortOrder)
-        let snapshot = try MediaIDSnapshot(
-            folderID: folder.id,
-            itemIDs: sorted.map(\.id)
-        )
-        return FolderContents(folder: folder, snapshot: snapshot, items: sorted)
-    }
-}
-
 /// A folder and the immutable item-ID snapshot for its grid and filmstrip.
 public struct FolderIDSnapshot: Equatable, Sendable {
     public let folder: Folder

@@ -54,7 +54,6 @@ struct MadeUpCatalog: CatalogStore {
     }
 
     func rootFolder() throws -> RootFolder? { nil }
-    func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
     func volume(id: Int64) throws -> Volume? { nil }
     func folder(id: Int64) throws -> Folder? { nil }
     func folders() throws -> [Folder] { [] }
@@ -115,7 +114,6 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
         Array(1...last)
     }
     func rootFolder() throws -> RootFolder? { nil }
-    func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
     func volume(id: Int64) throws -> Volume? { nil }
     func folders() throws -> [Folder] { [] }
     func folderIndexStateCounts() throws -> [IndexState: Int] { [:] }
@@ -787,7 +785,6 @@ struct LoadedItemsBench {
             getLibrarySnapshot: base.getLibrarySnapshot,
             getLibraryFolders: base.getLibraryFolders,
             listSubfolders: base.listSubfolders,
-            getFolderContents: base.getFolderContents,
             getFolderContentsPage: base.getFolderContentsPage,
             getMediaItems: GetMediaItems(store: MadeUpCatalog()),
             setFolderColorLabel: base.setFolderColorLabel,

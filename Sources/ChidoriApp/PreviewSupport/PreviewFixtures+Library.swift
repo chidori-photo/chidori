@@ -248,7 +248,6 @@ extension PreviewFixtures {
                 connection: PreviewVolumeConnection(),
                 reader: NASReader(maxReads: 1)
             ),
-            getFolderContents: GetFolderContents(store: database),
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: 512),
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),

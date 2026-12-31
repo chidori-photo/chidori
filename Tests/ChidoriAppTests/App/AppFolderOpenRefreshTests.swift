@@ -70,7 +70,6 @@ private struct OpenedLibrary {
             getLibrarySnapshot: base.getLibrarySnapshot,
             getLibraryFolders: GetLibraryFolders(store: probe),
             listSubfolders: base.listSubfolders,
-            getFolderContents: base.getFolderContents,
             getFolderContentsPage: GetFolderContentsPage(store: probe),
             getMediaItems: base.getMediaItems,
             setFolderColorLabel: base.setFolderColorLabel,

@@ -17,22 +17,6 @@ extension CatalogDatabase {
         try writeCatalog { try markMediaItemsMissing($0, ids: ids) }
     }
 
-    /// Replaces a missing item's path, metadata and modification time while keeping
-    /// its ID, fingerprint, color label, rating, keywords, date added and volume.
-    public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
-        try writeCatalog { db in
-            guard let adopted = try applyMissingMediaItemAdoption(
-                db: db,
-                item: item,
-                removingProvisionalID: nil,
-                mayMoveAnnotations: true
-            ) else {
-                throw CatalogError.invalidMediaItem
-            }
-            return adopted
-        }
-    }
-
     /// Atomically marks items missing, removes matched provisional rows and
     /// adopts missing items at their new paths. Any validation failure rolls
     /// back every change in the call.

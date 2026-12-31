@@ -32,17 +32,6 @@ public enum IndexJobStatus: String, CaseIterable, Hashable, Sendable {
     public var canBeAbandoned: Bool {
         self == .queued || self == .interrupted
     }
-
-    /// Applies `next` only when the transition is legal.
-    /// - Returns: `true` if the state changed, `false` if it was refused.
-    @discardableResult
-    public mutating func transition(to next: IndexJobStatus) -> Bool {
-        guard canTransition(to: next) else {
-            return false
-        }
-        self = next
-        return true
-    }
 }
 
 /// A persisted, resumable indexing job over an explicit index scope.

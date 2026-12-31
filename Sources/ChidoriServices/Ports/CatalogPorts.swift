@@ -5,8 +5,6 @@ import ChidoriDomain
 public protocol CatalogStore: Sendable {
     /// Returns the catalog's single root folder, or nil before one is added.
     func rootFolder() throws -> RootFolder?
-    /// Returns the volume matching a normalized identity, if tracked.
-    func volume(matching identity: VolumeIdentity) throws -> Volume?
     /// Returns the volume with this catalog ID, if present.
     func volume(id: Int64) throws -> Volume?
     /// Returns the folder with this catalog ID, if present.
@@ -366,10 +364,6 @@ public protocol CatalogWriter: Sendable {
     /// Marks existing items missing in one transaction and forgets their second
     /// names; unknown IDs fail.
     func markMediaItemsMissing(ids: [Int64]) throws
-    /// Replaces a missing item's path/state/metadata with a validated present item. A
-    /// missing folder is refused with `CatalogError.folderMissing`, and an item without the
-    /// fingerprint of the missing one with `CatalogError.invalidMediaItem`.
-    func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem
     /// Atomically marks IDs missing, removes matched provisional items and
     /// adopts missing items at their new paths, all or nothing. A missing folder is
     /// refused with `CatalogError.folderMissing`.
