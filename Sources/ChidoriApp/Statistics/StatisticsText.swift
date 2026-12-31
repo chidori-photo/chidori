@@ -36,6 +36,7 @@ enum StatisticsText {
     /// A share from 0 to 1, with one digit after the point while it is small: among thousands of
     /// folders, even the largest has only a few tenths of a percent.
     static func percent(_ share: Double) -> String {
+        if share == 0 { return "0%" }
         if share < 0.0005 { return "<0.1%" }
         return share.formatted(.percent.precision(.fractionLength(share < 0.0995 ? 1 : 0)))
     }
@@ -104,9 +105,45 @@ enum StatisticsText {
 
     // MARK: File sizes
 
-    /// Says how the ranges of the histogram grow, which depends on how far apart the sizes are.
+    /// Which files a histogram is about.
+    enum FileKind {
+        case photos
+        case videos
+
+        fileprivate func count(_ number: Int) -> String {
+            switch self {
+            case .photos: StatisticsText.photos(number)
+            case .videos: number == 1 ? "1 video" : "\(number.formatted()) videos"
+            }
+        }
+    }
+
+    static func fileSizes(of kind: FileKind) -> String {
+        kind == .photos ? "File sizes of photos" : "File sizes of videos"
+    }
+
+    static func noFileSizes(of kind: FileKind) -> String {
+        kind == .photos ? "No photos to measure." : "No videos to measure."
+    }
+
+    /// Says how the ranges of the histogram grow, and which bars have more than their range.
     static func binExplanation(_ statistics: FileSizeStatistics) -> String {
-        "The scale is logarithmic: each range is \(count(statistics.binGrowth)) times as wide as the one before."
+        let scale = "The scale is logarithmic: its limits are 10, 30, 100 and so on."
+        return switch (statistics.firstBinHasSmallerFiles, statistics.lastBinHasLargerFiles) {
+        case (false, false): scale
+        case (true, false): scale + " The first bar has all smaller files too."
+        case (false, true): scale + " The last bar has all larger files too."
+        case (true, true): scale + " The first bar has all smaller files too, and the last one all larger ones."
+        }
+    }
+
+    /// The sizes that a bar is for, such as "100 kB to 300 kB".
+    static func binRange(_ bin: FileSizeBin) -> String {
+        "\(binEdge(bin.lowerBound)) to \(binEdge(bin.upperBound))"
+    }
+
+    static func binCount(_ bin: FileSizeBin, of total: Int, _ kind: FileKind) -> String {
+        "\(kind.count(bin.count)) · \(percent(Double(bin.count) / Double(max(total, 1))))"
     }
 
     static func emptyFiles(_ number: Int) -> String {
@@ -116,7 +153,7 @@ enum StatisticsText {
     }
 
     /// Where one range of the histogram ends and the next begins, short enough for its axis:
-    /// `262 kB`, `4.2 MB`.
+    /// `300 kB`, `1 MB`.
     static func binEdge(_ bytes: Int64) -> String {
         var value = Double(bytes)
         var unit = 0

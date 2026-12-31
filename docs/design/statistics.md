@@ -9,7 +9,7 @@ From top to bottom it has totals, keywords, folders and file sizes.
 Each chart has one sentence above it that says what it shows.
 Bars, lines and areas are tones of the color of text, never the live blue, and labels have the color of text.
 Numbers count as in the sidebar: missing and unsupported files don't count, and copies are separate photos.
-Where a chart says photos, videos count too.
+Where a chart says photos, videos count too, except for the file sizes, which have them apart.
 
 ## Totals
 
@@ -55,10 +55,17 @@ Where a chart says photos, videos count too.
 
 ## File sizes
 
-- Median, mean and population standard deviation stand above a histogram.
-- The histogram has a logarithmic scale: each range is 4 times as wide as the one before.
-  Where that would be more than 12 bars, it is 16 times or more, and the line above says how many.
+- Photos and videos have a section each, because a few thousand videos would hide what the photos are like.
+- Above each histogram stand the median and the sizes that 90% and 99% of the files are up to.
+  There is no mean and no standard deviation: a few huge files change them so much that they say nothing about the others.
+- The histogram has a logarithmic scale with round limits: 10, 30, 100 kB and so on.
+- It has at most 12 bars.
+  Where there would be more, the end with fewer files goes into the bar beside it, and the line above says so.
+  So one odd file doesn't make all other bars narrow.
 - The labels of the axis are at the edges between the bars.
+- A dashed line marks the median.
+- Under the pointer, a bar stands out in a stronger tone, and beside it are its range, its number and its share.
+  The whole height above the bar counts, because the bar of a few files is hard to hit.
 - Empty files are in the numbers but have no bar, because a logarithmic scale has no place for zero.
 
 ## States

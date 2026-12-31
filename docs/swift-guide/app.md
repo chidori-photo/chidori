@@ -61,6 +61,7 @@ The Statistics window has the app's only charts (`ChidoriApp/Statistics`).
 
 - **Swift Charts** is part of macOS. A `Chart` holds *marks*: `LineMark`, `AreaMark`, `RuleMark` for a straight line, `RectangleMark`. Each gets its place as `.value("Name", number)`, and the chart turns numbers into points.
 - **`BarMark` with a number on both axes stands upright,** whatever was meant, because nothing says which axis has the categories. It lies across only if its `y` is a text. The bars of a histogram go from edge to edge and are `RectangleMark`s.
+- **The value under the pointer** is drawn by a view of its own in `.chartOverlay`, which gets the place of the plot from a `ChartProxy`. Only that view remembers where the pointer is, so moving it doesn't draw the whole chart again.
 - **Labels of a number axis** stand to the right of their lines, and the last one is missing for want of room. `AxisMarks(preset: .aligned)` with `AxisValueLabel(anchor: .top)` puts them below the lines.
 - **Rows with a bar are plain SwiftUI:** a `Button` with a name, a `Rectangle` and a number. So a bar can't be beside another name, and `.help`, the pointer and the click belong to the row. A chart would have to work out the row from the place of the pointer.
 - **A `ButtonStyle`** makes the look of a button from its label. It can't remember anything itself, so `ParetoRowStyle` has a view inside that knows whether the pointer is over it.

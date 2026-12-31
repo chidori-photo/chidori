@@ -33,7 +33,8 @@ public struct GetStatistics: Sendable {
             totals: raw.totals,
             keywords: keywords,
             folders: folders,
-            fileSizes: raw.fileSizes
+            photoSizes: raw.photoSizes,
+            videoSizes: raw.videoSizes
         )
     }
 

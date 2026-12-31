@@ -14,19 +14,11 @@ import ChidoriDomain
     @Test func emptyInputHasNoNumbers() {
         let statistics = statistics(of: [])
         #expect(statistics.count == 0)
-        #expect(statistics.meanBytes == 0)
         #expect(statistics.medianBytes == 0)
-        #expect(statistics.standardDeviationBytes == 0)
+        #expect(statistics.ninetyPercentBytes == 0)
+        #expect(statistics.ninetyNinePercentBytes == 0)
         #expect(statistics.bins.isEmpty)
-        #expect(statistics.emptyFileCount == 0)
-    }
-
-    @Test func meanMedianAndStandardDeviationAreThePopulations() {
-        let statistics = statistics(of: [9, 2, 5, 4, 7, 4, 4, 5])
-        #expect(statistics.count == 8)
-        #expect(abs(statistics.meanBytes - 5) < 1e-9)
-        #expect(statistics.medianBytes == 4.5)
-        #expect(abs(statistics.standardDeviationBytes - 2) < 1e-9)
+        #expect(statistics.medianPosition == nil)
         #expect(statistics.emptyFileCount == 0)
     }
 
@@ -38,67 +30,81 @@ import ChidoriDomain
         #expect(statistics(of: sizes).medianBytes == expected)
     }
 
-    @Test func closeSizesOfHugeFilesKeepTheirStandardDeviation() {
-        // The difference of the squares' sum and the mean's square would have lost it.
-        let statistics = statistics(of: [1 << 50, (1 << 50) + 2])
-        #expect(statistics.standardDeviationBytes == 1)
+    @Test(arguments: [1, 2, 9, 10, 11, 99, 100, 101, 1_000])
+    func atLeastSoManyPercentAreUpToTheSizeAndFewerUpToASmallerOne(count: Int) {
+        // Pairs of equal sizes, so that a size is added for several files at once.
+        let sizes = (0..<count).map { Int64($0 / 2 + 1) }
+        let statistics = statistics(of: sizes)
+        for (size, percent) in [(statistics.ninetyPercentBytes, 90), (statistics.ninetyNinePercentBytes, 99)] {
+            #expect(sizes.count { $0 <= size } * 100 >= count * percent)
+            #expect(sizes.count { $0 < size } * 100 < count * percent)
+        }
     }
 
-    @Test func binsArePowersOfFourWithUpperBoundsExcluded() {
-        let statistics = statistics(of: [1, 2, 3, 4])
-        #expect(statistics.bins.map(\.lowerBound) == [1, 4])
-        #expect(statistics.bins.map(\.upperBound) == [4, 16])
-        #expect(statistics.bins.map(\.count) == [3, 1])
-        #expect(statistics.binGrowth == 4)
-        // A size exactly at a boundary begins the next bin.
-        let boundary = self.statistics(of: [4, 15, 16])
-        #expect(boundary.bins.map(\.lowerBound) == [4, 16])
-        #expect(boundary.bins.map(\.count) == [2, 1])
+    @Test func binsEndAtRoundSizesWithUpperBoundsExcluded() {
+        let statistics = statistics(of: [10, 29, 30, 99, 100, 1_000])
+        #expect(statistics.bins.map(\.index) == [0, 1, 2, 3, 4])
+        #expect(statistics.bins.map(\.lowerBound) == [10, 30, 100, 300, 1_000])
+        #expect(statistics.bins.map(\.upperBound) == [30, 100, 300, 1_000, 3_000])
+        #expect(statistics.bins.map(\.count) == [2, 2, 1, 0, 1])
+        #expect(!statistics.firstBinHasSmallerFiles)
+        #expect(!statistics.lastBinHasLargerFiles)
     }
 
     @Test func emptyFilesAreInTheNumbersButHaveNoBar() {
         let statistics = statistics(of: [0, 0, 16])
         #expect(statistics.count == 3)
         #expect(statistics.emptyFileCount == 2)
-        #expect(abs(statistics.meanBytes - 16.0 / 3) < 1e-9)
         #expect(statistics.medianBytes == 0)
-        #expect(abs(statistics.standardDeviationBytes - 7.542472) < 1e-6)
-        #expect(statistics.bins.map(\.lowerBound) == [16])
+        #expect(statistics.ninetyPercentBytes == 16)
+        #expect(statistics.bins.map(\.lowerBound) == [10])
         #expect(statistics.bins.map(\.count) == [1])
-        let allEmpty = self.statistics(of: [0, 0])
-        #expect(allEmpty.emptyFileCount == 2)
-        #expect(allEmpty.bins.isEmpty)
+        #expect(statistics.medianPosition == nil)
+        #expect(self.statistics(of: [0, 0]).bins.isEmpty)
     }
 
-    @Test func wideRangesHaveWiderBins() {
-        let sizes: [Int64] = [1, 3, 1_024, 1_000_000_000, 1 << 40, (1 << 40) + 5]
-        let statistics = statistics(of: sizes)
-        #expect(statistics.binGrowth == 16)
-        #expect(statistics.bins.map(\.count).reduce(0, +) == sizes.count)
-        #expect(statistics.bins.first?.lowerBound == 1)
-        #expect(statistics.bins.last?.upperBound == 1 << 44)
-        for (bin, next) in zip(statistics.bins, statistics.bins.dropFirst()) {
-            #expect(bin.upperBound == next.lowerBound)
-            #expect(next.lowerBound == bin.lowerBound * Int64(statistics.binGrowth))
-        }
+    /// One odd file must not take the round limits from all others.
+    @Test func theEndWithFewerFilesGoesIntoTheBarBesideIt() {
+        // From 10 bytes to 100 MB there are 15 ranges.
+        let sizes: [Int64] = [10, 40] + Array(repeating: 1_000_000, count: 5) + Array(repeating: 100_000_000, count: 9)
+        let small = statistics(of: sizes)
+        #expect(small.bins.count == 12)
+        #expect(small.firstBinHasSmallerFiles)
+        #expect(!small.lastBinHasLargerFiles)
+        #expect(small.bins.first == FileSizeBin(index: 0, lowerBound: 10, upperBound: 1_000, count: 2))
+        #expect(small.bins[1].lowerBound == 1_000)
+        #expect(small.bins.last?.upperBound == 300_000_000)
+
+        let large = statistics(of: Array(repeating: 10, count: 9) + [1_000_000, 100_000_000])
+        #expect(!large.firstBinHasSmallerFiles)
+        #expect(large.lastBinHasLargerFiles)
+        #expect(large.bins.last == FileSizeBin(index: 11, lowerBound: 3_000_000, upperBound: 300_000_000, count: 1))
     }
 
-    /// Every pair of a smallest and a largest file, because the first bin can begin below the
-    /// smallest: from 4 bytes to 2^48 there were 13 bins.
+    /// Every pair of a smallest and a largest file: never more bars than fit, no gap between
+    /// them, and no file left out.
     @Test func noRangeHasMoreThanTwelveBins() {
-        for first in 0...31 {
-            for last in first...31 {
-                let bins = statistics(of: [1 << (2 * first), 1 << (2 * last)]).bins
+        for first in 0..<63 {
+            for last in first..<63 {
+                let bins = statistics(of: [1 << first, 1 << last]).bins
                 #expect(bins.count <= FileSizeStatistics.maxBinCount, "\(first) to \(last)")
                 #expect(bins.map(\.count).reduce(0, +) == 2, "\(first) to \(last)")
+                #expect(zip(bins, bins.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound }, "\(first) to \(last)")
             }
         }
     }
 
-    @Test func oneLargeFileIsInTheLastBinUpToTheLargestInteger() {
+    @Test func theLargestIntegerIsInTheLastBin() {
         let statistics = statistics(of: [Int64.max])
-        #expect(statistics.bins.map(\.lowerBound) == [1 << 62])
+        #expect(statistics.bins.map(\.lowerBound) == [3_000_000_000_000_000_000])
         #expect(statistics.bins.map(\.upperBound) == [Int64.max])
         #expect(statistics.bins.map(\.count) == [1])
+    }
+
+    @Test func theMedianHasItsPlaceOnTheLogarithmicScale() throws {
+        #expect(statistics(of: [10, 30, 100]).medianPosition == 1)
+        // The square root of 10 times 30 is in the middle between them.
+        let middle = try #require(statistics(of: [1, 17, 17, 100]).medianPosition)
+        #expect(abs(middle - 2.483) < 0.001)
     }
 }

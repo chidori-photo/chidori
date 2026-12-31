@@ -31,7 +31,7 @@ import ChidoriDomain
     }
 
     @Test(arguments: [
-        (0.0001, "<0.1%"), (0.0035, "0.4%"), (0.0999, "10%"), (0.2, "20%"), (1, "100%"),
+        (0, "0%"), (0.0001, "<0.1%"), (0.0035, "0.4%"), (0.0999, "10%"), (0.2, "20%"), (1, "100%"),
     ])
     func smallSharesHaveADigitAfterThePoint(share: Double, text: String) {
         #expect(StatisticsText.percent(share) == text)
@@ -48,10 +48,19 @@ import ChidoriDomain
     }
 
     @Test(arguments: [
-        (Int64(256), "256 B"), (1_024, "1 kB"), (262_144, "262 kB"), (4_194_304, "4.2 MB"),
-        (268_435_456, "268 MB"), (1 << 40, "1.1 TB"), (.max, "9.2 EB"),
+        (Int64(1), "1 B"), (300, "300 B"), (1_000, "1 kB"), (300_000, "300 kB"), (1_000_000, "1 MB"),
+        (30_000_000_000, "30 GB"), (.max, "9.2 EB"),
     ])
     func theEdgesOfTheHistogramAreShort(bytes: Int64, text: String) {
         #expect(StatisticsText.binEdge(bytes) == text)
+    }
+
+    @Test func aBarSaysItsRangeNumberAndShare() {
+        let bin = FileSizeBin(index: 0, lowerBound: 100_000, upperBound: 300_000, count: 1)
+        #expect(StatisticsText.binRange(bin) == "100 kB to 300 kB")
+        #expect(StatisticsText.binCount(bin, of: 4, .photos) == "1 photo · 25%")
+        #expect(StatisticsText.binCount(bin, of: 4, .videos) == "1 video · 25%")
+        let empty = FileSizeBin(index: 0, lowerBound: 1, upperBound: 3, count: 0)
+        #expect(StatisticsText.binCount(empty, of: 4, .videos) == "0 videos · 0%")
     }
 }

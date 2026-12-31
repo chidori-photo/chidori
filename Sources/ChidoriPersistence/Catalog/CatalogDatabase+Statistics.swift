@@ -13,8 +13,9 @@ extension CatalogDatabase: StatisticsCatalog {
         // interrupts SQLite.
         try await readInterruptibly { db in
             let photos = try Self.statisticsPhotos(db)
-            let fileSizes = try Self.statisticsFileSizes(db, fileCount: photos.photos + photos.videos)
-            guard let sizeInBytes = Int64(exactly: fileSizes.totalBytes) else {
+            let photoSizes = try Self.fileSizes(db, Self.photoSizeCountsSQL, fileCount: photos.photos)
+            let videoSizes = try Self.fileSizes(db, Self.videoSizeCountsSQL, fileCount: photos.videos)
+            guard let sizeInBytes = Int64(exactly: photoSizes.totalBytes + videoSizes.totalBytes) else {
                 throw CatalogError.invalidStoredData
             }
             return CatalogStatistics(
@@ -27,7 +28,8 @@ extension CatalogDatabase: StatisticsCatalog {
                 ),
                 folders: photos.ofFolders,
                 keywords: try Self.statisticsKeywords(db),
-                fileSizes: FileSizeStatistics(fileSizes)
+                photoSizes: FileSizeStatistics(photoSizes),
+                videoSizes: FileSizeStatistics(videoSizes)
             )
         }
     }
@@ -73,27 +75,36 @@ extension CatalogDatabase: StatisticsCatalog {
         GROUP BY folder_id ORDER BY folder_id
         """
 
-    /// Goes through the file sizes once, from the smallest to the largest, and keeps none.
+    /// Goes through file sizes once, from the smallest to the largest, and keeps none.
     ///
-    /// - Parameter fileCount: How many files count, from the same snapshot.
-    private static func statisticsFileSizes(_ db: Database, fileCount: Int) throws -> FileSizeTally {
+    /// - Parameter fileCount: How many files the query counts, from the same snapshot.
+    private static func fileSizes(_ db: Database, _ sql: String, fileCount: Int) throws -> FileSizeTally {
         var tally = FileSizeTally(fileCount: fileCount)
-        let sizes = try Row.fetchCursor(db, sql: fileSizeCountsSQL)
+        let sizes = try Row.fetchCursor(db, sql: sql)
         while let row = try sizes.next() {
             tally.add(row[0], count: row[1])
         }
         return tally
     }
 
-    /// How many files that count have each size, the smallest first. The index of the sizes
-    /// doesn't say what is missing or unsupported, but it has the item's ID, and SQLite makes the
+    /// How many photos that count have each size, the smallest first. The index of the sizes
+    /// doesn't say what is a photo or missing, but it has the item's ID, and SQLite makes the
     /// list of those that don't count only once. Asking the rows instead takes much longer
     /// (docs/benchmarks/photo-counts.md).
-    static let fileSizeCountsSQL = """
+    static let photoSizeCountsSQL = fileSizeCountsSQL(
+        "NOT IN (SELECT id FROM media_items WHERE is_missing = 1 OR kind <> 'photo')")
+
+    /// The same for videos. They are few, so here the list has those that count.
+    static let videoSizeCountsSQL = fileSizeCountsSQL(
+        "IN (SELECT id FROM media_items WHERE is_missing = 0 AND kind = 'video')")
+
+    private static func fileSizeCountsSQL(_ ids: String) -> String {
+        """
         SELECT file_size, COUNT(*) FROM media_items INDEXED BY idx_media_items_file_size
-        WHERE id NOT IN (\(uncountedItemsSQL))
+        WHERE id \(ids)
         GROUP BY file_size ORDER BY file_size
         """
+    }
 
     /// Counts the photos that have each keyword itself, without those that only have one inside
     /// it, unlike the Keyword List.
