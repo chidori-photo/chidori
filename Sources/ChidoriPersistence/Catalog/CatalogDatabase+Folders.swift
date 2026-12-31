@@ -419,6 +419,8 @@ extension CatalogDatabase {
     ///   - left: How many photos and folders may still change.
     /// - Returns: Whether the folder is missing now, with everything inside it.
     private func markMissing(_ db: Database, _ folder: Folder, in topID: Int64, left: inout Int) throws -> Bool {
+        // The next step begins here. Nothing in this folder is missing yet, so it keeps its state.
+        guard left > 0 else { return false }
         for row in try Row.fetchAll(
             db.cachedStatement(sql: """
                 SELECT \(Self.folderColumns)
