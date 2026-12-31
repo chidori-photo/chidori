@@ -14,6 +14,11 @@ Feature: The Keyword List
       And closing Italy hides it again
 
     @ui
+    Scenario: Opening a keyword above others
+      When I open or close a keyword, again and again
+      Then each row below it moves and still shows its box, its name and its number
+
+    @ui
     Scenario: The section can be closed
       When I close the Keyword List
       Then it is still closed when I open chidori again, and Keywording isn't
