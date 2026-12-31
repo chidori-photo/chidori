@@ -19,16 +19,15 @@ struct SeenSelection {
     var isByUser = false
     /// `AppModel.selectionRevision` of the last change that the user didn't make himself.
     private var changedByApp = 0
-    /// All that is selected now, also in Loupe view. A label goes only to the photo shown there, and going back
-    /// to the grid would look like a change otherwise.
+    /// All that is selected now.
     private var latest = MediaSelection()
     /// The grid or the large photo, whichever came into the window last. Nil while there are no photos, such as
     /// during the progress of a folder that opens.
     private var view: ObjectIdentifier?
     /// Whether that one came after there were none, and hasn't shown anything yet.
     private var isFirstToCome = false
-    /// What that view showed last. The filmstrip doesn't count, because in Loupe view a label is only for the
-    /// large photo.
+    /// What that view showed last. The filmstrip doesn't count, because it can be hidden. The large photo comes
+    /// into the window together with the number of all that are selected.
     private var shown = MediaSelection()
     /// `AppModel.selectionRevision` of what it showed.
     private var shownRevision = 0
@@ -113,7 +112,7 @@ extension AppModel {
         guard let panels, panels.window != nil else {
             return true
         }
-        return panels.photos != nil && seenPhotos.selection.looked(itemsToLabel, at: Self.pressTime)
+        return panels.photos != nil && seenPhotos.selection.looked(selection, at: Self.pressTime)
     }
 
     private static var pressTime: TimeInterval? {

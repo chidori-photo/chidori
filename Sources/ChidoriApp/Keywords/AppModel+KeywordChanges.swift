@@ -625,8 +625,7 @@ extension AppModel {
     }
 
     /// Makes the change that the user was asked about, to the photos that the question
-    /// was about. As for a label, only if they are still the selected ones, but Loupe view
-    /// may be open by now.
+    /// was about. As for a label, only if they are still the selected ones.
     func confirmKeywords(_ confirmed: KeywordsToConfirm) {
         guard confirmed.photos.itemIDs == selection.itemIDs else {
             failToMake(confirmed, .selectionChanged)

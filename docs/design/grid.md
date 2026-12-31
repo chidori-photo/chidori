@@ -101,7 +101,7 @@ Its tooltip says it in words at every size, such as “Video, 42 seconds”.
 The badge of a missing photo is the filled triangle, only while the photo has its thumbnail; without one, the triangle in its place says it.
 Its tooltip is that of the photo, which says that the file is missing (The Thumbnail Tooltip Rule), and VoiceOver says “Missing”.
 The badge for keywords is the filled tag.
-A click on it selects the photo, keeps the others of a selection, and shows Keywording in the right panel, while the keyboard stays with the photos; `⌘K` does the same and goes to the field.
+A click on it selects the photo, as any click on it does, and shows Keywording in the right panel, while the keyboard stays with the photos; `⌘K` does the same and goes to the field.
 The panel comes only once no second click can follow, because it makes the grid narrower: a double-click would otherwise open another photo.
 Whatever else the user does until then counts instead, and the panel stays hidden.
 The tooltip names the keywords.

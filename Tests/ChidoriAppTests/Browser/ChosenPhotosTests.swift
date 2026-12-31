@@ -138,6 +138,8 @@ private struct RandomUser {
 
     private mutating func give() async throws {
         guard !model.selection.isEmpty else { return }
+        // It is the same there.
+        Bool.random(using: &random) ? model.openLoupe() : model.closeLoupe()
         let wanted = Set(chosen.values)
         let isRefused = switch change {
         case .label: await label()

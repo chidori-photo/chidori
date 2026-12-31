@@ -107,7 +107,9 @@ With several photos selected, it says right before the rating how many of all in
 Only the empty middle is before the number, so nothing moves when it comes, changes or goes.
 A rating or label chosen there goes to all that were selected when the menu opened.
 When photos of subfolders are shown, it also says where the active one is: at the left of the middle, with a symbol if the window is wide enough, whatever is selected.
-In Loupe view it names the photo shown, a rating or label goes only to that one, and the zoom takes the place of the thumbnail size.
+In Loupe view it also names the photo shown, at the left of the middle, and the zoom takes the place of the thumbnail size.
+The number is there too, because a rating, label or keyword goes to all selected photos, and most of them can be out of sight.
+Where there isn't room for both, the name is cut off or goes, and the number stays.
 For a video, that is the button that opens the external player.
 
 ## The Closed Window Rule

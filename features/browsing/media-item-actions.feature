@@ -109,10 +109,9 @@ Feature: Media item browser actions
   @ui
   Scenario: The context menu of several photos
     Given 3 selected photos and an unsupported file that is selected too
-    When I right-click one of them in the grid or the filmstrip
+    When I right-click one of them in the grid or the filmstrip, or the large photo in Loupe view
     Then the menu starts with Color Label for 4 Photos and Add Keywords to 3 Photos…, and has Add Keywords of Active Photo to 2 Others
     And everything else in it is about the photo that I clicked
-    But in Loupe view, the menu is only about the photo shown, and no number is there
 
   @ui
   Scenario: The context menu of photos that chidori doesn't know enough about

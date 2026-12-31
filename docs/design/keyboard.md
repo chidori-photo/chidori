@@ -112,14 +112,16 @@ A new key also goes into `KeyList`; a test fails if a menu item has a key that i
   Holding one down works only once, because with `⇧` it would go through the folder.
   Pressing one again changes nothing.
   `U` leaves the rating alone, and `0` the label.
-- **`⇧` goes to the photo that `→` goes to,** at once and without waiting for the catalog.
-  After several selected photos in the grid, that is the one after the active photo.
+- **`⇧` goes to the photo after the active one,** at once and without waiting for the catalog.
+  After several selected photos, that one alone is selected then, in Loupe view too.
+  `→` stays among them there, but if `⇧` did, the next key would replace what all of them have just got.
+  Where no photo follows, only the active one stays selected, for the same reason.
   If chidori asks before rating or labeling many photos, it goes on once the user has confirmed.
 - **`P` and `U` aren't those of Lightroom Classic,** which has no key for purple.
   There, both are about flags, which chidori doesn't have, and pressing the key of a label again removes it.
   The maintainer chose this on 2026-12-26, for now.
 - **The arrow keys stay within several selected photos in Loupe view,** as in Lightroom, and stop at the first and the last.
-  In the grid they select the next photo alone.
+  In the grid they select the next photo alone, and in Loupe view a click in the filmstrip does.
 - **The selection shows where the keys go,** as in Finder: it is blue there and gray everywhere else, in the grid, the filmstrip, the folder tree and the list of collections.
   While another window is in front, all of it is gray.
   Nothing else says it, such as a frame around the photos, which would be the largest blue shape in the window ([#795](https://github.com/chidori-photo/chidori/issues/795)).

@@ -46,25 +46,40 @@ struct GridToolbar: View {
                     .padding(-RoomyIconLabelStyle.room)
                     .fixedSize()
             }
-            HStack(spacing: room.textGap) {
-                HStack(spacing: 12) {
-                    // In Loupe view, both menus are for this photo alone, so it is named instead of
-                    // how many are selected.
-                    if model.loupe != nil, let item {
-                        Text(item.displayName)
-                            .font(.role(.explanation))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .layoutPriority(1)
-                            .help(item.displayName)
+            Group {
+                if model.loupe != nil, model.selection.count > 1 {
+                    // A rating, a label or a keyword goes to all of them there too, and most can be out of
+                    // sight. So the number comes first, and the name goes before the number is all that is left.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: room.textGap) {
+                            place(of: item, room).frame(idealWidth: 60)
+                            selectionCount(showsTotal: true)
+                        }
+                        HStack(spacing: room.textGap) {
+                            place(of: item, room).frame(idealWidth: 60)
+                            selectionCount(showsTotal: false)
+                        }
+                        selectionCount(showsTotal: false)
+                        shortSelectionCount
                     }
-                    subfolderText(item, showsSymbol: room.showsSubfolderSymbol)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Last, because its right end always stays, and only the empty middle is before it.
-                // So the subfolder stays in place when the number comes or goes.
-                if model.loupe == nil, model.selection.count > 1 {
-                    selectionCount(of: model.shownContents?.snapshot.count ?? model.selection.count)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                } else {
+                    HStack(spacing: room.textGap) {
+                        place(of: item, room)
+                        // Last, because its right end always stays, and only the empty middle is before it.
+                        // So the subfolder stays in place when the number comes or goes.
+                        if model.selection.count > 1 {
+                            ViewThatFits(in: .horizontal) {
+                                selectionCount(showsTotal: true)
+                                // In a narrow window, only the tooltip says of how many.
+                                selectionCount(showsTotal: false)
+                                // In the narrowest place there is only room for the number.
+                                shortSelectionCount
+                            }
+                            // Where it is matters less, so that is cut off first.
+                            .layoutPriority(1)
+                        }
+                    }
                 }
             }
             // Otherwise the texts would look as if they belonged to the controls beside them.
@@ -93,35 +108,49 @@ struct GridToolbar: View {
         .accessibilityLabel("Photo toolbar")
     }
 
-    /// - Parameter total: How many can be selected.
-    private func selectionCount(of total: Int) -> some View {
-        let count = model.selection.count
-        let text = SelectionText.count(count, of: total)
-        return ViewThatFits(in: .horizontal) {
-            steady(text, asWideAs: SelectionText.count(total, of: total))
-            // In a narrow window, only the tooltip says of how many.
-            steady(SelectionText.count(count), asWideAs: SelectionText.count(total))
-            // In the narrowest place there is only room for the number.
-            Text(count.formatted())
-                .minimumScaleFactor(0.6)
+    /// The active photo's name in Loupe view, and where it is.
+    private func place(of item: MediaItem?, _ room: GridToolbarRoom) -> some View {
+        HStack(spacing: 12) {
+            if model.loupe != nil, let item {
+                Text(item.displayName)
+                    .font(.role(.explanation))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                    .help(item.displayName)
+            }
+            subfolderText(item, showsSymbol: room.showsSubfolderSymbol)
         }
-        .font(.role(.explanation))
-        .monospacedDigit()
-        .lineLimit(1)
-        // Where it is matters less, so that is cut off first.
-        .layoutPriority(1)
-        .help(text)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text)
-        .accessibilityAddTraits(.isStaticText)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A text with the room that it needs once everything is selected. So when more are, it
-    /// doesn't change to a shorter one, and neither does the text before it.
-    private func steady(_ text: String, asWideAs widest: String) -> some View {
-        Text(widest)
-            .hidden()
-            .overlay(alignment: .trailing) { Text(text).fixedSize() }
+    /// How many are selected, with the room that it needs once all are. So when more are, it doesn't change
+    /// to a shorter text, and neither does the text before it.
+    private func selectionCount(showsTotal: Bool) -> some View {
+        let (count, total) = (model.selection.count, selectableCount)
+        func text(_ count: Int) -> String {
+            showsTotal ? SelectionText.count(count, of: total) : SelectionText.count(count)
+        }
+        return selectionText(Text(text(total)).hidden().overlay(alignment: .trailing) { Text(text(count)).fixedSize() })
+    }
+
+    private var shortSelectionCount: some View {
+        selectionText(Text(model.selection.count.formatted()).minimumScaleFactor(0.6))
+    }
+
+    /// How many can be selected.
+    private var selectableCount: Int { model.shownContents?.snapshot.count ?? model.selection.count }
+
+    private func selectionText(_ text: some View) -> some View {
+        let whole = SelectionText.count(model.selection.count, of: selectableCount)
+        return text
+            .font(.role(.explanation))
+            .monospacedDigit()
+            .lineLimit(1)
+            .help(whole)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(whole)
+            .accessibilityAddTraits(.isStaticText)
     }
 
     /// Where the active photo is, if the photos of several folders are shown.
@@ -240,7 +269,7 @@ extension AppModel {
     /// What the menus for the color label and the rating below the photos are for. Nil if nothing is
     /// selected or the photo is still loading.
     var nameOfPhotosToLabel: String? {
-        let count = itemsToLabel.count
+        let count = selection.count
         return count > 1 ? "\(count.formatted()) photos and videos" : selectedItem?.displayName
     }
 }
@@ -336,6 +365,14 @@ struct GridToolbarRoom: Equatable {
     model.loupe = LoupeState()
     return GridToolbar(model: model)
         .frame(width: 900)
+}
+
+#Preview("Loupe view, several selected, narrow") {
+    let model = PreviewFixtures.makeModel()
+    model.selectAllItems(activating: nil)
+    model.loupe = LoupeState()
+    return GridToolbar(model: model)
+        .frame(width: 420)
 }
 
 #Preview("Random order, narrow, several selected") {

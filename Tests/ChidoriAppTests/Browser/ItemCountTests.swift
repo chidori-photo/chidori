@@ -138,6 +138,46 @@ extension WindowTests {
         #expect(ends.count == 1, "\(ends)")
     }
 
+    /// What I do in Loupe view goes to all selected photos, and most of them can be out of sight.
+    @Test(arguments: [HostedApp.narrowestPhotos, 780, 1_140], [FolderSortOrder.filename, .random])
+    func theNumberOfSelectedPhotosIsInSightInLoupeView(width: CGFloat, order: FolderSortOrder) async throws {
+        let browser = try await ShuffledBrowser(order: order, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let app = await HostedApp(model)
+        defer { app.close() }
+        try await app.resizePhotos(to: width)
+        model.selectItem(browser.shown.first)
+        model.openLoupe()
+        await waitUntil { model.selectedItem != nil }
+        await app.settle()
+        let name = try #require(model.selectedItem).displayName
+        #expect(try !toolbarTexts(app).contains { $0.key.hasSuffix(" selected") }, "one needs no number")
+        /// The left edges, without the names, because those of the menus say what they are for.
+        func controls() throws -> [CGFloat] {
+            try app.controls(HostedApp.buttonRoles, inside: "Photo toolbar").values.map(\.minX).sorted()
+        }
+        let before = try controls()
+        model.selectAllItems(activating: nil)
+        for showsPanel in [true, false] {
+            model.showsRightPanel = showsPanel
+            await app.settle()
+            let texts = try toolbarTexts(app)
+            let number = try #require(texts["17 of 17 selected"], "\(texts)")
+            // Only in random order does the narrowest place have no room for more than the number. Beside the
+            // name, that would look as if it belonged to it.
+            let isShort = width == HostedApp.narrowestPhotos && order == .random && showsPanel
+            let text = NSAttributedString(
+                string: isShort ? "17" : "17 selected", attributes: [.font: NSFont.role(.explanation)])
+            #expect(number.width >= text.size().width.rounded(.down), "\(number)")
+            #expect(texts[name].map { !isShort && $0.maxX <= number.minX } ?? (width < 1_140))
+            if showsPanel { #expect(try controls() == before) }
+        }
+        model.selectItem(model.selectedItemID)
+        await app.settle()
+        #expect(try !toolbarTexts(app).contains { $0.key.hasSuffix(" selected") })
+    }
+
     /// Without it, the name would move to its place.
     @Test func theSubfolderKeepsItsSymbolBesideALargeNumber() async throws {
         let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)

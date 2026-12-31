@@ -113,13 +113,19 @@ struct OtherPhotoMenuItems: View {
     }
 
     /// Goes to the next or the previous photo, as the arrow keys do.
-    static func step(forward: Bool, in model: AppModel) {
+    ///
+    /// - Parameter leavingSelection: As in `AppModel.stepToPhoto`. In the grid, the arrow keys do that anyway.
+    static func step(forward: Bool, leavingSelection: Bool = false, in model: AppModel) {
         // The grid scrolls no further than it has to if it moves by itself. It has to be the one of this
         // model: macOS's current event would only say where the last key or click was.
         if model.loupe == nil, let grid = model.panels?.window?.firstResponder as? ThumbnailCollectionView {
             forward ? grid.moveRight(nil) : grid.moveLeft(nil)
+            // Several are still selected only if the grid has no photo to go to.
+            if leavingSelection, model.selection.count > 1 {
+                model.selectItem(model.selection.activeID)
+            }
         } else {
-            model.stepToPhoto(forward: forward)
+            model.stepToPhoto(forward: forward, leavingSelection: leavingSelection)
         }
     }
 }

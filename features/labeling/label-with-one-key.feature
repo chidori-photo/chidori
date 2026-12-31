@@ -29,16 +29,11 @@ Feature: Labeling photos with one key
     And Undo gives each back what it had before
 
     Examples:
-      | place     | key | label            |
-      | grid      | 8   | the green label  |
-      | filmstrip | P   | the purple label |
-      | grid      | U   | no label         |
-
-  @ui
-  Scenario: In Loupe view, a label key is only about the photo shown
-    Given several photos are selected and one of them is shown large
-    When I press 8
-    Then only that photo gets the green label
+      | place      | key | label            |
+      | grid       | 8   | the green label  |
+      | filmstrip  | P   | the purple label |
+      | grid       | U   | no label         |
+      | Loupe view | 8   | the green label  |
 
   @ui
   Scenario: Pressing the same label key again changes nothing
@@ -116,6 +111,14 @@ Feature: Labeling photos with one key
       | Go to Folder shows a photo, also in the folder that's open |
       | a filter hides the photo, and the next one is selected     |
       | one of two selected photos leaves the folder               |
+
+  @ui
+  Scenario: chidori deselects a photo that I don't see large right when I press a label key
+    Given Loupe view is open and I selected several photos
+    When one that isn't shown large leaves the folder, and I press 8 before I see that fewer are selected
+    Then no photo changes, and I read that some have moved or changed
+    When I press 8 once I see how many are left
+    Then these have the green label
 
   @ui
   Scenario: Typing quickly

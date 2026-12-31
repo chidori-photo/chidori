@@ -394,9 +394,16 @@ final class HostedApp {
         views(ThumbnailCollectionView.self).first { $0.coordinator?.layout == .grid }
     }
 
-    /// The photos that look selected: the large one, or those with an outline in the grid.
+    /// The photos that look selected: those with an outline in the grid, or in Loupe view the large one and those
+    /// with an outline in the filmstrip.
     var photosSeenSelected: Set<Int64> {
-        if let largePhoto { return Set([largePhoto.itemID].compactMap { $0 }) }
+        if let largePhoto {
+            guard let itemID = largePhoto.itemID else { return [] }
+            guard let filmstrip else { return [itemID] }
+            return Set(selectedCells(in: filmstrip).compactMap {
+                (filmstrip.item(at: $0) as? ThumbnailCollectionItem)?.representedItemID
+            }).union([itemID])
+        }
         guard let grid = photoGrid else { return [] }
         return Set(selectedCells(in: grid).compactMap {
             (grid.item(at: $0) as? ThumbnailCollectionItem)?.representedItemID

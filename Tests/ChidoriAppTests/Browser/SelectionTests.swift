@@ -296,6 +296,25 @@ extension WindowTests {
         #expect(active == 1 && app.active == 1)
     }
 
+    /// Loupe view changes all selected photos, so I need a quick way back to one.
+    @Test func aClickInTheFilmstripSelectsOnlyThatPhotoInLoupeView() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.model.selectItem(10_002)
+        app.model.extendSelection(to: 10_005)
+        let filmstrip = try #require(app.filmstrip)
+        try await app.click(2, in: filmstrip)
+        #expect(app.selected == [1, 2, 3, 4] && app.active == 2, "beside the grid, the others stay selected")
+        app.model.openLoupe()
+        await app.settle()
+        try await app.click(3, in: try #require(app.filmstrip))
+        #expect(app.selected == [3] && app.active == 3)
+        try await app.click(5, in: try #require(app.filmstrip), .command)
+        #expect(app.selected == [3, 5] && app.active == 3)
+        try await app.click(6, in: try #require(app.filmstrip))
+        #expect(app.selected == [6])
+    }
+
     /// The menu takes these keys wherever the keyboard is, and hands them on.
     @Test func theKeysOfTheViewMenuAreAboutThePhotosOnlyThere() async throws {
         let app = try await openApp()

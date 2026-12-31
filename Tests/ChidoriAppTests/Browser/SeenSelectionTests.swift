@@ -111,7 +111,7 @@ extension WindowTests {
                 model.menuDidOpen()
                 began = model.photosOfMenuItem
             case .contextMenuOpened:
-                began = model.photosInMenu(model.itemsToLabel, areSelected: true, clicked: nil).meant
+                began = model.photosInMenu(model.selection, areSelected: true, clicked: nil).meant
             }
         }
         @MainActor func waitForChange() { rightAfterChange(of: { model.selection }) { begin() } }
@@ -253,8 +253,7 @@ extension WindowTests {
         #expect(try browser.item(photo).colorLabel == nil)
     }
 
-    /// In Loupe view, a label is only for the photo shown, and back in the grid for all selected ones. I did that
-    /// myself, also if a refresh that finds nothing new comes right then.
+    /// I leave Loupe view myself, also if a refresh that finds nothing new comes right then.
     @Test func aRefreshRightAfterLeavingLoupeViewRefusesNoKey() async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
@@ -310,8 +309,8 @@ extension WindowTests {
         #expect(seen.looked(MediaSelection(2), at: 5))
     }
 
-    /// I open or leave Loupe view myself, so a key right after that is for what I go to.
-    @Test func aLabelKeyRightAfterOpeningLoupeViewIsForItsPhoto() async throws {
+    /// I open or leave Loupe view myself, so a key right after that is for what I selected.
+    @Test func aLabelKeyRightAfterOpeningOrLeavingLoupeViewIsForAllSelectedPhotos() async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         let (model, photos) = (browser.model, browser.shown)
@@ -325,7 +324,7 @@ extension WindowTests {
         model.openLoupe()
         try app.pressAtOnce(.eight, at: pressed)
         await model.newestChange?.value
-        #expect(try model.savedLabels([active, other]) == [.green, nil])
+        #expect(try model.savedLabels([active, other]) == [.green, .green])
         await app.settle()
         model.closeLoupe()
         try app.pressAtOnce(.six, at: pressed)
@@ -340,7 +339,48 @@ extension WindowTests {
         await app.settle()
         try app.pressAtOnce(.nine, at: pressed)
         await model.newestChange?.value
-        #expect(try model.savedLabels([active, other]) == [.blue, .yellow])
+        #expect(try model.savedLabels([active, other]) == [.blue, .blue])
+    }
+
+    /// The large photo stays, so only the number and the filmstrip say that another one isn't selected anymore.
+    @available(macOS 27, *)
+    @Test func nothingChangesInLoupeViewBeforeISeeThatAnotherPhotoWasDeselected() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let (model, photos) = (browser.model, Array(browser.shown[2...4]))
+        model.selectItem(photos[0])
+        model.extendSelection(to: photos[2])
+        model.openLoupe()
+        let app = await HostedApp.open(model)
+        defer { app.close() }
+        try #require(app.photosSeenSelected == Set(photos))
+        let key = try TypedKey.eight.event(in: app.window)
+        let pressed = ProcessInfo.processInfo.systemUptime
+        var seen: Set<Int64>?
+        @MainActor func waitForChange() {
+            rightAfterChange(of: { model.selection }) {
+                guard model.selection.itemIDs == Set(photos[...1]) else { return waitForChange() }
+                seen = app.photosSeenSelected
+                _ = model.performPhotoKey(key)
+            }
+        }
+        waitForChange()
+        try browser.move(photos[2], to: browser.other)
+        await model.refreshLibrary()
+        await waitUntil { seen != nil }
+        try #require(seen == Set(photos), "the window doesn't show it yet")
+        await model.newestChange?.value
+        #expect(try model.savedLabels(photos) == [nil, nil, nil])
+        #expect(model.labelError == .itemsMoved)
+
+        await app.settle()
+        #expect(app.photosSeenSelected == Set(photos[...1]))
+        try app.press(.eight, at: pressed)
+        await model.newestChange?.value
+        #expect(try model.savedLabels(photos) == [nil, nil, nil], "I pressed it while all three looked selected")
+        try app.press(.eight)
+        await model.newestChange?.value
+        #expect(try model.savedLabels(photos) == [.green, .green, nil])
     }
 }
 #endif

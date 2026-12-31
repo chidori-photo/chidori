@@ -32,7 +32,9 @@ struct LoupePicture {
 struct LoupePhotoArea: NSViewRepresentable {
     let model: AppModel
     let picture: LoupePicture
-    /// Goes up with each change of the selection, so that SwiftUI calls `updateNSView` for it.
+    /// All that is selected, and `AppModel.selectionRevision`, which goes up with each change of it, so that
+    /// SwiftUI calls `updateNSView` for it. Both from the moment when the view was built.
+    let selection: MediaSelection
     let selectionRevision: Int
     /// Called with true when the user starts to resize the window, and with false at the end.
     let onLiveResize: (Bool) -> Void
@@ -47,7 +49,7 @@ struct LoupePhotoArea: NSViewRepresentable {
     func updateNSView(_ view: LoupeScrollView, context: Context) {
         view.onLiveResize = onLiveResize
         view.show(picture)
-        model.windowShows(MediaSelection(picture.itemID), revision: selectionRevision, in: view)
+        model.windowShows(selection, revision: selectionRevision, in: view)
     }
 
     /// As in `ThumbnailGridView`: once it is gone, nothing may find it in the window.

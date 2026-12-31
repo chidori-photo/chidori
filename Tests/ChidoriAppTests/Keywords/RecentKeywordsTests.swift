@@ -75,12 +75,15 @@ private func recent(_ model: AppModel) -> [String] { model.recentKeywords.map(\.
 }
 
 @MainActor
-@Test func theNumbersFollowThePhotoInLoupeView() async throws {
+@Test func theNumbersStayInLoupeViewUntilISelectOtherPhotos() async throws {
     let (model, _) = try makeKeywordModel()
     await model.readKeywordTree()
     try model.select(["harbor.jpg", "sunset.jpg"])
     await model.addKeywords("Boats")
     model.openLoupe()
+    model.stepToPhoto(forward: true)
+    #expect(recent(model) == [])
+    model.selectItem(model.selectedItemID)
     #expect(recent(model) == ["Boats"])
 }
 

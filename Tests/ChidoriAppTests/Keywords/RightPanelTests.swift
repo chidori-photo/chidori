@@ -62,19 +62,22 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
 }
 
 @MainActor
-@Test func inLoupeViewThePanelIsAboutThePhotoShown() async throws {
+@Test func inLoupeViewThePanelIsAboutAllSelectedPhotos() async throws {
     let (model, _) = try makeKeywordModel()
     try model.select(["beach.jpg", "sunset.jpg"])
-    model.chooseItem(try #require(model.folderContents?.items.first { $0.displayName == "sunset.jpg" }).id)
+    let sunset = try #require(model.folderContents?.items.first { $0.displayName == "sunset.jpg" }).id
+    model.chooseItem(sunset)
     model.openLoupe()
     await model.readKeywords(of: model.itemsForKeywords)
-    #expect(model.itemsForKeywords.count == 1)
-    #expect(paths(model) == ["Family"])
+    #expect(model.itemsForKeywords.count == 2)
+    #expect(paths(model) == ["Family", "Italy > Rome"])
     model.stepToPhoto(forward: false)
-    // Not for a moment those of the photo before.
+    #expect(model.selectedItemID != sunset && paths(model) == ["Family", "Italy > Rome"])
+    model.selectItem(sunset)
+    // Not for a moment those of the photos before.
     #expect(model.shownKeywords == nil)
     await model.readKeywords(of: model.itemsForKeywords)
-    #expect(paths(model) == ["Family", "Italy > Rome"])
+    #expect(paths(model) == ["Family"])
 }
 
 /// The photos can change before the panel's task is canceled.
