@@ -204,6 +204,18 @@ take() {
   if [[ $state != OPEN ]]; then return 0; fi
   fetch "refs/pull/$1/head" "$1" && [[ "$(git rev-parse "refs/just-merge/$1")" == "$head" ]]
 }
+# comments PR — sets `unresolved` to "none", or to why the review comments stand in
+# the way. Of what GitHub returns, only a file's name is used, without control characters.
+comments() {
+  unresolved=$(gh api graphql -f "owner=${repo%/*}" -f "name=${repo#*/}" -F "number=$1" -f 'query=
+    query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
+      pullRequest(number: $number) { reviewThreads(first: 100) { nodes { isResolved path } pageInfo { hasNextPage } } } } }' --jq '
+    .data.repository.pullRequest.reviewThreads
+    | (.nodes | map(select(.isResolved != true))) as $open
+    | if $open != [] then "it has an unresolved review comment in " + ($open[0].path | gsub("\\p{C}"; "?"))
+      elif .pageInfo.hasNextPage == false then "none"
+      else "it has more than 100 review comments, too many to tell whether all are resolved" end') && [[ -n $unresolved ]]
+}
 # ready PR — whether it could be merged, apart from the check. Otherwise `why`
 # says why not. `others` is "green" or "waiting" for the other checks. The title
 # is judged here too, because its check may not have seen the last change yet.
@@ -225,6 +237,8 @@ ready() {
   elif [[ $draft != false ]]; then why="it is a draft"
   elif ! bash "$tmp/check-pr-title.sh" "$title" 2>/dev/null; then why="its title isn't a Conventional Commit"
   elif [[ $others != green && $others != waiting ]]; then why="these checks failed: $others"
+  elif ! attempt 3 comments "$1"; then why="GitHub doesn't say whether it has an unresolved review comment"
+  elif [[ $unresolved != none ]]; then why=$unresolved
   else return 0; fi
   return 1
 }
