@@ -121,7 +121,10 @@ private final class CountedCatalog {
         volumeID: 1, folderID: 1, kind: .photo, path: RelativePath("Library/new.jpg"),
         metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 1, modifiedAt: 1, dateAdded: 1)])
     try catalog.markMediaItemsMissing(ids: [1])
-    _ = try catalog.adoptMissingMediaItem(photos[0])
+    _ = try catalog.applyRenameMoveAdoptions(
+        markingMissingIDs: [],
+        adoptions: [RenameMoveAdoption(item: photos[0])]
+    )
 
     #expect(throws: CatalogError.self) { try catalog.setFolderColorLabel(folderID: 99, label: .red) }
     #expect(throws: CatalogError.self) { try catalog.deleteSmartCollection(99) }

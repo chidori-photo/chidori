@@ -187,7 +187,12 @@ private struct Twins {
         if number.isMultiple(of: 2) {
             try catalog.upsertMediaItems([draft("a")])
         } else {
-            _ = try catalog.adoptMissingMediaItem(item().copy(isMissing: false, isProvisional: false))
+            _ = try catalog.applyRenameMoveAdoptions(
+                markingMissingIDs: [],
+                adoptions: [
+                    RenameMoveAdoption(item: item().copy(isMissing: false, isProvisional: false)),
+                ]
+            )
         }
         #expect(try !item().isMissing)
         #expect(try catalog.missingSince(itemID: id) == nil)

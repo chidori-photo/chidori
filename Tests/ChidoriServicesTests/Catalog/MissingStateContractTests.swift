@@ -94,7 +94,9 @@ private func makeMissingDraft(
     // Adopting a non-missing item or an unknown item is rejected.
     let beforeAdopt = seededMissing
     #expect(throws: CatalogError.mediaItemNotMissing(itemB.id)) {
-        _ = try catalog.adoptMissingMediaItem(itemB)
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: itemB)]
+        )
     }
     let presentFlag = try MediaItem(
         id: beforeAdopt.id,
@@ -110,7 +112,9 @@ private func makeMissingDraft(
         isMissing: true
     )
     #expect(throws: CatalogError.invalidMediaItem) {
-        _ = try catalog.adoptMissingMediaItem(presentFlag)
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: presentFlag)]
+        )
     }
     let unknownItem = try MediaItem(
         id: 999_999,
@@ -125,7 +129,9 @@ private func makeMissingDraft(
         contentFingerprint: nil
     )
     #expect(throws: CatalogError.mediaItemNotFound(999_999)) {
-        _ = try catalog.adoptMissingMediaItem(unknownItem)
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: unknownItem)]
+        )
     }
 
     // Misplaced paths and identity changes are rejected without mutation.
@@ -142,7 +148,9 @@ private func makeMissingDraft(
         contentFingerprint: nil
     )
     #expect(throws: CatalogError.invalidMediaItem) {
-        _ = try catalog.adoptMissingMediaItem(misplaced)
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: misplaced)]
+        )
     }
     let changedVolume = try MediaItem(
         id: beforeAdopt.id,
@@ -157,7 +165,9 @@ private func makeMissingDraft(
         contentFingerprint: nil
     )
     #expect(throws: CatalogError.invalidMediaItem) {
-        _ = try catalog.adoptMissingMediaItem(changedVolume)
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: changedVolume)]
+        )
     }
     let changedDateAdded = try MediaItem(
         id: beforeAdopt.id,
@@ -172,7 +182,9 @@ private func makeMissingDraft(
         contentFingerprint: nil
     )
     #expect(throws: CatalogError.invalidMediaItem) {
-        _ = try catalog.adoptMissingMediaItem(changedDateAdded)
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: changedDateAdded)]
+        )
     }
     let missingFolderCandidate = try MediaItem(
         id: beforeAdopt.id,
@@ -187,7 +199,9 @@ private func makeMissingDraft(
         contentFingerprint: nil
     )
     #expect(throws: CatalogError.folderNotFound(999_999)) {
-        _ = try catalog.adoptMissingMediaItem(missingFolderCandidate)
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: missingFolderCandidate)]
+        )
     }
     let wrongParentSpelling = try MediaItem(
         id: beforeAdopt.id,
@@ -202,7 +216,9 @@ private func makeMissingDraft(
         contentFingerprint: nil
     )
     #expect(throws: CatalogError.invalidMediaItem) {
-        _ = try catalog.adoptMissingMediaItem(wrongParentSpelling)
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: wrongParentSpelling)]
+        )
     }
     let stillMissing = try #require(
         try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == itemA.id })
@@ -226,7 +242,9 @@ private func makeMissingDraft(
         volumeID: root.volumeID,
         canonicalKey: itemB.path.canonicalKey
     )) {
-        _ = try catalog.adoptMissingMediaItem(collisionItem)
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [], adoptions: [RenameMoveAdoption(item: collisionItem)]
+        )
     }
 
     // Adopting into a different folder updates the folder and keeps identity.
@@ -250,8 +268,11 @@ private func makeMissingDraft(
         dateAdded: beforeAdopt.dateAdded,
         contentFingerprint: fingerprint
     )
-    let adopted = try catalog.adoptMissingMediaItem(adoptedCandidate)
-    #expect(adopted == adoptedCandidate)
+    let adoptedResults = try catalog.applyRenameMoveAdoptions(
+        markingMissingIDs: [],
+        adoptions: [RenameMoveAdoption(item: adoptedCandidate)]
+    )
+    #expect(adoptedResults == [adoptedCandidate])
     let childAfterAdopt = try catalog.mediaItems(inFolder: child.id)
     #expect(childAfterAdopt.count == 1)
     #expect(childAfterAdopt.first?.id == itemB.id)

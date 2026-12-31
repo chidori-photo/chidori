@@ -111,14 +111,6 @@ private func library(
     #expect(automatic.isAutomatic && automatic.scope == folders)
 }
 
-@Test func jobTransitionMutationHelperMatchesCanTransition() {
-    var status = IndexJobStatus.queued
-    #expect(status.transition(to: .completed) == false)
-    #expect(status == .queued)
-    #expect(status.transition(to: .running) == true)
-    #expect(status == .running)
-}
-
 private func folder(
     _ id: Int64,
     in parentID: Int64?,

@@ -29,12 +29,18 @@ import Testing
     #expect(!IndexState.stale.canTransition(to: .stale))
 }
 
-@Test func transitionMutatesOnlyWhenLegal() {
-    var state = IndexState.notIndexed
-    let started = state.transition(to: .indexing)
-    #expect(started)
-    #expect(state == .indexing)
-    let repeated = state.transition(to: .indexing)
-    #expect(!repeated)
-    #expect(state == .indexing)
+@Test func folderChangesItsStateOnlyThroughLegalTransitions() throws {
+    var folder = try Folder(
+        id: 1,
+        volumeID: 1,
+        parentID: nil,
+        path: try RelativePath("Library"),
+        indexState: .notIndexed
+    )
+    try folder.startIndexing()
+    #expect(folder.indexState == .indexing)
+    #expect(throws: CatalogError.invalidIndexTransition(from: .indexing, to: .indexing)) {
+        try folder.startIndexing()
+    }
+    #expect(folder.indexState == .indexing)
 }

@@ -313,7 +313,7 @@ import ChidoriServices
         try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM volumes")
     }
     #expect(volumeCount == 1)
-    #expect(try database.volume(matching: identity)?.id == 7)
+    #expect(try database.volume(id: root.volumeID)?.identity == identity)
 }
 
 @Test func addRootFolderHandlesCombiningMarkInShareAndRootName() throws {
@@ -325,7 +325,7 @@ import ChidoriServices
     )
     #expect(root.displayName == "\u{0301}album")
     #expect(try database.rootFolder() == root)
-    #expect(try database.volume(matching: identity)?.identity == identity)
+    #expect(try database.volume(id: root.volumeID)?.identity == identity)
     let storedName = try database.read { db in
         try String.fetchOne(db, sql: "SELECT display_name FROM folders WHERE id = 1")
     }

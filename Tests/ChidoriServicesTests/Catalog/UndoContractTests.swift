@@ -283,7 +283,10 @@ func photosWithAnotherFileAreLeftOutAndCounted(file: (size: Int64, modifiedAt: I
     try await test.add("Rome", to: 1, 2)
     let moved = try #require(try test.items(2).first).copy(path: RelativePath("Library/z.jpg"))
     try test.catalog.markMediaItemsMissing(ids: [1, 2])
-    _ = try test.catalog.adoptMissingMediaItem(moved)
+    _ = try test.catalog.applyRenameMoveAdoptions(
+        markingMissingIDs: [],
+        adoptions: [RenameMoveAdoption(item: moved)]
+    )
     for _ in 1...2 {
         #expect(try await test.changes.undo()?.undone.leftOutCount == 0)
     }

@@ -166,7 +166,10 @@ func aChangeIsRefusedForAllPhotosIfOneIsNotTheSame(change: String) throws {
     case "other time": try test.save("b", modifiedAt: 9_000)
     case "renamed":
         try test.catalog.markMediaItemsMissing(ids: [2])
-        _ = try test.catalog.adoptMissingMediaItem(shown[1].copy(path: RelativePath("Library/z.jpg")))
+        _ = try test.catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [],
+            adoptions: [RenameMoveAdoption(item: shown[1].copy(path: RelativePath("Library/z.jpg")))]
+        )
     default:
         shown[1] = try MediaItem(
             id: 77, volumeID: 1, folderID: 1, kind: .unsupported, path: RelativePath("Library/b.jpg"),

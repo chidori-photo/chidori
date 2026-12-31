@@ -161,9 +161,12 @@ private func makeAdoptionDraft(
     let before = try catalog.mediaItems(ids: [old.id, new.id])
 
     #expect(try catalog.applyRenameMoveAdoptions(markingMissingIDs: [], adoptions: [match]).isEmpty)
-    #expect(throws: CatalogError.invalidMediaItem) {
-        try catalog.adoptMissingMediaItem(old.copy(path: RelativePath("Library/other.jpg")))
-    }
+    #expect(try catalog.applyRenameMoveAdoptions(
+        markingMissingIDs: [],
+        adoptions: [
+            RenameMoveAdoption(item: old.copy(path: RelativePath("Library/other.jpg"))),
+        ]
+    ).isEmpty)
     #expect(try catalog.mediaItems(ids: [old.id, new.id]) == before)
     #expect(before.map(\.colorLabel) == [.red, nil])
 }
