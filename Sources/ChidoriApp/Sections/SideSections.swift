@@ -9,8 +9,8 @@ enum SideSection: String, CaseIterable {
     case keywordList = "expandsKeywordList"
 }
 
-/// What chidori remembers about the sections at the sides of the window: which are open, and where the
-/// lines between them are.
+/// What chidori remembers about the sides of the window: how wide they are, which of their sections are open,
+/// and where the lines between these are.
 @MainActor
 @Observable
 final class SideSections {
@@ -18,6 +18,8 @@ final class SideSections {
     let sidebar: SectionDivision
     /// How the sections about the photos share the right panel with the Keyword List.
     let rightPanel: SectionDivision
+    /// How wide the user wants the sidebar and the right panel.
+    let widths: SideWidths
     private var closed: Set<SideSection>
     @ObservationIgnored private let defaults: UserDefaults?
 
@@ -26,6 +28,7 @@ final class SideSections {
         self.defaults = defaults
         sidebar = SectionDivision([.folders, .collections], defaults: defaults)
         rightPanel = SectionDivision([.keywording, .keywordList], defaults: defaults)
+        widths = SideWidths(defaults: defaults)
         // Not `bool(forKey:)`, which is false for a setting that was never saved.
         closed = Set(SideSection.allCases.filter { defaults?.object(forKey: $0.rawValue) as? Bool == false })
     }

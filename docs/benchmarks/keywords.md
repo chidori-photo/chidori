@@ -99,6 +99,19 @@ Since then, the list is the tree that folders and collections have too. Measured
 
 The log message about a reentrant operation still comes, but only from the list of Keywording, which is SwiftUI's: with that closed, the same launches log nothing. The tree tells AppKit how high each row is, because the field for a name can be higher. That costs folders nothing: with 48,000 of them, loading all rows again took 146 to 250 ms with and without it, and opening one 11 to 16 ms.
 
+Measured on 2026-12-31 with the panel as macOS's inspector ([#919](https://github.com/chidori-photo/chidori/issues/919)) and edges that can be dragged ([#755](https://github.com/chidori-photo/chidori/issues/755)), again with 10,023 keywords in a debug build and a window of 1,440 by 850 points that is never shown. A step of a drag is 4 or 5 points, over the whole range and back:
+
+| | Median | Longest |
+|---|---:|---:|
+| Drag the panel's edge by a step, all keywords open | 23 ms | 35 ms |
+| … all closed, 22 rows | 21 ms | 35 ms |
+| … without the Keyword List | 17 ms | 23 ms |
+| Drag the sidebar's edge by a step, all keywords open | 16 ms | 25 ms |
+| Type "s", all open | 96 ms | 99 ms |
+| … all closed | 82 ms | 84 ms |
+
+So the number of keywords hardly matters while an edge is dragged, and typing takes as long as before.
+
 Neither typing nor going to another photo reads all keywords from the catalog.
 
 ## Rescans

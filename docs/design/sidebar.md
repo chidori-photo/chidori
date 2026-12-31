@@ -4,7 +4,7 @@ Part of [DESIGN.md](../../DESIGN.md#layout).
 
 ## Folder tree
 
-**Sidebar:** the folder tree in a system sidebar that can be hidden, 260 points wide until the user drags its edge, and at most 300, so that the grid's toolbar still fits between it and the right panel in the smallest window.
+**Sidebar:** the folder tree in a system sidebar that can be hidden, 260 points wide until the user [drags its edge](window.md#width-of-both-sides).
 Every name follows the same folder symbol, which never changes.
 A neutral mark near the end of the row, before the color label, shows what is left to do: an empty or half circle, arrows in a circle, a dashed circle for a folder that may have changed, or a triangle for one that is missing or couldn't be read.
 The triangle has the color of all text and the others are gray, and an indexed folder has no mark, so that a problem stands out among many finished folders.

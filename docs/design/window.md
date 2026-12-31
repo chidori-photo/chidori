@@ -11,6 +11,17 @@ Part of [DESIGN.md](../../DESIGN.md#layout).
 The smallest window has 960 by 500 points below its toolbar, whichever panels are shown.
 One that was narrower when it closed opens 960 points wide, inside the screen.
 
+## Width of both sides
+
+The sidebar and the right panel are as wide as the user drags their edge ([#755](https://github.com/chidori-photo/chidori/issues/755)): the sidebar from 210 to 500 points, and the panel from 240 to 500.
+At first the sidebar has 260 and the panel 240, and a double-click on an edge goes back to that.
+chidori remembers both, also in a new window.
+View > Panel Sizes has the same for each side: Wider and Narrower in steps of 20 points, and the normal width.
+The photos and their toolbar keep at least 419 points.
+In a window without room for all three, the sides are narrower for the time being, and what the user chose comes back with the room.
+First the side gives way that he didn't change last, and then the other, so that an edge follows the pointer in a small window too.
+Neither gets wider than the other side at its smallest leaves room for, also while that one is hidden, because the buttons in the window's toolbar need it.
+
 ## The window's toolbar
 
 - **Window toolbar:** the open folder's name as title, and as subtitle one short line about it ([#282](https://github.com/chidori-photo/chidori/issues/282)): how many photos it shows (“240 photos”, with a filter “12 of 240 photos”), before that its state unless it is indexed (“Partly indexed · 240 photos”), and after it “With subfolders” if theirs are among them.
@@ -34,8 +45,10 @@ One that was narrower when it closed opens 960 points wide, inside the screen.
     It says what a click does, Show Filter Bar or Hide Filter Bar, and is gray in a smart collection.
   - **The switch** is macOS's own for toolbars, with `square.grid.2x2` for Grid and `squares.below.rectangle` for Loupe, as Finder has them for icons and its gallery.
     It does the same as `G` and `E`, which its tooltips name, and is gray while there is no photo to show large.
-    It is just wide enough that it and what is right of it fill the toolbar above the right panel, so the panel's edge runs between two buttons and not through one.
-    The gap before it is wider than the others, because macOS leaves this much space at the panel's edge, and it is the same without the panel, so that no button moves.
+    It is just wide enough that it and what is right of it fill the toolbar above the narrowest right panel, so the panel's edge runs between two buttons and not through one.
+    These keep their place at the window's edge while the panel gets wider or narrower, comes or goes.
+    The gap before the switch is wider than the others, because macOS leaves this much space at the panel's edge, and it is the same without the panel.
+    So no button at all moves when a panel of the normal width comes or goes, and with a wider one only those above the photos do.
     What joins the toolbar next goes to the left of the filter button.
   - **The menu “…”** has Check for Changes, Stop Checking or Stop Reading Photos while that goes on, Abandon Indexing…, and the other ways to start indexing.
     What can't be done at the moment is gray there.
@@ -95,7 +108,7 @@ The rating, the label and the thumbnail size follow from the width of the grid a
 **The rating** is a menu before the label, as in the line below a photo ([#1072](https://github.com/chidori-photo/chidori/issues/1072)): its title has the stars, “Rejected” after its symbol, or “No rating”, and its items are those of the Photo menu.
 With less room, in a narrower window or beside the right panel, the stars become one with their number first, “No rating” the outline of a star and “Rejected” its symbol; then the word Sort: goes, because the symbol says it too, and then the name of the strategy, which leaves its symbol.
 In a narrow place, as in the smallest window with the right panel, Random goes too, because the symbol for the shuffle is beside it.
-In the narrowest place, 419 points between the widest sidebar and the right panel in the smallest window, the color label is Red instead of Red label, while No label stays, another sort order has only its name without the symbol, and of a selection only the number is left: “12 of 240 selected” becomes “12 selected” and then “12”.
+In the narrowest place, 419 points between the sides, the color label is Red instead of Red label, while No label stays, another sort order has only its name without the symbol, and of a selection only the number is left: “12 of 240 selected” becomes “12 selected” and then “12”.
 VoiceOver still says all of it.
 The tooltips say what went: Sort: with the order, Shuffle: with the strategy and what it balances (“Weighted by folder”), that the color is a label, and what the number counts.
 The frame that shows the keyboard focus has room around the symbol of Reshuffle, as around the titles of the menus.

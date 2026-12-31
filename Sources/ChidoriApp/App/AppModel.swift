@@ -346,7 +346,7 @@ public final class AppModel {
     let labelNaming = LabelNaming()
     /// The smart collections in the sidebar.
     let collections: CollectionListState
-    /// The sections at both sides of the window.
+    /// The sections at both sides of the window, and how wide the sides are.
     let sections: SideSections
     /// Whether the user wants the filmstrip. In a low window it still has no room.
     var showsFilmstrip: Bool {

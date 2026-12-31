@@ -31,9 +31,10 @@ struct LibraryToolbar: ToolbarContent {
             FilterBarButton(model: model)
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
-        // As wide as the space that macOS leaves at the edge of the right panel. So nothing here moves when
-        // the panel is shown or hidden.
+        // As wide as the space that macOS leaves at the edge of the right panel, with the flexible space above
+        // the panel. So nothing here moves when a panel of the normal width is shown or hidden.
         if !model.showsRightPanel {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarSpacer(.fixed, placement: .primaryAction)
         }
     }
@@ -49,6 +50,10 @@ struct RightPanelToolbar: ToolbarContent {
     let snapshot: LibrarySnapshot
 
     var body: some ToolbarContent {
+        // Takes what a wider panel leaves. Otherwise all of them would keep to its left edge and move with it.
+        if model.showsRightPanel {
+            ToolbarSpacer(.flexible, placement: .primaryAction)
+        }
         ToolbarItem(placement: .primaryAction) {
             PhotoViewSwitch(model: model)
         }
@@ -89,9 +94,10 @@ private struct FilterBarButton: View {
 
 /// Switches between the grid and Loupe view, as G and E do, and shows which one is open.
 private struct PhotoViewSwitch: View {
-    /// With this, the switch and what is right of it fill the toolbar above the right panel. So they
-    /// have the same place without the panel, and each has room for a piece of glass of its own.
-    private static let width: CGFloat = 92
+    /// With this, the switch, what is right of it and the space before it just fit above the narrowest right
+    /// panel. So they have the same place without the panel and above a wider one, and each has room for a
+    /// piece of glass of its own.
+    private static let width: CGFloat = 84
 
     let model: AppModel
     /// How many clicks did nothing, because the photos were about to give way to another folder's.

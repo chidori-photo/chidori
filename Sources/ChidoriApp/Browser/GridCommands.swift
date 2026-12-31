@@ -160,15 +160,46 @@ struct PanelSizeMenuItems: View {
     let model: AppModel
 
     var body: some View {
+        SideWidthMenuItems(
+            widths: model.sections.widths, side: .sidebar, name: "Sidebar",
+            isShown: model.isSidebarHidden == false, isAlone: !model.showsRightPanel)
         SectionLineMenuItems(
             line: model.sections.sidebar.line(above: .collections), above: .folders,
             share: "Share Sidebar Automatically", isShown: model.isSidebarHidden == false)
         Divider()
         FilmstripSizeMenuItems(size: model.filmstripSize)
         Divider()
+        SideWidthMenuItems(
+            widths: model.sections.widths, side: .rightPanel, name: "Right Panel",
+            isShown: model.hasLibrary && model.showsRightPanel, isAlone: model.isSidebarHidden != false)
         SectionLineMenuItems(
             line: model.sections.rightPanel.line(above: .keywordList), above: .keywording,
             share: "Share Right Panel Equally", isShown: model.showsRightPanel)
+    }
+}
+
+/// What dragging the edge of a side of the window does, and a double-click on it.
+private struct SideWidthMenuItems: View {
+    let widths: SideWidths
+    let side: WindowSide
+    let name: String
+    let isShown: Bool
+    /// Whether the other side is hidden.
+    let isAlone: Bool
+
+    var body: some View {
+        Button("Wider \(name)") {
+            widths.step(1, side, isAlone: isAlone)
+        }
+        .disabled(!isShown || !widths.canStep(1, side, isAlone: isAlone))
+        Button("Narrower \(name)") {
+            widths.step(-1, side, isAlone: isAlone)
+        }
+        .disabled(!isShown || !widths.canStep(-1, side, isAlone: isAlone))
+        Button("Normal \(name) Width") {
+            widths.reset(side)
+        }
+        .disabled(!isShown || widths.chosen[side] == side.normal)
     }
 }
 
