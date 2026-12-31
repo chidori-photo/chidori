@@ -137,7 +137,6 @@ enum KeywordText {
 
     // Why it is gray, or did nothing.
     static let onlyActiveSelected = "Select more photos. They get the keywords that the active one has."
-    static let onlyThePhotoShown = "In Loupe view, keywords only go to the photo shown."
     static let activeHasNone = "The active photo has no keywords."
 
     static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."
@@ -461,9 +460,8 @@ enum KeywordText {
 
 /// The panel on the right and the keywords in it.
 extension AppModel {
-    /// The photos that the panel is about: the selection, but in Loupe view only the
-    /// photo shown. Color labels go to the same ones.
-    var itemsForKeywords: Set<Int64> { itemsToLabel.itemIDs }
+    /// The photos that the panel is about, in the grid and in Loupe view.
+    var itemsForKeywords: Set<Int64> { selection.itemIDs }
 
     /// The keywords of `itemsForKeywords`, or nil while they are being read. Those of
     /// the photos before are never shown for others.

@@ -19,8 +19,8 @@
 - **Never by itself.** No check, index job, search for copies or clean-up orders anything.
 - **What is on the list:** for each photo its ID, folder and name as spelled on the NAS, size, time, fingerprint, and what the user added. No rule or filter is asked again later. If a photo isn't on the list, it can't go.
 - **What never gets on it:** a missing photo; one whose name exists twice in different spellings; anything behind a link; and a photo without a fingerprint, until chidori has read it. The question counts them.
-- **Only what the window shows (S9).** In Loupe view, that is the one photo. At most 100,000 photos, because chidori keeps no details of larger selections.
-- **The question says what goes:** how many photos and videos, how much space, how many have a label, stars or keywords, and that this can't be undone. Return cancels.
+- **Only what looks selected in the window (S9).** In Loupe view too, that is all selected photos, and not only the one shown large (decided by the maintainer on 2026-12-31). At most 100,000 photos, because chidori keeps no details of larger selections.
+- **The question says what goes:** how many photos and videos, in Loupe view too, how much space, how many have a label, stars or keywords, and that this can't be undone. Return cancels.
 
 ### 2. Right before each file goes, chidori makes sure that it is the one
 

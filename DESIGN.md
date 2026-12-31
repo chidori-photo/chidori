@@ -87,7 +87,7 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 | Sidebar and collections | The folder tree with quiet marks, labels and photo counts, and below it the smart collections in folders | [sidebar.md](docs/design/sidebar.md) |
 | Grid and filmstrip | A dense grid of equal cells, and a filmstrip along the bottom with the same selection | [grid.md](docs/design/grid.md) |
 | Loupe view | One large photo in place of the grid, with zoom levels as in Lightroom Classic | [loupe.md](docs/design/loupe.md) |
-| Right panel | Hidden at first. Keywording, Recent Keywords and the Keyword List, about the selection or the photo shown | [right-panel.md](docs/design/right-panel.md) |
+| Right panel | Hidden at first. Keywording, Recent Keywords and the Keyword List, about the selection | [right-panel.md](docs/design/right-panel.md) |
 | Messages and details | Messages over the upper edge of the grid. The details have the problems of the library and what chidori is doing | [messages.md](docs/design/messages.md) |
 | Event log | A window of its own with a plain table of what chidori did and what was changed, day by day. One row finds an entry, and an entry leads to its folder | [event-log.md](docs/design/event-log.md) |
 | Statistics | A window of its own with totals, a Pareto chart of the keywords, a curve of how the photos are spread over the folders, and a file-size histogram. A bar opens its folder or keyword | [statistics.md](docs/design/statistics.md) |

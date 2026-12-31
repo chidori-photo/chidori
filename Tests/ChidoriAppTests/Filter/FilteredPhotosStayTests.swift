@@ -155,10 +155,9 @@ func afterUpdateTheNextPhotoIsActive(isLoupe: Bool) async throws {
     await model.setSelectedItemLabel(.green)
     #expect(model.selectedItemID == shown[4] && (model.loupe != nil) == isLoupe)
     await browser.finishComparing()
-    #expect(browser.changes == [isLoupe ? 1 : 3, 0], "in Loupe view only the one shown")
+    #expect(browser.changes == [3, 0])
     await model.updatePhotos()
-    #expect(model.selectedItemID == (isLoupe ? shown[7] : shown[5]))
-    #expect(model.selection.count == (isLoupe ? 2 : 1))
+    #expect(model.selection == MediaSelection(shown[5]))
     #expect((model.loupe != nil) == isLoupe)
 
     // Nothing is left that handles G and Esc.

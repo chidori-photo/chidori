@@ -75,6 +75,12 @@ final class LibraryPanelsView: NSView {
         if window != nil {
             model.panels = self
         }
+        // By default, macOS keeps the photos as wide as they are while the sidebar slides in, if the screen
+        // has room for a wider window. Until the end, the workspace is then wider than its window, which
+        // sticks out on both sides. Around it is the split view of the right panel, and with both, the slide
+        // stalled and could stop halfway. Hiding and showing it quickly also left the window wider. With
+        // this, the photos make room from the start.
+        sidebar?.collapseBehavior = .useConstraints
         // The button in the toolbar and dragging the edge hide it too. AppKit reports
         // that through key-value observing, its older kind of `@Observable`.
         observation = sidebar?.observe(\.isCollapsed) { [weak self] _, _ in

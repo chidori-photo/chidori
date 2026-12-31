@@ -147,13 +147,21 @@ private struct SeenFolder {
 
     /// The numbers of the photos that have this gift.
     func having(_ gift: Gift) throws -> Set<Int64> {
-        try Set(catalog().filter {
-            switch gift {
-            case .label: $0.colorLabel != nil
-            case .rating: $0.rating != .unrated
-            case .keyword: $0.hasKeywords
-            }
-        }.map(\.fileSize))
+        try Set(catalog().filter { Self.has(gift, $0) }.map(\.fileSize))
+    }
+
+    /// Whether all of these have it.
+    func have(_ gift: Gift, _ ids: Set<Int64>) throws -> Bool {
+        let items = try folder.environment.catalogStore.mediaItems(ids: Array(ids))
+        return items.count == ids.count && items.allSatisfy { Self.has(gift, $0) }
+    }
+
+    private static func has(_ gift: Gift, _ item: MediaItem) -> Bool {
+        switch gift {
+        case .label: item.colorLabel != nil
+        case .rating: item.rating != .unrated
+        case .keyword: item.hasKeywords
+        }
     }
 
     func remove() {
@@ -577,9 +585,10 @@ func theEarlierPhotoIsNotSelectedElsewhereIfISawTheNewOne(sawNewOne: Bool) async
 }
 
 /// In Loupe view, I look at one of two selected photos. The other one is a new one by now, which only its
-/// thumbnail in the filmstrip shows. When I go to it, it would be there before its large photo.
+/// thumbnail in the filmstrip shows. Both get what I give, but not before chidori knows the new one.
 @MainActor
-@Test func aPhotoInTheFilmstripThatIsANewOneIsNotSelectedAnymore() async throws {
+@Test(arguments: Gift.allCases)
+private func aNewPhotoInTheFilmstripStaysSelectedWhileILookAtAnotherOne(gift: Gift) async throws {
     var scene = try await SeenFolder()
     defer { scene.remove() }
     let model = scene.model
@@ -591,9 +600,49 @@ func theEarlierPhotoIsNotSelectedElsewhereIfISawTheNewOne(sawNewOne: Bool) async
     scene.replaceFirst()
     await scene.seeThumbnails()
     try #require(scene.seen(old) == 9 && model.seenPhotos.sawOtherFile(old))
+    await gift.give(in: model)
+    #expect(gift.hasFailed(in: model))
+    #expect(try scene.gifted() == [])
+
     scene.checks.open()
     await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(old) }
-    #expect(model.selection == MediaSelection(shown))
+    #expect(model.selection == MediaSelection([old, shown], activeID: shown))
+    await gift.give(in: model)
+    #expect(!gift.hasFailed(in: model))
+    #expect(try scene.gifted() == [2, 9])
+}
+
+/// I looked at the earlier photo in Loupe view and went on to another selected one, whose large photo isn't
+/// there yet. By then, the thumbnail of the first one is that of a new one, and that is what I see of it.
+@MainActor
+@Test(arguments: [false, true])
+func theLargePhotoThatILookedAtBeforeDoesNotCount(isLabeled: Bool) async throws {
+    var scene = try await SeenFolder()
+    defer { scene.remove() }
+    let model = scene.model
+    let earlier = try scene.first
+    let next = try #require(scene.folder.item(named: "2.jpg")).id
+    model.selectItem(earlier.id)
+    if isLabeled {
+        await model.setSelectedItemLabel(.blue)
+        let store = scene.folder.environment.catalogStore
+        await waitUntil { (try? store.mediaItems(ids: [earlier.id]).first?.contentFingerprint) != nil }
+    }
+    model.toggleItem(next)
+    model.openLoupe()
+    model.noteLargePicture(.init(item: earlier, source: .knownFile, viewID: UUID()))
+    model.chooseItem(next)
+    scene.holdChecks()
+    scene.replaceFirst()
+    await scene.seeThumbnails()
+    try #require(scene.seen(earlier.id) == 9 && model.seenPhotos.large?.item.id == earlier.id)
+    scene.checks.open()
+    await waitUntil { !model.isAboutToCheck && !model.seenPhotos.sawOtherFile(earlier.id) }
+
+    let new = try #require(try scene.catalog().first { $0.fileSize == 9 })
+    #expect((new.id == earlier.id) == !isLabeled)
+    #expect(model.selection == MediaSelection([new.id, next], activeID: next))
+    #expect(!model.seenPhotos.showsLargePhoto(of: new), "that was the earlier one")
 }
 
 /// I selected it with ⌘A before I scrolled to it, so the window read what it was then. That doesn't matter
@@ -968,18 +1017,22 @@ extension WindowTests {
 @MainActor
 private final class Viewer {
     struct Counts {
-        var given = 0, givenInLoupe = 0, givenWithTooMany = 0
-        var refused = 0, refusedInLoupe = 0, refusedWithTooMany = 0
+        var given = 0, givenInLoupe = 0, givenAfterTooMany = 0
+        var refused = 0, refusedInLoupe = 0, refusedAfterTooMany = 0
+        /// To several at once in Loupe view, where I see most of them only in the filmstrip.
+        var givenToSeveralInLoupe = 0, refusedForSeveralInLoupe = 0
         /// How often another item was selected for me, because it stands for the photo that I saw.
         var followed = 0
 
         static func += (one: inout Counts, other: Counts) {
             one.given += other.given
             one.givenInLoupe += other.givenInLoupe
-            one.givenWithTooMany += other.givenWithTooMany
+            one.givenAfterTooMany += other.givenAfterTooMany
             one.refused += other.refused
             one.refusedInLoupe += other.refusedInLoupe
-            one.refusedWithTooMany += other.refusedWithTooMany
+            one.refusedAfterTooMany += other.refusedAfterTooMany
+            one.givenToSeveralInLoupe += other.givenToSeveralInLoupe
+            one.refusedForSeveralInLoupe += other.refusedForSeveralInLoupe
             one.followed += other.followed
         }
     }
@@ -1171,8 +1224,16 @@ private final class Viewer {
             noteChoice()
         }
         try look()
-        let (isLoupe, isTooMany) = (model.loupe != nil, hasTooMany)
-        let ids = model.itemsToLabel.itemIDs
+        let wasTooMany = hasTooMany
+        if wasTooMany {
+            await gift.give(in: model)
+            #expect(gift.hasFailed(in: model), "seed \(seed): so many can't be changed, in Loupe view either")
+            // Then I keep only the active one, whose details the window may have released since I saw it.
+            model.selectItem(model.selectedItemID)
+            noteChoice()
+        }
+        let isLoupe = model.loupe != nil
+        let ids = model.selection.itemIDs
         guard !ids.isEmpty else { return }
         // With too many, a photo that I go to for the first time counts as it is then, as with one selected
         // photo. For the others, the last picture in their place counts too: one can have become the active
@@ -1187,14 +1248,16 @@ private final class Viewer {
         let new = try scene.having(gift).subtracting(before)
         if gift.hasFailed(in: model) {
             #expect(new.isEmpty, "seed \(seed)")
-            if isTooMany, !isLoupe { return }
             counts.refused += 1
             counts.refusedInLoupe += isLoupe ? 1 : 0
-            counts.refusedWithTooMany += isTooMany ? 1 : 0
+            counts.refusedForSeveralInLoupe += isLoupe && ids.count > 1 ? 1 : 0
+            counts.refusedAfterTooMany += wasTooMany ? 1 : 0
         } else {
+            #expect(try scene.have(gift, ids), "seed \(seed): a selected photo was left out, and nothing says so")
             counts.given += 1
             counts.givenInLoupe += isLoupe ? 1 : 0
-            counts.givenWithTooMany += isTooMany ? 1 : 0
+            counts.givenToSeveralInLoupe += isLoupe && ids.count > 1 ? 1 : 0
+            counts.givenAfterTooMany += wasTooMany ? 1 : 0
         }
         let others = new.subtracting(meant.joined())
         #expect(others.count <= meant.count(where: \.isEmpty), "seed \(seed): \(gift) for \(new) instead of \(meant)")
@@ -1219,8 +1282,9 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_SEEN_PHOTO_
     }
     // Otherwise it would prove nothing. By chance, a few seeds have none of some.
     let seeds = Int(seedCount)
-    #expect(counts.given >= seeds * 5 && counts.givenInLoupe >= seeds && counts.givenWithTooMany >= seeds / 2, "\(counts)")
-    #expect(counts.refused >= seeds && counts.refusedInLoupe >= seeds / 4 && counts.refusedWithTooMany >= seeds / 12, "\(counts)")
+    #expect(counts.given >= seeds * 5 && counts.givenInLoupe >= seeds && counts.givenAfterTooMany >= seeds / 2, "\(counts)")
+    #expect(counts.refused >= seeds && counts.refusedInLoupe >= seeds / 4 && counts.refusedAfterTooMany >= seeds / 12, "\(counts)")
+    #expect(counts.givenToSeveralInLoupe >= seeds / 2 && counts.refusedForSeveralInLoupe >= seeds / 4, "\(counts)")
     #expect(counts.followed >= seeds / 50, "\(counts)")
 }
 #endif

@@ -78,8 +78,8 @@ func aLabelReachesThePhotoWhoseDetailsAreStillLoading(isLoupe: Bool) async throw
 private let tooMany = (0...Int64(AppModel.labelLimit)).map { $0 + 1_000_000 }
 
 @MainActor
-@Test(arguments: ["a label", "a keyword"])
-func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: String) async throws {
+@Test(arguments: ["a label", "a rating", "a keyword"])
+func tooManyPhotosAreRefusedInLoupeViewTooUntilISelectOnlyTheOneShown(change: String) async throws {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     let model = folder.model
@@ -90,19 +90,72 @@ func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: S
     let gate = try await folder.selectWhileLoading(ids[6], keepsSelection: true)
     defer { gate.release() }
     let count = model.selection.count
-    if change == "a label" {
-        await model.chooseSelectedItemLabel(.red)
-        #expect(model.labelError == nil)
-        #expect(try folder.labeled(.red) == [6])
-    } else {
-        await model.addKeywords("Boats")
-        #expect(model.keywordError == nil && model.keywordsToConfirm == nil)
-        let keywords = folder.environment.photoKeywords
-        #expect(try ids.filter { try keywords.counts(ofSelection: [$0]).onAll.count == 1 } == [ids[6]])
+    func give() async {
+        switch change {
+        case "a label": await model.chooseSelectedItemLabel(.red)
+        case "a rating":
+            model.rateSelectedPhotos(.rejected)
+            await model.newestChange?.value
+        default: await model.addKeywords("Boats")
+        }
     }
+    func changed() throws -> [Int] {
+        let items = try folder.environment.catalogStore.mediaItems(ids: ids)
+        return ids.indices.filter { index in items.contains { $0.id == ids[index] && $0.isAnnotated } }
+    }
+    await give()
+    let messages = [model.labelError?.userMessage, model.ratingError?.userMessage, model.keywordError?.userMessage]
+    #expect(messages.compactMap(\.self).contains { $0.contains(count.formatted()) }, "\(messages)")
+    #expect(try changed() == [])
     #expect(model.selection.count == count)
+
+    model.selectItem(ids[6])
+    await give()
+    #expect(model.labelError == nil && model.ratingError == nil && model.keywordError == nil)
+    #expect(try changed() == [6], "its details are still loading")
     gate.release()
     await waitUntil { model.pendingItemLoads.isEmpty }
+}
+
+/// How I give many photos something in Loupe view.
+private enum Way: CaseIterable {
+    case labelKey, labelMenu, ratingKey, ratingMenu
+}
+
+/// With Shift, only the photo after the one shown is selected then, but not before I have answered.
+@MainActor
+@Test(arguments: Way.allCases, [false, true])
+private func inLoupeViewIAmAskedBeforeItGoesToPhotosThatINeverSaw(way: Way, goesOn: Bool) async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selectAllItems(activating: ids[0])
+    model.openLoupe()
+    try #require(model.loupe != nil && model.selection.count == 12)
+    let photos = way == .labelKey || way == .ratingKey
+        ? model.photosNow : model.photosInMenu(model.selection, areSelected: true, clicked: model.selectedItem).meant
+    switch way {
+    case .labelKey, .labelMenu: await model.chooseLabel(.green, for: photos, goesOn: goesOn)
+    case .ratingKey, .ratingMenu: model.chooseRating(.rejected, for: photos, goesOn: goesOn)
+    }
+    await model.newestChange?.value
+    func changedCount() throws -> Int {
+        try folder.environment.catalogStore.mediaItems(ids: ids).count(where: \.isAnnotated)
+    }
+    #expect(try changedCount() == 0)
+    #expect(model.selection.count == 12)
+    if let question = model.labelToConfirm {
+        #expect(question.title(.colors).contains("12 photos"))
+        await model.confirmLabel(question)
+    } else {
+        let question = try #require(model.ratingToConfirm)
+        #expect(question.title.contains("12 photos"))
+        model.confirmRating(question)
+    }
+    await model.newestChange?.value
+    #expect(try changedCount() == 12)
+    #expect(goesOn ? model.selection == MediaSelection(ids[1]) : model.selection.count == 12)
 }
 
 /// The photo left the folder for a moment, so the window forgot it. When it is back it is another
@@ -124,6 +177,7 @@ func thePhotoInLoupeViewCanBeChangedWhileItLoadsHoweverManyAreSelected(change: S
     model.deselectItems([browser.shown[5]])
     try browser.prepareMatch(of: item, showing: 2, as: "back.jpg", in: browser.trip).match()
 
+    model.selectItem(item)
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == .itemMoved)
     #expect(try browser.item(item).colorLabel == nil)
@@ -154,7 +208,7 @@ private extension LargeFolder {
     }
 }
 
-/// When I go back and press a key at once, I still mean the photo that I saw.
+/// When I go back, select only this one and press a key at once, I still mean the photo that I saw.
 @MainActor
 @Test func aPhotoThatISawEarlierInLoupeViewGetsNoLabelOnceItIsAnotherOne() async throws {
     let folder = try await LargeFolder(names: names, loadedItemLimit: 3)
@@ -164,6 +218,7 @@ private extension LargeFolder {
     let gate = try await folder.selectWhileLoading(ids[0], keepsSelection: true)
     defer { gate.release() }
 
+    model.selectItem(ids[0])
     await model.chooseSelectedItemLabel(.red)
     #expect(try folder.labeled(.red) == [])
     #expect(model.labelError == .itemMoved)
@@ -204,6 +259,7 @@ private func norOnceItsDetailsAreReadAgain(way: ReadAgain) async throws {
 
     // In Loupe view, I stay among the selected ones.
     for _ in 1...8 { model.stepToPhoto(forward: false) }
+    model.selectItem(model.selectedItemID)
     await model.chooseSelectedItemLabel(.red)
     #expect(try !folder.labeled(.red).contains(0), "label reached the other photo")
     #expect(!model.selection.contains(ids[0]))
@@ -226,6 +282,7 @@ private func norOnceItsDetailsAreReadAgain(way: ReadAgain) async throws {
 
     model.stepToPhoto(forward: false)
     try #require(model.selectedItemID == item && model.selectedItem == nil)
+    model.selectItem(item)
     await model.chooseSelectedItemLabel(.red)
     #expect(model.labelError == nil)
     #expect(try browser.item(item).colorLabel == .red)

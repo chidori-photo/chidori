@@ -137,7 +137,6 @@ Feature: Folder and media item color labels
     When I label it, and go to the next photo right away
     Then the label is on the photo that was shown when I chose it
     And I don't read that it has moved
-    And in Loupe view, it doesn't matter how many photos are selected
 
   @ui
   Scenario: Labeling a selected photo that left the folder
@@ -168,11 +167,11 @@ Feature: Folder and media item color labels
       | their labels differ    | nothing is checked          |
 
   @ui
-  Scenario: The check mark in the Photo menu while I look at a large photo
+  Scenario: The Photo menu while I look at a large photo
     Given several photos are selected and one of them is shown large
     When I open the Photo menu in the menu bar
-    Then Color Label is only about that photo, and no number is there
-    And the label of that photo is checked
+    Then Color Label is about all of them, with their number
+    And a label is checked only if all of them have it
 
   @ui
   Scenario: Other photos are selected while the Photo menu is open
@@ -190,7 +189,7 @@ Feature: Folder and media item color labels
     When I choose a color label in the context menu of one of the selected ones
     Then all of them get it, and Undo gives each its former label back
     And with many photos, I am asked first
-    But in Loupe view, only the photo shown gets it
+    And in Loupe view it is the same, for the large photo and in the filmstrip
 
   @services @ui
   Scenario Outline: One of the selected photos isn't the same anymore
@@ -209,8 +208,8 @@ Feature: Folder and media item color labels
 
   @ui
   Scenario: Labeling many photos is confirmed first
-    Given I selected 100 photos or more, or some that I never scrolled to
-    When I choose a color label
+    Given I selected 100 photos or more, or some that I never scrolled to, in the grid or in Loupe view
+    When I choose a color label with a key or in a menu
     Then I am asked first, with the number of photos
 
   @ui
@@ -221,7 +220,7 @@ Feature: Folder and media item color labels
 
   @ui
   Scenario: Too many photos for one label
-    Given I selected more than 100,000 photos
+    Given I selected more than 100,000 photos, in the grid or in Loupe view
     When I choose a color label
     Then no label changes
     And I read how many are selected and how many can get a label at once

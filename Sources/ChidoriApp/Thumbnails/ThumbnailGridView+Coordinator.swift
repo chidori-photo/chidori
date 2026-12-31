@@ -327,8 +327,12 @@ extension ThumbnailGridView {
                 model.extendSelection(to: itemID)
             } else if modifiers.contains(.command) {
                 model.toggleItem(itemID)
-            } else {
+            } else if model.loupe == nil {
                 model.chooseItem(itemID)
+            } else {
+                // What I do in Loupe view goes to all selected photos, so this is the quick way back to one.
+                // The arrow keys go from one selected photo to the next.
+                model.selectItem(itemID)
             }
             showNewSelection()
         }
@@ -568,7 +572,8 @@ extension ThumbnailGridView {
 
         private func makeContextMenu(forItem itemID: Int64) -> NSMenu {
             if model.selection.contains(itemID) {
-                click(itemID: itemID, modifiers: [])
+                model.chooseItem(itemID)
+                showNewSelection()
             }
             return model.makePhotoMenu(for: itemID, loadedItems[itemID]) { [weak self] in
                 self?.select($0)

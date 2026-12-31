@@ -62,19 +62,22 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
 }
 
 @MainActor
-@Test func inLoupeViewThePanelIsAboutThePhotoShown() async throws {
+@Test func inLoupeViewThePanelIsAboutAllSelectedPhotos() async throws {
     let (model, _) = try makeKeywordModel()
     try model.select(["beach.jpg", "sunset.jpg"])
-    model.chooseItem(try #require(model.folderContents?.items.first { $0.displayName == "sunset.jpg" }).id)
+    let sunset = try #require(model.folderContents?.items.first { $0.displayName == "sunset.jpg" }).id
+    model.chooseItem(sunset)
     model.openLoupe()
     await model.readKeywords(of: model.itemsForKeywords)
-    #expect(model.itemsForKeywords.count == 1)
-    #expect(paths(model) == ["Family"])
+    #expect(model.itemsForKeywords.count == 2)
+    #expect(paths(model) == ["Family", "Italy > Rome"])
     model.stepToPhoto(forward: false)
-    // Not for a moment those of the photo before.
+    #expect(model.selectedItemID != sunset && paths(model) == ["Family", "Italy > Rome"])
+    model.selectItem(sunset)
+    // Not for a moment those of the photos before.
     #expect(model.shownKeywords == nil)
     await model.readKeywords(of: model.itemsForKeywords)
-    #expect(paths(model) == ["Family", "Italy > Rome"])
+    #expect(paths(model) == ["Family"])
 }
 
 /// The photos can change before the panel's task is canceled.
@@ -145,6 +148,25 @@ extension WindowTests {
         try await pressF8(app)
         try await photosEnd(app, at: 1_200)
         #expect(try app.photosInView().range.lowerBound == before)
+    }
+
+    /// macOS closes it once the user has dragged its edge far enough to the window's.
+    @Test func thePanelClosedByItsEdgeIsHiddenAndComesBackAsItWas() async throws {
+        let (model, _) = try makeKeywordModel()
+        model.showsRightPanel = true
+        let app = await openApp(model)
+        defer { app.close() }
+        try await photosEnd(app, at: 959)
+        try #require(app.window.makeFirstResponder(try app.panelLists()[0]))
+        // What dragging the edge does.
+        try #require(app.views(NSSplitView.self).first).setPosition(1_150, ofDividerAt: 0)
+        try await photosEnd(app, at: 1_200)
+        await app.settle()
+        #expect(!model.showsRightPanel)
+        app.expectKeyboard(in: try app.grid())
+        try await pressF8(app)
+        try await photosEnd(app, at: 959)
+        #expect(model.showsRightPanel)
     }
 
     /// Pressed again before SwiftUI has shown the first change. On the screen, because

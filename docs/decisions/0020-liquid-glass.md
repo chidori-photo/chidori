@@ -29,10 +29,21 @@ A title of our own in the toolbar was rejected. SwiftUI's toolbar items don't sh
 It was a floating capsule of glass with 50 percent of the window's background color. Over photos in dark mode, its text had a contrast of only 4.1 to 4.3 ([#677](https://github.com/chidori-photo/chidori/issues/677)). The maintainer decided on 2026-12-27 to take macOS's own bar instead.
 
 - **The toolbar is a bar with macOS's strong scroll edge effect,** 44 points high as before and as wide as the photos, also in Loupe view and with the filmstrip. Measured in pictures of chidori's window over white, black, colorful and busy photos, all texts and symbols have at least 8.0 in dark and 9.0 in light mode. So the toolbar no longer has a `glassEffect` of its own.
-- **It is an accessory of a split view with a single item,** `PhotosAboveToolbar`. Only AppKit's accessory gives an AppKit grid this effect. The item that `NavigationSplitView` has for the photos can take one too, but it also has the filmstrip and the right panel, so the bar would lie at the window's lower edge, over both.
+- **It is an accessory of a split view with a single item,** `PhotosAboveToolbar`. Only AppKit's accessory gives an AppKit grid this effect. The item that `NavigationSplitView` has for the photos can take one too, but it also has the filmstrip, so the bar would lie at the window's lower edge, over it.
 - **The button for new photos above keeps a background of its own,** because it floats alone: 50 percent of the window's background color instead of 85. With that it has 5.2 over a white photo in dark mode, and with 40 percent only 4.2.
 
 The effect with the hard style came with macOS 26.1. In 26.0 the bar has the default one, which was never tried.
+
+## Amended on 2026-12-30: the right panel is an inspector
+
+It was a plain column beside the photos, whose list had AppKit's older sidebar material. In dark mode that was `#585858` beside a sidebar of `#323232` ([#919](https://github.com/chidori-photo/chidori/issues/919)). macOS's inspector had been given up because it slides and ignores F8 meanwhile.
+
+- **The right panel is macOS's own inspector,** around the whole split view, so its glass goes up to the window's upper edge as the sidebar's does. Measured in pictures of chidori's window, both sides are `#323232` in dark and `#f0f0f0` in light mode, and `#313131` and `#f4f4f4` in an inactive window. Beside white, black, red, blue and yellow photos, all texts in it have at least 6.3.
+- **It doesn't slide,** because a SwiftUI transaction turns off its animation, and F8 pressed two, three, five or six times, 0 to 120 ms apart, always ended as it should.
+- **It never makes the window wider.** AppKit would do that below 1,200 points, so chidori takes away the window's smallest width for the moment in which the panel appears.
+- **What is behind the window** wasn't measured: the pictures are of windows away from every screen, which have nothing behind them.
+
+A glass view of our own was not needed.
 
 ## Rejected
 

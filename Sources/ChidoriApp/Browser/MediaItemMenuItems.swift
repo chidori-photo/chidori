@@ -118,18 +118,17 @@ extension View {
 }
 
 extension AppModel {
-    /// The context menu for this photo. It is about all selected ones if this is one of them,
-    /// but in Loupe view only about the photo shown. Otherwise it is about this one alone.
+    /// The context menu for this photo. It is about all selected ones if this is one of them, also in Loupe
+    /// view. Otherwise it is about this one alone.
     ///
     /// - Parameters:
     ///   - item: Nil while its details are loading.
     ///   - select: Selects only the photo with this ID. A view that is clicked gives its own, or
     ///     it would scroll to the photo.
     func makePhotoMenu(for itemID: Int64, _ item: MediaItem?, select: ((Int64) -> Void)? = nil) -> NSMenu {
-        let target = itemsToLabel
-        let isSelected = target.contains(itemID)
+        let isSelected = selection.contains(itemID)
         let photos = photosInMenu(
-            isSelected ? target : MediaSelection(itemID), areSelected: isSelected, clicked: item)
+            isSelected ? selection : MediaSelection(itemID), areSelected: isSelected, clicked: item)
         return NSHostingMenu(rootView: MediaItemMenuItems(
             model: self, photos: photos, select: select ?? { self.selectItem($0) }))
     }
@@ -181,7 +180,7 @@ extension AppModel {
     /// the arrow keys.
     func menuBarDidOpen() {
         menuDidOpen()
-        openedMenu.inMenuBar = photosInMenu(itemsToLabel, areSelected: true, clicked: selectedItem)
+        openedMenu.inMenuBar = photosInMenu(selection, areSelected: true, clicked: selectedItem)
     }
 
     /// What the menu bar knows about the selected photos, or nil if others are selected since it
@@ -191,7 +190,7 @@ extension AppModel {
     /// copies a set of up to a million IDs when it changes while something else holds it.
     var photosInMenuBar: PhotosInMenu? {
         // Takes no time as long as nobody changed the selection.
-        openedMenu.inMenuBar.flatMap { $0.selection.itemIDs == itemsToLabel.itemIDs ? $0 : nil }
+        openedMenu.inMenuBar.flatMap { $0.selection.itemIDs == selection.itemIDs ? $0 : nil }
     }
 }
 

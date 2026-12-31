@@ -211,18 +211,20 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
 }
 
 @MainActor
-@Test func inLoupeViewTheMarksAreAboutThePhotoShown() async throws {
+@Test func inLoupeViewTheMarksAreAboutAllSelectedPhotos() async throws {
     let (model, _) = try await makeModel()
     try model.select(["beach.jpg", "sunset.jpg"])
     await model.readMarks()
+    let marks = try model.marks(["Italy > Rome", "Family"])
     model.openLoupe()
-    #expect(model.keywordList.marks == nil)
+    model.stepToPhoto(forward: true)
+    #expect(try model.marks(["Italy > Rome", "Family"]) == marks, "they stay, without reading again")
+    try await model.clickMark("Italy > Rome")
+    #expect(try model.savedKeywords(of: ["beach.jpg", "sunset.jpg"])
+        == [["Family", "Italy > Rome"], ["Family", "Italy > Rome"]])
     await model.readMarks()
-    let shown = try #require(model.selectedItem?.displayName)
-    #expect(try model.marks(["Italy > Rome"]) == [shown == "beach.jpg" ? .onAll : .onNone])
-    try await model.clickMark("Italy")
-    #expect(try model.savedKeywords(of: ["beach.jpg", "sunset.jpg"]).filter { $0.contains("Italy") }.count == 1)
-    #expect(try model.savedKeywords(of: [shown])[0].contains("Italy"))
+    try await model.clickMark("Italy > Rome")
+    #expect(try model.savedKeywords(of: ["beach.jpg", "sunset.jpg"]) == [["Family"], ["Family"]])
 }
 
 @MainActor

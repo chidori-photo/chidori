@@ -168,13 +168,13 @@ extension AppModel {
     ///
     /// Selecting photos that are in view reads nothing. Of a selection that grows, only
     /// the new ones are read, and of more than `labelLimit` none, because those can't
-    /// be changed anyway. Only the one in Loupe view can, and `photosToChange` reads it.
+    /// be changed anyway.
     func readUnseenSelectedItems() {
         guard let environment, let contents = folderContents else {
             seenPhotos.unseen = UnseenSelection()
             return
         }
-        // Of too many as well: what a photo was still counts if it is shown in Loupe view.
+        // Of too many as well: what a photo was still counts once fewer are selected.
         seenPhotos.unseen.keep(selection.itemIDs)
         guard selection.count <= labelLimit else {
             return
@@ -279,23 +279,23 @@ extension AppModel {
     }
 
     /// What a change is about that begins now.
-    var photosNow: PhotosMeant { PhotosMeant(selection: itemsToLabel, lookedSelected: looksSelected) }
+    var photosNow: PhotosMeant { PhotosMeant(selection: selection, lookedSelected: looksSelected) }
 
     /// Whether the user can mean them: he saw them selected, and no others are by now.
     func areStillMeant(_ photos: PhotosMeant) -> Bool {
         // Takes no time as long as nobody changed the selection.
-        !photos.areSelected || photos.lookedSelected && photos.selection.itemIDs == itemsToLabel.itemIDs
+        !photos.areSelected || photos.lookedSelected && photos.selection.itemIDs == selection.itemIDs
     }
 
     /// These photos as the user saw them, and the others as they were on selecting them. Nil if others
     /// are selected by now, or if the window didn't show yet that these are.
     ///
-    /// Of some, neither is known: the photo in Loupe view if too many are selected to read them
-    /// all, and one that isn't selected and whose menu opened while it was loading. The window
-    /// never showed what they were, so they are read now.
+    /// Of one that isn't selected and whose menu opened while it was loading, neither is known. The window
+    /// never showed what it was, so it is read now.
     ///
-    /// The first one may have been shown before and released since. `SeenPhotos` remembers what it was, and
-    /// if it became another photo meanwhile, it can't be changed. One that was only moved can.
+    /// A selected one may have been shown before and released since, while too many were selected.
+    /// `SeenPhotos` remembers what it was, and if it became another photo meanwhile, it can't be changed. One
+    /// that was only moved can.
     func photosToChange(_ photos: PhotosMeant) -> PhotosToChange? {
         guard areStillMeant(photos) else {
             return nil

@@ -2,9 +2,8 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// The controls on the right side of the window's toolbar: the next step for the index if there is
-/// one, the filter bar, the switch between the grid and Loupe view, the other index actions, the
-/// details, and the right panel.
+/// The controls in the window's toolbar above the photos: the next step for the index if there is one,
+/// and the filter bar. `RightPanelToolbar` has those to the right of them.
 ///
 /// macOS lines them up at the right edge. So only the first one may come, go or change its width:
 /// the others keep their place then.
@@ -13,11 +12,9 @@ import ChidoriServices
 /// glass behind the buttons and moves those that have no room into a menu.
 struct LibraryToolbar: ToolbarContent {
     let model: AppModel
-    let snapshot: LibrarySnapshot
 
     var body: some ToolbarContent {
-        let status = model.libraryStatus
-        if let status, let button = status.button {
+        if let status = model.libraryStatus, let button = status.button {
             ToolbarItem(placement: .primaryAction) {
                 // The one tinted control of the window.
                 if button == status.highlightedControl {
@@ -34,11 +31,29 @@ struct LibraryToolbar: ToolbarContent {
             FilterBarButton(model: model)
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
+        // As wide as the space that macOS leaves at the edge of the right panel. So nothing here moves when
+        // the panel is shown or hidden.
+        if !model.showsRightPanel {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+    }
+}
+
+/// The controls at the right end of the window's toolbar: the switch between the grid and Loupe view, the
+/// other index actions, the details, and the right panel.
+///
+/// They are always there, above the right panel while it is shown. They belong to it because macOS only then
+/// ends the toolbar's background at its edge.
+struct RightPanelToolbar: ToolbarContent {
+    let model: AppModel
+    let snapshot: LibrarySnapshot
+
+    var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             PhotoViewSwitch(model: model)
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
-        if let status {
+        if let status = model.libraryStatus {
             ToolbarItem(placement: .primaryAction) {
                 LibraryIndexMenu(model: model, status: status)
             }
@@ -74,9 +89,9 @@ private struct FilterBarButton: View {
 
 /// Switches between the grid and Loupe view, as G and E do, and shows which one is open.
 private struct PhotoViewSwitch: View {
-    /// With this, the switch and what is right of it fill the toolbar above the right panel. So the
-    /// line between the photos and the panel runs between two buttons and not through one.
-    private static let width: CGFloat = 96
+    /// With this, the switch and what is right of it fill the toolbar above the right panel. So they
+    /// have the same place without the panel, and each has room for a piece of glass of its own.
+    private static let width: CGFloat = 92
 
     let model: AppModel
     /// How many clicks did nothing, because the photos were about to give way to another folder's.

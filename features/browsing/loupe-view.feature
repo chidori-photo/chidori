@@ -80,6 +80,13 @@ Feature: Loupe view
       But Home and End select only the first or the last photo of the folder, as in the grid
 
     @ui
+    Scenario: Only the photo I look at
+      Given several photos are selected and one is shown large
+      When I click one in the filmstrip, selected or not
+      Then only that one is selected and shown large, and a change goes only to it
+      But with the Command key or the Shift key, a click selects as in the grid
+
+    @ui
     Scenario: Keys while I type
       Given I'm typing a name
       When I press G, E, Z or an arrow key
@@ -356,18 +363,31 @@ Feature: Loupe view
     Scenario: The context menu
       Given a photo or a video is shown large
       When I right-click it
-      Then I can choose the same as in the grid with only this photo selected
-      And what isn't possible for it isn't there
-      And the choice is for the one that I clicked
+      Then I can choose the same as in the grid
+      And what isn't possible isn't there
+      And the choice is for the photo that I clicked, or for all selected photos if there are several
 
-  Rule: A color label goes only to the photo I see
+  Rule: What I change goes to all photos that I selected
 
     @ui
-    Scenario: A label with several photos selected
-      Given several photos are selected and one is shown large
-      When I set a color label
-      Then only the photo shown has it, and I am not asked about the others
+    Scenario Outline: A change with several photos selected
+      Given Loupe view is open and I selected several photos in the filmstrip
+      When I <change>
+      Then all of them have it, and no other photo changes
+      And one Undo gives each back what it had
       And all of them stay selected
+
+      Examples:
+        | change                                                             |
+        | add or remove a keyword                                            |
+        | press a key for stars, a label or rejecting                        |
+        | choose one in the menu bar, below the photo or in the context menu |
+
+    @ui
+    Scenario: I see how many photos a change goes to
+      Given Loupe view is open and I selected several photos
+      Then I read below the photo how many are selected, also without the right panel and in the narrowest window
+      And the panel, the menus and the boxes are about all of them
 
   Rule: VoiceOver can use it
 
