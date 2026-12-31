@@ -115,6 +115,7 @@ Delete asks first: the question names the keyword with its place (`Italy > Rome`
 
 The field above the list is a search field with a magnifying glass, as in other apps, and a button that empties it.
 The one for adding keywords has neither, so that they don't look the same.
+The hint in both, while they are empty, has the gray of the numbers in the folder tree, because macOS's own is too pale on glass.
 While the text in it narrows the list, every keyword with the whole text in its name is shown with its parents, and nothing can be opened or closed.
 The arrow keys, Return and what they are about work as in Keywording.
 
