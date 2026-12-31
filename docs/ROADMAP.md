@@ -135,6 +135,7 @@ In the versions between 0.3 and 0.4, decided by the maintainer on 2026-12-30 ([#
 ## Decisions
 
 ### Made
+- Mutation testing stays a check the author runs by hand, not part of `just merge`, by the agent on 2026-12-31 finishing [#13](https://github.com/nledford/chidori/issues/13): [decision 0033](decisions/0033-mutants-stay-by-hand.md).
 - chidori gets commands that delete photos, videos and folders, from the NAS and from the catalog, by the maintainer on 2026-12-30: right after 0.3: [decision 0032](decisions/0032-deleting-photos-and-folders.md). Until then S1 said that it never deletes any.
 - The catalog's schema stays. A fresh one would save a sixth of the space for a short time, and moving everything the user added is the riskiest step there is, by the maintainer on 2026-12-30: [decision 0031](decisions/0031-the-schema-stays.md).
 - The promises of 0.3 and 0.4 keep only what they need. Exact copies, an own order for smart collections and the comfort of index jobs come in between or later, by the agent on 2026-12-29 with the maintainer's permission: [Summary](#summary).
