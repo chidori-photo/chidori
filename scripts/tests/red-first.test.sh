@@ -7,6 +7,7 @@ set -euo pipefail
 . "$(dirname "$0")/git-environment.sh"
 
 script="$(cd "$(dirname "$0")/.." && pwd)/red-first.sh"
+root="$(cd "$(dirname "$script")/.." && pwd)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 log="$work/test.log"
@@ -69,7 +70,10 @@ LOG
 mkdir "$work/bin"
 cat > "$work/bin/swift" <<'SWIFT'
 #!/usr/bin/env bash
-if [[ $1 == build ]]; then [[ -z "${BUILD_FAILS:-}" ]]; exit; fi
+if [[ $1 == build ]]; then
+  printf '%s\n' "$*" > "$WORK/build.arguments"
+  [[ -z "${BUILD_FAILS:-}" ]]; exit
+fi
 printf '%s\n' "$*" > "$WORK/arguments"
 filters=()
 while (($# > 0)); do
@@ -86,7 +90,8 @@ exit 1
 SWIFT
 # Hosted Linux has none; with-temporary-home.test.sh tests the real one.
 printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
-chmod +x "$work/bin/swift" "$work/bin/sandbox-exec"
+printf '#!/usr/bin/env bash\necho 27.3\n' > "$work/bin/xcrun"
+chmod +x "$work/bin/swift" "$work/bin/xcrun" "$work/bin/sandbox-exec"
 export PATH="$work/bin:$PATH" WORK="$work"
 
 git init --quiet --initial-branch=main "$work/repo"
@@ -140,6 +145,29 @@ if grep -Eq -- "^test .*--experimental-maximum-parallelization-width 4 " "$work/
   echo "ok: only a few tests run at once"
 else
   echo "FAILED: only a few tests run at once; swift got: $(cat "$work/arguments")"
+  failures=$((failures + 1))
+fi
+if [[ "$(cat "$work/build.arguments")" == "build --build-tests" ]]; then
+  echo "ok: without the SDK helper it builds as before"
+else
+  echo "FAILED: without the SDK helper it builds as before; swift got: $(cat "$work/build.arguments")"
+  failures=$((failures + 1))
+fi
+
+# A commit that has the helper builds with it.
+git checkout --quiet -B with-helper main
+mkdir -p scripts
+cp "$root/scripts/swift-build.sh" scripts/
+cp "$root/scripts/Info.plist" scripts/
+with_tests Tests/AppTests/HelperTests.swift
+git add .
+git commit --quiet -m "test: specify it"
+rm -f "$work/build.arguments"
+expect_check 0 "Red confirmed" "red-first uses the SDK helper when the commit has it"
+if grep -Fq -- "build --build-tests -Xlinker -platform_version -Xlinker macos -Xlinker 26.0 -Xlinker 27.3" "$work/build.arguments"; then
+  echo "ok: it builds with the helper's flags"
+else
+  echo "FAILED: it builds with the helper's flags; swift got: $(cat "$work/build.arguments")"
   failures=$((failures + 1))
 fi
 expect_branch 1 "First commit must be a test: commit" "implementation first" "feat: do it" "test: specify it"

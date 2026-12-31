@@ -39,7 +39,7 @@ Its backup of the catalog is one of its own, on the Mac in the folder of the ver
 - **It stops after "Installed chidori":** the new version is installed and only the tag or the GitHub release is missing. Run the same command again from the same commit, even if `main` has moved on.
 - **macOS says that your terminal was prevented from modifying apps:** allow it under System Settings > Privacy & Security > App Management, then run it again.
 
-The three previous versions are in `~/Library/Application Support/Chidori Releases`, one folder each. A folder holds the app and the backup of its catalog from when it was replaced, for example `chidori-0.0.2-catalog-v1-20270105T190000Z.sqlite`. Older ones are removed.
+The three previous versions are in `~/Library/Application Support/Chidori Releases`, one folder each. A folder holds the app, its crash symbols in `Chidori.app.dSYM`, and the backup of its catalog from when it was replaced, for example `chidori-0.0.2-catalog-v1-20270105T190000Z.sqlite`. Older ones are removed together with their crash symbols. The crash symbols of the installed version are at `~/Library/Application Support/Chidori.dSYM` until the next release has installed its app and moves them beside the old one. It moves them only if they belong to that version; otherwise it says so and removes them. If keeping crash symbols fails, the release goes on without them. `dwarfdump --uuid /Applications/Chidori.app/Contents/MacOS/Chidori` and `dwarfdump --uuid` on the matching `Chidori.dSYM/Contents/Resources/DWARF/Chidori` print the same UUID: the installed version's file is in `~/Library/Application Support/Chidori.dSYM`, and a kept version's is in `Chidori.app.dSYM` beside its app.
 
 ### When the check is left out
 
@@ -53,6 +53,8 @@ This example goes back from 0.0.3 to 0.0.2. Quit chidori first.
 cd ~/Library/"Application Support"/"Chidori Releases"
 mkdir -p 0.0.3
 mv /Applications/Chidori.app 0.0.3/
+if [[ -e ../Chidori.dSYM ]]; then mv ../Chidori.dSYM 0.0.3/Chidori.app.dSYM; fi
+if [[ -e 0.0.2/Chidori.app.dSYM ]]; then mv 0.0.2/Chidori.app.dSYM ../Chidori.dSYM; fi
 mv 0.0.2/Chidori.app /Applications/
 ```
 
@@ -145,4 +147,4 @@ On a new Mac, or if chidori's settings are lost together with the catalog, it ca
 
 This happens if the Mac stopped in the middle of installing, or if you deleted the app. Your catalog isn't affected, so don't delete anything.
 
-Look for the app in the folder of the version you used, in `~/Library/Application Support/Chidori Releases`, and move it back to Applications. If it isn't there, use the newest version you find there, or take it out of the Trash. Then run the release again.
+Look for the app in the folder of the version you used, in `~/Library/Application Support/Chidori Releases`, and move it back to Applications. Leave the crash symbols where they are: the next release sorts them out. If the app isn't there, use the newest version you find there, or take it out of the Trash. Then run the release again.

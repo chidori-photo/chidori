@@ -23,6 +23,8 @@ if [[ -z "$support" ]]; then
 fi
 app="$applications/Chidori.app"
 catalog="$support/Chidori/catalog.sqlite"
+# Crash symbols of the installed version, moved beside its app once it is replaced.
+dsym="$support/Chidori.dSYM"
 # One folder per previous version, with its app and the backups of its catalog.
 releases="$support/Chidori Releases"
 
@@ -67,22 +69,36 @@ catalog_number() {
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/chidori-release.XXXXXX")
 previous="" # The installed version's folder in $releases, once it is needed.
 backup=""
+old_app_moved=no
+new_app_started=no
 publishing=no
 cleanup() {
-  local status=$?
+  local status=$? new_app_in_place=no
   set +e
   # A second Ctrl-C must not stop this halfway.
   trap '' INT TERM HUP
-  if [[ -n "$previous" ]]; then
-    if [[ -e "$previous/Chidori.app" && ! -e "$app" ]]; then
+  # If the new app's move started, $tmp no longer has it and $app exists, the move
+  # finished.
+  if [[ "$new_app_started" == yes && -e "$app" && ! -e "$tmp/Chidori.app" ]]; then
+    new_app_in_place=yes
+  fi
+  if [[ -n "$previous" && -e "$previous/Chidori.app" ]]; then
+    if [[ "$new_app_in_place" == yes ]]; then
+      : # The old version was kept before the new app was installed.
+    elif [[ "$old_app_moved" == yes || ! -e "$app" ]]; then
+      # The new app isn't in place, so restore the old one, dropping any part of the new.
+      rm -rf "$app"
       mv "$previous/Chidori.app" "$app" ||
         echo "The installed app is now at $previous/Chidori.app. Move it back to $app." >&2
+    else
+      # Part of a failed move of the old app, whose original is still in place.
+      rm -rf "$previous/Chidori.app"
     fi
+  fi
+  if [[ -n "$previous" && ! -e "$previous/Chidori.app" ]]; then
     # Without its app there, the old version is still installed.
-    if [[ ! -e "$previous/Chidori.app" ]]; then
-      if [[ -n "$backup" ]]; then rm -f "$backup" "$backup-journal" "$backup-wal" "$backup-shm"; fi
-      rmdir "$previous" 2>/dev/null
-    fi
+    if [[ -n "$backup" ]]; then rm -f "$backup" "$backup-journal" "$backup-wal" "$backup-shm"; fi
+    rmdir "$previous" 2>/dev/null
   fi
   rm -rf "$tmp"
   if [[ $status != 0 && $publishing == yes ]]; then
@@ -302,12 +318,36 @@ wait_until_closed
 # disk. If the second one fails, `cleanup` moves the old app back.
 if [[ -n "$installed" ]]; then
   mv "$app" "$previous/Chidori.app"
+  old_app_moved=yes
 fi
+new_app_started=yes
 if ! mv "$tmp/Chidori.app" "$app"; then
   rm -rf "$app"
   die "Can't install the new app."
 fi
 echo "Installed chidori $version."
+
+# Print the UUID that an executable shares with its crash symbols, or nothing.
+uuid() {
+  dwarfdump --uuid "$1" 2>/dev/null | awk '{ print $2 }'
+}
+# Crash symbols are worth less than an installation. So they move only now, when a
+# failure has nothing to undo, and never stop the release. `mv` would put them inside a
+# folder that is in their place, so that has to be gone first.
+keep_symbols() {
+  local found
+  if [[ -e "$dsym" ]]; then
+    found=$(uuid "$dsym/Contents/Resources/DWARF/Chidori")
+    # They are another version's after going back by hand or an interrupted release.
+    if [[ -n "$found" && "$found" == "$(uuid "$previous/Chidori.app/Contents/MacOS/Chidori")" ]]; then
+      rm -rf "$previous/Chidori.app.dSYM" && mv "$dsym" "$previous/Chidori.app.dSYM"
+    else
+      rm -rf "$dsym" && echo "Removed $dsym: these crash symbols don't belong to the replaced version."
+    fi
+  fi
+  [[ ! -e "$dsym" ]] && mv "$tmp/Chidori.app.dSYM" "$dsym"
+}
+keep_symbols || echo "Couldn't keep all crash symbols. chidori itself is installed." >&2
 
 # Keep the version just replaced, even if it is an old one I went back to, and
 # the two newest others. Remove only what a release put there.
@@ -316,6 +356,7 @@ if [[ -n "$installed" ]]; then
     awk -v replaced="$installed" '$0 != replaced { v[++n] = $0 } END { for (i = 1; i <= n - 2; i++) print v[i] }' |
     while read -r old; do
       rm -rf "$releases/$old/Chidori.app"
+      rm -rf "$releases/$old/Chidori.app.dSYM"
       rm -f "$releases/$old/chidori-$old-catalog-v"*.sqlite
       rmdir "$releases/$old" || echo "Left your own files in $releases/$old."
     done || echo "Couldn't remove an old version from $releases. The next release tries again." >&2

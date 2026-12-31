@@ -23,6 +23,7 @@ export TMPDIR="$work/tmp"
 # until $WORK/go exists. With several processes, fake-processes.sh takes its place.
 cat > "$work/bin/swift" <<'SH'
 #!/usr/bin/env bash
+if [[ "$1" == build ]]; then printf '%s\n' "$*" > "$WORK/build.arguments"; exit 0; fi
 if [[ "$1" != test ]]; then exit 0; fi
 if [[ -e "$WORK/tests" ]]; then exec bash "$WORK/bin/fake-processes" "$@"; fi
 printf '%s\n' "$*" > "$WORK/arguments"
@@ -37,7 +38,11 @@ SH
 printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
 # A Mac with as many cores as GitHub's.
 printf '#!/usr/bin/env bash\necho "${CORES:-3}"\n' > "$work/bin/getconf"
-chmod +x "$work/bin/swift" "$work/bin/sandbox-exec" "$work/bin/getconf"
+cat > "$work/bin/xcrun" <<'SH'
+#!/usr/bin/env bash
+echo 27.3
+SH
+chmod +x "$work/bin/swift" "$work/bin/xcrun" "$work/bin/sandbox-exec" "$work/bin/getconf"
 export PATH="$work/bin:$PATH"
 
 check() {
@@ -76,6 +81,8 @@ cat > "$work/log" <<'LOG'
 LOG
 run test --filter .
 check "a test process that quits partway fails the run" test "$status" -eq 1
+check "the tests are built with the SDK helper" \
+  grep -Fq -- "build --build-tests --force-resolved-versions -Xlinker -platform_version -Xlinker macos -Xlinker 26.0 -Xlinker 27.3" "$work/build.arguments"
 check "the message names the problem" says "1 of 3 test runs did not finish"
 check "it names the test that was running, and only that" grep -Fxq "Still running: quits()" "$work/output"
 STATUS=7 run test --filter .

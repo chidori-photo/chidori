@@ -34,7 +34,8 @@ exit "${STATUS:-0}"
 SH
 # Hosted Linux has none; with-temporary-home.test.sh tests the real one.
 printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
-chmod +x "$work/bin/swift" "$work/bin/sandbox-exec"
+printf '#!/usr/bin/env bash\necho 27.3\n' > "$work/bin/xcrun"
+chmod +x "$work/bin/swift" "$work/bin/xcrun" "$work/bin/sandbox-exec"
 export PATH="$work/bin:$PATH"
 
 git init --quiet --initial-branch=main "$work/repo"

@@ -108,7 +108,11 @@ fi
 
 echo "Building tests for first commit $first ($subject)..."
 
-if ! (cd "$tree" && swift build --build-tests) >"$tmp/build.log" 2>&1; then
+build=(swift build --build-tests)
+if [[ -e "$tree/scripts/swift-build.sh" ]]; then
+  build=(bash scripts/swift-build.sh --build-tests)
+fi
+if ! (cd "$tree" && "${build[@]}") >"$tmp/build.log" 2>&1; then
   echo "First commit does not compile; a compile error does not count as red." >&2
   tail -n 80 "$tmp/build.log" >&2
   exit 1

@@ -16,13 +16,13 @@ default:
 # Build the production package (debug).
 [group('Develop')]
 build:
-    @{{slot}} 900 swift build --force-resolved-versions
+    @{{slot}} 900 bash scripts/swift-build.sh --force-resolved-versions
 
 # On hosted CI, where this belongs to the time for building and not to that for the tests.
 # Build the tests as well (debug), without running them.
 [group('Develop')]
 build-tests:
-    @{{slot}} 900 swift build --build-tests --force-resolved-versions
+    @{{slot}} 900 bash scripts/swift-build.sh --build-tests --force-resolved-versions
 
 # It also fails when a test process quits before its tests are done.
 # Run the production Swift Testing suite; arguments choose tests, such as --filter, or --part app for the app's.
@@ -118,7 +118,7 @@ release version="":
 # Build the production package (release).
 [group('Release')]
 build-release:
-    @{{slot}} 900 swift build -c release --force-resolved-versions
+    @{{slot}} 900 bash -c 'bash scripts/swift-build.sh -c release --force-resolved-versions --product Chidori && bash scripts/swift-build.sh -c release --force-resolved-versions --product CatalogNumber'
 
 # Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default).
 [group('Benchmarks')]
@@ -142,7 +142,7 @@ bench-large-photos:
 [positional-arguments]
 [group('Benchmarks')]
 check-status-time folder *look:
-    @{{slot}} 900 swift build -c release --force-resolved-versions --product OriginalReads
+    @{{slot}} 900 bash scripts/swift-build.sh -c release --force-resolved-versions --product OriginalReads
     @.build/release/OriginalReads status-time "$@"
 
 # Not named bench-…, because those run without the NAS (scripts/run-bench.sh).
@@ -150,7 +150,7 @@ check-status-time folder *look:
 [positional-arguments]
 [group('Benchmarks')]
 measure-original-reads folder *copies:
-    @{{slot}} 900 swift build -c release --force-resolved-versions --product OriginalReads
+    @{{slot}} 900 bash scripts/swift-build.sh -c release --force-resolved-versions --product OriginalReads
     @{{slot}} --all 1800 .build/release/OriginalReads measure "$@"
 
 # Time thumbnails in view on a made-up slow NAS, with and without indexing (release; synthetic).
