@@ -138,6 +138,21 @@ func suggestionsAreForTheNameBeingTyped(typed: String, expected: [Int64]) throws
     #expect(try KeywordTree([keyword(1, "Rome"), keyword(2, "Rome", in: 1)]).keywords.count == 2)
 }
 
+@Test func aKeywordHasTheSamePlaceOnlyWithTheSameCanonicalNameUnderTheSameParent() throws {
+    #expect(try keyword(1, "Rome").hasSamePlace(as: keyword(2, "ROME")))
+    #expect(try keyword(1, "Café").hasSamePlace(as: keyword(2, "Cafe\u{0301}")))
+    #expect(try !keyword(1, "Rome").hasSamePlace(as: keyword(2, "Milan")))
+    #expect(try !keyword(1, "Rome").hasSamePlace(as: keyword(2, "Rome", in: 3)))
+}
+
+@Test func findingKeywordsByTextNeedsVisibleText() throws {
+    let tree = try makeTree()
+    #expect(tree.keywords(containing: "") == nil)
+    #expect(tree.keywords(containing: " \u{200B} ") == nil)
+    #expect(tree.keywords(containing: "caf")?.map(\.id) == [7, 8])
+    #expect(tree.keywords(containing: "zzz") == [])
+}
+
 @Test func aTreeHasNoCyclesAndNoUnknownParents() throws {
     for keywords in try [
         [keyword(1, "A", in: 1)],
