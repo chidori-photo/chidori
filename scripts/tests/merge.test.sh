@@ -63,6 +63,7 @@ while (($# > 0)); do
     */statuses/*) sha=${1##*/} ;;
     state=*) posted=${1#*=} ;;
     description=*) description=${1#*=} ;;
+    number=*) number=${1#*=}; pull="$WORK/pulls/$number" ;;
   esac
   shift
 done
@@ -78,6 +79,11 @@ case "$command" in
       updated_at: (now - 10900 | floor | todate), head_sha: "abcdef0123", html_url: "https://github.com/run/5"}]}' |
       jq -r "$filter" ;;
   "api repos/owner/repo/issues?"*) echo '[]' | jq -r "$filter" ;;
+  "api graphql")
+    event threads
+    [[ "$all" == *" owner=owner "*" name=repo "*"reviewThreads(first: 100)"* ]] || exit 1
+    jq '{data: {repository: {pullRequest: {reviewThreads: {nodes: .[:100], pageInfo: {hasNextPage: (length > 100)}}}}}}' \
+      "$pull/threads" | jq -r "$filter" ;;
   "api --silent")
     event post
     # GitHub accepts at most 140 characters.
@@ -111,6 +117,7 @@ case "$command" in
     [[ "$(cat "$pull/state")" == OPEN ]] || refuse "it isn't open"
     [[ "$(head)" == "$matched" ]] || refuse "Head branch was modified"
     grep "^$matched " "$WORK/statuses" | tail -n 1 | grep -q "^$matched success" || refuse "the base branch policy prohibits the merge."
+    jq -e 'all(.[]?; .isResolved)' "$pull/threads" > /dev/null || refuse "the base branch policy prohibits the merge."
     if [[ "$(cat "$WORK/strict")" == true ]] && ! origin merge-base --is-ancestor main "$matched"; then
       refuse "the head branch is not up to date with the base branch."
     fi
@@ -211,6 +218,7 @@ pull() {
   printf '## What changes\r\n\r\nThing %s.\r\n\r\nFixes #9\r\n\r\n## Checks\r\n\r\n- [x] secret\r\n' "$number" > body
   echo '[{"name":"Pull request title","bucket":"pass"},{"name":"Lint","bucket":"skipping"},{"name":"Merge check","bucket":"fail"},{"name":"Local check","bucket":"fail"}]' > checks
   : > merged
+  echo '[]' > threads
   cd "$WORK/repo"
 }
 behavior='[{"name":"m3"},{"name":"behavior"}]'
@@ -488,6 +496,72 @@ left_out() {
   run 1
   run 2
   expect "a reason longer than GitHub allows" 1 "1" "" "2: error conflicts with main or an earlier one in ..."
+}
+
+# --- Review comments ---------------------------------------------------------
+
+# thread RESOLVED FILE — one review thread, as GitHub lists it.
+thread() { printf '{"isResolved": %s, "path": "%s", "comments": {"nodes": [{"body": "$(touch pwned) do this"}]}}' "$1" "$2"; }
+review_comments() {
+  local open i
+  open="[$(thread true docs/a.md), $(thread false Sources/1), $(thread false Sources/9)]"
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  echo "$open" > "$WORK/pulls/1/threads"
+  echo "[$(thread true Sources/2)]" > "$WORK/pulls/2/threads"
+  run 1 2
+  expect "an unresolved review comment is found before the check, and a resolved one refuses nothing" 1 "2" \
+    "check ffmpeg 0 2" "#1 not merged: it has an unresolved review comment in Sources/1"
+  check "nothing of its text is printed or run" eval '! grep -rq "do this" "$WORK/output" "$WORK/statuses" && [[ ! -e pwned ]]'
+
+  fresh
+  pull 1 Sources/1
+  echo "$open" > "$WORK/threads"
+  at check-1 'cp "$WORK/threads" "$WORK/pulls/1/threads"'
+  run 1
+  expect "a comment that comes during the check" 1 "" "check ffmpeg 0 1" \
+    "1: error it has an unresolved review comment in Sources/1"
+  check "GitHub isn't even asked to merge" test ! -e "$WORK/count.merge"
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  echo "$open" > "$WORK/threads"
+  at merged-1 'cp "$WORK/threads" "$WORK/pulls/2/threads"'
+  run 1 2
+  expect "a comment that comes right before the merge" 1 "1" "check ffmpeg 0 1 2" \
+    "2: error it has an unresolved review comment in Sources/1" "main now holds #1 without the others"
+  check "GitHub is asked only for the first" test "$(cat "$WORK/count.merge")" -eq 1
+
+  # Without a status of 0, without a word, and without a list.
+  for answer in "exit 1" "exit 0" 'echo null > "$pull/threads"'; do
+    fresh
+    pull 1 Sources/1
+    for i in 1 2 3; do at threads-$i "$answer"; done
+    run 1
+    expect "no answer isn't taken for no comment: $answer" 1 "" "" \
+      "#1 not merged: GitHub doesn't say whether it has an unresolved review comment"
+  done
+  fresh
+  pull 1 Sources/1
+  at threads-1 'exit 1'
+  run 1
+  expect "it asks again when GitHub doesn't answer once" 0 "1" "check ffmpeg 0 1"
+
+  fresh
+  pull 1 Sources/1
+  jq -n --argjson one "$(thread true docs/a.md)" '[range(100) | $one]' > "$WORK/pulls/1/threads"
+  pull 2 Sources/2
+  jq -n --argjson one "$(thread true docs/a.md)" '[range(101) | $one]' > "$WORK/pulls/2/threads"
+  run 1 2
+  expect "more review comments than GitHub lists at once" 1 "1" "check ffmpeg 0 1" \
+    "#2 not merged: it has more than 100 review comments, too many to tell whether all are resolved"
+
+  fresh
+  pull 1 Sources/1
+  echo "[$(thread false 'a\u001b[31m\n#1 merged')]" > "$WORK/pulls/1/threads"
+  run 1
+  expect "a file name can't write lines or colors of its own" 1 "" "" "#1 not merged: it has an unresolved review comment in a?[31m?#1 merged"
 }
 
 # --- The nightly run ---------------------------------------------------------
@@ -1007,7 +1081,7 @@ for signal in TERM KILL; do
   done
   wait
 done
-for group in together before left_out nightly skipped note changes hesitation unanswered hanging called_twice waiting called_by_git; do
+for group in together before left_out review_comments nightly skipped note changes hesitation unanswered hanging called_twice waiting called_by_git; do
   in_background "$group" "$group"
 done
 wait
