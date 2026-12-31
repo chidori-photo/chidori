@@ -110,6 +110,9 @@ public struct ScheduledRescan: Sendable {
     /// The twins that couldn't be read for the first time in this check, and hold up matches until its
     /// end (`CatalogIndexer.failedTwinIDs`).
     var failedTwinIDs: Set<Int64> = []
+    /// The places that it couldn't look up. They hold up labels, ratings and keywords until its end, and also while
+    /// what it left is read: that lists no folder, so it may not notice what is there.
+    var unknownPlaces = UnknownPlaces()
     /// Whether it has begun to match, so that what is remembered of lookups is its own.
     var hasBegunMatching = false
     /// Whether it has matched what earlier rescans left over.
@@ -173,6 +176,7 @@ public struct ScheduledRescan: Sendable {
         readsUntil = nil
         failedFiles = previous?.failedFiles ?? FailedFiles()
         failedTwinIDs = previous?.failedTwinIDs ?? []
+        unknownPlaces = previous?.unknownPlaces ?? UnknownPlaces()
     }
 
     /// One that looks for changes in these folders and everything inside them. It goes first, so it
@@ -224,6 +228,7 @@ public struct ScheduledRescan: Sendable {
         goingOnSince = nil
         readsUntil = end
         failedFiles = previous?.failedFiles ?? FailedFiles()
+        unknownPlaces = previous?.unknownPlaces ?? UnknownPlaces()
         if let twins = previous?.twins, !twins.toRead.isEmpty { self.twins = twins }
         hasMatchedLeftovers = true
     }
