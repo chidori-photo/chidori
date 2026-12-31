@@ -152,7 +152,7 @@ private func folder(
         try folder(4, in: 2, .stale, lastCheckedAt: 5, path: "Library/Folder 2/Folder 4"),
     ]
     let job = try IndexJob(id: 1, rootID: 1, scope: .folders([2]), status: .running)
-    let changed = try job.foldersAfterStopping(in: folders) { $0 == 2 }
+    let changed = try job.changesToStop(in: folders).applied(to: folders, withItems: [2])
     #expect(changed.map(\.id) == [2])
     #expect(changed.first?.indexState == .stale)
 }
@@ -165,7 +165,7 @@ private func folder(
         try folder(4, in: 2, .stale, lastCheckedAt: nil),
     ]
     let job = try IndexJob(id: 1, rootID: 1, scope: .folders([2]), status: .running)
-    let changed = try job.foldersAfterStopping(in: folders, isAbandoned: true) { _ in false }
+    let changed = try job.changesToStop(in: folders, isAbandoned: true).applied(to: folders)
     #expect(changed.map(\.id) == [2, 4])
     #expect(changed.allSatisfy { !$0.isChosen })
 }
@@ -176,5 +176,5 @@ private func folder(
         try folder(2, in: 1, .stale, lastCheckedAt: nil),
     ]
     let job = try IndexJob(id: 1, rootID: 1, scope: .folders([2]), status: .running)
-    #expect(try job.foldersAfterStopping(in: folders) { _ in false }.isEmpty)
+    #expect(try job.changesToStop(in: folders).applied(to: folders).isEmpty)
 }

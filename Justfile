@@ -222,6 +222,11 @@ bench-move-matching:
 bench-changed-folders:
     @CHIDORI_CHANGED_FOLDERS=1 {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench
 
+# Time how long a label waits while an index job of up to 48,000 folders starts, pauses, goes on or ends (release; synthetic).
+[group('Benchmarks')]
+bench-index-jobs:
+    @CHIDORI_INDEX_JOBS=1 {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench
+
 # Time a round of matching in which every file size has to wait for a photo without a fingerprint (release; synthetic).
 [group('Benchmarks')]
 bench-blocked-sizes count="300000":

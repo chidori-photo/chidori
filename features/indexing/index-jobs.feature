@@ -157,3 +157,54 @@ Feature: Persisted resumable index jobs
     When I look at the progress
     Then I still see the job
     But starting the job is refused as invalid stored data
+
+  @persistence
+  Scenario Outline: A label doesn't wait while an index job changes many folders
+    Given an index job for thousands of folders
+    When I set a label while the job <changes>
+    Then the label is saved after a few hundred folders at most, not once all of them are changed
+
+    Examples:
+      | changes                          |
+      | is queued                        |
+      | starts                           |
+      | pauses                           |
+      | goes on                          |
+      | ends                             |
+      | is abandoned                     |
+      | is queued by chidori itself      |
+      | makes way for one that I started |
+
+  @persistence
+  Scenario Outline: chidori quits while an index job changes many folders
+    Given an index job for thousands of folders
+    When chidori quits while the job <changes>, and only some of the folders are changed
+    And I open chidori again and <go on>
+    Then every folder is as if chidori hadn't quit
+
+    Examples:
+      | changes      | go on                |
+      | is queued    | start it             |
+      | goes on      | go on with it        |
+      | pauses       | see it paused        |
+      | is abandoned | abandon it once more |
+
+  @persistence
+  Scenario: Going on with a job that was only partly abandoned
+    Given chidori quit while I abandoned a job, and only some of the folders are changed
+    When I open chidori again and go on with the job instead
+    Then all its folders are indexed, and chosen as before
+
+  @persistence
+  Scenario: A folder goes missing while an index job goes on
+    Given an index job for thousands of folders
+    When one of them is marked as missing before its turn
+    Then it stays missing, with its color label, and isn't indexed
+
+  @persistence
+  Scenario: Damaged folder data is noticed before a job changes anything
+    Given an index job for thousands of folders
+    And the catalog's data about one folder is damaged
+    When the job is queued, starts, pauses, ends or is abandoned
+    Then that is refused as invalid stored data
+    And no folder has changed

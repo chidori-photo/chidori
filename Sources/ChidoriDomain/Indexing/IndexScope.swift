@@ -34,6 +34,9 @@ public struct IndexScope: Hashable, Sendable {
     ///
     /// Failed and missing folders and everything inside them are left out. A
     /// failed folder waits for the user, and a missing one can't be read.
+    ///
+    /// A scope covers everything inside its folders, so it doesn't name those inside another one of
+    /// them. Otherwise there could be thousands, and saving the job would take long.
     public static func automatic(rootID: Int64, folders: [Folder]) throws -> IndexScope? {
         let tree = try validatedTree(rootID: rootID, folders: folders)
         let failed = reachableIDs(
@@ -43,7 +46,8 @@ public struct IndexScope: Hashable, Sendable {
         let ids = folders
             .filter { $0.needsFirstIndexing && !tree.missing.contains($0.id) && !failed.contains($0.id) }
             .map(\.id)
-        return ids.isEmpty ? nil : try .folders(ids)
+        let inside = reachableIDs(from: ids.flatMap { tree.children[$0] ?? [] }, children: tree.children)
+        return ids.isEmpty ? nil : try .folders(ids.filter { !inside.contains($0) })
     }
 
     /// True when the scope covers the whole root.

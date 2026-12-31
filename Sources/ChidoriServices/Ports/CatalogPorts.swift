@@ -252,29 +252,34 @@ public struct SubtreeScopeResult: Equatable, Sendable {
 public protocol CatalogWriter: Sendable {
     /// Adds the single root folder atomically and returns it in `notIndexed` state.
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder
-    /// Applies a domain-planned index scope and queues a job atomically. All
+    /// Applies a domain-planned index scope and queues a job. All
     /// folders in the scope are chosen from then on, and so are missing ones
     /// inside it, although the job leaves those out.
+    ///
+    /// Like everything here that changes a job, it checks all folders first and changes nothing if
+    /// one is damaged. Then it saves a few folders at a time, so that a label doesn't wait for all of
+    /// them. If chidori quits before the end, the job can go on as if it hadn't. Only one of these
+    /// runs at a time; another one waits.
     func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob
-    /// Registers missing subtree folders and queues the selected scope in one
-    /// transaction, leaving the catalog unchanged if any step fails.
+    /// Registers missing subtree folders and queues the selected scope. An active
+    /// job or an invalid selection leaves the catalog unchanged.
     func registerSubtreeFoldersAndQueueScope(
         volumeID: Int64,
         rootID: Int64,
         newFolders: [NewFolderPath],
         selectedPaths: [RelativePath]
     ) throws -> SubtreeScopeResult
-    /// Queues an automatic job for the folders in `IndexScope.automatic`, in one
-    /// transaction. Returns nil without changing anything if there are none, or
-    /// if any other job is active.
+    /// Queues an automatic job for the folders in `IndexScope.automatic`. Returns
+    /// nil without changing anything if there are none, or if any other job is
+    /// active.
     func queueAutomaticIndexJob() throws -> IndexJob?
     /// Deletes the active job if it is automatic and queued or interrupted, to
     /// make room for the user's own. The stop rule applies to its folders, which
     /// stay chosen, so that they are queued again later. Returns whether there
     /// was such a job; any other stays as it is.
     func discardAutomaticIndexJob() throws -> Bool
-    /// Starts the earliest queued or interrupted job. Failed folders in its
-    /// scope, and everything inside them, stay as they are.
+    /// Starts the queued or interrupted job. Failed folders in its scope, and
+    /// everything inside them, keep their state. The user's own job chooses them.
     func startNextIndexJob() throws -> IndexJob?
     /// Interrupts the running job and applies the stop rule
     /// (`Folder.stopIndexing`) to the folders it was still indexing.

@@ -25,6 +25,10 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// Which photos have to be read once more. Labels and keywords change it inside write
     /// transactions, so it has the same order.
     let dueReads = Mutex(DueReads())
+    /// Held while an index job is queued, started, stopped or completed, which takes several
+    /// transactions. So no two of these see each other half done. Whoever holds it may wait for the
+    /// writer, but never the other way round.
+    let jobChanges = Mutex(())
     let clock: any CatalogClock
     /// Gets how many photos the user has changed (`noteWork`).
     private let workNoted: @Sendable (Int) -> Void

@@ -48,7 +48,7 @@ public struct IndexScopePlan: Hashable, Sendable {
 
     /// Validates this plan against the explicit `scope` and current folder tree.
     ///
-    /// Coverage is recomputed inside the caller's write transaction so a plan
+    /// Coverage is recomputed from the folders as the caller has just read them, so a plan
     /// cannot silently include unselected folders, omit covered descendants,
     /// or wedge a job by skipping a covered folder that still needs to start
     /// indexing. A covered folder whose stored state no longer matches the
@@ -81,33 +81,16 @@ public struct IndexScopePlan: Hashable, Sendable {
         }
     }
 
-    /// Checks this plan like `validate(for:rootID:folders:)`, and returns the folders that
-    /// queuing a job with it changes.
+    /// Checks this plan like `validate(for:rootID:folders:)`, and returns what queuing a job with it
+    /// does to the folders.
     ///
     /// Those in the plan start `indexing`. A new job tries every folder again, so an earlier
     /// failure goes. The job leaves out missing folders, but they are chosen like all others in
     /// the scope.
-    public func foldersAfterQueuing(
-        for scope: IndexScope,
-        rootID: Int64,
-        folders: [Folder]
-    ) throws -> [Folder] {
+    public func changesToQueue(for scope: IndexScope, rootID: Int64, folders: [Folder]) throws -> FolderChanges {
         try validate(for: scope, rootID: rootID, folders: folders)
-        let starting = Set(changes.map(\.folderID))
-        let chosen = try scope.folderIDsWithMissing(rootID: rootID, folders: folders)
-        // Every folder of the plan is in the scope too.
-        var changed: [Folder] = []
-        for var folder in folders where chosen.contains(folder.id) {
-            let starts = starting.contains(folder.id)
-            guard starts || !folder.isChosen else {
-                continue
-            }
-            if starts {
-                try folder.startIndexing()
-            }
-            folder.choose()
-            changed.append(folder)
-        }
-        return changed
+        return FolderChanges(
+            started: Set(changes.map(\.folderID)),
+            chosen: try scope.folderIDsWithMissing(rootID: rootID, folders: folders))
     }
 }

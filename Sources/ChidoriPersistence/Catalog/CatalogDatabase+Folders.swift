@@ -191,13 +191,13 @@ extension CatalogDatabase {
     /// together, because `CHECK`s allow a failure or a missing folder only with
     /// some states.
     static func saveFolderIndexState(_ db: Database, _ folder: Folder) throws {
-        try db.execute(
-            sql: """
-                UPDATE folders
-                SET index_state = ?, last_checked_at = ?, listed_modified_at = ?, failure = ?, is_missing = ?,
-                    is_chosen = ?, subfolders_known = ?
-                WHERE id = ?
-                """,
+        // An index job saves thousands of them, and SQLite reads the SQL only once.
+        try db.cachedStatement(sql: """
+            UPDATE folders
+            SET index_state = ?, last_checked_at = ?, listed_modified_at = ?, failure = ?, is_missing = ?,
+                is_chosen = ?, subfolders_known = ?
+            WHERE id = ?
+            """).execute(
             arguments: [
                 folder.indexState.rawValue,
                 folder.lastCheckedAt,
@@ -250,8 +250,7 @@ extension CatalogDatabase {
     /// Whether the catalog has any item directly in this folder.
     static func hasItems(_ db: Database, inFolder folderID: Int64) throws -> Bool {
         try Bool.fetchOne(
-            db,
-            sql: "SELECT EXISTS(SELECT 1 FROM media_items WHERE folder_id = ?)",
+            db.cachedStatement(sql: "SELECT EXISTS(SELECT 1 FROM media_items WHERE folder_id = ?)"),
             arguments: [folderID]
         ) ?? false
     }
