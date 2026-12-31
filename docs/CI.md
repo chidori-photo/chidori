@@ -117,7 +117,7 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 |---|---:|
 | All tests in [five processes](#several-processes): `just test` without arguments, `just check`, and the merge check when it runs that; also the app's alone, `just test --part app` | 2 |
 | Benchmarks, so that nothing disturbs the times | 3 |
-| Everything else, such as `just mutants`, `just build`, `just quick`, `just check-affected` and with it most merge checks, `just test --filter …` and `just red-first` | 1 |
+| Everything else, such as `just mutants`, `just changed-mutants`, `just build`, `just quick`, `just check-affected` and with it most merge checks, `just test --filter …` and `just red-first` | 1 |
 
 So at most six processes run tests at once: one run of all tests and one of chosen tests. Who waits gets free slots in this order, however long the others have waited; what already runs finishes:
 
@@ -212,6 +212,17 @@ tests: KeywordPhotoCountContractTests
 - **Results:** `noticed` names tests that failed with the mutant and passed right after without it. If they fail then too, that is `no result`, and so is a build error, a crash or a time limit. The exit status is only 0 if every mutant was noticed. The last lines have the numbers, with the commit that they hold for. After adding a test, only try those that survived, and if the code changed too, the whole list once at the end. After a rebase, only try what changed since.
 - **One list at a time** is tried on this Mac. A second one waits without a [build slot](#build-slots) and says for which worktree, so that two slots stay free for others.
 - **Time:** it ends after 50 minutes, with both waits, because the tools of agents wait for an hour at most. Then it ends with 124, and what it didn't decide is in a list of its own, `<list>.rest`; the output says how to go on with it.
+
+### The tool on changed lines
+
+`just changed-mutants [base]` runs [swift-mutation-testing](https://github.com/ericodx/swift-mutation-testing) 1.8.0 on the lines that the branch changed in `Sources/ChidoriDomain`, and lists the mutants there that `ChidoriDomainTests` doesn't notice ([#907](https://github.com/nledford/chidori/issues/907)). It needs exactly 1.8.0 on the Mac and refuses any other version before it plans anything. It works on HEAD, not on uncommitted changes, in a temporary worktree that it removes; `base` defaults to `origin/main`.
+
+- **Only the changed lines:** the tool plans all of `Sources/ChidoriDomain` with `--target ChidoriDomainTests` and `--operator-tier experimental`, which includes `<` and the other relational operators, then `scripts/changed-mutants.py` keeps only the mutants whose line the branch added or changed, with every file's hash still in the plan. With no changed Swift file, no changed line or no mutant on one, it says so and ends with 0: the tool's own exit 1 for finding no mutants is not an error here.
+- **One build slot,** four mutants at once (`--concurrency 4`), one mutant's test run at 120 seconds and a build at 900. The plan and the run share one slot and its time limits. The work has 45 minutes; the wait for a [build slot](#build-slots) is up to 15 minutes more. The tool runs with `--no-cache --no-warm-sandbox`; its sandboxes and temporary files live in the folder the script removes at the end, and the worktree stays as it was. Ctrl-C and the time limit stop every process the slot started.
+- **The sandbox and tests at once:** test processes start through `--test-launcher`, a small program that runs `scripts/with-temporary-home.sh` and adds `--experimental-maximum-parallelization-width 4` for `swiftpm-testing-helper` only, because `xctest` rejects that argument. If the tool finds no test bundle it falls back to `swift test` without the launcher, which `Tests/TestHome` stops; such a run reports that the unmutated tests could not be run, and it is worth a report upstream.
+- **What it prints:** the counts of mutants on the changed lines, and each surviving or no-coverage mutant with its place, operator and change, at most two per line and the rest as a number. A `CompileError` (the change doesn't compile) is left out with that reason and doesn't fail the run. A timeout, a survivor, no coverage, or a failed unmutated test, build, tool call, missing build slot or time limit never ends with 0. The exit status is 0 if every mutant on the changed lines was killed (or crashed) or left out because it doesn't compile, with no timeout and no failure; 1 for a survivor, no coverage, a timeout or a failed tool, plan or unmutated tests; 2 for a usage mistake or another tool version; 75 without a build slot; 124 after the time limit.
+- **A mutant that no test can notice** — one that doesn't change what the code does, which is common in the experimental tier — is left out in the code with `// swift-mutation-testing:disable-next-line <reason>` on the line before it, or `// swift-mutation-testing:disable <reason>` in the comments above its declaration, and the reason says why. The tool removes such places before it plans. Don't use it for a place a test could notice: that is a missing test. `Tests/TestHome` and test code need none.
+- **Not part of `just merge`:** try it by hand, and don't run it while a merge or release waits for a slot.
 
 ## A home folder for each run
 
