@@ -41,7 +41,8 @@ private func folder(
     let plan = try scope.planRemaining(rootID: 1, folders: folders)
 
     // Folders that stay as they are aren't returned, so nothing writes them.
-    #expect(try plan.foldersAfterQueuing(for: scope, rootID: 1, folders: folders) == [
+    let changes = try plan.changesToQueue(for: scope, rootID: 1, folders: folders)
+    #expect(try changes.applied(to: folders) == [
         try folder(2, "Library/A", in: 1, .indexing, lastCheckedAt: 5, isChosen: true),
         try folder(3, "Library/A/Failed", in: 2, .indexing, isChosen: true),
         try folder(4, "Library/A/Gone", in: 2, .stale, lastCheckedAt: 5, isMissing: true, isChosen: true),
@@ -57,6 +58,6 @@ private func folder(
     let plan = try IndexScope.everything.plan(rootID: 1, folders: planned)
     let now = [planned[0], try folder(2, "Library/A", in: 1, .indexed, lastCheckedAt: 5)]
     #expect(throws: CatalogError.indexStateConflict(folderID: 2, expected: .notIndexed, actual: .indexed)) {
-        _ = try plan.foldersAfterQueuing(for: .everything, rootID: 1, folders: now)
+        _ = try plan.changesToQueue(for: .everything, rootID: 1, folders: now)
     }
 }

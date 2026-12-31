@@ -294,6 +294,9 @@ struct MoveMatchingBench {
         if ProcessInfo.processInfo.environment["CHIDORI_CHANGED_FOLDERS"] != nil {
             return try await measureChangedFolders(in: directory)
         }
+        if ProcessInfo.processInfo.environment["CHIDORI_INDEX_JOBS"] != nil {
+            return try await measureIndexJobs(in: directory)
+        }
         if let count = ProcessInfo.processInfo.environment["CHIDORI_BLOCKED_SIZES"].flatMap(Int.init) {
             return try await measureBlockedSizes(count, in: directory)
         }

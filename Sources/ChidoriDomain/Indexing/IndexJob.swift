@@ -105,32 +105,24 @@ public struct IndexJob: Hashable, Sendable {
         return unfinished.intersection(folders.filter(\.needsFirstIndexing).map(\.id))
     }
 
-    /// Applies the stop rule to the folders this job was still indexing, and
-    /// returns only the folders that changed.
-    /// - Parameters:
-    ///   - isAbandoned: Whether the user gave up on the job for good, so that its
-    ///     unfinished folders are no longer chosen.
-    ///   - hasItems: Whether the catalog has any item in a folder, by its ID.
-    public func foldersAfterStopping(
-        in folders: [Folder],
-        isAbandoned: Bool = false,
-        hasItems: (Int64) throws -> Bool
-    ) throws -> [Folder] {
-        let covered = try coveredFolderIDs(in: folders)
-        let abandoned = isAbandoned
-            ? try scope.folderIDsWithMissing(rootID: rootID, folders: folders)
-            : []
-        // `compactMap` leaves out the folders for which this returns nil.
-        return try folders.compactMap { folder in
-            var changed = folder
-            if folder.indexState == .indexing, covered.contains(folder.id) {
-                try changed.stopIndexing(hasItems: hasItems(folder.id))
-            }
-            if abandoned.contains(folder.id) {
-                changed.abandonIndexing()
-            }
-            return changed == folder ? nil : changed
-        }
+    /// What starting or resuming this job does to the folders.
+    ///
+    /// All folders of the user's own job are chosen. They already are, unless chidori quit while
+    /// it queued or abandoned the job.
+    public func changesToStart(in folders: [Folder]) throws -> FolderChanges {
+        FolderChanges(
+            started: try folderIDsToResume(in: folders),
+            chosen: isAutomatic ? [] : try scope.folderIDsWithMissing(rootID: rootID, folders: folders))
+    }
+
+    /// What stopping this job does to the folders: the stop rule applies to those that it was
+    /// still indexing.
+    /// - Parameter isAbandoned: Whether the user gave up on the job for good, so that its
+    ///   unfinished folders are no longer chosen.
+    public func changesToStop(in folders: [Folder], isAbandoned: Bool = false) throws -> FolderChanges {
+        FolderChanges(
+            stopped: try coveredFolderIDs(in: folders),
+            abandoned: isAbandoned ? try scope.folderIDsWithMissing(rootID: rootID, folders: folders) : [])
     }
 
     /// Starts a queued job, or resumes an interrupted one.
@@ -138,7 +130,7 @@ public struct IndexJob: Hashable, Sendable {
         try transitionStatus(to: .running)
     }
 
-    /// Interrupts the running job. `foldersAfterStopping` says what happens to its folders.
+    /// Interrupts the running job. `changesToStop` says what happens to its folders.
     public mutating func interrupt() throws {
         try transitionStatus(to: .interrupted)
     }
