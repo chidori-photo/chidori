@@ -371,7 +371,7 @@ private extension HostedApp {
     func elements(_ role: String, in sheet: NSWindow) -> [String: Bool] {
         var found: [String: Bool] = [:]
         func collect(_ element: NSObject) {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return }
             if element.value(forKey: "accessibilityRole") as? String == role {
                 let names = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].compactMap {
                     element.value(forKey: $0) as? String

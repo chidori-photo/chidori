@@ -58,7 +58,7 @@ extension HostedApp {
             (try #require(class_getClassMethod(NSMenu.self, #selector(NSMenu.popUpContextMenu(_:with:for:)))),
              imp_implementationWithBlock(forVoiceOver)),
             // Has no public name. If macOS renames it, this fails before a menu can open.
-            (try #require(class_getInstanceMethod(NSMenu.self, Selector(("_popUpMenuWithContext:forView:")))),
+            (try #require(class_getInstanceMethod(NSMenu.self, NSSelectorFromString("_popUpMenuWithContext:forView:"))),
              imp_implementationWithBlock(forKey)),
         ]
         let originals = methods.map { method_setImplementation($0.0, $0.1) }

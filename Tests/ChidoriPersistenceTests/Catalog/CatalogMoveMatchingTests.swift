@@ -22,7 +22,7 @@ import TestSupport
     // GRDB calls the closure for each query. The compiler can't know that nothing else
     // runs at the same time, which is why the list is in a `Mutex`.
     let queries = Mutex<[String]>([])
-    try catalog.dbQueue.writeWithoutTransaction { db in
+    catalog.dbQueue.writeWithoutTransaction { db in
         db.trace { event in
             if case .statement(let statement) = event, statement.sql.contains("FROM media_items") {
                 queries.withLock { $0.append(statement.expandedSQL) }
@@ -41,7 +41,7 @@ import TestSupport
     #expect(try catalog.countsOfItemsToMatch([fingerprint]) == [fingerprint: 1])
     #expect(try catalog.countOfItemsToMatch(fileSize: size) == 1)
 
-    try catalog.dbQueue.writeWithoutTransaction { $0.trace(nil) }
+    catalog.dbQueue.writeWithoutTransaction { $0.trace(nil) }
     let sql = queries.withLock { $0 }
     let plans = try catalog.read { db in try sql.map { try queryPlan(db, $0) } }
     let toMatch = "SEARCH media_items USING INDEX idx_media_items_to_match (file_size"

@@ -576,7 +576,7 @@ extension WindowTests {
         let sheet = try #require(app.window.attachedSheet)
         #expect(!sheet.preventsApplicationTerminationWhenModal)
         // As in `macOSCanQuitWhileTheSheetIsOpen`. A text that wasn't saved goes along.
-        _ = sheet.perform(Selector(("_dismissModalForTerminate")))
+        _ = sheet.perform(NSSelectorFromString("_dismissModalForTerminate"))
         await waitUntil { app.window.attachedSheet == nil }
         #expect(!model.collections.isAsking && model.collections.error == nil)
         #expect(model.canQuit { _ in })
@@ -599,7 +599,7 @@ extension WindowTests {
         await app.settle()
         let sheet = try #require(app.window.attachedSheet)
         model.saveName("Family", for: naming)
-        _ = sheet.perform(Selector(("_dismissModalForTerminate")))
+        _ = sheet.perform(NSSelectorFromString("_dismissModalForTerminate"))
         var answers: [Bool] = []
         #expect(!model.canQuit { answers.append($0) })
         await app.settle()

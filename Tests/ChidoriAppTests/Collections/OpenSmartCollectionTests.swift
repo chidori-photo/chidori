@@ -894,7 +894,7 @@ private extension HostedApp {
 
     func pressWindowButton(_ name: String) throws {
         let button = try #require(try element("AXButton", name))
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
     }
 }
 #endif

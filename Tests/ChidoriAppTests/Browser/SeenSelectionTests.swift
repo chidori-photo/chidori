@@ -313,7 +313,7 @@ extension WindowTests {
     @Test func aLabelKeyRightAfterOpeningOrLeavingLoupeViewIsForAllSelectedPhotos() async throws {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
-        let (model, photos) = (browser.model, browser.shown)
+        let model = browser.model
         let app = await HostedApp.open(model)
         defer { app.close() }
         try await app.click(2, in: try app.grid())

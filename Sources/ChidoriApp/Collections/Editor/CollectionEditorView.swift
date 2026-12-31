@@ -7,7 +7,7 @@ import ChidoriDomain
 struct CollectionEditorView: View {
     /// The widest rule has room for its controls, however far in it is.
     static let minWidth: CGFloat = 806
-    static let saveKey = KeyboardShortcut(.return, modifiers: .command)
+    nonisolated static let saveKey = KeyboardShortcut(.return, modifiers: .command)
 
     let model: AppModel
     @Bindable var editor: CollectionEditor
@@ -203,7 +203,7 @@ private struct RuleList: View {
     }
 
     /// The coordinates of the rows inside what scrolls.
-    private static let rows = "rows"
+    private nonisolated static let rows = "rows"
 
     /// Where the row that is dragged would go. In the color of text, because blue is for what is
     /// selected.

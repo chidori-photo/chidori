@@ -17,7 +17,7 @@ private extension HostedApp {
         var found: [NSObject] = []
         for item in try #require(window.toolbar).items where item.isVisible {
             func search(_ element: NSObject) {
-                guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+                guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return }
                 if element.value(forKey: "accessibilityRole") as? String == "AXButton",
                    [show, hide].contains(element.value(forKey: "accessibilityLabel") as? String) {
                     found.append(element)
@@ -79,7 +79,7 @@ extension WindowTests {
         app.window.openForSheets()
         app.window.isInFront = true
         try await app.showPhotos(200)
-        try await app.scrollGrid(to: 1_330)
+        try app.scrollGrid(to: 1_330)
         await app.settle()
         var withMenu: [[Int: NSRect]] = [try app.photoFrames()]
         for _ in 1...2 {

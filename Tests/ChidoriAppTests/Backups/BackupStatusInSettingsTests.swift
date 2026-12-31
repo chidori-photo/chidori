@@ -149,7 +149,7 @@ func settingsNoticeByThemselvesWhenACopyIsUploaded() async throws {
     let uploaded = "\(copied), uploaded"
 
     // Nothing is left to upload, so nothing looks for it.
-    var window = await app.openSettings()
+    let window = await app.openSettings()
     await waitUntilMainThreadIsIdle()
     #expect(window.spokenNames(.staticText).contains(uploaded))
     #expect(app.uploadPauses.startedCount == 0)
@@ -187,8 +187,8 @@ func settingsNoticeByThemselvesWhenACopyIsUploaded() async throws {
     #expect(app.iCloud.askCount == asks + 1)
     #expect(app.uploadPauses.startedCount == 3)
 
-    window = await app.openSettings()
-    defer { window.close() }
+    let settings = await app.openSettings()
+    defer { settings.close() }
     await waitUntil { app.uploadPauses.startedCount == 4 }
     #expect(app.uploadPauses.startedCount == 4, "it goes on in the next window")
 }

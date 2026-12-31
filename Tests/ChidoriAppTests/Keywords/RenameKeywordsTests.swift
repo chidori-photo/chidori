@@ -228,7 +228,8 @@ extension WindowTests {
         await app.settle()
         #expect(app.keywordNameField?.stringValue == "Italy,")
         #expect(try app.panelTexts().contains("A keyword can't contain “,”."))
-        app.window.makeFirstResponder(try #require(app.keywordNameField))
+        let field: NSTextField = try #require(app.keywordNameField)
+        app.window.makeFirstResponder(field)
         for letter in "Romania\r" { try app.pressAnywhere(String(letter)) }
         await model.newestChange?.value
         #expect(try model.allPaths == ["Family", "Italy", "Italy > Romania"])

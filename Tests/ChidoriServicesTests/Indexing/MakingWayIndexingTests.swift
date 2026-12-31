@@ -57,7 +57,7 @@ struct MakingWayIndexingTests {
         case .fingerprints:
             try library.label("Library/Other/known.jpg")
             let id = try library.item("Library/Other/known.jpg").id
-            try await library.catalog.database.write { db in
+            try library.catalog.database.write { db in
                 try db.execute(sql: "UPDATE media_items SET quick_hash = NULL WHERE id = ?", arguments: [id])
             }
             return Task {

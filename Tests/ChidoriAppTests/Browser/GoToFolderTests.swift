@@ -76,7 +76,8 @@ extension WindowTests {
         let (browser, app) = try await openTripWithSubfolders()
         defer { browser.remove(); app.close() }
         for (folder, isOther) in [(browser.day, true), (browser.trip, false)] {
-            app.model.selectItem(try #require(try browser.ids(in: folder).first))
+            let first: Int64 = try #require(try browser.ids(in: folder).first)
+            app.model.selectItem(first)
             await waitUntil { app.model.selectedItem != nil }
             await app.settle()
             #expect(menuTitles(try await app.menu(.context)).contains("Go to Folder") == isOther)
@@ -114,7 +115,8 @@ extension WindowTests {
         defer { browser.remove() }
         let model = browser.model
         let photo = try #require(try browser.ids(in: browser.day).first)
-        model.selectItem(try #require(try browser.ids(in: browser.trip).first))
+        let first: Int64 = try #require(try browser.ids(in: browser.trip).first)
+        model.selectItem(first)
         let selection = model.selection
         let item = try browser.item(photo)
         let menu = model.makePhotoMenu(for: photo, isGone ? item : try anotherPhoto(for: item))

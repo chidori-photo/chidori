@@ -139,7 +139,7 @@ extension WindowTests {
         let app = await openApp(model)
         defer { app.close() }
         try await app.showPhotos(200)
-        try await app.scrollGrid(to: 1_330)
+        try app.scrollGrid(to: 1_330)
         await app.settle()
         let before = try app.photosInView().range.lowerBound
         try await pressF8(app)
@@ -368,7 +368,7 @@ extension WindowTests {
             $0.value(forKey: "accessibilityRole") as? String == "AXButton"
                 && $0.value(forKey: "accessibilityLabel") as? String == "Try Again to Read the Keywords"
         })
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         try await shows(oneFolder)
     }
 

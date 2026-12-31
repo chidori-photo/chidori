@@ -42,7 +42,7 @@ private extension HostedApp {
         let toolbar = try #require(try element("AXGroup", "Photo toolbar"))
         var frames: [NSRect] = []
         func collect(_ element: NSObject) {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return }
             if ["AXCheckBox", "AXMenuButton", "AXPopUpButton", "AXButton", "AXSlider", "AXStaticText"].contains(
                 element.value(forKey: "accessibilityRole") as? String),
                let frame = element.value(forKey: "accessibilityFrame") as? NSRect {
@@ -131,7 +131,7 @@ extension WindowTests {
         let app = await HostedApp(browser.model)
         defer { app.close() }
         let before = browser.shown
-        _ = try app.reshuffleButton().perform(Selector(("accessibilityPerformPress")))
+        _ = try app.reshuffleButton().perform(NSSelectorFromString("accessibilityPerformPress"))
         await waitUntil { browser.shown != before }
         #expect(browser.shown.sorted() == before.sorted())
         #expect(browser.shown != before)

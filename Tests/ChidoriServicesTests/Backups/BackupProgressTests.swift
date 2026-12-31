@@ -197,7 +197,7 @@ struct BackupProgressTests {
         let isDone = DispatchSemaphore(value: 0)
         let probe = lab.probe(backups) { call, count in
             guard call == .write, count == 3 else { return }
-            Task {
+            _ = Task {
                 if isOther { try await backups.setFolder(other) } else { await backups.setBacksUpToFolder(false) }
                 isDone.signal()
             }

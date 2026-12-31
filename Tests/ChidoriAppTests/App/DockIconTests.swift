@@ -55,7 +55,8 @@ private struct DrawnIcon {
         let view = DockIconView(bar: bar, size: NSSize(width: pixels, height: pixels), icon: icon)
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+        let context: NSGraphicsContext = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+        NSGraphicsContext.current = context
         view.draw(view.bounds)
     }
 

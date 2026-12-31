@@ -60,7 +60,7 @@ func aMovedPhotoHasKeywordsIfEitherHas(missing: Bool, new: Bool) throws {
 
 @Test func takingOverRefusesWhenTheMissingItemIsNotMissing() throws {
     let present = try newItem()
-    #expect(try present.takingOver(present) == nil)
+    #expect(present.takingOver(present) == nil)
 }
 
 @Test func takingOverRefusesWhenTheNewItemIsMissing() throws {

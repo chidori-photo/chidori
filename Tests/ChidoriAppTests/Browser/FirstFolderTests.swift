@@ -411,7 +411,8 @@ struct FirstFolderTests {
 
         // A later choice doesn't open the root folder once more.
         let openings = model.selectionGeneration
-        model.selectItem(try #require(browser.shown.last))
+        let last: Int64 = try #require(browser.shown.last)
+        model.selectItem(last)
         await model.setFolderSortOrder(.filename)
         #expect(model.selectionGeneration == openings)
         model.flushBrowserStateSave()

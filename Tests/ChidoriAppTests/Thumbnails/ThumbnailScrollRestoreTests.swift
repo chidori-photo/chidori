@@ -242,23 +242,24 @@ func theGridGoesToAnotherActivePhotoOnlyIfIChoseIt(cause: ActivePhotoCause) thro
     let collectionView = NSCollectionView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
     collectionView.collectionViewLayout = layout
     collectionView.dataSource = photos
-    func place(in width: CGFloat) throws -> NSRect {
+    func place(in width: CGFloat) -> NSRect? {
         collectionView.setFrameSize(NSSize(width: width, height: 400))
         collectionView.layoutSubtreeIfNeeded()
-        return try #require(collectionView.layoutAttributesForItem(at: IndexPath(item: 30, section: 0))).frame
+        return collectionView.layoutAttributesForItem(at: IndexPath(item: 30, section: 0))?.frame
     }
-    let (narrow, wide) = (try place(in: 600), try place(in: 1_200))
+    let narrow = try #require(place(in: 600))
+    let wide = try #require(place(in: 1_200))
     try #require(narrow.minY > wide.minY)
-    _ = try place(in: 600)
+    _ = place(in: 600)
 
     var held: [NSRect] = []
     layout.hold(width: 1_200) {
         for width in [CGFloat(600), 700] {
-            if let place = try? place(in: width) { held.append(place) }
+            if let place = place(in: width) { held.append(place) }
         }
     }
     #expect(held == [wide, wide])
-    #expect(try place(in: 600) == narrow, "its own width counts again")
+    #expect(place(in: 600) == narrow, "its own width counts again")
 }
 
 /// macOS puts the content on whole pixels, which can be a little farther out than the space

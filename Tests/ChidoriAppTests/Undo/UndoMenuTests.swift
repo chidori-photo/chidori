@@ -7,8 +7,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-private let undo = Selector(("undo:"))
-private let redo = Selector(("redo:"))
+private let undo = NSSelectorFromString("undo:")
+private let redo = NSSelectorFromString("redo:")
 
 @MainActor
 private extension HostedApp {

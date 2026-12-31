@@ -49,7 +49,7 @@ private final class Views {
     func closeInside(_ id: Int) throws { list.collapseItem(try item(id), collapseChildren: true) }
 
     /// Only the controller gets it, and doesn't look at it.
-    private let session = unsafeBitCast(NSObject(), to: NSDraggingSession.self)
+    private let session = NSDraggingSession()
 
     func beginDrag(of id: Int) throws {
         controller.outlineView(list, draggingSession: session, willBeginAt: .zero, forItems: [try item(id)])

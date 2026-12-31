@@ -274,7 +274,7 @@ extension WindowTests {
         #expect(try app.emptyText() == (inSubfolders, [FolderSortText.showsSubfolders]))
 
         let button = try #require(try app.element("AXButton", FolderSortText.showsSubfolders))
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         await waitUntil { folders.model.openContents?.snapshot.count == 1 }
         await app.settle()
         #expect(try app.emptyText() == (nil, []))
@@ -302,7 +302,7 @@ extension WindowTests {
         defer { gate.open() }
         folders.fileSystem.setBeforeListing { if $0.hasSuffix("/Docs/New") { gate.blockUntilOpen() } }
         let button = try #require(try app.element("AXButton", "Index Folder"))
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         await waitUntil { folders.model.indexProgress != nil }
         await waitUntil { (try? app.emptyText().buttons) == [] }
         #expect(try app.emptyText() == ("\(nothingHere) Some of its subfolders are still being indexed.", []))

@@ -103,7 +103,7 @@ func theOpenOneStaysOpenWithItsPhotosWhenItIsMoved(isFolder: Bool) async throws 
     let browser = try await ShuffledBrowser(order: .random)
     defer { browser.remove() }
     let model = browser.model
-    let trips = try browser.writer.createCollectionFolder(named: CollectionName("Trips"), inFolder: nil).id
+    _ = try browser.writer.createCollectionFolder(named: CollectionName("Trips"), inFolder: nil).id
     let europe = try browser.writer.createCollectionFolder(named: CollectionName("Europe"), inFolder: nil).id
     let id = try await browser.create("Photos", .kind(.photo), in: europe)
     await model.openCollection(id)
@@ -328,7 +328,7 @@ private extension NSOutlineView {
         let dragged = try #require(item(atRow: delegate))
         try #require(source.outlineView?(self, pasteboardWriterForItem: dragged) != nil)
         // Only its delegate gets it, and doesn't look at it.
-        let session = unsafeBitCast(NSObject(), to: NSDraggingSession.self)
+        let session = NSDraggingSession()
         source.outlineView?(self, draggingSession: session, willBeginAt: .zero, forItems: [dragged])
         defer { source.outlineView?(self, draggingSession: session, endedAt: .zero, operation: []) }
         let info = Drag()

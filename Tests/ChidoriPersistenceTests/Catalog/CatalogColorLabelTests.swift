@@ -33,8 +33,8 @@ import ChidoriServices
     let reopened = try CatalogDatabase(path: url.path)
     #expect(try reopened.folder(id: 1)?.colorLabel == .red)
     #expect(try reopened.mediaItems(inFolder: 1).first?.colorLabel == .blue)
-    try reopened.setFolderColorLabel(folderID: 1, label: nil)
-    try reopened.setMediaItemColorLabels([itemBefore], label: nil)
+    _ = try reopened.setFolderColorLabel(folderID: 1, label: nil)
+    _ = try reopened.setMediaItemColorLabels([itemBefore], label: nil)
 
     let cleared = try CatalogDatabase(path: url.path)
     #expect(try cleared.folder(id: 1)?.colorLabel == nil)

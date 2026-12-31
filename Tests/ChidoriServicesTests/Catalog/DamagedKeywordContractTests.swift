@@ -52,7 +52,7 @@ private extension UndoTest {
     }
     await #expect(throws: CatalogError.keywordNameTaken(by: knot)) {
         // Inside Loop, next to Knot.
-        try await test.changes.renameKeyword(travel, to: "Knot")
+        _ = try await test.changes.renameKeyword(travel, to: "Knot")
         try await test.move(travel, into: loop)
     }
     _ = try await test.changes.undo()

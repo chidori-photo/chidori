@@ -42,13 +42,13 @@ extension WindowTests {
         defer { app.close() }
         try await app.select("harbor.jpg")
         func chooseUndo() async {
-            app.window.perform(Selector(("undo:")), with: nil)
+            app.window.perform(NSSelectorFromString("undo:"), with: nil)
             await model.newestChange?.value
             await app.settle()
         }
         /// Nil if the window disables Undo.
         func undoTitle() throws -> String? {
-            let item = NSMenuItem(title: "", action: Selector(("undo:")), keyEquivalent: "z")
+            let item = NSMenuItem(title: "", action: NSSelectorFromString("undo:"), keyEquivalent: "z")
             let validation = try #require(app.window as AnyObject as? any NSMenuItemValidation)
             return validation.validateMenuItem(item) ? item.title : nil
         }

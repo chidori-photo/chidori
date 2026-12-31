@@ -118,7 +118,7 @@ private extension HostedApp {
 private func selectedButtons(in window: NSWindow) -> [String] {
     var names: [String] = []
     func collect(_ element: NSObject) {
-        guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+        guard element.responds(to: NSSelectorFromString("accessibilityRole")) else { return }
         if element.value(forKey: "accessibilitySelected") as? Bool == true,
            element.value(forKey: "accessibilityRole") as? String == "AXButton" {
             names.append(["accessibilityLabel", "accessibilityTitle"].lazy

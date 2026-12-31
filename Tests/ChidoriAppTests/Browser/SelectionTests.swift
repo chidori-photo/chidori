@@ -287,7 +287,8 @@ extension WindowTests {
         app.model.openLoupe()
         await app.settle()
         let active = try #require(app.active)
-        #expect(app.window.makeFirstResponder(try #require(app.filmstrip)))
+        let filmstrip: NSCollectionView = try #require(app.filmstrip)
+        #expect(app.window.makeFirstResponder(filmstrip))
         for key in [NSRightArrowFunctionKey, NSLeftArrowFunctionKey] {
             try app.pressInViewMenu(key)
             await app.settle()

@@ -315,6 +315,7 @@ func thePillSaysInWordsWhatItMeans(place: CellPlace) throws {
         #expect(ExposedElement(shown.cell.view).all.map(\.text) == [spoken], "and nothing else")
     }
     shown.show(try cellItem(kind: .video, milliseconds: nil), photo)
-    #expect(shown.cell.tooltip(over: try #require(shown.cell.videoPill)) == "Video")
+    let videoPill: NSView = try #require(shown.cell.videoPill)
+    #expect(shown.cell.tooltip(over: videoPill) == "Video")
 }
 #endif

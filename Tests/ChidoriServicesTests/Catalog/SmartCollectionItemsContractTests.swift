@@ -102,8 +102,9 @@ private func captured(_ from: Int64?, _ before: Int64?) throws -> CollectionRule
     let (italy, family) = (try library.create(library.keyword("Italy")), try library.create(library.keyword("Family")))
     let rome = try library.create(library.keyword("Rome"))
     let familyAlone = try library.create(library.keyword("Family", nested: false))
-    _ = try library.catalog.moveKeyword(
-        #require(library.keywords["Rome"]), into: #require(library.keywords["Family"]))
+    let romeID: Int64 = try #require(library.keywords["Rome"])
+    let familyID: Int64 = try #require(library.keywords["Family"])
+    _ = try library.catalog.moveKeyword(romeID, into: familyID)
     #expect(try await library.items(italy) == "b")
     #expect(try await library.items(family) == "acf")
     #expect(try await library.items(rome) == "acf")
@@ -763,7 +764,7 @@ private extension RandomLibrary {
         var counts: [Int64: CollectionPhotoCount] = [:]
         for id in collectionIDs {
             counts[id] = try? await catalog.photoCount(inSmartCollection: id)
-            #expect(try counts[id] == (try? whole.photoCount(in: id, of: collections)))
+            #expect(counts[id] == (try? whole.photoCount(in: id, of: collections)))
         }
         return counts
     }

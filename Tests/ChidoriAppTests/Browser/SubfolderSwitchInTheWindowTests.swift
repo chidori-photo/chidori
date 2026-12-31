@@ -27,7 +27,7 @@ private extension HostedApp {
     }
 
     func pressSwitch() throws {
-        _ = try switchElement().perform(Selector(("accessibilityPerformPress")))
+        _ = try switchElement().perform(NSSelectorFromString("accessibilityPerformPress"))
     }
 
     /// The topmost photo and how far below the start of the grid, or below the filter row, it is.

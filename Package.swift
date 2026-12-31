@@ -251,3 +251,14 @@ let package = Package(
 for target in package.targets where target.type == .test {
     target.dependencies.append("TestHome")
 }
+
+// Every target in this package treats warnings as errors (#86). Deprecation warnings stay
+// warnings, so that a newer macOS SDK doesn't stop the build while its replacements are found.
+// The order matters: treatAllWarnings must come before the DeprecatedDeclaration exception.
+let warningSettings: [SwiftSetting] = [
+    .treatAllWarnings(as: .error),
+    .treatWarning("DeprecatedDeclaration", as: .warning),
+]
+for target in package.targets {
+    target.swiftSettings = (target.swiftSettings ?? []) + warningSettings
+}

@@ -13,7 +13,7 @@ public struct LibraryCommands: Commands {
     let showWindow: @MainActor () -> Void
 
     /// `AppModel.libraryMenu` must not use it as well.
-    static let detailsShortcut = KeyboardShortcut("i", modifiers: [.command, .control])
+    nonisolated static let detailsShortcut = KeyboardShortcut("i", modifiers: [.command, .control])
 
     public init(model: AppModel, showWindow: @escaping @MainActor () -> Void) {
         self.model = model

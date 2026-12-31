@@ -85,7 +85,7 @@ private final class Names {
         }
         let name = try #require(fields(in: cell).first { $0.stringValue == cell.titleText && !$0.stringValue.isEmpty })
         let triangle = view.subviews.first { $0.identifier == NSOutlineView.disclosureButtonIdentifier }
-        let area = try #require(name.superview)
+        _ = try #require(name.superview)
         // AppKit has two points more on each side of a text.
         let text = name.alignmentRect(forFrame: name.frame)
         return Place(

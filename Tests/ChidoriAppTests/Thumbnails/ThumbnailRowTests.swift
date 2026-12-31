@@ -208,7 +208,7 @@ private extension HostedApp {
             try grid().keyDown(with: event)
         case .slider:
             // What VoiceOver does.
-            _ = try slider().perform(Selector((larger ? "accessibilityPerformIncrement" : "accessibilityPerformDecrement")))
+            _ = try slider().perform(NSSelectorFromString(larger ? "accessibilityPerformIncrement" : "accessibilityPerformDecrement"))
         }
     }
 

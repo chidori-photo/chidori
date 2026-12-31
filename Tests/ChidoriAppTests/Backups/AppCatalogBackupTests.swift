@@ -1123,7 +1123,7 @@ extension WindowTests {
 
         func show() async throws {
             let button = try #require(try app.element("AXButton", "Show Backups in Finder"))
-            _ = button.perform(Selector(("accessibilityPerformPress")))
+            _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         }
         for _ in 1...2 {
             try await show()

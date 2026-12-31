@@ -7,7 +7,7 @@ import SwiftUI
 /// on which are open. Otherwise a keyword more on the photos would move the rows of the list, and a second
 /// click at the same place would be on another keyword.
 struct RightPanel: View {
-    static let width: CGFloat = 240
+    nonisolated static let width: CGFloat = 240
 
     fileprivate static let fieldID = "keywordField"
 

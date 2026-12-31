@@ -92,7 +92,8 @@ private extension HostedApp {
     /// Opens Loupe view with one of these photos that nothing covers, so that the grid needn't
     /// scroll to it afterward.
     func showLoupeAndGoBack(from photos: [Int], meanwhile change: () -> Void = {}) async throws {
-        try await click(try #require(try photos.first { try isUncovered($0) }), in: grid())
+        let photo: Int = try #require(try photos.first { try isUncovered($0) })
+        try await click(photo, in: grid())
         model.openLoupe()
         await settle()
         try #require(largePhoto != nil)

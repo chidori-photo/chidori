@@ -1317,7 +1317,7 @@ extension WindowTests {
         let button = try #require(app.panelElements().first {
             $0.value(forKey: "accessibilityLabel") as? String == "France > Food"
         })
-        _ = button.perform(Selector(("accessibilityPerformPress")))
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
         await waitUntil { model.keywordQuestions == nil }
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family", "France > Food"]])

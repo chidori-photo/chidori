@@ -64,10 +64,12 @@ func badgeAndLabelKeepTheirTooltips(place: CellPlace) throws {
     shown.show(
         try cellItem(isMissing: true, label: .blue, hasKeywords: true), photo,
         labels: ColorLabelText(names: names))
-    #expect(shown.cell.tooltip(over: try #require(shown.cell.keywordBadge)) == "Has keywords")
+    let keywordBadge: NSView = try #require(shown.cell.keywordBadge)
+    #expect(shown.cell.tooltip(over: keywordBadge) == "Has keywords")
     #expect(shown.cell.tooltip(over: shown.cell.line) == "To print (blue label)")
     #expect(shown.cell.tooltip() == "beach.jpg\n\(missing)")
-    #expect(shown.cell.tooltip(over: try #require(shown.cell.missingBadge)) == "beach.jpg\n\(missing)")
+    let missingBadge: NSView = try #require(shown.cell.missingBadge)
+    #expect(shown.cell.tooltip(over: missingBadge) == "beach.jpg\n\(missing)")
     // A label with the name of its color has none.
     shown.show(try cellItem(isMissing: true, label: .blue), photo)
     #expect(shown.cell.tooltip(over: shown.cell.line) == "beach.jpg\n\(missing)")
