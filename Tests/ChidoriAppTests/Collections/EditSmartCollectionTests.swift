@@ -555,7 +555,7 @@ private extension AppModel {
     let before = editor.texts[1]
     let rule = DraftRule(.folder(browser.day.id, includesSubfolders: true))
     try #require(before.hasPrefix("Folder is in ") && !before.contains("missing") && !editor.context.marks(rule))
-    _ = try browser.writer.markFolderMissing(folderID: browser.day.id)
+    _ = try browser.writer.markFolderMissing(folderID: browser.day.id, limit: .max)
     try browser.showFoldersNow()
     await waitUntil { editor.texts[1].contains(", missing.") }
     #expect(editor.context.marks(rule))
@@ -601,7 +601,7 @@ private extension ShuffledBrowser {
     await waitUntil { watched.lookUpCount == 1 }
 
     // Another folder, another smart collection and another keyword.
-    _ = try browser.writer.markFolderMissing(folderID: browser.other.id)
+    _ = try browser.writer.markFolderMissing(folderID: browser.other.id, limit: .max)
     try browser.showFoldersNow()
     await waitUntilMainThreadIsIdle()
     let new = try await browser.create("New", .label(.red))
@@ -611,7 +611,7 @@ private extension ShuffledBrowser {
     await waitUntilMainThreadIsIdle()
     #expect(watched.lookUpCount == 1)
 
-    _ = try browser.writer.markFolderMissing(folderID: browser.day.id)
+    _ = try browser.writer.markFolderMissing(folderID: browser.day.id, limit: .max)
     try browser.showFoldersNow()
     await waitUntil { editor.texts[1].contains(", missing.") }
     #expect(watched.lookUpCount == 2)

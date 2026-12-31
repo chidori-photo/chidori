@@ -251,6 +251,10 @@ private final class RandomLibrary: @unchecked Sendable {
     private var originalRandom: SplitMix64
     /// The same for the read right after a label whose first save the catalog refuses.
     private var saveRandom: SplitMix64
+    /// The same for what happens while a deleted folder goes missing in steps.
+    private var missingRandom: SplitMix64
+    /// How often something ended between two of these steps.
+    private(set) var endingsWhileMissing = 0
     /// The folder or photo that the Mac still takes for gone.
     private var placeTakenForGone: String?
     /// Whether the NAS says them.
@@ -524,6 +528,7 @@ private final class RandomLibrary: @unchecked Sendable {
         refusalRandom = SplitMix64(seed: seed &+ 16_000_000)
         originalRandom = SplitMix64(seed: seed &+ 18_000_000)
         saveRandom = SplitMix64(seed: seed &+ 17_000_000)
+        missingRandom = SplitMix64(seed: seed &+ 19_000_000)
         tellsFolderTimes = seed / 4 % 4 != 0
         // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
         // many of the cases that this test is about wouldn't happen.
@@ -2682,6 +2687,22 @@ private final class RandomLibrary: @unchecked Sendable {
             replaceWhileChecked($0)
             _ = between()
         }
+        library.catalog.writer.setMissingSteps(of: Int.random(in: 1...3, using: &missingRandom)) { [self] in
+            try lock.withLock {
+                // Whatever is saved by now has to be right, as if chidori quit here.
+                look()
+                guard let ending, callsUntilEnding > 0, Int.random(in: 0..<6, using: &missingRandom) == 0 else { return }
+                steps.append("  \(ending) while a folder goes missing")
+                endingsWhileMissing += 1
+                // It ends only once.
+                callsUntilEnding = 0
+                switch ending {
+                case .stop: runningAction?.cancel()
+                case .disconnect: library.nas.setConnected(false)
+                case .failedWrite: throw CatalogError.storageFailure
+                }
+            }
+        }
         library.nas.setAfterReading { [self] name in
             lock.withLock {
                 if let file = files[name.lowercased()] { reads[name.lowercased(), default: []].append(file.content) }
@@ -2735,6 +2756,7 @@ private final class RandomLibrary: @unchecked Sendable {
         library.nas.setConnected(true)
         library.catalog.writer.setBeforeMatch(nil)
         library.catalog.writer.setMediaFailure(nil)
+        library.catalog.writer.setMissingSteps(of: .max)
         library.nas.setBeforeMetadata(nil)
         library.nas.setBeforeHash(nil)
         library.nas.setAfterReading(nil)
@@ -2973,7 +2995,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.undecidedMovesOverMarkedPhotos)) of them in the place of a photo that had some itself,",
           "\(total(\.undecidedMovesToUnknownPlaces)) of them in a place that the NAS refused to look up,",
           "\(total(\.undecidedMovesFoundLater)) also after a second check that could.",
-          "\(total(\.followedToCopies)) photos were deleted or overwritten and followed to a new copy.")
+          "\(total(\.followedToCopies)) photos were deleted or overwritten and followed to a new copy.",
+          "\(total(\.endingsWhileMissing)) times something ended while only a part of a folder was missing.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
     print("Checks went on after:", goneOn)
     let byLevel = results.reduce(into: [:]) { $0.merge($1.folderChangesByLevel, uniquingKeysWith: +) }
@@ -3044,6 +3067,7 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.followedToCopies) > 10)
     #expect(total(\.undecidedMovesToUnknownPlaces) > 0)
     #expect(total(\.undecidedMovesFoundLater) > 0)
+    #expect(total(\.endingsWhileMissing) > 20)
     for level in 1...3 {
         #expect(byLevel["renamed at level \(level)", default: 0] > 30, "\(level)")
         #expect(byLevel["moved at level \(level)", default: 0] > 30, "\(level)")

@@ -110,6 +110,30 @@ extension CatalogIndexer {
         return confirmed
     }
 
+    /// So few that a label isn't held up, and so many that a large folder doesn't take long.
+    private static let missingPerStep = 500
+
+    /// Marks a folder that is gone missing, with everything inside it, and returns the IDs of all these
+    /// folders.
+    ///
+    /// It does so in steps, and labels and folders that the user opens go in between. If it is
+    /// interrupted, the folder itself isn't missing yet, so the next check or index job finds out that
+    /// it is gone, and goes on.
+    func markMissing(_ folder: Folder, run: RunToken) async throws -> Set<Int64> {
+        // Damaged data ends it here, before the first step.
+        let inside = try store.foldersInside(folderID: folder.id)
+        while true {
+            let isDone = try currentWriter(for: run)
+                .markFolderMissing(folderID: folder.id, limit: Self.missingPerStep)
+            rememberedLookups.notePhotoLeft()
+            if isDone {
+                return Set(inside.map(\.id)).union([folder.id])
+            }
+            await Task.yield()
+            try checkCanContinue(run)
+        }
+    }
+
     /// Decides what a failed listing of `folder` means. Returns true if the
     /// folder is gone, and false if it is there but can't be read, or if nobody
     /// can tell because nothing has been indexed yet.

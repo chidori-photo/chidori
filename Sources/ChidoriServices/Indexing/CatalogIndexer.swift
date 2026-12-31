@@ -531,9 +531,7 @@ public actor CatalogIndexer {
         // Only the current run may remember a slow folder either.
         try checkCanContinue(run)
         if isGone {
-            work.skipNext(
-                with: try currentWriter(for: run).markFolderMissing(folderID: folder.id)
-            )
+            work.skipNext(with: try await markMissing(folder, run: run))
             return
         }
         if work.failNext(failure) {

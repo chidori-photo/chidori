@@ -1210,6 +1210,37 @@ private func makeLibraryWithMovedLabel() async throws -> CopyLibrary {
     #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
 }
 
+/// While the check makes way, the user opens a folder that was deleted. Each photo in it has left its place, so
+/// it can be in the place of any other, and the time counts from then.
+@Test func aCheckWaitsAnewOnceADeletedFolderWentMissing() async throws {
+    let copies = try await makeLibraryWithMovedLabel()
+    let library = copies.library
+    let clock = library.clock
+    let deleted = try library.folder("Library/Other")
+    let running = Mutex<Task<ScheduledRescan, Never>?>(nil)
+    clock.setBeforeWaiting { if clock.waits.count == 10 { running.withLock { $0?.cancel() } } }
+    let task = running.withLock { running in
+        let new = Task {
+            var check = ScheduledRescan()
+            await #expect(throws: CancellationError.self) {
+                try await library.indexer.rescanScheduledFolders(&check)
+            }
+            return check
+        }
+        running = new
+        return new
+    }
+    var check = await task.value
+
+    copies.nas.remove("Library/Other")
+    _ = try await library.indexer.rescanFolder(deleted.id, policy: .folderOpen)
+    #expect(try library.folder("Library/Other").isMissing)
+    try await library.indexer.rescanScheduledFolders(&check)
+
+    #expect(clock.waits.reduce(.zero, +) == .seconds(10 + 45))
+    #expect(try library.presentWithLabel() == ["Library/Z/moved.jpg"])
+}
+
 @Test func aCheckThatLookedUpEverythingDoesNotWait() async throws {
     let copies = try await CopyLibrary()
     let library = copies.library

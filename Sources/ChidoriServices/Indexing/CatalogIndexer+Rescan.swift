@@ -754,8 +754,7 @@ extension CatalogIndexer {
             ) else {
                 throw error
             }
-            _ = try currentWriter(for: run).markFolderMissing(folderID: folder.id)
-            rememberedLookups.notePhotoLeft()
+            _ = try await markMissing(folder, run: run)
             rescan.changes.hasFolderChanges = true
             rescan.record(.missingFolder(folder.id), in: folder.id)
             result.isMissing = true
@@ -805,8 +804,7 @@ extension CatalogIndexer {
             }
         }
         for subfolder in gone.folders {
-            _ = try currentWriter(for: run).markFolderMissing(folderID: subfolder.id)
-            rememberedLookups.notePhotoLeft()
+            _ = try await markMissing(subfolder, run: run)
             rescan.changes.hasFolderChanges = true
             rescan.record(.missingFolder(subfolder.id), in: folder.id)
         }

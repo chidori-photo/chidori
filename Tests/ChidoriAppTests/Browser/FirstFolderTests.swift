@@ -66,7 +66,7 @@ private func removeOther(from browser: ShuffledBrowser) throws {
         try browser.move(id, to: browser.trip)
     }
     let writer = try #require(browser.store.base as? any CatalogWriter)
-    _ = try writer.markFolderMissing(folderID: browser.other.id)
+    _ = try writer.markFolderMissing(folderID: browser.other.id, limit: .max)
 }
 
 /// What the user can choose besides a sort order while the first folder loads.

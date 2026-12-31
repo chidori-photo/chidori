@@ -91,9 +91,10 @@ private struct Library {
     }
     _ = try catalog.setMediaItemColorLabels(ids: before.map(\.id), label: .red)
 
-    let gone = try catalog.markFolderMissing(folderID: trip)
+    let gone = [trip, indexed, deep, partial, failed]
+    #expect(try Set(catalog.foldersInside(folderID: trip).map(\.id) + [trip]) == Set(gone))
+    #expect(try catalog.markFolderMissing(folderID: trip))
 
-    #expect(gone == [trip, indexed, deep, partial, failed])
     for id in gone {
         #expect(try library.folder(id).isMissing)
         // The NAS no longer shows a second name either.
@@ -117,7 +118,8 @@ private struct Library {
     #expect(try catalog.missingFolderIDsWithItems() == [trip, partial])
 
     // Doing it again changes nothing.
-    #expect(try catalog.markFolderMissing(folderID: trip) == gone)
+    #expect(try catalog.markFolderMissing(folderID: trip))
+    #expect(try Set(catalog.foldersInside(folderID: trip).map(\.id) + [trip]) == Set(gone))
     #expect(try library.items(in: trip) + library.items(in: partial) == after)
 }
 
@@ -411,4 +413,107 @@ private func nothingIsSavedAsPresentInsideAMissingFolder(thing: PresentThing) th
     _ = try test.library.find(test.trip, by: .other)
     #expect(throws: Never.self) { try test.save(thing) }
     #expect(try test.state() != before)
+}
+
+/// What the catalog says about each folder and photo.
+private struct SavedRows: Equatable {
+    let folders: [Row]
+    let items: [Row]
+
+    init(_ catalog: CatalogDatabase) throws {
+        (folders, items) = try catalog.read { db in
+            (try Row.fetchAll(db, sql: "SELECT * FROM folders ORDER BY id"),
+             // Without the time at which each went missing, because that is when the test ran.
+             try Row.fetchAll(db, sql: """
+                SELECT id, folder_id, display_name, other_name, is_missing, missing_since IS NULL,
+                    file_size, modified_at, date_added, quick_hash, is_provisional, color_label, rating
+                FROM media_items ORDER BY id
+                """))
+        }
+    }
+
+    func changeCount(since before: SavedRows) -> Int {
+        zip(folders, before.folders).count { $0 != $1 } + zip(items, before.items).count { $0 != $1 }
+    }
+}
+
+/// A folder with three photos and folders of every kind in it.
+private func libraryWithManyThings() throws -> (library: Library, trip: Int64, day: Int64) {
+    let library = try Library()
+    let trip = try library.add("Library/Trip", .indexed)
+    let day = try library.add("Library/Trip/Day", in: trip, .indexed)
+    let evening = try library.add("Library/Trip/Day/Evening", in: day, .indexing)
+    _ = try library.add("Library/Trip/Later", in: trip, .notIndexed)
+    let gone = try library.add("Library/Trip/Gone", in: trip, .indexed)
+    try library.catalog.upsertMediaItems(try [trip, day, evening, gone].flatMap { folder in
+        try (1...3).map { try library.draft("\($0).jpg", in: folder, number: $0) }
+    })
+    _ = try library.catalog.setMediaItemColorLabels(ids: library.items(in: day).map(\.id), label: .red)
+    _ = try library.catalog.markFolderMissing(folderID: gone)
+    return (library, trip, day)
+}
+
+@Test(arguments: 1...6)
+func aFolderGoesMissingInSteps(limit: Int) throws {
+    let (library, trip, _) = try libraryWithManyThings()
+    let (atOnce, _, _) = try libraryWithManyThings()
+    #expect(try atOnce.catalog.markFolderMissing(folderID: trip))
+
+    var before = try SavedRows(library.catalog)
+    var stepCount = 0
+    var isDone = false
+    while !isDone {
+        try #require(stepCount < 100)
+        isDone = try library.catalog.markFolderMissing(folderID: trip, limit: limit)
+        let now = try SavedRows(library.catalog)
+        // The folder whose photos aren't all missing yet also changes.
+        #expect(now.changeCount(since: before) <= limit + 1)
+        // Everything in a missing folder is missing at any moment, so the folder itself comes last.
+        for folder in try library.catalog.folders() where folder.isMissing {
+            #expect(try library.items(in: folder.id).allSatisfy(\.isMissing))
+            #expect(try library.catalog.childFolders(parentID: folder.id).allSatisfy(\.isMissing))
+        }
+        #expect(try library.folder(trip).isMissing == isDone)
+        before = now
+        stepCount += 1
+    }
+
+    // 9 photos and 4 folders.
+    #expect(stepCount >= 13 / limit)
+    #expect(try SavedRows(library.catalog) == SavedRows(atOnce.catalog))
+}
+
+@Test func aFolderAddedWhileItsParentGoesMissingIsMissingToo() throws {
+    let (library, trip, day) = try libraryWithManyThings()
+    let evening = try #require(try library.catalog.childFolders(parentID: day).first).id
+    while try !library.folder(evening).isMissing {
+        _ = try library.catalog.markFolderMissing(folderID: trip, limit: 1)
+    }
+    // Its parent isn't missing yet, so the catalog takes it.
+    let late = ListedSubfolder(path: try RelativePath("Library/Trip/Day/Late"), otherName: nil)
+    _ = try library.catalog.addSubfolders([late], to: day)
+
+    while try !library.catalog.markFolderMissing(folderID: trip, limit: 1) {}
+
+    let added = try #require(try library.catalog.childFolders(parentID: day).first { $0.displayName == "Late" })
+    #expect(added.isMissing)
+}
+
+@Test func theRootFolderAndEverythingInItStaysPresent() throws {
+    let (library, _, _) = try libraryWithManyThings()
+    let before = try SavedRows(library.catalog)
+    #expect(throws: CatalogError.invalidFolder) {
+        _ = try library.catalog.markFolderMissing(folderID: library.root.id, limit: 1)
+    }
+    #expect(try SavedRows(library.catalog) == before)
+}
+
+/// Data that chidori never writes.
+@Test func aFolderInsideItselfDoesNotGoMissingForever() throws {
+    let (library, trip, day) = try libraryWithManyThings()
+    try library.catalog.write { db in
+        try db.execute(sql: "UPDATE folders SET parent_id = ? WHERE id = ?", arguments: [day, trip])
+    }
+    #expect(throws: CatalogError.invalidStoredData) { _ = try library.catalog.foldersInside(folderID: trip) }
+    #expect(throws: CatalogError.invalidStoredData) { _ = try library.catalog.markFolderMissing(folderID: trip) }
 }

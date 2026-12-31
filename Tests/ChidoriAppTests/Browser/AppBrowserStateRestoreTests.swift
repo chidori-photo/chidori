@@ -816,7 +816,7 @@ private func launchWithUnreadableFolder(
     #expect(model.browserError == .loadFailed)
     // The folder list is only read again if something about the library changed.
     let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
-    _ = try writer.markFolderMissing(folderID: library.photos.id)
+    _ = try writer.markFolderMissing(folderID: library.photos.id, limit: .max)
 
     let goneID: Int64 = 999
     await model.selectFolder(goneID)

@@ -25,6 +25,63 @@ Feature: Missing files and folders
     Then everything is as before, with IDs, color labels, dates added and random order
 
   @services
+  Scenario Outline: A label doesn't wait until everything in a deleted folder is missing
+    Given an indexed folder with thousands of photos and subfolders
+    When it is deleted on the NAS, and <finder> finds that out
+    And I set a label meanwhile
+    Then the label is saved after a few hundred photos and folders, not once all of them are missing
+
+    Examples:
+      | finder                               |
+      | a check of the folder above it       |
+      | an index job for the folder above it |
+      | opening the folder itself            |
+
+  @services
+  Scenario: chidori quits while a deleted folder goes missing
+    Given an indexed folder with photos and subfolders was deleted on the NAS
+    When chidori quits before everything in it is missing, and a later check runs
+    Then the folder and everything inside it are missing, as if chidori hadn't quit
+
+  @services
+  Scenario Outline: Something else goes before a deleted folder that goes missing
+    Given a large folder that was deleted on the NAS goes missing
+    When <something happens>
+    Then that doesn't wait until everything in the folder is missing
+    And the next check or index job marks what is left
+
+    Examples:
+      | something happens     |
+      | I open another folder |
+      | I pause indexing      |
+
+  @services
+  Scenario: A renamed folder keeps its labels although chidori quit
+    Given an indexed folder with labeled photos was renamed on the NAS
+    When chidori quits before everything under the old name is missing
+    And later checks find the new name
+    Then each photo there has its label
+
+  @services
+  Scenario: A folder is back before everything in it went missing
+    Given chidori quit before everything in a deleted folder was missing
+    When the folder is back with the same photos, and the next check runs
+    Then no photo is missing
+
+  @services
+  Scenario: I expand a deleted folder while it goes missing
+    Given a deleted folder of which only a part is missing yet
+    When expanding a folder in it adds a subfolder that the NAS had listed before
+    Then that subfolder is missing in the end, too
+
+  @services
+  Scenario: Damaged folder data is noticed before a folder goes missing
+    Given a folder that was deleted on the NAS, and the catalog's data about a folder inside it is damaged
+    When a check finds out that it is gone
+    Then that is refused as invalid stored data
+    And nothing is missing
+
+  @services
   Scenario: Opening a deleted folder shows it as missing
     Given an indexed folder that was deleted on the NAS
     When I open it
