@@ -135,6 +135,7 @@ In the versions between 0.3 and 0.4, decided by the maintainer on 2026-12-30 ([#
 ## Decisions
 
 ### Made
+- Compiler warnings fail the build, and `swift format lint` stays out of the checks, by the agent on 2026-12-31 finishing [#86](https://github.com/nledford/chidori/issues/86): [decision 0034](decisions/0034-warnings-as-errors-and-swift-format.md).
 - Mutation testing stays a check the author runs by hand, not part of `just merge`, by the agent on 2026-12-31 finishing [#13](https://github.com/nledford/chidori/issues/13): [decision 0033](decisions/0033-mutants-stay-by-hand.md).
 - chidori gets commands that delete photos, videos and folders, from the NAS and from the catalog, by the maintainer on 2026-12-30: right after 0.3: [decision 0032](decisions/0032-deleting-photos-and-folders.md). Until then S1 said that it never deletes any.
 - The catalog's schema stays. A fresh one would save a sixth of the space for a short time, and moving everything the user added is the riskiest step there is, by the maintainer on 2026-12-30: [decision 0031](decisions/0031-the-schema-stays.md).
