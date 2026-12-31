@@ -498,15 +498,14 @@ extension AppModel {
     /// Otherwise going through photos quickly would keep the catalog busy.
     func readKeywords(of itemIDs: Set<Int64>) async {
         _ = await keywordRead?.value
+        // Joins the one read after a change, which often still runs when the panel asks. If that
+        // read failed, the one below tries again.
+        if keywordTreeReads.revision != keywordRevision {
+            await readKeywordTree(force: false)
+        }
         guard !Task.isCancelled, itemIDs == itemsForKeywords,
               let keywords = environment?.photoKeywords else {
             return
-        }
-        if keywordTreeReads.revision != keywordRevision {
-            await readKeywordTree(force: false)
-            guard !Task.isCancelled, itemIDs == itemsForKeywords else {
-                return
-            }
         }
         let revision = keywordRevision
         let known = upToDateKeywordTree
@@ -530,6 +529,7 @@ extension AppModel {
         guard let keywords = environment?.photoKeywords else {
             return nil
         }
+        // As for the panel: with the mouse on a badge, a change of keywords asks at once.
         if keywordTreeReads.revision != keywordRevision {
             await readKeywordTree(force: false)
         }
@@ -561,9 +561,6 @@ extension AppModel {
         if let previous = keywordTree, previous != tree {
             for keyword in previous.keywords where tree.keyword(id: keyword.id) == nil {
                 keywordTreeReads.lastKnownNames[keyword.id] = keyword.name.text
-            }
-            for keyword in tree.keywords {
-                keywordTreeReads.lastKnownNames.removeValue(forKey: keyword.id)
             }
         }
         if tree != keywordTree {

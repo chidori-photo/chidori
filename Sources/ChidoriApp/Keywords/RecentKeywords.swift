@@ -67,22 +67,21 @@ extension AppModel {
         if !force, keywordTreeReads.readRevision == revision {
             return
         }
-        keywordTreeReads.readID += 1
-        let readID = keywordTreeReads.readID
         keywordTreeReads.readRevision = revision
         let task = Task { @MainActor in
             let tree = try? await Task.detached(priority: .userInitiated) { try keywords.all() }.value
-            // A newer read leaves the tree as it is.
-            guard readID == keywordTreeReads.readID, revision == keywordRevision else {
+            // A read for a newer revision has put its own task there.
+            if keywordTreeReads.readRevision == revision {
+                keywordTreeReads.task = nil
+            }
+            // What was read before a change says nothing about the keywords now, nor does its failure.
+            guard revision == keywordRevision else {
                 return
             }
             if let tree {
                 keepKeywordTree(tree, from: revision)
             } else {
                 keywordList.couldNotRead = true
-            }
-            if keywordTreeReads.readID == readID {
-                keywordTreeReads.task = nil
             }
         }
         keywordTreeReads.task = task

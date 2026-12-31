@@ -29,12 +29,6 @@ struct FilterBar: View {
         .frame(height: Self.height)
         .controlSize(.small)
         .font(.role(.explanation))
-        .task {
-            // The window reads it too; this starts the one read if that hasn't yet.
-            if model.keywordTree == nil || model.keywordTreeReads.revision != model.keywordRevision {
-                await model.readKeywordTree(force: model.keywordTree == nil)
-            }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Filter")
     }

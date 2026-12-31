@@ -5,11 +5,10 @@ final class KeywordTreeReads {
     var revision: Int?
     /// The `keywordRevision` whose one read of all keywords has begun or failed.
     var readRevision: Int?
-    /// Distinguishes reads of all keywords; only the newest may show its tree.
-    var readID = 0
-    /// The read of all keywords in flight, which callers for the same revision join.
+    /// The read of all keywords for `readRevision` while it runs, which callers for the same
+    /// revision join.
     var task: Task<Void, Never>?
-    /// Names of keywords that were in the last tree but are gone now, for messages that still
-    /// name them.
+    /// Names of keywords that were in an earlier tree, for messages that still name them. One that
+    /// is back stays here too, because `keywordTree` is asked first.
     var lastKnownNames: [Int64: String] = [:]
 }
