@@ -21,9 +21,10 @@ extension CatalogIndexer {
     /// catalog compares the item in the transaction that saves the fingerprint. It
     /// reads one file at a time, so it takes at most one of the turns of `reader`.
     ///
-    /// Nobody is told if this fails, and nothing is tried again: the next scheduled
-    /// rescan finds what has no fingerprint, also after quitting. A photo that couldn't be read
-    /// once more is an ordinary one then: what it got belongs to the photo the catalog knows.
+    /// Nobody is told if this fails. Only a photo that the catalog refused to save is tried again, and
+    /// only once: the next scheduled rescan finds what has no fingerprint, also after quitting. A photo
+    /// that couldn't be read once more, or saved, is an ordinary one then: what it got belongs to the
+    /// photo the catalog knows.
     public func readFingerprints(ofItems itemIDs: [Int64]) {
         itemsToFingerprint.formUnion(itemIDs)
         guard fingerprintTask == nil, !itemsToFingerprint.isEmpty else {
@@ -43,12 +44,15 @@ extension CatalogIndexer {
         await fingerprintTask?.value
     }
 
-    /// Ends early if the volume is gone. A file that can't be read is skipped.
+    /// Ends early if the volume is gone. A file that can't be read is skipped. One that can't be saved
+    /// waits once more, and is skipped if that fails too.
     private func readWaitingFingerprints() async throws {
         // Only looked up if there is something to read.
         var connection: RunConnection?
         // What one step of the search found, the next one last. They keep waiting until their turn.
         var idsToRead: [Int64] = []
+        // Those that the catalog refused to save once.
+        var refusedIDs: Set<Int64> = []
         while true {
             // Others that wait for this actor get their turn, such as opening a folder. They and
             // the user can change everything, so nothing read from the catalog before this counts.
@@ -64,7 +68,8 @@ extension CatalogIndexer {
             }
             // Before it is read, so that nothing the user does from now on is lost.
             itemsToFingerprint.remove(id)
-            defer { writerWithoutRun.endDueReads(of: [id]) }
+            var waitsAgain = false
+            defer { if !waitsAgain { writerWithoutRun.endDueReads(of: [id]) } }
             let current: RunConnection
             if let connection {
                 current = connection
@@ -72,15 +77,22 @@ extension CatalogIndexer {
                 current = try await connectToRoot()
                 connection = current
             }
-            // One that can't be read says nothing about the others, because the
-            // NAS has just answered.
-            guard let fingerprint = try await readFingerprint(of: item, connection: current) else {
-                continue
-            }
-            if KnownFile(item).isOtherPhoto(than: fingerprint) {
-                try await takePhoto(inPlaceOf: item, connection: current)
-            } else {
-                _ = try writerWithoutRun.saveFingerprint(fingerprint, of: item)
+            do {
+                // One that can't be read says nothing about the others, because the
+                // NAS has just answered.
+                guard let fingerprint = try await readFingerprint(of: item, connection: current) else {
+                    continue
+                }
+                if KnownFile(item).isOtherPhoto(than: fingerprint) {
+                    try await takePhoto(inPlaceOf: item, connection: current)
+                } else {
+                    _ = try writerWithoutRun.saveFingerprint(fingerprint, of: item)
+                }
+            } catch is CatalogError {
+                // Its file is read again too, because it can be another one by then. A catalog that goes on
+                // refusing it must not have it read forever, so the second time it is left to the next check.
+                waitsAgain = refusedIDs.insert(id).inserted
+                if waitsAgain { itemsToFingerprint.insert(id) }
             }
         }
     }

@@ -166,6 +166,72 @@ func aLabelForAMissingPhotoIsNotForItsTwin(check: ReplacementCheck) async throws
     #expect(try library.marks(ofPhoto: "b") == ["green"])
 }
 
+/// The catalog refuses to save which photo is there. The user still means the one that they saw, so its file
+/// is read and saved once more.
+@Test func aSaveRefusedOnceStillLeavesTheLabelWithThePhotoISaw() async throws {
+    let (twins, user) = try await swappedTwins()
+    let library = twins.library
+    let place = twins.path("a")
+    let id = try library.item(place).id
+    try await user.label(place, .red)
+    library.catalog.writer.setMediaFailure(.storageFailure, times: 1)
+    await user.read()
+    #expect(try library.item(place).id == id)
+    #expect(try library.item(place).contentFingerprint == fingerprint("b", size: 200))
+    #expect(try library.catalog.database.itemIDsWithDueRead(among: [id]).isEmpty)
+    for _ in 1...2 {
+        try await library.rescanAll()
+        #expect(try library.marks(ofPhoto: "b") == ["red"])
+        #expect(try library.marks(ofPhoto: "a").isEmpty)
+    }
+}
+
+/// It is tried twice and not for as long as the catalog refuses it. The photo is an ordinary labeled one
+/// then, as if its file couldn't be read in time.
+@Test(.timeLimit(.minutes(1)))
+func aSaveRefusedTwiceEndsTheWaitForTheRead() async throws {
+    let (twins, user) = try await swappedTwins()
+    let library = twins.library
+    let place = twins.path("a")
+    let before = try library.item(place)
+    try await user.label(place, .red)
+    library.catalog.writer.setMediaFailure(.macFull)
+    library.nas.setBeforeHash { [reads = twins.reads, writer = library.catalog.writer] path in
+        reads.add(path)
+        // Otherwise a mistake would have this test go on forever.
+        if reads.paths.count == 20 { writer.setMediaFailure(nil) }
+    }
+    await user.read()
+    // Each try reads it for its fingerprint, and once more with its details.
+    #expect(twins.reads.paths == Array(repeating: place, count: 4))
+    #expect(try library.item(place) == before.withColorLabel(.red))
+    #expect(try library.catalog.database.itemIDsWithDueRead(among: [before.id]).isEmpty)
+
+    library.catalog.writer.setMediaFailure(nil)
+    try await library.rescanAll()
+    #expect(try library.marks(ofPhoto: "a") == ["red"])
+    #expect(try library.marks(ofPhoto: "b").isEmpty)
+}
+
+/// One photo waits for its second try when the NAS goes away. It doesn't wait any longer than the others.
+@Test func losingTheNASAlsoEndsTheWaitForTheSecondTry() async throws {
+    let (twins, user) = try await swappedTwins()
+    let library = twins.library
+    try await user.label(twins.path("a"), .red)
+    try await user.label(twins.path("b"), .green)
+    library.catalog.writer.setMediaFailure(.storageFailure, times: 1)
+    library.nas.setBeforeHash { [reads = twins.reads] path in
+        reads.add(path)
+        // The first photo was read twice, and couldn't be saved.
+        if reads.paths.count == 3 { throw ContentHashingError.unavailable }
+    }
+    await user.read()
+    #expect(twins.reads.paths.count == 3)
+    #expect(Set(twins.reads.paths).count == 2)
+    let ids = try "ab".map { try library.item(twins.path($0)).id }
+    #expect(try library.catalog.database.itemIDsWithDueRead(among: ids).isEmpty)
+}
+
 /// The catalog had both photos in each other's places, so both thumbnails are wrong. Nothing in
 /// their keys changes.
 @Test func thePicturesOfBothPlacesAreMadeAnew() async throws {

@@ -448,6 +448,18 @@ Feature: Labels and keywords follow photos that I move soon
       | it is moved or deleted on the NAS before it was read |
 
   @services
+  Scenario Outline: The catalog can't be changed right after the first label
+    Given twins without a label or keywords that swapped their places
+    When I label the photo in one of the places, and saving which photo is there fails <how often>
+    And a scheduled rescan runs once saving works again
+    Then <photo> has the label
+
+    Examples:
+      | how often  | photo                                   |
+      | once       | the photo that is really in that place  |
+      | every time | the photo that was in that place before |
+
+  @services
   Scenario Outline: I label a missing photo, and its twin is in its place
     Given twins without a label that swapped their places before chidori had read both
     And the photo that chidori knows in one of the places is missing
@@ -629,6 +641,14 @@ Feature: Labels and keywords follow photos that I move soon
       | many photos can't be read            | each is tried once, and the others are read |
       | the volume isn't mounted             | nothing is read                          |
       | some of them are missing             | the others are still read                |
+
+  @services
+  Scenario: The catalog refuses to save that one of the photos I labeled was read
+    Given several labeled photos that chidori is reading
+    When saving what was read of one of them fails
+    Then it is read and saved once more, and not again if that fails too
+    And the others are still read
+    And the next scheduled rescan reads it if it is left
 
   @services
   Scenario: Labeled photos are read first

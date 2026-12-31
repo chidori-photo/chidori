@@ -296,6 +296,45 @@ func anOutageLeavesTheRestToTheNextCheck(outage: ReadingOutage) async throws {
     #expect(try library.hashedNames().count == names.count + 1)
 }
 
+/// The catalog refuses some saves, and the others still wait.
+@Test(.timeLimit(.minutes(1)), arguments: [1, 3])
+func aRefusedSaveDoesNotDropTheOthers(refusalCount: Int) async throws {
+    let hasher = StalledReads(blocks: { _ in false })
+    let names = (0..<9).map { "\($0).jpg" }
+    let library = try await makeInbox(names, hasher: hasher)
+    library.catalog.writer.setMediaFailure(.storageFailure, times: refusalCount)
+    await library.indexer.readFingerprints(ofItems: try library.ids(names))
+    await library.indexer.waitForFingerprints()
+    #expect(try library.hashedNames() == names)
+    #expect(hasher.readPaths.count == names.count + refusalCount)
+}
+
+/// One photo is refused each time. It is read twice, and the others once.
+@Test(.timeLimit(.minutes(1)))
+func aPhotoThatIsAlwaysRefusedIsTriedTwiceAndHoldsUpNoOther() async throws {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/Inbox")
+    let paths = (0..<5).map { "Library/Inbox/\($0).jpg" }
+    for path in paths { library.nas.addFile(path) }
+    try await library.indexEverything()
+    let tried = Mutex<[String]>([])
+    // One is read at a time, so what comes next is the save of this one.
+    library.nas.setBeforeHash { [writer = library.catalog.writer] path in
+        let count = tried.withLock { $0.append(path); return $0.count }
+        // Not forever, so that this test ends if chidori doesn't.
+        writer.setMediaFailure(path == paths[2] && count < 20 ? .storageFailure : nil)
+    }
+    await library.indexer.readFingerprints(ofItems: try paths.map { try library.item($0).id })
+    await library.indexer.waitForFingerprints()
+    #expect(tried.withLock { $0.sorted() } == (paths + [paths[2]]).sorted())
+    #expect(try paths.filter { try library.item($0).contentFingerprint == nil } == [paths[2]])
+
+    library.nas.setBeforeHash(nil)
+    library.catalog.writer.setMediaFailure(nil)
+    try await library.rescanAll()
+    #expect(try library.item(paths[2]).contentFingerprint != nil)
+}
+
 /// The volume isn't mounted when the label is given, and later it is.
 @Test(.timeLimit(.minutes(1)))
 func photosLabeledWithoutTheVolumeAreReadLater() async throws {
