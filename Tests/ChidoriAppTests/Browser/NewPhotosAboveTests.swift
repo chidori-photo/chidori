@@ -848,7 +848,7 @@ extension WindowTests {
     }
 
     /// A grid that nobody scrolled has noted no place. Its first photo isn't the first anymore.
-    @Test func afterLoupeViewAnUnscrolledGridShowsTheSamePhotos() async throws {
+    @Test(.likeOnTheMaintainersMac) func afterLoupeViewAnUnscrolledGridShowsTheSamePhotos() async throws {
         let first = try await HostedApp.open()
         defer { first.close() }
         let model = PreviewFixtures.makeModel()

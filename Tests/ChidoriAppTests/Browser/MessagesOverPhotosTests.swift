@@ -364,7 +364,7 @@ extension WindowTests {
 
     /// A folder that nobody scrolled yet has no saved place. The first message must not make
     /// one that begins lower.
-    @Test func aMessageInAFolderThatIsAtItsStartSavesTheStart() async throws {
+    @Test(.likeOnTheMaintainersMac) func aMessageInAFolderThatIsAtItsStartSavesTheStart() async throws {
         let first = try await HostedApp.open()
         defer { first.close() }
         let model = PreviewFixtures.makeModel()
@@ -493,7 +493,7 @@ extension WindowTests {
 
     /// The filmstrip gave way to the messages, and the last photos stayed where they were. They
     /// stay above the lower edge at each step, as without a message.
-    @Test func inATallerWindowTheLastPhotosStayAboveItsLowerEdge() async throws {
+    @Test(.likeOnTheMaintainersMac) func inATallerWindowTheLastPhotosStayAboveItsLowerEdge() async throws {
         let app = try await HostedApp.open(WindowKind.all[0])
         defer { app.close() }
         try await app.scrollGrid(toEnd: true)
@@ -693,7 +693,7 @@ extension WindowTests {
 
     /// A folder that nobody scrolled has no noted place. What covered the folder from before
     /// doesn't matter.
-    @Test func aMessageInLoupeViewLeavesAnUnscrolledGridAtItsStart() async throws {
+    @Test(.likeOnTheMaintainersMac) func aMessageInLoupeViewLeavesAnUnscrolledGridAtItsStart() async throws {
         let first = try await HostedApp.open()
         defer { first.close() }
         let model = PreviewFixtures.makeModel()

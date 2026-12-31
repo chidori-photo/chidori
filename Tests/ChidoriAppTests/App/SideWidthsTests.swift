@@ -99,7 +99,7 @@ extension WindowTests {
         try app.expectWidths([320, 619, 500])
     }
 
-    @Test func aDoubleClickOnAnEdgeBringsBackTheNormalWidth() async throws {
+    @Test(.likeOnTheMaintainersMac) func aDoubleClickOnAnEdgeBringsBackTheNormalWidth() async throws {
         let app = await openApp()
         defer { app.close() }
         try await app.drag(.sidebar, to: 400)
@@ -140,7 +140,7 @@ extension WindowTests {
         }
     }
 
-    @Test func aSmallWindowMakesThemNarrowerForTheTimeBeing() async throws {
+    @Test(.likeOnTheMaintainersMac) func aSmallWindowMakesThemNarrowerForTheTimeBeing() async throws {
         let app = await openApp()
         defer { app.close() }
         try await app.drag(.rightPanel, to: 500)
