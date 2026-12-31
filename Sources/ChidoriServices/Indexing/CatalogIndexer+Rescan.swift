@@ -96,6 +96,7 @@ extension CatalogIndexer {
             throw error
         }
         readFailures.note(folderID: folder.id, hasFailed: false)
+        rescan.checkedFolderIDs.insert(folder.id)
         // This folder is done, so a failure in one below doesn't concern it.
         try await bringUpToDate(
             result.returnedFolders,

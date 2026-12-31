@@ -88,7 +88,39 @@ Feature: Changed folders
     Given 30,000 copies that chidori hasn't compared yet, in folders that say their old times
     When a check of all folders runs
     Then it looks up none of them
-    But it does look up those with a label, rating or keyword, and those in folders that may have changed
+    But it does look up those with a label, rating or keyword as soon as they can be compared, and those in
+    folders that may have changed
+
+  @services
+  Scenario Outline: Copies that can't be compared yet aren't looked up
+    Given a photo with <something> and a copy of it that chidori hasn't compared yet
+    And another photo of the same size that has no fingerprint yet
+    When <check> runs
+    Then neither the photo nor its copy is looked up, because nothing can be decided about them
+    But once the other photo was read, the photo is looked up before the copy counts as one
+
+    Examples:
+      | something | check                      |
+      | a label   | a check of all folders     |
+      | a rating  | a check of chosen folders  |
+      | a keyword | reading what is left       |
+
+  @services
+  Scenario: A labeled photo takes the place of a labeled one that wasn't looked up
+    Given a labeled photo that wasn't looked up, because its size has to wait
+    When another labeled photo is moved over it, and a copy of that appears elsewhere
+    Then the other label goes to neither of the two
+
+  @services
+  Scenario Outline: A labeled photo changes after its folder was asked
+    Given a labeled photo and a copy of it that can be compared, in folders that say their old times
+    When <change> before chidori compares them
+    Then its label follows it to the copy
+
+    Examples:
+      | change                                                         |
+      | the photo is deleted after its folder was asked                |
+      | another photo with the same size and time is saved in its place |
 
   @services
   Scenario Outline: A photo changes its place after its folder was asked

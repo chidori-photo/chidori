@@ -49,7 +49,7 @@ extension CatalogIndexer {
     ///
     /// A check of all folders has asked them for their times before. Where those show that a photo can't
     /// have moved to the place of a new one, it isn't looked up (`SkippedLookups`), unless a label,
-    /// rating or keyword is about to move.
+    /// rating or keyword is about to move. Neither is any photo of a size that has to wait (`canWaitForLookup`).
     private func matchOnce(
         connection: RunConnection,
         run: RunToken,
@@ -135,10 +135,11 @@ extension CatalogIndexer {
     }
 
     /// Before a label, rating or keyword moves, makes sure of the photos that weren't looked up because of
-    /// their folders' times. Those like a photo whose label is about to move are looked up after all. The
-    /// folders of the others are asked once more: since the first time, a photo can have been moved over one
-    /// of them, and then a new one that looks like it may be a copy. If one says another time now, all photos in
-    /// it are looked up: that labeled photo can as well be in the place of one that is like no new photo.
+    /// their folders' times, or because their sizes have to wait. Those like a photo whose label is about to
+    /// move are looked up after all. The folders of the others are asked, also if they were before: since then, a
+    /// photo can have been moved over one of them, and then a new one that looks like it may be a copy. If one
+    /// says another time now, all photos in it are looked up: that labeled photo can as well be in the place of
+    /// one that is like no new photo.
     ///
     /// The Mac can still have a folder's time from before that. So it waits first, until all answers are from
     /// after the labeled photos were found gone (`waitUntilFoldersTell`). A change after that can't be the move
@@ -191,7 +192,9 @@ extension CatalogIndexer {
             for batch in batches(of: ids, size: batchSize) {
                 try await giveWay(run)
                 for item in try store.mediaItems(ids: batch) {
-                    rememberedLookups.remember(item, readingFingerprint: false, becauseFolderSaidSoAt: askedAt)
+                    rememberedLookups.remember(
+                        item, readingFingerprint: false, becauseFolderSaidSoAt: askedAt,
+                        onlyWhileSizeWaits: sizes.blocked.contains(item.fileSize))
                 }
             }
             rememberedLookups.noteAsked(folder.id)
@@ -699,7 +702,8 @@ extension CatalogIndexer {
     }
 
     /// The present photos that a round didn't look up, because the times of the folders show that they
-    /// can't have moved to the place of a new one (decision 0017, section 4, "Matching asks folders first").
+    /// can't have moved to the place of a new one, or because their sizes have to wait (decision 0017,
+    /// section 4, "Matching asks folders first").
     private struct SkippedLookups {
         /// Their fingerprints, until all photos with one were looked up after all.
         var fingerprints: Set<ContentFingerprint> = []
@@ -1048,6 +1052,33 @@ extension CatalogIndexer {
         }
     }
 
+    /// Whether the times of the folders show that a photo without a label, rating or keyword can't have moved
+    /// to the place of a new one.
+    private func isStillThere(_ item: MediaItem, rescan: ScheduledRescan, sizes: MatchingSizes) throws -> Bool {
+        guard !item.isAnnotated, let fingerprint = item.contentFingerprint,
+              sizes.withOldNewPhotosOnly.contains(fingerprint) else { return false }
+        return try hasOldPhotosOnly(item.folderID, rescan)
+    }
+
+    /// Whether nothing depends on looking up this photo now, labeled or not: its size has to wait, so this round
+    /// decides nothing about it. The round in which it no longer waits looks it up.
+    ///
+    /// Another labeled photo can be in its place all the same. `makeUpForSkipped` finds that out before a label
+    /// moves, by asking the folder. So it needs a stored time. Without one, as after a first index, the first label
+    /// that moves would have every photo in the folder looked up.
+    ///
+    /// Nor does it ask a folder that has changed and whose photos an interrupted round has begun to look up. So
+    /// there, a photo that has to be looked up once more is.
+    ///
+    /// Nor does it hold in a folder that this check has listed. A check of chosen folders keeps the old stored time,
+    /// so asking that folder would have all its photos looked up, after a wait.
+    private func canWaitForLookup(_ item: MediaItem, rescan: ScheduledRescan, sizes: MatchingSizes) throws -> Bool {
+        guard sizes.blocked.contains(item.fileSize),
+              !rescan.checkedFolderIDs.contains(item.folderID),
+              rememberedLookups.placesInChangedFolders[item.folderID] == nil else { return false }
+        return try store.folder(id: item.folderID)?.listedModifiedAt != nil
+    }
+
     /// Looks up these items on the NAS and saves what changed, a few at a time (`lookupsPerStep`).
     /// Returns the fingerprints of other files that are in their places now.
     ///
@@ -1078,7 +1109,8 @@ extension CatalogIndexer {
             if mayUseRemembered {
                 present.removeAll { item in
                     guard let round = rememberedLookups.roundOfEarlierLookup(
-                        of: item, readingFingerprint: idsToRead.contains(item.id)
+                        of: item, readingFingerprint: idsToRead.contains(item.id),
+                        sizeWaits: sizes.blocked.contains(item.fileSize)
                     ) else {
                         return false
                     }
@@ -1089,11 +1121,8 @@ extension CatalogIndexer {
             }
             if mayBeSkipped {
                 try present.removeAll { item in
-                    guard !item.isAnnotated, let fingerprint = item.contentFingerprint,
-                          sizes.withOldNewPhotosOnly.contains(fingerprint),
-                          try hasOldPhotosOnly(item.folderID, rescan) else {
-                        return false
-                    }
+                    guard try canWaitForLookup(item, rescan: rescan, sizes: sizes)
+                            || isStillThere(item, rescan: rescan, sizes: sizes) else { return false }
                     sizes.skipped.insert(item)
                     return true
                 }

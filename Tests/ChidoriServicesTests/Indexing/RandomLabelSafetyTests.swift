@@ -247,6 +247,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var lookupRandom: SplitMix64
     /// The same for a place that the NAS refuses to look up right then.
     private var refusalRandom: SplitMix64
+    /// The same for originals that have a label, rating or keywords themselves.
+    private var originalRandom: SplitMix64
     /// The same for the read right after a label whose first save the catalog refuses.
     private var saveRandom: SplitMix64
     /// The folder or photo that the Mac still takes for gone.
@@ -478,10 +480,16 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many labeled photos took the place of another one while a copy of them appeared elsewhere, and were
     /// in neither place after the check.
     private(set) var undecidedMoves = 0
-    /// How many of them the check couldn't find in the place of the other one, because the NAS refused to look that up.
+    /// How many of them took the place of a photo that had a label, rating or keywords itself.
+    private(set) var undecidedMovesOverMarkedPhotos = 0
+    /// How many of the undecided ones the check couldn't find in the place of the other one, because the NAS
+    /// refused to look that up.
     private(set) var undecidedMovesToUnknownPlaces = 0
     /// For how many of those the next check found the photo there, and the label still stayed.
     private(set) var undecidedMovesFoundLater = 0
+    /// How many photos with a label, rating or keywords were deleted or overwritten after their folder was asked,
+    /// and followed to a copy that no check had compared yet.
+    private(set) var followedToCopies = 0
     /// How many lookups there had been at each match and after each listing.
     private var lookupCounts: [Int] = []
     /// How many folders kept their old time after a change, or got one in the future.
@@ -514,6 +522,7 @@ private final class RandomLibrary: @unchecked Sendable {
         cacheRandom = SplitMix64(seed: seed &+ 14_000_000)
         lookupRandom = SplitMix64(seed: seed &+ 15_000_000)
         refusalRandom = SplitMix64(seed: seed &+ 16_000_000)
+        originalRandom = SplitMix64(seed: seed &+ 18_000_000)
         saveRandom = SplitMix64(seed: seed &+ 17_000_000)
         tellsFolderTimes = seed / 4 % 4 != 0
         // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
@@ -555,6 +564,7 @@ private final class RandomLibrary: @unchecked Sendable {
             if Int.random(in: 0..<20, using: &returnRandom) == 0 { try await goAndComeBack() }
             if Int.random(in: 0..<25, using: &levelRandom) == 0 { changeFolder() }
             if Int.random(in: 0..<20, using: &copyRandom) == 0 { try await changeBesideWaitingCopies() }
+            if Int.random(in: 0..<25, using: &originalRandom) == 0 { try await loseOriginalOfCopy() }
             if Int.random(in: 0..<6, using: &undoRandom) == 0 { undoAndRedo() }
             if Int.random(in: 0..<25, using: &undoRandom) == 0 { try quit() }
             if Int.random(in: 0..<3, using: &random) == 0 { window = known }
@@ -618,11 +628,14 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
-    /// A photo without any label and a copy of it wait to be compared, because nobody has read a third one of
-    /// their size, as after a first index. Their folder is unchanged, so a check doesn't look them up. While
-    /// it asks the folders for their times, or a bit later, one of these photos moves, or a labeled one
-    /// takes its place. That overwrites it, which its folder's time doesn't show, or replaces it as Finder does,
-    /// by deleting it first. Steps in random order rarely do that.
+    /// A photo and a copy of it wait to be compared, because nobody has read a third one of their size, as after
+    /// a first index. Their folder is unchanged, so a check doesn't look them up. While it asks the folders for
+    /// their times, or a bit later, one of these photos moves, or a labeled one takes its place. That overwrites
+    /// it, which its folder's time doesn't show, or replaces it as Finder does, by deleting it first. Steps in
+    /// random order rarely do that.
+    ///
+    /// Sometimes the photo has a label, rating or keywords itself, and sometimes there is no third one, so the copy
+    /// can be compared.
     ///
     /// Sometimes the Mac's cache keeps the old time of only this folder, because it was asked before the change.
     private func changeBesideWaitingCopies() async throws {
@@ -631,9 +644,11 @@ private final class RandomLibrary: @unchecked Sendable {
         // Only if the change comes between both questions does the folder say another time to the second one.
         // A check asks outer folders first, so one of those leaves others in which it then finds the new photo.
         let isBetween = Bool.random(using: &copyRandom)
+        let mayBeMarked = Int.random(in: 0..<3, using: &originalRandom) > 0
+        let waits = Int.random(in: 0..<3, using: &originalRandom) > 0
         look()
         let found = known.values.filter {
-            !$0.isMissing && !isMarked($0) && !isTwin($0) && $0.contentFingerprint != nil
+            !$0.isMissing && (mayBeMarked || !isMarked($0)) && !isTwin($0) && $0.contentFingerprint != nil
                 && folders.contains(folder(of: place($0))) && isSame(files[place($0)], version(of: $0))
         }.sorted { $0.id < $1.id }.shuffled(using: &copyRandom)
         func depth(_ item: MediaItem) -> Int { place(item).count { $0 == "/" } }
@@ -642,14 +657,14 @@ private final class RandomLibrary: @unchecked Sendable {
         let original = place(found)
         let home = folder(of: original)
         let (copy, unread) = ("\(home)/copy\(time).jpg", "\(home)/unread\(time).jpg")
-        steps.append("copies of \(original) wait")
+        steps.append("copies of \(original) \(waits ? "wait" : "are new")")
         if isBetween {
             // With a wrong time, or none, a folder can't say another one later.
             library.nas.forgetRememberedFolderTimes()
             for folder in allFolders { library.nas.failFolderTime(of: spelled(folder), nil) }
         }
         put(file, copy)
-        put(File(content: file.content / 16 * 16 + (file.content + 1) % 16, time: time), unread)
+        if waits { put(File(content: file.content / 16 * 16 + (file.content + 1) % 16, time: time), unread) }
         // The first one finds them, and the second one stores the time of their folder.
         for _ in 0..<2 {
             try await rescan(limit: 50_000, interrupted: false)
@@ -659,12 +674,17 @@ private final class RandomLibrary: @unchecked Sendable {
         func id(_ path: String) -> Int64? {
             known.values.first { !$0.isMissing && !isMarked($0) && place($0) == path && $0.contentFingerprint != nil }?.id
         }
-        guard problem == nil, check == nil, let copyID = id(copy), let unreadID = id(unread) else { return }
+        // Another photo can have taken the place of one of them meanwhile (`replaceWhileChecked`).
+        guard problem == nil, check == nil, isSame(files[original], file), isSame(files[copy], file),
+              let copyID = id(copy) else { return }
+        let unreadID = id(unread)
+        guard !waits || unreadID != nil else { return }
         try await library.catalog.database.dbQueue.write { db in
             try db.execute(sql: "UPDATE media_items SET is_provisional = 1 WHERE id IN (?, ?)", arguments: [copyID, unreadID])
             try db.execute(sql: "UPDATE media_items SET quick_hash = NULL WHERE id = ?", arguments: [unreadID])
         }
         look()
+        let isOriginalMarked = known.values.contains { !$0.isMissing && isMarked($0) && place($0) == original }
         let marked = someMarkedFile(notIn: home)
         let kind = isBetween ? 3 : Int.random(in: 0..<5, using: &copyRandom)
         let count = isBetween ? 0 : Int.random(in: 0...allFolders.count + 2, using: &copyRandom)
@@ -676,6 +696,7 @@ private final class RandomLibrary: @unchecked Sendable {
         let wasUnknown = unknownPaths.contains(original)
         var lookupsBefore = 0
         var newPlaces: [String] = []
+        var isCopyFoundInTime = false
         changeAfterAsking = (isBetween ? home : nil, count, { [self] in
             guard let old = files[original] else { return }
             // Then the check finds the new photo right away, where it can.
@@ -686,7 +707,10 @@ private final class RandomLibrary: @unchecked Sendable {
             if let marked, let labeled = files[marked], kind < 4 {
                 steps.append("  \(marked) takes the place of \(original), kind \(kind)\(isCached ? ", cached" : "")")
                 if isCached { library.nas.cacheFolderTime(of: spelled(home)) }
-                if isBetween, let elsewhere { newPlaces = [original, elsewhere] }
+                if isBetween, let elsewhere {
+                    newPlaces = [original, elsewhere]
+                    isCopyFoundInTime = !done.contains(folder(of: elsewhere))
+                }
                 delete(marked)
                 if kind == 1 || kind == 3 { delete(original) }
                 put(labeled, original)
@@ -708,13 +732,17 @@ private final class RandomLibrary: @unchecked Sendable {
         try await rescan(limit: 50_000, interrupted: !isBetween && Int.random(in: 0..<4, using: &copyRandom) == 0)
         library.nas.failLookup(of: spelled(original), nil)
         guard !newPlaces.isEmpty else { return }
-        if library.nas.foldersAsked[asked...].count(where: { $0.lowercased() == home }) > 1 {
-            if isCached { cachedFoldersAskedAgain += 1 }
+        let isAskedAgain = library.nas.foldersAsked[asked...].count { $0.lowercased() == home } > 1
+        // If the copy could be compared, the check had to look up a marked original without that. The other copy must
+        // be in a folder that wasn't asked before, or the label can move before it is found (decision 0017).
+        if isAskedAgain || (!waits && isOriginalMarked && isCopyFoundInTime) {
+            if isAskedAgain, isCached { cachedFoldersAskedAgain += 1 }
             // So a label was about to move, and the check had to find the photo in the place of the original
             // before. If the NAS refused to look that up, the label waits for the next check.
             // One that ended with an error may have compared nothing, so it shows nothing.
             if !wasUnknown, expectUndecided(markedItem, among: newPlaces), check == nil {
                 undecidedMoves += 1
+                if isOriginalMarked { undecidedMovesOverMarkedPhotos += 1 }
                 if isRefused, library.nas.lookups[lookupsBefore...].contains(where: { $0.lowercased() == original }) {
                     undecidedMovesToUnknownPlaces += 1
                     library.clock.advance(by: 10_000)
@@ -729,6 +757,83 @@ private final class RandomLibrary: @unchecked Sendable {
         }
         // Or the next steps would find other folders in the cache than those of `cachesFolders`.
         if isCached { library.clock.advance(by: 10_000) }
+    }
+
+    /// A photo with a label, rating or keywords has a copy that no check has compared yet, and both folders are
+    /// unchanged. Right after its folder was asked, it is deleted, or another photo with the same size and time
+    /// is saved in its place, which the folder doesn't show. Nothing with this content is about to move. The
+    /// check has to find that out before it takes the copy for an ordinary photo, or no later one would let the
+    /// label follow.
+    private func loseOriginalOfCopy() async throws {
+        guard tellsFolderTimes, check == nil else { return }
+        look()
+        let marked = known.values.filter { item in
+            // One whose file is still to be read after its first label takes whatever photo is there then.
+            isMarked(item) && !item.isMissing && !isTwin(item) && item.contentFingerprint != nil
+                && unread[item.id] == nil && pending[item.id] == nil
+                && isSame(files[place(item)], version(of: item))
+                && files.values.count { $0.time == item.modifiedAt / 1_000 } == 1
+        }.sorted { $0.id < $1.id }.randomElement(using: &originalRandom)
+        guard problem == nil, let marked, let file = files[place(marked)] else { return }
+        let (original, home) = (place(marked), folder(of: place(marked)))
+        let copy = "\(folders.sorted().randomElement(using: &originalRandom)!)/copy\(newTime()).jpg"
+        let mayOverwrite = Bool.random(using: &originalRandom)
+        steps.append("\(copy) is a new copy of \(original)")
+        library.nas.forgetRememberedFolderTimes()
+        for folder in allFolders { library.nas.failFolderTime(of: spelled(folder), nil) }
+        put(file, copy)
+        // The first one finds it, and the second one stores the time of its folder.
+        for _ in 0..<2 {
+            try await rescan(limit: 50_000, interrupted: false)
+            library.clock.advance(by: 400 * 1_000)
+        }
+        look()
+        /// The copy, if it is still an ordinary photo that nobody gave anything to.
+        func foundCopy() -> MediaItem? {
+            known.values.first {
+                !$0.isMissing && !isMarked($0) && place($0) == copy
+                    && $0.contentFingerprint == marked.contentFingerprint
+            }
+        }
+        guard problem == nil, check == nil, isSame(files[original], file), isSame(files[copy], file),
+              known[marked.id].map({ !$0.isMissing && place($0) == original }) == true,
+              let copyID = foundCopy()?.id else { return }
+        try await library.catalog.database.dbQueue.write { db in
+            try db.execute(sql: "UPDATE media_items SET is_provisional = 1 WHERE id = ?", arguments: [copyID])
+        }
+        // While the size waits, nothing is read, and nobody has to notice another photo in the same place.
+        let sizeWaits = known.values.contains {
+            $0.isProvisional && !$0.isMissing && $0.contentFingerprint == nil && $0.fileSize == marked.fileSize
+        }
+        let isOverwritten = mayOverwrite && !sizeWaits
+        let lookupsBefore = library.nas.lookups.count
+        var isInTime = false
+        changeAfterAsking = (home, 0, { [self] in
+            guard isSame(files[original], file) else { return }
+            // Otherwise it happens too late: a check looks only once.
+            isInTime = !library.nas.lookups[lookupsBefore...].contains { $0.lowercased() == original }
+            // The other photo is a new one, or the test would count twice what the user gave to that number.
+            if isOverwritten, nextContent / 16 == file.content / 16 {
+                steps.append("  twin \(nextContent) of \(original) is saved in its place")
+                put(File(content: nextContent, time: file.time), original)
+                nextContent += 1
+            } else {
+                steps.append("  \(original) is deleted")
+                delete(original)
+            }
+        })
+        defer { changeAfterAsking = nil }
+        try await rescan(limit: 50_000, interrupted: false)
+        look()
+        guard isInTime, problem == nil, check == nil, !unknownPaths.contains(original), isSame(files[copy], file),
+              let item = known[marked.id], isMarked(item), version(of: item)?.content == file.content,
+              // Otherwise nobody can tell which of several is which.
+              known.values.count(where: { $0.contentFingerprint == marked.contentFingerprint }) <= 2 else { return }
+        if place(item) == copy, !item.isMissing {
+            followedToCopies += 1
+        } else if let ordinary = foundCopy(), !ordinary.isProvisional {
+            problem = "item \(item.id) is still at \(original), but its photo is only at \(copy), an ordinary one now"
+        }
     }
 
     /// A labeled photo is in both of these places now. If a check has found the last one, nobody can tell which of
@@ -2865,8 +2970,10 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.oldLookups)) missing photos or their folders were back while the Mac still said that they were gone,",
           "and \(total(\.unnoticedReturns)) photos in a folder that no check had missed.",
           "\(total(\.undecidedMoves)) moved photos had a copy, so their labels, ratings and keywords stayed,",
+          "\(total(\.undecidedMovesOverMarkedPhotos)) of them in the place of a photo that had some itself,",
           "\(total(\.undecidedMovesToUnknownPlaces)) of them in a place that the NAS refused to look up,",
-          "\(total(\.undecidedMovesFoundLater)) also after a second check that could.")
+          "\(total(\.undecidedMovesFoundLater)) also after a second check that could.",
+          "\(total(\.followedToCopies)) photos were deleted or overwritten and followed to a new copy.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
     print("Checks went on after:", goneOn)
     let byLevel = results.reduce(into: [:]) { $0.merge($1.folderChangesByLevel, uniquingKeysWith: +) }
@@ -2933,6 +3040,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.oldLookups) > 50)
     #expect(total(\.unnoticedReturns) > 20)
     #expect(total(\.undecidedMoves) > 0)
+    #expect(total(\.undecidedMovesOverMarkedPhotos) > 0)
+    #expect(total(\.followedToCopies) > 10)
     #expect(total(\.undecidedMovesToUnknownPlaces) > 0)
     #expect(total(\.undecidedMovesFoundLater) > 0)
     for level in 1...3 {
