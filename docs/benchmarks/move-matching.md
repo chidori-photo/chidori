@@ -78,6 +78,29 @@ Measured on 2026-12-26 on the same Mac, but with a temporary test in a debug bui
 - **The search begins anew** in each check. After giving way, it goes on with the size it was in.
 - **Not measured:** reading the photos, which depends on the NAS.
 
+## Between two parts of reading
+
+Measured on 2026-12-31 on the same Mac, by `just bench-reading-left`. chidori reads photos without a fingerprint 50,000 at a time and matches after each part ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#a-moment-later), [#1053](https://github.com/nledford/chidori/issues/1053)). The made-up library has 3,500,000 photos in 48,000 folders. A quarter has a label, and every 20th is a copy of another one. The NAS answers at once.
+
+| Photos without a fingerprint | Finding what to read | Matching | Names looked up |
+|---|---:|---:|---:|
+| 2,040,000, when many sizes have to wait for one of them | 1.9 and 2.4 s | 20.4 and 26.5 s | 25,001 and 33,333 |
+| 1,840,000, whose sizes no other photo has | 3.0 and 3.2 s | 14.9 and 15.8 s | 0 |
+
+**The share of time spent reading,** calculated with these numbers and the 13 to 15 minutes that 50,000 photos took on the real NAS on December 29, 2026:
+
+| | Between two parts | Share |
+|---|---:|---:|
+| As measured on December 29 | about 10 minutes | 57 to 60% |
+| Matching as it is now, with a pause of 5 minutes, sizes that no other photo has | 5.3 minutes | 71 to 74% |
+| The same with a pause of 2 seconds | 20 seconds | 98% |
+| While many sizes have to wait, pause of 5 minutes | 7.8 to 8.7 minutes | 60 to 66% |
+| The same with a pause of 2 seconds | 2.8 to 3.7 minutes | 78 to 84% |
+
+- **Lookups** are counted as 172 a second, as in [#1180](https://github.com/nledford/chidori/issues/1180). They are for labeled photos with a new copy, so how many there are depends on the library.
+- **Not counted:** the check of all folders every four hours, with a pause of five minutes after it, and making way. If a label is about to move, matching also waits for up to 45 seconds.
+- **Not measured:** all of this in chidori on the real NAS.
+
 ## Whether a folder can be moved
 
 Measured on 2026-12-29 on the same Mac, by the same command. The details of the toolbar button ask this for the open folder, again and again while they are open ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#safe-to-move), [#1055](https://github.com/chidori-photo/chidori/issues/1055)). All photos have a fingerprint, about every fourth has a label, and one in seven has the same size.
