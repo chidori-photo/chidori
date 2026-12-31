@@ -4,14 +4,23 @@ Feature: Releases
 
   @ui
   Scenario: I can see which version I use
-    Given version 0.1.3 is installed and its newest catalog change is number 8
+    Given version 0.3.1 is installed and its newest catalog change is number 16
     When I open the About window
-    Then it says "0.1.3, catalog v8"
+    Then it says "Version 0.3.1" and when that was made, in my Mac's own format
+    And it says "Catalog v16, as in the names of backups"
+    And "What's New in 0.3.1" opens the page of that version on GitHub
+
+  @ui
+  Scenario: An older version doesn't know when it was made
+    Given a version is installed that was released without its date
+    When I open the About window
+    Then it leaves out the date and shows everything else
 
   @ui
   Scenario: A development build doesn't claim a version
     When I open the About window of a development build
     Then it says "Development build" and its catalog number
+    And it has neither a date nor a link
 
   @scripts
   Scenario: Releasing a new version

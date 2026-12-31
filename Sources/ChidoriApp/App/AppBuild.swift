@@ -63,18 +63,6 @@ public enum AppBuild: Equatable, Sendable {
     /// never writes there, and its catalog can be made again.
     var backsUpCatalog: Bool { self == .release }
 
-    /// The version and catalog number the About window shows.
-    ///
-    /// - Parameter version: The version in the app's `Info.plist`, or nil if it
-    ///   has none, like the plain executable `swift run` starts.
-    func versionText(version: String?, catalogNumber: Int) -> String {
-        // The comma means "and": it is the release, and it has a version.
-        if self == .release, let version {
-            return "\(version), catalog v\(catalogNumber)"
-        }
-        return "Development build, catalog v\(catalogNumber)"
-    }
-
     /// The main window's title, which tells the two apart when both are open.
     ///
     /// - Parameter folder: The name of the open folder. Without one, the window
