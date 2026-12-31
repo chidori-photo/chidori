@@ -1,4 +1,4 @@
-// Rule: Both lists stay as I left them, in features/browsing/shared-sidebar.feature, with AppKit's rows
+// Rule: The lists stay as I left them, in features/browsing/shared-sidebar.feature, with AppKit's rows
 // but without a window. StaysOpenTests has it in the window.
 import AppKit
 import Testing

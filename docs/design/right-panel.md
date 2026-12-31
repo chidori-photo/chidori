@@ -81,6 +81,7 @@ The box goes along to the left until it is at the edge and stays there, and the 
 A box is never pushed out of view: from about the 18th level on, all rows begin at the same place.
 The tooltip has the whole path and says "in the whole library", because the open folder can have fewer.
 A keyword that no photo has shows 0, and one that isn't counted yet nothing.
+Which keywords are open [stays as the user left it](sidebar.md#what-stays-open), and the first time all are closed.
 Closing the list keeps its numbers until something changes, and opening it counts at once.
 While the name is edited, the field has the room of the number.
 

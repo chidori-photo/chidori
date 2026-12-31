@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import ChidoriDomain
 
@@ -216,8 +217,9 @@ final class KeywordListState {
     /// The rows as they were worked out last, and for which revision.
     @ObservationIgnored private var knownRows: (revision: Int, rows: [KeywordListRow])?
 
-    init() {
-        memory = OutlineMemory(savedIn: nil, as: "openKeywords", opensTopLevel: false)
+    /// - Parameter defaults: Where it is saved which keywords are open, or nil to keep that in memory.
+    init(defaults: UserDefaults?) {
+        memory = OutlineMemory(savedIn: defaults, as: "openKeywords", opensTopLevel: false)
         memory.onChange = { [weak self] in self?.rowsChanged() }
     }
 
@@ -345,6 +347,10 @@ final class KeywordListState {
         }
         children = Dictionary(grouping: tree?.keywords ?? [], by: \.parentID).mapValues { siblings in
             siblings.sorted { $0.name.text.localizedStandardCompare($1.name.text) == .orderedAscending }
+        }
+        if self.tree == nil, let tree {
+            // Only once: until chidori quits, undo can bring back a deleted keyword, as it was.
+            memory.forget(allBut: tree.keywords.map(\.id))
         }
         self.tree = tree
         allNodes = OutlineNodeSnapshot.makeTree(from: flatRows { _ in true }, reusing: allNodes)

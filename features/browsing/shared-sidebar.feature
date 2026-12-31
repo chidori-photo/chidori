@@ -1,6 +1,7 @@
 Feature: Folders and collections share the sidebar
   My folders and my smart collections are both in the sidebar. Each list gets the height that
-  it needs, and I can give one of them more. What I open and close in them stays that way.
+  it needs, and I can give one of them more. What I open and close in them stays that way, and in
+  the Keyword List too.
 
   Rule: Each list may use what the other leaves free
 
@@ -108,7 +109,7 @@ Feature: Folders and collections share the sidebar
       And an item that would change nothing is disabled, as all three are while the collections or the sidebar are hidden
       And VoiceOver reads the line with the height of the collections, and can move it
 
-  Rule: Both lists stay as I left them
+  Rule: The lists stay as I left them
 
     @ui
     Scenario Outline: What I opened and closed stays that way
@@ -123,6 +124,9 @@ Feature: Folders and collections share the sidebar
         | collection folders | hide the list and show it again                      |
         | collection folders | close the window and open it again                   |
         | collection folders | quit chidori and open it again, or its next version  |
+        | keywords           | hide the Keyword List and show it again              |
+        | keywords           | close the window and open it again                   |
+        | keywords           | quit chidori and open it again, or its next version  |
 
     @ui
     Scenario: The way to my open folder is shown
@@ -136,6 +140,7 @@ Feature: Folders and collections share the sidebar
       Given <reason>
       When I open chidori
       Then the root folder and the collection folders at the top level are open, and nothing inside them
+      And all keywords are closed
 
       Examples:
         | reason                                                |
@@ -148,7 +153,13 @@ Feature: Folders and collections share the sidebar
       Given I opened a folder and it is missing for now
       When it is back, also after I quit chidori and opened it again
       Then it is open
-      But a folder or collection folder that is new is closed
+      But a folder, collection folder or keyword that is new is closed
+
+    @ui
+    Scenario: A keyword that I delete
+      Given I opened a keyword and deleted it
+      When I undo that
+      Then it is open again
 
     @ui
     Scenario: Closing a folder with everything inside

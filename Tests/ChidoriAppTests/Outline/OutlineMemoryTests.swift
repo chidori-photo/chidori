@@ -1,4 +1,4 @@
-// Rule: Both lists stay as I left them, in features/browsing/shared-sidebar.feature, without a tree.
+// Rule: The lists stay as I left them, in features/browsing/shared-sidebar.feature, without a tree.
 // OutlineReopeningTests has it with AppKit's rows, and StaysOpenTests in the window.
 import Foundation
 import Testing

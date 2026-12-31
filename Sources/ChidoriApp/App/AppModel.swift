@@ -375,7 +375,7 @@ public final class AppModel {
     }
     private static let showsRightPanelKey = "showsRightPanel"
     /// The section with all keywords.
-    let keywordList = KeywordListState()
+    let keywordList: KeywordListState
     /// The keywords that were read last. `shownKeywords` says whether they still fit.
     var selectionKeywords: SelectionKeywords? {
         didSet {
@@ -535,6 +535,7 @@ public final class AppModel {
             if let environment {
                 folderTree.memory.open(catalog: environment.catalogFileID)
                 collections.memory.open(catalog: environment.catalogFileID)
+                keywordList.memory.open(catalog: environment.catalogFileID)
             }
             changeChecks = environment.map {
                 ChangeChecks(
@@ -753,6 +754,7 @@ public final class AppModel {
         self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.folderTree = FolderTreeState(defaults: loupeDefaults, pauseBetweenCounts: pauseBetweenPhotoCounts)
+        self.keywordList = KeywordListState(defaults: loupeDefaults)
         self.keywordCounting = PacedCount(pause: pauseBetweenPhotoCounts)
         self.collections = CollectionListState(defaults: loupeDefaults, pauseBetweenCounts: pauseBetweenPhotoCounts)
         self.pauseBetweenConnectionChecks = pauseBetweenConnectionChecks
