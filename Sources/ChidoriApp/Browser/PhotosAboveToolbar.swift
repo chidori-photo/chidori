@@ -10,7 +10,7 @@ import SwiftUI
 /// view. So this is a split view with a single item.
 ///
 /// `NavigationSplitView` has such an item for the photos too. But that one also has the
-/// filmstrip and the right panel, and the bar would lie over both.
+/// filmstrip, and the bar would lie over it.
 ///
 /// SwiftUI's views inside AppKit's get what macOS says, such as dark or light, from their window, and
 /// nothing of what the views around them have set in the environment.

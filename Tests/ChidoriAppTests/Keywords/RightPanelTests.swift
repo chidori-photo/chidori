@@ -150,6 +150,25 @@ extension WindowTests {
         #expect(try app.photosInView().range.lowerBound == before)
     }
 
+    /// macOS closes it once the user has dragged its edge far enough to the window's.
+    @Test func thePanelClosedByItsEdgeIsHiddenAndComesBackAsItWas() async throws {
+        let (model, _) = try makeKeywordModel()
+        model.showsRightPanel = true
+        let app = await openApp(model)
+        defer { app.close() }
+        try await photosEnd(app, at: 959)
+        try #require(app.window.makeFirstResponder(try app.panelLists()[0]))
+        // What dragging the edge does.
+        try #require(app.views(NSSplitView.self).first).setPosition(1_150, ofDividerAt: 0)
+        try await photosEnd(app, at: 1_200)
+        await app.settle()
+        #expect(!model.showsRightPanel)
+        app.expectKeyboard(in: try app.grid())
+        try await pressF8(app)
+        try await photosEnd(app, at: 959)
+        #expect(model.showsRightPanel)
+    }
+
     /// Pressed again before SwiftUI has shown the first change. On the screen, because
     /// macOS sizes a window there that it leaves alone while it is hidden.
     @Test(arguments: [960.0, 1_100, 1_400, 9_000])

@@ -186,7 +186,7 @@ final class HostedApp {
         await resize(to: size)
         // The grid gets wider with a toolbar that doesn't fit, so its frame alone isn't enough.
         let column = try photoColumn()
-        try #require(column.end - column.start - 1 == width, sourceLocation: sourceLocation)
+        try #require(column.end - column.start == width, sourceLocation: sourceLocation)
         try #require(try gridFrame().width == width, sourceLocation: sourceLocation)
     }
 
@@ -308,8 +308,14 @@ final class HostedApp {
         return (view as? V).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }
     }
 
+    /// The one with the sidebar and the photos. The one around it has the right panel.
     func splitView() throws -> NSSplitView {
-        try #require(views(NSSplitView.self).first)
+        func find(in view: NSView) -> NSSplitView? {
+            let controller = (view as? NSSplitView)?.delegate as? NSSplitViewController
+            if controller?.splitViewItems.first?.behavior == .sidebar { return controller?.splitView }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        return try #require(window.contentView.flatMap(find))
     }
 
     func folderPaneWidth() throws -> CGFloat {
@@ -317,8 +323,8 @@ final class HostedApp {
     }
 
     /// Where the photos' column starts and ends in the window: what the sidebar and the right
-    /// panel leave, with the line before the panel. Not where the grid does, because it gets wider with its toolbar and then
-    /// goes on under both.
+    /// panel leave. The line between them belongs to the panel. Not where the grid does, because it gets wider
+    /// with its toolbar and then goes on under both.
     func photoColumn() throws -> (start: CGFloat, end: CGFloat) {
         let panel = model.showsRightPanel ? try #require(try panelList().enclosingScrollView).frame.width : 0
         return (try folderPaneWidth(), try #require(window.contentView).frame.width - panel)

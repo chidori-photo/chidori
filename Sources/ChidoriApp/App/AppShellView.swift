@@ -32,8 +32,7 @@ public struct AppShellView: View {
         // Room for a full row of thumbnails, also in a folder that says why it
         // couldn't be read while another message is shown. It is as wide without the panel
         // on the right, so that showing or hiding one never changes the window: the widest
-        // sidebar has 300 points, the photos at least 410 and the panel 240, and there are
-        // lines between them.
+        // sidebar has 300 points, the photos at least 410 and the panel 240 with a line.
         .frame(minWidth: Self.smallestWidth, minHeight: 500)
         .background(WindowOnScreen(
             // Only an earlier chidori can have left it narrower.
@@ -632,28 +631,19 @@ private struct LibraryWorkspaceView: View {
             LibrarySidebar(model: model)
                 .navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 300)
         } detail: {
-            HStack(spacing: 0) {
-                FolderContentsView(model: model, snapshot: snapshot)
-                    // Together with the widest sidebar and the right panel, this has to be
-                    // less than the smallest window has. Otherwise the panel would end
-                    // outside of it.
-                    .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
-                // Not `.inspector`. That slides, and F8 pressed meanwhile has no effect.
-                // It also reads the keywords while it is hidden.
-                if model.showsRightPanel {
-                    Divider()
-                    RightPanel(model: model)
-                        .frame(width: RightPanel.width)
-                }
-            }
+            FolderContentsView(model: model, snapshot: snapshot)
+                // Together with the widest sidebar and the right panel, this has to be less than the
+                // smallest window has. Otherwise the panel would end outside of it.
+                .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
                 // macOS shows both in the toolbar.
                 .navigationTitle(AppBuild.current.windowTitle(folder: model.openName))
                 .navigationSubtitle(model.librarySubtitle)
                 .background(ReadableTitle())
                 .toolbar {
-                    LibraryToolbar(model: model, snapshot: snapshot)
+                    LibraryToolbar(model: model)
                 }
         }
+        .rightPanel(model: model, snapshot: snapshot)
         .confirmsIndexActions(model: model)
         .confirmsLabels(model: model)
         .confirmsRatings(model: model)

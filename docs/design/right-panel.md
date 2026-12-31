@@ -6,8 +6,11 @@ Its keys are in [keyboard.md](keyboard.md), and the context menu of a keyword is
 
 ## Panel
 
-**Right panel:** hidden until the user shows it with F8, in the View menu or with its button in the window's toolbar, 240 points wide.
+**Right panel:** hidden until the user shows it with F8, in the View menu or with its button in the window's toolbar, 240 points wide and a line at its edge.
+It is macOS's own inspector, with the same glass as the sidebar at the other side: both have the same tone, edge and corners, go up to the upper edge of the window, and get a little color from the photos beside them.
+Nothing in it has glass of its own.
 Like the filmstrip, it appears at once.
+Dragging its edge to that of the window hides it too, as with the sidebar.
 The smallest window has room for it, so showing or hiding it never changes the size or place of the window.
 It has sections as in Lightroom Classic, each with a heading that closes it, which looks as those [in the sidebar](sidebar.md#list-of-collections).
 So far these are Keywording, Recent Keywords and the Keyword List.
@@ -115,6 +118,7 @@ Delete asks first: the question names the keyword with its place (`Italy > Rome`
 
 The field above the list is a search field with a magnifying glass, as in other apps, and a button that empties it.
 The one for adding keywords has neither, so that they don't look the same.
+The hint in both, while they are empty, has the gray of the numbers in the folder tree, because macOS's own is too pale on glass.
 While the text in it narrows the list, every keyword with the whole text in its name is shown with its parents, and nothing can be opened or closed.
 The arrow keys, Return and what they are about work as in Keywording.
 

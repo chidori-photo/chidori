@@ -41,7 +41,7 @@ enum CountStyle {
 
     /// Dark enough for small text, unlike the secondary color, which has a contrast of only
     /// 3.9:1. macOS asks for it again when the appearance changes.
-    private static let gray = NSColor(name: nil) { appearance in
+    static let gray = NSColor(name: nil) { appearance in
         var color = NSColor.labelColor
         appearance.performAsCurrentDrawingAppearance {
             color = NSColor.labelColor.usingColorSpace(.sRGB) ?? color
