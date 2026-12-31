@@ -33,14 +33,22 @@ extension CatalogIndexer {
     /// during an outage macOS can also say that a file isn't there. One check
     /// before and one after cover all of them.
     ///
+    /// Folders are opened, because the Mac can go on saying that one is gone, or still there, for a while after
+    /// that has changed. A label could then go to a copy of a photo that is back. Photos are opened only right
+    /// before a label, rating or keyword moves (`opensPhotos`). Otherwise they are only looked up: that is a third
+    /// of the round trips or less, and a hundred thousand of them can be deleted at once. A photo that is wrongly
+    /// marked missing keeps everything that it has, and is found once its folder is listed, within a week.
+    ///
     /// With `itemsPerStep`, there is a check after so many files, and `save` gets those that are gone
     /// right after it. Then a check that makes way hasn't lost them.
+    /// - Parameter opensPhotos: Whether to open photos too, because a label that is about to move rests on them.
     /// - Throws: `IndexingError.volumeDisconnected` if a check fails.
     func confirm(
         _ absence: Absence,
         in folder: Folder,
         connection: RunConnection,
         run: RunToken,
+        opensPhotos: Bool = false,
         itemsPerStep: Int = .max,
         save: ([MediaItem]) throws -> Void = { _ in }
     ) async throws -> ConfirmedAbsence {
@@ -52,9 +60,9 @@ extension CatalogIndexer {
         }
 
         /// Returns whether the path is gone; nil means that nobody knows.
-        func isGone(_ path: RelativePath, _ kind: FileEntryKind) async throws -> Bool? {
+        func isGone(_ path: RelativePath, _ kind: FileEntryKind, opening: Bool) async throws -> Bool? {
             try checkCanContinue(run)
-            switch try await lookUp(path, as: kind, in: folder, connection: connection) {
+            switch try await lookUp(path, as: kind, opening: opening, in: folder, connection: connection) {
             case .there:
                 return false
             case .gone:
@@ -71,7 +79,7 @@ extension CatalogIndexer {
         var isUndecided = false
         var goneFolders: [Folder] = []
         for missing in absence.folders {
-            switch try await isGone(missing.path, .directory) {
+            switch try await isGone(missing.path, .directory, opening: true) {
             case true?: goneFolders.append(missing)
             case false?: break
             case nil: isUndecided = true
@@ -82,7 +90,7 @@ extension CatalogIndexer {
         repeat {
             var gone: [MediaItem] = []
             for item in rest.prefix(itemsPerStep) {
-                switch try await isGone(item.path, .regularFile) {
+                switch try await isGone(item.path, .regularFile, opening: opensPhotos) {
                 case true?: gone.append(item)
                 case false?: break
                 case nil: isUndecided = true
@@ -144,7 +152,7 @@ extension CatalogIndexer {
     /// be missing, or the catalog refuses them.
     ///
     /// Finding a folder needs no connection check. If the answer was wrong,
-    /// nothing is lost: reading the folder fails next.
+    /// nothing is lost: reading the folder fails next, or the next check finds it.
     func findAgain(
         _ folders: [Folder],
         connection: RunConnection,
@@ -154,7 +162,9 @@ extension CatalogIndexer {
         var found: [Folder] = []
         for folder in folders {
             try checkCanContinue(run)
-            switch try await lookUp(folder.path, as: .directory, in: folder, connection: connection) {
+            switch try await lookUp(
+                folder.path, as: .directory, opening: false, in: folder, connection: connection
+            ) {
             case .there:
                 found.append(try currentWriter(for: run).upsertFolder(
                     volumeID: folder.volumeID,
@@ -177,21 +187,28 @@ extension CatalogIndexer {
 
     /// Something of another kind counts as gone, such as a file where a folder
     /// was.
+    ///
+    /// - Parameter opening: Whether to open it, so that the answer is never an old one of the Mac
+    ///   (`FileSystem.openedEntry`).
     private func lookUp(
         _ path: RelativePath,
         as kind: FileEntryKind,
+        opening: Bool,
         in folder: Folder,
         connection: RunConnection
     ) async throws -> LookupResult {
         let fileSystem = self.fileSystem
         let clock = self.clock
-        let absolutePath = Self.absolutePath(mountPath: connection.mount.path, relative: path)
+        let mountPath = connection.mount.path
+        let absolutePath = Self.absolutePath(mountPath: mountPath, relative: path)
         do {
             // Timed on the read's own thread, so that waiting for a free thread
             // doesn't count.
             let (found, duration) = try await reader.read {
                 let start = clock.nowMilliseconds()
-                let found = try fileSystem.entryKind(atPath: absolutePath)
+                let found = opening
+                    ? try fileSystem.openedEntry(atPath: absolutePath, onVolumeAt: mountPath)?.kind
+                    : try fileSystem.entryKind(atPath: absolutePath)
                 return (found, clock.nowMilliseconds() - start)
             }
             if found == kind {

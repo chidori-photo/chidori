@@ -49,7 +49,7 @@ private extension MoveLibrary {
         nas.move("Elsewhere", to: path(gone))
     }
 
-    private func path(_ gone: Gone) -> String {
+    func path(_ gone: Gone) -> String {
         switch gone {
         case .photo: original
         case .folder: trip
@@ -98,6 +98,77 @@ private func aCopyNeverTakesTheLabelOfAPhotoThatIsBack(_ way: Way, _ gone: Gone)
     try await library.rescanAll()
     #expect(try library.labels(copy) == [nil])
     #expect(try library.labels(original) == [.red])
+}
+
+/// The same while the Mac still says that nothing is there, because something asked at the wrong moment.
+///
+/// - Parameter isNoticed: Whether a check has marked it missing, or it was only away for a moment.
+@Test(arguments: Way.allCases, Gone.allCases.flatMap { [($0, true), ($0, false)] })
+private func aCopyNeverTakesTheLabelWhileTheMacStillSaysThatThePhotoIsGone(
+    _ way: Way, _ away: (gone: Gone, isNoticed: Bool)
+) async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    let labeled = try library.item(original)
+    library.nas.tellFolderTimes(by: library.clock)
+    if away.isNoticed {
+        try await library.takeAway(away.gone)
+    } else {
+        library.nas.move(library.path(away.gone), to: "Elsewhere")
+    }
+    try library.nas.cacheLookup(of: library.path(away.gone))
+    library.bringBack(away.gone)
+    library.nas.addPhoto(copy, "a")
+
+    try await library.look(way)
+
+    #expect(library.nas.hasClosedEverything)
+    #expect(try library.labels(copy) == [nil])
+    #expect(try library.item(original).id == labeled.id)
+    #expect(try library.labels(original) == [.red])
+
+    library.clock.advance(bySeconds: 60)
+    try await library.rescanAll()
+    #expect(try library.labels(copy) == [nil])
+    #expect(try library.labels(original) == [.red])
+    #expect(try library.missingPaths().isEmpty)
+}
+
+/// The label is on the copy, and the photo that is back has none. It isn't taken for the moved one either.
+@Test func aPhotoStaysInItsPlaceWhileTheMacStillSaysThatItIsGoneAlsoIfTheLabelIsOnTheCopy() async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    try library.label(original, nil)
+    let photo = try library.item(original)
+    library.nas.tellFolderTimes(by: library.clock)
+    try await library.takeAway(.photo)
+    try library.nas.cacheLookup(of: original)
+    library.bringBack(.photo)
+    library.nas.addPhoto(copy, "a")
+    _ = try await library.rescan("Library/New", policy: .folderOpen)
+    try library.label(copy, .blue)
+
+    try await library.indexer.fingerprintWhatIsLeft()
+
+    #expect(try library.item(original).id == photo.id)
+    #expect(try library.labels(original) == [nil])
+    #expect(try library.labels(copy) == [.blue])
+}
+
+/// The Mac still says that the photo is in its old place. Its fingerprint is read there, because the new photo
+/// is like it, and that finds out. So nobody can tell yet, and the new one doesn't count as a copy for good.
+@Test(arguments: Way.allCases)
+private func aLabelFollowsAMovedPhotoAlsoIfTheMacStillSaysThatItIsInItsOldPlace(_ way: Way) async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    let labeled = try library.item(original)
+    library.nas.tellFolderTimes(by: library.clock)
+    try library.nas.cacheLookup(of: original)
+    library.nas.move(original, to: copy)
+
+    try await library.look(way)
+    library.clock.advance(bySeconds: 60)
+    try await library.rescanAll()
+
+    #expect(try library.item(copy).id == labeled.id)
+    #expect(try library.labels(copy) == [.red])
 }
 
 /// The same for a folder that no check may read, because its first indexing never finished. Only the
@@ -659,6 +730,28 @@ private func aCopyNeverTakesTheLabelOfATwinThatChangedPlaces(_ way: Way) async t
         #expect(missing.map(\.colorLabel) == [.red])
         try await library.rescanAll()
     }
+}
+
+/// The photo took the place of its twin, and the Mac still says that nothing is there, from the moment before.
+/// The twin has no label, but the one of the photo rests on what is in its place.
+@Test func aCopyNeverTakesTheLabelWhileTheMacStillSaysThatTheTwinIsGone() async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    library.nas.addFile(twin, size: 197, modified: 97_000, content: "c")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    library.nas.tellFolderTimes(by: library.clock)
+    library.nas.remove(original)
+    library.nas.remove(twin)
+    try library.nas.cacheLookup(of: twin)
+    library.nas.addPhoto(twin, "a")
+    library.nas.addPhoto(copy, "a")
+    for folder in [trip, "Library/New"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+
+    try await library.indexer.fingerprintWhatIsLeft()
+
+    #expect(try library.labels(copy) == [nil])
+    #expect(try library.isMissing(twin) == [false])
+    #expect(try library.items(original).map(\.colorLabel) == [.red])
 }
 
 private extension MoveLibrary {

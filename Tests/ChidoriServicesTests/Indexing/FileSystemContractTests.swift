@@ -12,6 +12,8 @@ import TestSupport
 private protocol FileSystemContractFixture {
     var fileSystem: any FileSystem { get }
     var rootPath: String { get }
+    /// Where the volume is mounted that has it.
+    var mountPath: String { get }
     func tearDown() throws
 }
 
@@ -60,6 +62,7 @@ private struct LocalFixture: FileSystemContractFixture {
     }
 
     var rootPath: String { rootURL.path }
+    var mountPath: String { rootURL.deletingLastPathComponent().path }
 
     func tearDown() throws {
         try? FileManager.default.removeItem(at: rootURL)
@@ -70,6 +73,7 @@ private struct LocalFixture: FileSystemContractFixture {
 private struct FakeFixture: FileSystemContractFixture {
     let fileSystem: any FileSystem
     let rootPath: String
+    var mountPath = testMountPath
 
     static func testFileSystem() -> FakeFixture {
         let root = "/fake-root"
@@ -152,6 +156,13 @@ private func assertFileSystemContract(_ fixture: any FileSystemContractFixture) 
     #expect(throws: FileSystemError.notDirectory) {
         _ = try fixture.fileSystem.entry(atPath: fixture.rootPath + "/photo.JPG/below")
     }
+    func opened(_ name: String) throws -> FileEntry? {
+        try fixture.fileSystem.openedEntry(atPath: fixture.rootPath + "/" + name, onVolumeAt: fixture.mountPath)
+    }
+    for name in ["photo.JPG", "Album", "Album/nested.txt", "link.jpg", "linkdir", "pipe", "missing", "missing/below"] {
+        #expect(try opened(name) == fixture.fileSystem.entry(atPath: fixture.rootPath + "/" + name), "\(name)")
+    }
+    #expect(throws: FileSystemError.notDirectory) { _ = try opened("photo.JPG/below") }
     _ = try fixture.fileSystem.folderModificationTime(atPath: fixture.rootPath + "/Album")
     #expect(throws: FileSystemError.notFound) {
         _ = try fixture.fileSystem.folderModificationTime(atPath: fixture.rootPath + "/missing")
@@ -235,6 +246,61 @@ func aFolderHasANewTimeAfterWhatHappensDirectlyInIt(isFake: Bool) throws {
     try change("something deeper inside", { nas.addFile("Library/A/Inside/d.jpg") }, {
         try Data("d".utf8).write(to: url("Library/A/Inside/d.jpg"))
     }, isSeen: false)
+}
+
+/// What the real NAS showed (docs/benchmarks/folder-times.md): looking something up can give an answer from
+/// before a change, and so can opening a photo in a folder that was away. What the app makes of it never does.
+@Test func openingAFileOnTheFakeNASTellsWhatIsThereNow() throws {
+    let nas = FakeNAS()
+    let clock = FakeClock()
+    nas.tellFolderTimes(by: clock)
+    let (changed, gone, back) = ("Library/changed.jpg", "Library/gone.jpg", "Library/Trips/Rome/back.jpg")
+    nas.addFolders("Library/Trips", "Library/Trips/Rome")
+    for path in [changed, gone, back] { nas.addFile(path, size: 5) }
+    for path in [changed, gone] { try nas.cacheLookup(of: path) }
+    nas.remove(gone)
+    nas.addFile(changed, size: 6)
+    nas.move("Library/Trips", to: "Library/Away")
+    try nas.cacheLookup(of: "Library/Trips")
+    nas.move("Library/Away", to: "Library/Trips")
+
+    func entry(_ path: String) throws -> FileEntry? { try nas.entry(atPath: testMountPath + "/" + path) }
+    func opened(_ path: String) throws -> FileEntry? {
+        try nas.openedEntry(atPath: testMountPath + "/" + path, onVolumeAt: testMountPath)
+    }
+    #expect(try entry(changed)?.fileSize == 5)
+    #expect(try entry(gone) != nil)
+    #expect(try entry(back) == nil)
+    for folder in ["Library/Trips", "Library/Trips/Rome"] {
+        #expect(throws: FileSystemError.notFound, "\(folder)") {
+            _ = try nas.listDirectory(atPath: testMountPath + "/" + folder)
+        }
+    }
+    #expect(try opened(changed)?.fileSize == 6)
+    #expect(try opened(back)?.fileSize == 5)
+    #expect(try entry(back) != nil, "the Mac knows by now that the folder is there")
+    #expect(throws: FileSystemError.ioFailure(EAGAIN)) { _ = try opened(gone) }
+    clock.advance(by: 31_300)
+    #expect(try opened(gone) == nil)
+    #expect(nas.hasClosedEverything)
+}
+
+/// The Mac opens such a folder without asking the NAS, except for the first time. Asked for more, it says that
+/// it is gone.
+@Test func aFolderThatIsGoneFromTheFakeNASIsGoneHoweverOftenItIsOpened() throws {
+    let nas = FakeNAS()
+    nas.addFolders("Library/Trips")
+    nas.remove("Library/Trips")
+    for name in ["Trips", "Trips", "Trips/a.jpg", "Trips"] {
+        let path = testMountPath + "/Library/" + name
+        #expect(try nas.openedEntry(atPath: path, onVolumeAt: testMountPath) == nil, "\(name)")
+    }
+    #expect(nas.hasClosedEverything)
+}
+
+/// Or a test could look at the truth without noticing.
+@Test func theFakeNASRemembersNothingWithoutAClock() {
+    #expect(throws: FakeNAS.NoClock.self) { try FakeNAS().cacheLookup(of: "Library") }
 }
 
 @Test func testFileSystemSatisfiesContract() throws {

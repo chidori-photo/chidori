@@ -2,6 +2,7 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 import TestSupport
+@testable import ChidoriFileSystem
 
 /// What the NAS doesn't say about a file, or says wrongly.
 enum UnknownDetail: CaseIterable, Sendable {
@@ -67,6 +68,11 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     private var cachedTimes: [String: (time: Int64, until: Int64)] = [:]
     private var cachedListings: [String: (entries: [FileEntry], until: Int64)] = [:]
     private var cachedLookups: [String: (entry: FileEntry?, until: Int64)] = [:]
+    /// The folders that are gone, in lowercase, and whether something has opened them since (`openName`).
+    private var goneFolders: [String: Bool] = [:]
+    /// What `openName` has opened, by descriptor. The volume itself is "".
+    private var openNames: [Int32: String] = [:]
+    private var lastOpened: Int32 = 0
     private var folderTimeErrors: [String: FileSystemError] = [:]
     private var questions: [FolderQuestion] = []
     private var beforeFolderTime: (@Sendable (String) -> Void)?
@@ -159,16 +165,19 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         }
     }
 
-    /// For 31.3 seconds, the longest measured, looking up this file says what it says now, as after anything on
-    /// the Mac has looked at it.
-    /// Reading it is always up to date (issue #1245).
+    /// Looking up this name says what it says now, as after anything on the Mac has looked at it: for 31.3
+    /// seconds, the longest measured, if something is there, and for 3 if nothing is (docs/benchmarks/folder-times.md).
+    /// Then nothing is in it either, if it was a folder. Reading a file is always up to date.
+    /// - Throws: `NoClock` without `tellFolderTimes`, because then this would never end.
     func cacheLookup(of path: String) throws {
-        let entry = try entry(atPath: testMountPath + "/" + path)
-        lock.withLock {
-            guard let folderClock else { return }
-            cachedLookups[path] = (entry, folderClock.nowMilliseconds() + 31_300)
+        try lock.withLock {
+            guard let folderClock else { throw NoClock() }
+            let entry = try whatIsThere(path)
+            cachedLookups[path] = (entry, folderClock.nowMilliseconds() + (entry == nil ? 3_000 : 31_300))
         }
     }
+
+    struct NoClock: Error {}
 
     /// Call it before the change. Only for use while the lock is held.
     private func touchFolder(of path: String) {
@@ -260,6 +269,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     func remove(_ path: String) {
         lock.withLock {
             if nodes[path] != nil { touchFolder(of: path) }
+            for (key, node) in nodes where key == path || key.hasPrefix(path + "/") {
+                if case .folder = node { goneFolders[key.lowercased()] = false }
+            }
             nodes = nodes.filter { $0.key != path && !$0.key.hasPrefix(path + "/") }
         }
     }
@@ -270,6 +282,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
             touchFolder(of: path)
             touchFolder(of: newPath)
             for (key, node) in nodes where key == path || key.hasPrefix(path + "/") {
+                if case .folder = node { goneFolders[key.lowercased()] = false }
                 nodes[key] = nil
                 nodes[newPath + key.dropFirst(path.count)] = node
                 if let time = folderTimes.removeValue(forKey: key) {
@@ -367,15 +380,17 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
 
     /// The path on the volume, spelled as the file or folder there is.
     private func relative(_ path: String) -> String {
-        lock.withLock {
-            let name = String(path.dropFirst(mountPath.count + 1))
-            guard nodes[name] == nil else {
-                return name
-            }
-            let known = spellings ?? Dictionary(nodes.keys.map { ($0.lowercased(), $0) }) { first, _ in first }
-            spellings = known
-            return known[name.lowercased()] ?? name
+        lock.withLock { spelled(String(path.dropFirst(mountPath.count + 1))) }
+    }
+
+    /// Only for use while the lock is held.
+    private func spelled(_ name: String) -> String {
+        guard nodes[name] == nil else {
+            return name
         }
+        let known = spellings ?? Dictionary(nodes.keys.map { ($0.lowercased(), $0) }) { first, _ in first }
+        spellings = known
+        return known[name.lowercased()] ?? name
     }
 
     private func node(_ path: String) -> Node? {
@@ -390,6 +405,8 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         if let error = lock.withLock({ listingErrors[folder] }) {
             throw error
         }
+        // `LocalFileSystem` looks the folder up first, so what the Mac takes for gone can't be listed.
+        if lock.withLock({ isRememberedAsGone(aboveOf: folder + "/") }) { throw FileSystemError.notFound }
         switch node(path) {
         case nil: throw FileSystemError.notFound
         case .file, .other: throw FileSystemError.notDirectory
@@ -433,35 +450,129 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     }
 
     func entry(atPath path: String) throws -> FileEntry? {
+        let name = noteLookup(of: path)
+        return try lock.withLock { try lookUp(name, isWholePath: true) }
+    }
+
+    /// Counts it, and runs `beforeLookup`. Returns the path on the volume.
+    private func noteLookup(of path: String) -> String {
         let name = relative(path)
         lock.withLock { beforeLookup }?(name)
-        let error = lock.withLock {
-            lookedUp.append(name)
-            return lookupErrors[name.lowercased()]
+        lock.withLock { lookedUp.append(name) }
+        // `beforeLookup` can have changed what is there, and so how it is spelled.
+        return relative(path)
+    }
+
+    /// Looks a name up as the Mac does. Only for use while the lock is held.
+    /// - Parameter isWholePath: Whether each folder in it is looked up, too. Otherwise the last one was opened.
+    private func lookUp(_ name: String, isWholePath: Bool) throws -> FileEntry? {
+        if let error = lookupErrors[name.lowercased()] { throw error }
+        if isWholePath, isRememberedAsGone(aboveOf: name) { return nil }
+        if let cached = cachedLookup(name) { return cached.entry }
+        return try whatIsThere(name)
+    }
+
+    /// Only for use while the lock is held.
+    private func cachedLookup(_ name: String) -> (entry: FileEntry?, until: Int64)? {
+        guard let cached = cachedLookups[name], let now = folderClock?.nowMilliseconds(), now < cached.until else {
+            return nil
         }
-        if let error {
-            throw error
+        return cached
+    }
+
+    /// Whether the Mac still says that a folder above this isn't there. Only for use while the lock is held.
+    private func isRememberedAsGone(aboveOf name: String) -> Bool {
+        name.indices.contains { index in
+            guard name[index] == "/", let cached = cachedLookup(String(name[..<index])) else { return false }
+            return cached.entry == nil
         }
-        if let cached = lock.withLock({ cachedLookups[name] }), let now = lock.withLock({ folderClock })?.nowMilliseconds(),
-           now < cached.until {
-            return cached.entry
-        }
+    }
+
+    /// What the NAS itself says. Only for use while the lock is held.
+    private func whatIsThere(_ name: String) throws -> FileEntry? {
+        guard isConnected else { return nil }
         let fileName = String(name.split(separator: "/").last ?? "")
-        switch node(path) {
+        switch nodes[name] {
         case nil:
             // Nothing can be below a file, but this says nothing about the name itself.
-            switch node(String(path.dropLast(fileName.count + 1))) {
+            switch nodes[String(name.dropLast(fileName.count + 1))] {
             case .file, .other: throw FileSystemError.notDirectory
             case .folder, nil: return nil
             }
         case .folder: return FileEntry(name: fileName, kind: .directory)
         case .other(let kind): return FileEntry(name: fileName, kind: kind)
         case .file(let size, let modified, _):
-            return lock.withLock {
-                fileEntry(name, name: fileName, size: size, modified: modified + lookupTimeOffset)
+            return fileEntry(name, name: fileName, size: size, modified: modified + lookupTimeOffset)
+        }
+    }
+
+    /// Runs the code of the app with the answers that macOS gives about a NAS (`openName`).
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try OpeningNames(nas: self, path: noteLookup(of: path))
+            .openedEntry(atPath: path, onVolumeAt: mountPath)
+    }
+
+    /// One `openedEntry`, which counts as one lookup.
+    private struct OpeningNames: NameCalls {
+        let nas: FakeNAS
+        /// The whole path on the volume.
+        let path: String
+
+        func open(_ name: String, in folder: Int32?) throws -> Int32 { try nas.openName(name, in: folder, of: path) }
+        func entry(of opened: Int32, name: String) throws -> FileEntry { try nas.entry(ofOpened: opened) }
+        func close(_ opened: Int32) { nas.lock.withLock { nas.openNames[opened] = nil } }
+
+        func lookUp(_ name: String, in folder: Int32?) throws -> FileEntry? {
+            try nas.lock.withLock {
+                try nas.lookUp(nas.name(name, in: folder) ?? path, isWholePath: folder == nil)
             }
         }
     }
+
+    /// The path on the volume, or nil without a folder. Only for use while the lock is held.
+    private func name(_ name: String, in folder: Int32?) -> String? {
+        guard let folder = folder.flatMap({ openNames[$0] }) else { return nil }
+        return spelled(folder.isEmpty ? name : folder + "/" + name)
+    }
+
+    /// Opens a name with the answers that were measured on the real NAS (docs/benchmarks/folder-times.md):
+    ///
+    /// - What the Mac remembers about the name itself doesn't count, but what it does about the folders above.
+    /// - A folder that is gone can still be opened, except for the first time.
+    /// - An error is the same as if nothing was there.
+    private func openName(_ name: String, in folder: Int32?, of path: String) throws -> Int32 {
+        try lock.withLock {
+            let isVolume = folder == nil && name == mountPath
+            let place = isVolume ? "" : self.name(name, in: folder) ?? path
+            if !isVolume {
+                if folder == nil, isRememberedAsGone(aboveOf: place) { throw FileSystemError.notFound }
+                guard lookupErrors[place.lowercased()] == nil else { throw FileSystemError.notFound }
+                if let entry = try whatIsThere(place) {
+                    if entry.kind == .symlink { throw FileSystemError.ioFailure(ELOOP) }
+                    // The Mac knows by now that it is there.
+                    if let cached = cachedLookups[place], cached.entry == nil { cachedLookups[place] = nil }
+                } else if goneFolders[place.lowercased()] != true {
+                    if goneFolders[place.lowercased()] != nil { goneFolders[place.lowercased()] = true }
+                    throw FileSystemError.notFound
+                }
+            }
+            lastOpened += 1
+            openNames[lastOpened] = place
+            return lastOpened
+        }
+    }
+
+    private func entry(ofOpened opened: Int32) throws -> FileEntry {
+        try lock.withLock {
+            guard let name = openNames[opened], let entry = try whatIsThere(name) else {
+                throw FileSystemError.notFound
+            }
+            return entry
+        }
+    }
+
+    /// Whether everything that was opened is closed again.
+    var hasClosedEverything: Bool { lock.withLock { openNames.isEmpty } }
 
     func currentMount(of volume: Volume) -> VolumeMount? {
         lock.withLock { isMounted ? VolumeMount(path: mountPath, sessionID: 1) : nil }
