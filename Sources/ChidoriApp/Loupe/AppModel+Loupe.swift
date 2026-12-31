@@ -123,6 +123,7 @@ extension AppModel {
     ///
     /// - Parameter leavingSelection: Goes to the photo after the active one and selects only that, as in the
     ///   grid. For a key with Shift: if all stayed selected, the next key would replace what this one gave them.
+    ///   Where no photo follows, only the active one stays selected.
     func stepToPhoto(forward: Bool, leavingSelection: Bool = false) {
         guard selectedItemID != nil else {
             selectSeenItem(in: loupe == nil ? .grid : .filmstrip)
@@ -134,6 +135,8 @@ extension AppModel {
             if let itemID = forward ? neighbors.next : neighbors.previous {
                 // Keeps the others only if this one is selected as well.
                 staysWithin ? selection.choose(itemID) : (selection = MediaSelection(itemID))
+            } else if leavingSelection {
+                selection = MediaSelection(selection.activeID)
             }
         }
     }

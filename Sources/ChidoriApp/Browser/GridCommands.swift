@@ -120,6 +120,10 @@ struct OtherPhotoMenuItems: View {
         // model: macOS's current event would only say where the last key or click was.
         if model.loupe == nil, let grid = model.panels?.window?.firstResponder as? ThumbnailCollectionView {
             forward ? grid.moveRight(nil) : grid.moveLeft(nil)
+            // Several are still selected only if the grid has no photo to go to.
+            if leavingSelection, model.selection.count > 1 {
+                model.selectItem(model.selection.activeID)
+            }
         } else {
             model.stepToPhoto(forward: forward, leavingSelection: leavingSelection)
         }

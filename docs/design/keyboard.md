@@ -115,6 +115,7 @@ A new key also goes into `KeyList`; a test fails if a menu item has a key that i
 - **`⇧` goes to the photo after the active one,** at once and without waiting for the catalog.
   After several selected photos, that one alone is selected then, in Loupe view too.
   `→` stays among them there, but if `⇧` did, the next key would replace what all of them have just got.
+  Where no photo follows, only the active one stays selected, for the same reason.
   If chidori asks before rating or labeling many photos, it goes on once the user has confirmed.
 - **`P` and `U` aren't those of Lightroom Classic,** which has no key for purple.
   There, both are about flags, which chidori doesn't have, and pressing the key of a label again removes it.

@@ -137,6 +137,29 @@ extension WindowTests {
         ])
     }
 
+    /// Where no photo follows, the next key must not replace it either.
+    @Test(arguments: [PhotoPlace.grid, .loupe])
+    func withShiftAtTheEndOnlyTheLastPhotoStaysSelected(place: PhotoPlace) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let model = app.model
+        let shown = try #require(model.openContents?.snapshot.itemIDs)
+        let last = shown[shown.count - 1]
+        let chosen = [shown[0], shown[shown.count - 2], last]
+        try model.select(chosen.map { id in try #require(model.folderContents?.items.first { $0.id == id }).displayName })
+        model.chooseItem(last)
+        if place == .loupe { model.openLoupe() }
+        await app.settle()
+        try app.focusPhotos(in: place)
+        try app.press(.x, .shift)
+        #expect(model.selection == MediaSelection(last))
+        try app.press(.two, .shift)
+        await model.newestChange?.value
+        let ratings = try model.savedRatings()
+        let names = try chosen.map { id in try #require(model.folderContents?.items.first { $0.id == id }).displayName }
+        #expect(ratings == [names[0]: .rejected, names[1]: .rejected, names[2]: .stars(.two)])
+    }
+
     @Test func holdingAKeyDownRatesOnce() async throws {
         let app = try await openApp()
         defer { app.close() }

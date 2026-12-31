@@ -58,6 +58,12 @@ Feature: Rating photos with one key
       | Loupe view |
 
   @ui
+  Scenario: With Shift where no photo follows
+    Given several photos are selected and the last one of the folder is the active one
+    When I press Shift and X
+    Then all of them are rejected, and only the last one is still selected
+
+  @ui
   Scenario: Holding a key down rates once
     When I hold down Shift and X
     Then only the photo that was selected is rejected
