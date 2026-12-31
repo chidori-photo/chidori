@@ -254,7 +254,13 @@ if [[ $stopped == yes ]]; then
   status=143
 fi
 exec 3>&-
-wait "$reader" || true
+# What the command wrote is there by now. Something that it left behind could keep the pipe open.
+for ((i = 0; i < 50; i++)); do
+  if ! kill -0 "$reader" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+kill "$reader" 2>/dev/null || true
+wait "$reader" 2>/dev/null || true
 
 case $status in
   0 | 1)
