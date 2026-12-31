@@ -352,6 +352,30 @@ func aRangeGoesOnWhileItsItemsStayTogether(new: [Int64], shorter: Set<Int64>) {
     }
 }
 
+@Test func aRangeEndFollowsAReplacementOrTheLastOneLeft() {
+    var replaced = MediaSelection(3)
+    replaced.extend(to: 9, in: order)
+    replaced.follow(from: order, to: [10, 3, 7, 1, 90, 4], replacements: [9: 90])
+    #expect(replaced.itemIDs == [3, 7, 1, 90])
+    #expect(replaced.rangeEndID == 90)
+
+    var shorter = MediaSelection(3)
+    shorter.extend(to: 9, in: order)
+    shorter.follow(from: order, to: [10, 3, 7, 1, 4])
+    #expect(shorter.itemIDs == [3, 7, 1])
+    #expect(shorter.rangeEndID == 1)
+}
+
+@Test func removingTheRangeEndStartsTheNextRangeAnew() {
+    var range = MediaSelection(3)
+    range.extend(to: 9, in: order)
+    range.remove([7], in: order)
+    #expect(range.rangeEndID == 9)
+    range.remove([9], in: order)
+    #expect(range.rangeEndID == nil)
+    #expect(range.itemIDs == [3, 1])
+}
+
 @Test func neighborsFollowTheOrderAndCanStayWithinTheSelection() {
     let several = selection([10, 7, 9], active: 7)
     let all = several.neighbors(in: order, withinSelection: false)

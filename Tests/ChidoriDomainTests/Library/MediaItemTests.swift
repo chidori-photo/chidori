@@ -13,9 +13,11 @@ private func validPhotoItem(
     path: String = "Library/2024/IMG_0001.JPG",
     metadata: TechnicalMetadata? = nil,
     fileSize: Int64 = 1234,
+    modifiedAt: Int64 = 1_700_000_000_000,
     fingerprint: ContentFingerprint? = nil,
     isMissing: Bool = false,
     isProvisional: Bool = false,
+    colorLabel: Label? = nil,
     rating: Rating = .unrated,
     hasKeywords: Bool = false,
     otherName: String? = nil
@@ -29,11 +31,12 @@ private func validPhotoItem(
         path: try RelativePath(path),
         metadata: resolvedMetadata,
         fileSize: fileSize,
-        modifiedAt: 1_700_000_000_000,
+        modifiedAt: modifiedAt,
         dateAdded: 1_700_000_001_000,
         contentFingerprint: fingerprint,
         isMissing: isMissing,
         isProvisional: isProvisional,
+        colorLabel: colorLabel,
         rating: rating,
         hasKeywords: hasKeywords,
         otherName: otherName
@@ -151,4 +154,92 @@ private func validPhotoItem(
     for otherName in ["", "other.jpg", "IMG_0001.JPG", "2024/IMG_0001.JPG"] {
         #expect(try validPhotoItem(otherName: otherName).otherName == nil)
     }
+}
+
+@Test func anItemCanBeMatchedOnlyWithAKnownFingerprintAndWhenItIsNotNewOrAnnotated() throws {
+    let fingerprint = try ContentFingerprint(fileSize: 1234, sha256: hash64)
+    #expect(try validPhotoItem(fingerprint: fingerprint).canBeMatched)
+    #expect(try !validPhotoItem(fingerprint: nil).canBeMatched)
+    #expect(try !validPhotoItem(fingerprint: fingerprint, isProvisional: true).canBeMatched)
+
+    #expect(try validPhotoItem(fingerprint: fingerprint, isProvisional: true, colorLabel: .red).canBeMatched)
+    #expect(try validPhotoItem(
+        fingerprint: fingerprint, isProvisional: true, rating: .stars(.one)
+    ).canBeMatched)
+    #expect(try validPhotoItem(
+        fingerprint: fingerprint, isProvisional: true, hasKeywords: true
+    ).canBeMatched)
+}
+
+@Test func ratingsCountOnlyWhereTheFileCanHaveThemOrAlreadyHasOne() throws {
+    #expect(try validPhotoItem().countsForRatings)
+    #expect(try validPhotoItem(rating: .stars(.two)).countsForRatings)
+    #expect(try validPhotoItem(kind: .unsupported, metadata: .unsupported).countsForRatings == false)
+    #expect(try validPhotoItem(
+        kind: .unsupported, metadata: .unsupported, rating: .stars(.two)
+    ).countsForRatings)
+    #expect(try validPhotoItem(
+        kind: .unsupported, metadata: .unsupported, rating: .rejected
+    ).countsForRatings)
+}
+
+@Test func aListingTellsDisplaySpellingsApartAndComparesTheSecondName() throws {
+    let named = try validPhotoItem(
+        path: "Library/2024/Caf\u{00E9}.jpg", otherName: "Cafe\u{0301}.jpg"
+    )
+    let samePath = try RelativePath("Library/2024/Caf\u{00E9}.jpg")
+    let otherSpelling = try RelativePath("Library/2024/Cafe\u{0301}.jpg")
+    #expect(try named.isListed(as: samePath, otherName: "Cafe\u{0301}.jpg"))
+    #expect(try !named.isListed(as: samePath, otherName: nil))
+    #expect(try !named.isListed(as: otherSpelling, otherName: "Cafe\u{0301}.jpg"))
+
+    let plain = try validPhotoItem()
+    let plainPath = try RelativePath("Library/2024/IMG_0001.JPG")
+    #expect(try plain.isListed(as: plainPath, otherName: nil))
+    #expect(try !plain.isListed(as: plainPath, otherName: "img_0001.jpg"))
+    #expect(try !plain.isListed(as: RelativePath("Library/2024/img_0001.jpg"), otherName: nil))
+}
+
+@Test func aFileIsTheSameOnlyWithTheSamePlaceSizeTimeKindPresenceAndKnownFingerprint() throws {
+    let (a, b) = (
+        try ContentFingerprint(fileSize: 1234, sha256: String(repeating: "a", count: 64)),
+        try ContentFingerprint(fileSize: 1234, sha256: String(repeating: "b", count: 64))
+    )
+    let base = try validPhotoItem(fingerprint: a)
+    #expect(try base.isSameFile(as: validPhotoItem(path: "Library/2024/img_0001.jpg", fingerprint: a)))
+    #expect(try !base.isSameFile(as: validPhotoItem(path: "Library/2024/IMG_0002.JPG", fingerprint: a)))
+    #expect(try !base.isSameFile(as: validPhotoItem(fileSize: 1235)))
+    #expect(try !base.isSameFile(as: validPhotoItem(modifiedAt: 1_700_000_000_001, fingerprint: a)))
+    #expect(try !base.isSameFile(as: validPhotoItem(
+        kind: .video,
+        metadata: .video(try VideoMetadata(width: 100, height: 50, durationMilliseconds: 10, codec: "h264")),
+        fingerprint: a
+    )))
+    #expect(try !base.isSameFile(as: validPhotoItem(fingerprint: a, isMissing: true)))
+
+    let without = try validPhotoItem()
+    #expect(try without.isSameFile(as: validPhotoItem()))
+    #expect(try without.isSameFile(as: base))
+    #expect(try base.isSameFile(as: without))
+    #expect(try base.isSameFile(as: validPhotoItem(fingerprint: a)))
+    #expect(try !base.isSameFile(as: validPhotoItem(fingerprint: b)))
+}
+
+@Test func anItemIsStillInPlaceOnlyInTheSameFolderWithTheSameNameAndFile() throws {
+    let shown = try validPhotoItem()
+    #expect(try shown.isStillInPlace(shown))
+    #expect(try validPhotoItem(path: "Library/2024/img_0001.jpg").isStillInPlace(shown))
+    #expect(try validPhotoItem(modifiedAt: 1_700_000_000_500).isStillInPlace(shown))
+
+    #expect(try !validPhotoItem(folderID: 4).isStillInPlace(shown))
+    #expect(try !validPhotoItem(path: "Library/2024/IMG_0002.JPG").isStillInPlace(shown))
+    #expect(try !validPhotoItem(fileSize: 1235).isStillInPlace(shown))
+    #expect(try !validPhotoItem(modifiedAt: 1_700_000_001_000).isStillInPlace(shown))
+}
+
+@Test func twoItemsAreInTheSamePlaceOnlyWithTheSameFolderAndCanonicalName() throws {
+    let item = try validPhotoItem(folderID: 3, path: "Library/2024/IMG_0001.JPG")
+    #expect(try item.isInSamePlace(as: validPhotoItem(folderID: 3, path: "Library/elsewhere/img_0001.jpg")))
+    #expect(try !item.isInSamePlace(as: validPhotoItem(folderID: 4, path: "Library/2024/IMG_0001.JPG")))
+    #expect(try !item.isInSamePlace(as: validPhotoItem(folderID: 3, path: "Library/2024/IMG_0002.JPG")))
 }

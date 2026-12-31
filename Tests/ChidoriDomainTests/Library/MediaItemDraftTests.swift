@@ -1,3 +1,5 @@
+// Covers features/indexing/media-model.feature, name-conflicts.feature and
+// missing-files-and-folders.feature.
 import Testing
 @testable import ChidoriDomain
 
@@ -146,4 +148,35 @@ private func makeDraft(
     #expect(throws: CatalogError.invalidMediaItem) {
         _ = try makeDraft(kind: .photo, metadata: .unsupported)
     }
+}
+
+@Test func anUnchangedDraftKeepsTheMarkOfANewItem() throws {
+    let path = try RelativePath("Library/2024/photo.jpg")
+    let item = try MediaItem(
+        id: 1,
+        volumeID: 1,
+        folderID: 2,
+        kind: .photo,
+        path: path,
+        metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
+        fileSize: 10,
+        modifiedAt: 1_000,
+        dateAdded: 2_000,
+        contentFingerprint: nil,
+        isProvisional: true
+    )
+    #expect(try MediaItemDraft(unchanged: item, path: path, otherName: nil).isProvisional)
+    let compared = try MediaItem(
+        id: 1,
+        volumeID: 1,
+        folderID: 2,
+        kind: .photo,
+        path: path,
+        metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
+        fileSize: 10,
+        modifiedAt: 1_000,
+        dateAdded: 2_000,
+        contentFingerprint: nil
+    )
+    #expect(try !MediaItemDraft(unchanged: compared, path: path, otherName: nil).isProvisional)
 }

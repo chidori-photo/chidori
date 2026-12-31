@@ -1,3 +1,4 @@
+// Covers features/catalog/volume-identity.feature.
 import Testing
 @testable import ChidoriDomain
 
@@ -45,4 +46,17 @@ import Testing
     #expect(VolumeIdentity(localUUID: "A1B2-C3D4") == nil)
     #expect(VolumeIdentity(localUUID: "a/b") == nil)
     #expect(VolumeIdentity(localUUID: "a\u{0}b") == nil)
+}
+
+@Test func differentVolumesAreNotEqualEvenWithTheSameKind() {
+    let photos = VolumeIdentity(networkServer: "nas.local", share: "photos")
+    let otherShare = VolumeIdentity(networkServer: "nas.local", share: "archive")
+    let otherServer = VolumeIdentity(networkServer: "other.local", share: "photos")
+    #expect(photos != otherShare)
+    #expect(photos != otherServer)
+
+    let local = "A1B2C3D4-E5F6-4789-9ABC-DEF012345678"
+    let otherLocal = "B1B2C3D4-E5F6-4789-9ABC-DEF012345678"
+    #expect(VolumeIdentity(localUUID: local) != VolumeIdentity(localUUID: otherLocal))
+    #expect(VolumeIdentity(localUUID: local) != photos)
 }
