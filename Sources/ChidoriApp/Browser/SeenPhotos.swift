@@ -186,14 +186,15 @@ extension AppModel {
 
     /// Which other file the user sees in the place of this photo right now, if a change would go to it.
     ///
-    /// Only what is on the screen counts. In Loupe view that is the large photo, however small the thumbnail
-    /// in the filmstrip and whatever that shows. Nil if the picture is that of the earlier file, or if
-    /// nobody knows which file it is of.
+    /// Only what is on the screen counts. In Loupe view, that is the large photo for the active one, however
+    /// small the thumbnail in the filmstrip and whatever that shows. The large photo of the one before can
+    /// still be in memory while the next one loads, but it isn't on the screen anymore. Nil if the picture is
+    /// that of the earlier file, or if nobody knows which file it is of.
     private func otherFileInView(of itemID: Int64) -> PictureSource.SeenFile? {
-        guard itemsToLabel.contains(itemID) else {
+        guard selection.contains(itemID) else {
             return nil
         }
-        if loupe != nil, let large = seenPhotos.large, large.item.id == itemID {
+        if loupe != nil, itemID == selectedItemID, let large = seenPhotos.large, large.item.id == itemID {
             return large.source.otherFile
         }
         guard visibleItemIDs.contains(itemID), case .loaded(let thumbnail)? = thumbnails[itemID] else {
@@ -303,7 +304,9 @@ extension AppModel {
             return false
         }
         seenPhotos.countAsItIs(now.id)
-        if seenPhotos.large?.item.id == then.id {
+        // Not for the photo before, whose large picture can still be in memory: what was decided is about its
+        // thumbnail then, and the two can be of different files.
+        if then.id == selectedItemID, seenPhotos.large?.item.id == then.id {
             seenPhotos.large?.item = now
         }
         changeSelection(byUser: false) { selection, _ in selection.replace(then.id, with: now.id) }

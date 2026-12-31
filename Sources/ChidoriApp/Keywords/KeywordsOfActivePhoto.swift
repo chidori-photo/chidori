@@ -9,8 +9,8 @@ extension AppModel {
         if let reason = whyLabelingIsOff {
             return reason
         }
-        guard itemsForKeywords.count > 1 else {
-            return selection.count > 1 ? KeywordText.onlyThePhotoShown : KeywordText.onlyActiveSelected
+        guard selection.count > 1 else {
+            return KeywordText.onlyActiveSelected
         }
         if selectedItem?.hasKeywords == false {
             return KeywordText.activeHasNone
@@ -32,7 +32,7 @@ extension AppModel {
     /// - Parameter photos: What the menu was about. If others are selected by now, or another one is
     ///   active, the title meant something else, so nothing changes.
     func addKeywordsOfActivePhoto(to photos: PhotosMeant) {
-        guard photos.selection == itemsToLabel else {
+        guard photos.selection == selection else {
             setKeywordError(.itemsMoved)
             return
         }

@@ -115,12 +115,11 @@ extension AppModel {
         }
         afterEarlierChanges { await $0.rate(photos, rating) }
         if goesOn {
-            OtherPhotoMenuItems.step(forward: true, in: self)
+            OtherPhotoMenuItems.step(forward: true, leavingSelection: true, in: self)
         }
     }
 
-    /// Rates the photos that the question was about, if they are still the selected ones. Loupe
-    /// view may be open by now, as for a label.
+    /// Rates the photos that the question was about, if they are still the selected ones.
     func confirmRating(_ confirmed: RatingToConfirm) {
         guard confirmed.photos.itemIDs == selection.itemIDs else {
             setRatingError(.selectionChanged)
@@ -131,7 +130,7 @@ extension AppModel {
         }
         afterEarlierChanges { await $0.rate(confirmed.photos, confirmed.rating) }
         if confirmed.goesOn {
-            stepToPhoto(forward: true)
+            stepToPhoto(forward: true, leavingSelection: true)
         }
     }
 

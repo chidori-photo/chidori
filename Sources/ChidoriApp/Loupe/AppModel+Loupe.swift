@@ -120,13 +120,16 @@ extension AppModel {
 
     /// Goes to the next or the previous photo in the order of the view. In Loupe view
     /// it stays within several selected photos, as in Lightroom Classic.
-    func stepToPhoto(forward: Bool) {
+    ///
+    /// - Parameter leavingSelection: Goes to the photo after the active one and selects only that, as in the
+    ///   grid. For a key with Shift: if all stayed selected, the next key would replace what this one gave them.
+    func stepToPhoto(forward: Bool, leavingSelection: Bool = false) {
         guard selectedItemID != nil else {
             selectSeenItem(in: loupe == nil ? .grid : .filmstrip)
             return
         }
         changeSelection { selection, order in
-            let staysWithin = loupe != nil && selection.count > 1
+            let staysWithin = loupe != nil && selection.count > 1 && !leavingSelection
             let neighbors = selection.neighbors(in: order, withinSelection: staysWithin)
             if let itemID = forward ? neighbors.next : neighbors.previous {
                 // Keeps the others only if this one is selected as well.

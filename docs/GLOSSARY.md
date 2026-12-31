@@ -71,7 +71,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Use | (0.2) Said of a smart collection whose rules name another one, as "is in" or "is not in". |
 | Loop | (0.2) Smart collections of which each uses the next, and the last one the first. chidori refuses it. |
 | Loupe view | Shows one photo large in the center of the window, in place of the grid. The folder tree and the filmstrip stay. |
-| Right panel | Beside the photos on the right, in the grid and in Loupe view. Its sections are about the selection, or in Loupe view about the photo shown. These are Keywording, Recent Keywords and the Keyword List. |
+| Right panel | Beside the photos on the right, in the grid and in Loupe view. Its sections are about the selection, in both. These are Keywording, Recent Keywords and the Keyword List. |
 | Keyword List | All keywords as a tree in the right panel, each with a checkbox that says whether all, some or none of the photos have it, or only a keyword inside it. An implied keyword counts as that, not as one that the photos have. Unsupported files don't count, unless nothing else is selected. |
 | Top level | Where something is that isn't inside another one: a keyword in no other keyword, and a smart collection or a collection folder in no collection folder. In menus, it is "Top Level". |
 | Recent keywords | The nine keywords that the user typed or ticked last, the newest first, in a section of the right panel. Each has a key. Adding one with its key changes none of the numbers, and a new one gets its number when other photos are selected. One that all of the photos have is marked. |

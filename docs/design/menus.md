@@ -4,7 +4,7 @@ Part of [DESIGN.md](../../DESIGN.md#layout).
 
 Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label, Index Folder, Check Folder for Changes and Reveal in Finder, a photo's label and rating, Add Keywords…, Add Keywords of Active Photo, Go to Folder, Reveal in Finder and Open in External Player.
 The menu bar has everything that the toolbars have.
-Its Photo menu has Color Label and Rating for all selected photos, in Loupe view only for the photo shown.
+Its Photo menu has Color Label and Rating for all selected photos, also in Loupe view.
 There as in the context menu, a label or rating has a check mark only if all of them have it.
 After that come Go to Folder, Reveal in Finder and Open in External Player for the active one.
 The Keywords menu has three groups: what changes the keywords of the photos, what is about the Keyword List, and the keywords used last.
@@ -27,7 +27,7 @@ They name the highlighted keyword, and without one they are gray.
 ### Photos
 
 A photo or video has the same context menu in the grid, the filmstrip and Loupe view: Color Label, Rating, Add Keywords… and Add Keywords of Active Photo, then Go to Folder, Reveal in Finder, and Open in External Player for a video.
-The first four are for all selected photos, but in Loupe view only for the photo shown, as their keys are.
+The first four are for all selected photos, as their keys are, also in the menu of the large photo.
 A right-click on a photo that isn't selected is only about that one and changes nothing else: the selection, the active photo and the toolbars stay.
 Only the item for keywords and Go to Folder select it, the first because the right panel is about the selection.
 The selection never goes without a word, because Undo doesn't bring it back, so for such a photo that item is called Select and Add Keywords….
@@ -37,7 +37,7 @@ A label is checked only if all of them have it.
 The others are about the photo that was clicked, which among several selected ones becomes the active one.
 Add Keywords of Active Photo gives the others what they lack of its keywords, at once and with a message like any keyword that is added.
 Its number is that of the others that can get keywords: Add Keywords of Active Photo to 11 Others.
-It is gray with the reason if only one photo is selected, in Loupe view, or if the active photo has no keywords; a photo that isn't selected doesn't have it.
+It is gray with the reason if only one photo is selected, or if the active photo has no keywords; a photo that isn't selected doesn't have it.
 Add Keywords… goes to the field in the right panel.
 It isn't there for unsupported files, and its number leaves them out.
 The title never has a number that may be wrong: if some of the photos aren't loaded and the right panel hasn't counted these photos, it is Add Keywords… without one.

@@ -121,5 +121,5 @@ The arrow keys, Return and what they are about work as in Keywording.
 ## All sections
 
 In the end, in this order: Quick Develop (0.7), Keywording with the field for adding keywords and those of the selection, Recent Keywords with the nine used last ([#248](https://github.com/chidori-photo/chidori/issues/248)), Keyword List with all keywords as a tree and checkboxes for those of the selection ([#268](https://github.com/chidori-photo/chidori/issues/268)), and Metadata with the technical details, color label and rating (after the MVP).
-It is the same next to the grid and next to Loupe view; in the grid it acts on the selection, in Loupe view on the photo shown.
+It is the same next to the grid and next to Loupe view, and acts on the selection in both.
 No histogram and no comments.

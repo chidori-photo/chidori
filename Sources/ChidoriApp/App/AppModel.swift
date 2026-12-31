@@ -339,13 +339,7 @@ public final class AppModel {
     var isPerformingMediaItemAction = false
     var gridScrollRestore: BrowserScrollRestore?
     /// Set while the active photo is shown large in place of the grid.
-    var loupe: LoupeState? {
-        didSet {
-            endKeywordQuestionsForOtherPhotos()
-            updateShownRecentKeywords()
-            updateKeywordMarks()
-        }
-    }
+    var loupe: LoupeState?
     /// The filter of the open folder and its bar.
     let filtering = FilterState()
     /// The user's names for the color labels.
