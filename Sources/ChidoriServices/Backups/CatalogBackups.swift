@@ -144,8 +144,10 @@ public actor CatalogBackups {
     /// be more than 11 minutes (decision 0016).
     static let readsPerTurn = 8
 
-    /// Nil without an open catalog, like `copier`.
-    private let store: (any CatalogStore)?
+    /// Nil without an open catalog, like `copier`. It only looks up the root
+    /// folder and its volume; choosing a file for the connection check uses
+    /// `ConnectionCheckCatalog` as well.
+    private let store: (any CatalogLookup)?
     private let copier: (any CatalogCopier)?
     private let files: any BackupFileStore
     private let iCloudStore: any ICloudCopyStore
@@ -202,7 +204,8 @@ public actor CatalogBackups {
 
     /// - Parameters:
     ///   - store: Nil if the catalog couldn't be opened. Then no backup is made, but
-    ///     `newestBackup()` finds the one to restore.
+    ///     `newestBackup()` finds the one to restore. It provides the small
+    ///     `CatalogLookup` and `ConnectionCheckCatalog` ports.
     ///   - copier: Nil if `store` is.
     ///   - isCatalogDamaged: Whether that is why it couldn't be opened.
     ///   - reader: One of its own, so that a blocked backup can't take the
@@ -210,7 +213,7 @@ public actor CatalogBackups {
     ///   - calendar: Tells when a day begins for the user. If he travels, the default goes along.
     ///   - randomSeed: Chooses the files that the connection check reads.
     public init(
-        store: (any CatalogStore)?,
+        store: (any CatalogLookup & ConnectionCheckCatalog)?,
         copier: (any CatalogCopier)?,
         files: any BackupFileStore,
         iCloud: any ICloudCopyStore,

@@ -12,7 +12,7 @@ private let logger = Logger(subsystem: "photo.chidori", category: "catalog")
 /// This adapter owns GRDB so GRDB types stay behind the persistence boundary
 /// and never leak into the pure domain or services. `CatalogDatabase` opens the
 /// file, applies pending schema migrations and implements both catalog ports.
-public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
+public final class CatalogDatabase: CatalogStore, MoveMatchingCatalog, CatalogWriter, Sendable {
     // Internal so the extension files that split this adapter by aggregate
     // can share it. `any DatabaseWriter` stands for either kind of GRDB
     // connection: a `DatabasePool` for files, a `DatabaseQueue` in memory.

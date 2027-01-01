@@ -181,7 +181,7 @@ extension CatalogIndexer {
         let itemsByPath: [String: [MediaItem]]
         /// Direct subfolders by canonical path, missing ones included.
         let subfolders: [String: Folder]
-        /// The missing items with a listed name that have a twin or a copy (`CatalogStore.itemIDsWithTwins`).
+        /// The missing items with a listed name that have a twin or a copy (`MoveMatchingCatalog.itemIDsWithTwins`).
         let missingIDsWithTwins: Set<Int64>
         // Both are sorted by name, so results don't depend on the order in
         // which the filesystem adapter lists them.

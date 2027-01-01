@@ -73,7 +73,7 @@ public actor LargePhotos {
         let task: Task<LargePhoto, any Error>
     }
 
-    private let store: any CatalogStore
+    private let store: any CatalogLookup
     private let connection: any VolumeConnection
     private let connectionChecker: ConnectionChecker
     private let loader: any LargePhotoLoader
@@ -101,6 +101,8 @@ public actor LargePhotos {
     private var cache: [(key: Key, photo: LargePhoto)] = []
 
     /// - Parameters:
+    ///   - store: Looks up the volume of the photo.
+    ///   - connectionCheckCatalog: Chooses the known file that the connection check reads.
     ///   - fileSystem: Tells whether a file is still the one that the catalog knows. Without it,
     ///     as in previews, that isn't checked.
     ///   - reader: Reads one photo at a time, for this service only.
@@ -114,7 +116,8 @@ public actor LargePhotos {
     ///     fill a 6K display and one with 48 megapixels need about 380 MB.
     ///   - randomSeed: Chooses the files that the connection check reads.
     public init(
-        store: any CatalogStore,
+        store: any CatalogLookup,
+        connectionCheckCatalog: any ConnectionCheckCatalog,
         connection: any VolumeConnection,
         loader: any LargePhotoLoader,
         fileSystem: (any FileSystem)? = nil,
@@ -132,7 +135,8 @@ public actor LargePhotos {
         self.decodingThreads = decodingThreads
         self.userWaits = userWaits
         self.memoryLimit = memoryLimit
-        connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
+        connectionChecker = ConnectionChecker(
+            store: connectionCheckCatalog, connection: connection, randomSeed: randomSeed)
     }
 
     var isLoading: Bool { running != nil }

@@ -33,7 +33,7 @@ final class ReadGate: @unchecked Sendable {
 /// Records the browser's reads of the whole folder list and of single items,
 /// and can run a hook after one read or make item reads fail. Reads by the
 /// rescan itself don't go through this store.
-final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
+final class BrowserReadProbe: CatalogStore, MoveMatchingCatalog, @unchecked Sendable {
     typealias Hook = @Sendable () -> Void
 
     let base: any CatalogStore

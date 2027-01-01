@@ -275,6 +275,7 @@ extension PreviewFixtures {
             thumbnailDecoding: ThumbnailDecoding(decoder: thumbnailDecoder),
             largePhotos: LargePhotos(
                 store: database,
+                connectionCheckCatalog: database,
                 connection: PreviewVolumeConnection(),
                 loader: PreviewLargePhotoLoader(),
                 reader: NASReader(maxReads: 1),

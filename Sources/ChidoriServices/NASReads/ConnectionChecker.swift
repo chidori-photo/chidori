@@ -5,12 +5,12 @@ import ChidoriDomain
 /// An actor of its own, because it keeps the state of the random numbers.
 actor ConnectionChecker {
     /// Nil without an open catalog. Then there is no random file to read.
-    private let store: (any CatalogStore)?
+    private let store: (any ConnectionCheckCatalog)?
     private let connection: any VolumeConnection
     private var random: SplitMix64
 
     /// - Parameter randomSeed: Decides which files are read.
-    init(store: (any CatalogStore)?, connection: any VolumeConnection, randomSeed: UInt64) {
+    init(store: (any ConnectionCheckCatalog)?, connection: any VolumeConnection, randomSeed: UInt64) {
         self.store = store
         self.connection = connection
         random = SplitMix64(seed: randomSeed)
@@ -67,7 +67,7 @@ actor ConnectionChecker {
     }
 
     /// The folders that a file is in, from the outermost to the deepest, without the root folder.
-    private func folders(above file: RelativePath, in store: any CatalogStore) throws -> [Folder] {
+    private func folders(above file: RelativePath, in store: any ConnectionCheckCatalog) throws -> [Folder] {
         var folders: [Folder] = []
         var next = try store.rootFolder()?.id
         while let id = next {
