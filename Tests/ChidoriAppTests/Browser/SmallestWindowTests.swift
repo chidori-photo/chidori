@@ -241,7 +241,7 @@ extension WindowTests {
         for isAutomatic in [true, false] {
             app.model.shownCheck.isAutomatic = isAutomatic
             for status in [ChangeChecks.Status.running, .idle] {
-                app.model.checkStatus = status
+                app.model.libraryWork.updateCheck(status)
                 await app.settle()
                 #expect(try app.buttons() == buttons)
                 #expect(app.window.subtitle == subtitle)
@@ -388,7 +388,7 @@ extension WindowTests {
             await app.resize(to: NSSize(width: 1_000, height: 600))
             #expect(try app.folderPaneWidth() == 230)
             // Opening a folder or a status change updates the views around it.
-            app.model.isRescanning = true
+            app.model.libraryWork.begin(.rescanningFolder)
             await app.settle()
             #expect(try app.folderPaneWidth() == 230)
 

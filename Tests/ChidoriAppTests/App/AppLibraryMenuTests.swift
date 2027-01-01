@@ -364,7 +364,7 @@ private struct TreeLibrary {
     let model = library.model
     try await library.select("Library/A")
     let action = try #require(library.item("Index Folder")?.control)
-    model.isRescanning = true
+    model.libraryWork.begin(.rescanningFolder)
     model.perform(action)
     #expect(model.indexingError == .busy)
 
@@ -372,7 +372,7 @@ private struct TreeLibrary {
     model.perform(.start(.indexEverything), isConfirmed: true)
     #expect(model.indexingError == .busy)
     #expect(!model.isIndexing)
-    model.isRescanning = false
+    model.libraryWork.end(.rescanningFolder)
     model.dismissIndexingError()
     model.perform(.start(.indexEverything), isConfirmed: true)
     await waitUntil { model.finishedIndexing != nil && !model.isIndexing }
@@ -437,13 +437,13 @@ private struct TreeLibrary {
     // A check of chosen folders comes right after whatever goes on (`CheckFolderTests`).
     let all = model.libraryMenu.joined().compactMap(\.control).filter { $0 != model.selectionCheckAction.map { .start($0) } }
     #expect(all.contains(where: model.canPerform))
-    model.isRescanning = true
+    model.libraryWork.begin(.rescanningFolder)
     #expect(!all.contains(where: model.canPerform))
-    model.isRescanning = false
-    model.isChoosingIndexFolders = true
+    model.libraryWork.end(.rescanningFolder)
+    model.libraryWork.begin(.choosingIndexFolders)
     #expect(!all.contains(where: model.canPerform))
-    model.isChoosingIndexFolders = false
-    model.isAddingRootFolder = true
+    model.libraryWork.end(.choosingIndexFolders)
+    model.libraryWork.begin(.addingRootFolder)
     #expect(!all.contains(where: model.canPerform))
 
     let empty = PreviewFixtures.makeNoRootModel()
@@ -455,9 +455,9 @@ private struct TreeLibrary {
 @Test func failedFoldersCannotBeRetriedWhileBusyOrWithoutTheVolume() throws {
     let model = PreviewFixtures.makeFailedFoldersModel()
     #expect(model.canPerform(.retryFailed))
-    model.isRescanning = true
+    model.libraryWork.begin(.rescanningFolder)
     #expect(!model.canPerform(.retryFailed))
-    model.isRescanning = false
+    model.libraryWork.end(.rescanningFolder)
 
     let snapshot = try #require(model.currentSnapshot)
     let status = try #require(snapshot.volumeStatus)

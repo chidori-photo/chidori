@@ -51,22 +51,15 @@ extension AppModel {
         problems.showDetails()
     }
 
-    /// Whether something runs that only one of can run at a time. A check of all
-    /// folders gives way to an index job or a folder open, so it doesn't block
-    /// starting them.
-    var isBusyWithIndexing: Bool {
-        isIndexing || isRescanning || isChoosingIndexFolders || isAddingRootFolder
-    }
-
     /// Whether the NAS is being read for an index job, an opened folder or a check, but
     /// not while a check only waits, or the catalog is being backed up.
-    var isWorking: Bool { isIndexing || isRescanning || isScheduledRescanning || isBackingUpCatalog }
+    var isWorking: Bool { libraryWork.isWorking || isBackingUpCatalog }
 
     /// Tells macOS whether chidori is at work, so that it isn't slowed down while nobody can see
     /// it (decision 0026). There is one activity for everything that goes on at the same time,
     /// also while a check only waits to go on.
     func updateWorkActivity() {
-        guard isIndexing || isRescanning || isCheckingFolders || isBackingUpCatalog else {
+        guard libraryWork.keepsSystemAtWork || isBackingUpCatalog else {
             workActivity = nil
             return
         }
@@ -109,13 +102,13 @@ extension AppModel {
         case .pause, .checkVolume, .stopRescan, .stopFolderCheck, .stopReading:
             return status.controls.contains(control)
         case .resume, .abandon:
-            return status.controls.contains(control) && !isBusyWithIndexing
+            return status.controls.contains(control) && libraryWork.allows(.indexJob)
         case .retryFailed:
-            return status.offersRetry && status.canStartIndexing && !isBusyWithIndexing
+            return status.offersRetry && status.canStartIndexing && libraryWork.allows(.indexJob)
         case .start(.checkFolders):
             return whyFolderCheckIsOff == nil
         case .start(let action):
-            guard status.canStartIndexing, !isBusyWithIndexing else {
+            guard status.canStartIndexing, libraryWork.allows(.indexJob) else {
                 return false
             }
             switch action {
@@ -126,7 +119,8 @@ extension AppModel {
                 return status.controls.contains(control) || status.more.contains(action)
             case .checkForChanges:
                 // Already checking; Stop ends that first. Reading photos makes room by itself.
-                return !isRescanning && (folderCheck == nil || folderCheck == .onlyReadingPhotos)
+                return libraryWork.allows(.checkAllFolders)
+                    && (folderCheck == nil || folderCheck == .onlyReadingPhotos)
                     && (status.controls.contains(control) || status.more.contains(action))
             }
         }
@@ -136,7 +130,7 @@ extension AppModel {
     func perform(_ control: LibraryStatusControl, isConfirmed: Bool = false) {
         // A rescan, for example, can start while a menu or a question is open.
         guard canPerform(control) else {
-            if isBusyWithIndexing {
+            if !libraryWork.allows(.indexJob) {
                 indexingError = .busy
             }
             return
@@ -330,7 +324,7 @@ extension AppModel {
         if case .folders(let name) = folderCheck {
             return "chidori is already checking \(name) for changes. Try again when it's done."
         }
-        return isChoosingIndexFolders || isAddingRootFolder || currentSnapshot?.rootFolder == nil
+        return !libraryWork.allows(.checkChosenFolders) || currentSnapshot?.rootFolder == nil
             ? IndexingActionError.busy.userMessage : nil
     }
 

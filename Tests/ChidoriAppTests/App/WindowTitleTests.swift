@@ -265,7 +265,11 @@ extension WindowTests {
     @Test(arguments: [true, false])
     func onlyTheSymbolOfTheDetailsMovesWhileSomethingRuns(isIndexing: Bool) async throws {
         let model = isIndexing ? PreviewFixtures.makeIndexingModel() : PreviewFixtures.makeModel()
-        model.isRescanning = !isIndexing
+        if isIndexing {
+            model.libraryWork.end(.rescanningFolder)
+        } else {
+            model.libraryWork.begin(.rescanningFolder)
+        }
         let app = await HostedApp(model)
         defer { app.close() }
         let buttons = try app.toolbarButtons()
@@ -280,8 +284,8 @@ extension WindowTests {
             await app.setReduceMotion(false)
             #expect(try app.toolbarButtons() == buttons, "\(time)")
         }
-        model.isIndexing = false
-        model.isRescanning = false
+        model.libraryWork.end(.indexing)
+        model.libraryWork.end(.rescanningFolder)
         await app.settle()
         #expect(try app.movingSymbols().isEmpty, "done")
         #expect(try app.toolbarButtons()["Index Details"] == details)
@@ -303,7 +307,7 @@ extension WindowTests {
         // Two pictures of the same glass already differ a little, by up to 6 of 255.
         let idle = try await picture()
         #expect(try await picture().largestDifference(from: idle, in: details) < 32)
-        app.model.isRescanning = true
+        app.model.libraryWork.begin(.rescanningFolder)
         await app.settle()
         #expect(try await picture().largestDifference(from: idle, in: details) < 32)
     }

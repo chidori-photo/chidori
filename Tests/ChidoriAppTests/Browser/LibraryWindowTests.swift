@@ -58,7 +58,7 @@ extension WindowTests {
         #expect(app.window.title.hasPrefix("Photos"))
         let photos = "\(try #require(app.model.folderContents).snapshot.count) photos"
         #expect(app.window.subtitle == photos)
-        app.model.isRescanning = true
+        app.model.libraryWork.begin(.rescanningFolder)
         await app.settle()
         #expect(app.window.subtitle == photos)
     }

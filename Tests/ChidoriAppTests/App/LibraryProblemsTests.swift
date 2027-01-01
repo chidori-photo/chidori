@@ -59,12 +59,12 @@ private func detailsWindow(_ model: AppModel, onShow: @escaping (Int64) -> Void 
 @MainActor
 @Test func theDetailsSayWhenIAgainCanTry() throws {
     let model = PreviewFixtures.makeFailedFoldersModel()
-    model.isIndexing = true
+    model.libraryWork.begin(.indexing)
     let window = try detailsWindow(model)
     defer { window.close() }
     #expect(window.spokenNames(.staticText).contains("You can try again once indexing is done."))
     #expect(!window.spokenNames(.button).contains("Retry Failed Folders"))
-    model.isIndexing = false
+    model.libraryWork.end(.indexing)
     #expect(!window.spokenNames(.staticText).contains("You can try again once indexing is done."))
     #expect(window.spokenNames(.button).contains("Retry Failed Folders"))
 }

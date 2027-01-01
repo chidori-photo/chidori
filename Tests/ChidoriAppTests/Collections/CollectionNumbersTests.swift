@@ -178,7 +178,7 @@ func aCountMakesWay(what: String) async throws {
     case "a smart collection": try await new.open("Red")
     case "indexing":
         // The photos that are shown would still be counted then.
-        model.isIndexing = true
+        model.libraryWork.begin(.indexing)
     case "hiding the list":
         model.expandsCollections = false
         model.updateCollectionCounting()
@@ -192,7 +192,7 @@ func aCountMakesWay(what: String) async throws {
     case "indexing", "hiding the list", "closing the window":
         for _ in 0..<300 { await Task.yield() }
         #expect(new.probe.startedCount == started)
-        model.isIndexing = false
+        model.libraryWork.end(.indexing)
         model.expandsCollections = true
         model.updateCollectionCounting()
         model.windowDidOpen()

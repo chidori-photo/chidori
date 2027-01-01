@@ -19,7 +19,7 @@ extension WindowTests {
         defer { announcements.stop() }
         _ = await announcements.said(in: app)
         if action == .index {
-            model.isRescanning = true
+            model.libraryWork.begin(.rescanningFolder)
         } else {
             // As when another build has changed the catalog.
             let contents = try #require(model.folderContents)

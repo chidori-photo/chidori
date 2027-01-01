@@ -54,7 +54,7 @@ extension PreviewFixtures {
             )
             model.currentSnapshot = snapshotWithJob
             model.libraryState = .ready(snapshotWithJob)
-            model.isIndexing = true
+            model.libraryWork.begin(.indexing)
             model.indexProgress = IndexProgress(
                 finishedFolderCount: 2,
                 foundFolderCount: 5,
@@ -72,7 +72,7 @@ extension PreviewFixtures {
     @MainActor
     static func makeCheckingModel() -> AppModel {
         let model = makeModel()
-        model.checkStatus = .running
+        model.libraryWork.updateCheck(.running)
         model.isBackingUpCatalog = true
         model.catalogBackupStatus = CatalogBackupStatus(folder: backupFolder, lastBackup: .now)
         return model

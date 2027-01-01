@@ -6,7 +6,7 @@ import Testing
 @MainActor
 struct AppModelSizeTests {
     /// The stored values that `AppModel` has today. Never raise this number, only lower it.
-    private static let limit = 213
+    private static let limit = 209
 
     /// `Mirror` lists what an object stores while the program runs, whatever file or macro it comes
     /// from. Computed values aren't in it.

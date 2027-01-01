@@ -241,7 +241,7 @@ private func report(
     let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
     defer { browser.remove() }
     let model = browser.model
-    model.isRescanning = true
+    model.libraryWork.begin(.rescanningFolder)
     for (folder, name) in [(browser.trip, "the open folder"), (browser.other, "“Other”")] {
         model.shownCheck.rescannedFolderID = folder.id
         #expect(model.libraryStatus?.text.hasPrefix("Checking \(name) for changes") == true)
@@ -316,7 +316,7 @@ private func statusDuringACheck(
         return details.spokenNames(.button)
     }
     #expect(try buttons() == ["Show Event Log"])
-    model.checkStatus = .waiting
+    model.libraryWork.updateCheck(.waiting)
     #expect(try buttons() == ["Stop Checking", "Show Event Log"])
     model.shownCheck.isLookingForChanges = false
     #expect(try buttons() == ["Stop Reading Photos", "Show Event Log"])
@@ -358,7 +358,7 @@ private func statusDuringACheck(
     for volume in [VolumeAvailability.available, .unavailable] {
         let model = PreviewFixtures.makeNotIndexedModel(volume: volume, job: .interrupted)
         #expect(model.canPerform(.abandon))
-        model.isRescanning = true
+        model.libraryWork.begin(.rescanningFolder)
         #expect(!model.canPerform(.abandon))
     }
 }
@@ -571,7 +571,11 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
 @Test(arguments: [(true, IndexChance.afterIndexing), (false, .now)])
 func tryAgainIsThereOnlyWhenItWorks(isIndexing: Bool, chance: IndexChance) throws {
     let model = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
-    model.isIndexing = isIndexing
+    if isIndexing {
+        model.libraryWork.begin(.indexing)
+    } else {
+        model.libraryWork.end(.indexing)
+    }
     let window = try messageWindow(model)
     defer { window.close() }
     let aboutFolder = window.spokenNames(.staticText).filter { $0.contains("folder took") || $0.contains("Indexing is in progress") }

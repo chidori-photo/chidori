@@ -87,15 +87,17 @@ extension AppModel {
     /// subfolders under it, and queues them as the explicit scope before
     /// indexing. The one indexed first opens, so its photos appear.
     func chooseFoldersToIndex() async {
-        guard let environment, let changeChecks, !isBusyWithIndexing else {
+        guard let environment, let changeChecks else {
             return
         }
-        isChoosingIndexFolders = true
+        guard libraryWork.begin(.choosingIndexFolders) else {
+            return
+        }
         // A check of all folders goes on while the user chooses.
         let paths = await changeChecks.during(.choosingFolders) {
             await askForFoldersToIndex(using: environment)
         }
-        isChoosingIndexFolders = false
+        libraryWork.end(.choosingIndexFolders)
         guard let paths, !paths.isEmpty else {
             return
         }
@@ -212,11 +214,11 @@ extension AppModel {
     /// nothing happens.
     @discardableResult
     private func makeWayForIndexing(_ work: () async -> Bool) async -> Bool {
-        guard let changeChecks, !isBusyWithIndexing else {
+        guard let changeChecks, libraryWork.allows(.indexJob) else {
             return false
         }
         let result = await changeChecks.during(.usersIndexJob) {
-            guard !isBusyWithIndexing else {
+            guard libraryWork.allows(.indexJob) else {
                 indexingError = .busy
                 return false
             }
@@ -242,10 +244,9 @@ extension AppModel {
         isUsers: Bool = false,
         queue: @escaping @Sendable (AppEnvironment) async throws -> QueuedWork
     ) async -> Bool {
-        guard !isBusyWithIndexing else {
+        guard libraryWork.begin(.indexing) else {
             return false
         }
-        isIndexing = true
         cancelRequested = false
         let wasDisconnected = indexingError == .volumeDisconnected
         if isUsers {
@@ -262,7 +263,7 @@ extension AppModel {
                 // call it paused. So its bar goes, and doesn't come back as a paused one.
                 dockProgress?.show(.over)
             }
-            isIndexing = false
+            libraryWork.end(.indexing)
         }
 
         do {

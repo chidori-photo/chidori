@@ -575,7 +575,7 @@ func openedFolderIsNotRescannedIfIndexingStartedMeanwhile() async throws {
     let opening = Task.immediate {
         await model.rescanFolderOnOpen(folder, using: library.environment)
     }
-    model.isIndexing = true
+    model.libraryWork.begin(.indexing)
     await opening.value
 
     #expect(library.fileSystem.listedPaths.isEmpty)
@@ -601,7 +601,7 @@ func indexActionThatCameTooLateSaysWhy(isAbandoning: Bool) async throws {
         }
     }
     // Something else started first.
-    model.isAddingRootFolder = true
+    model.libraryWork.begin(.addingRootFolder)
     await action.value
 
     #expect(model.indexingError == .busy)
