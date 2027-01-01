@@ -75,15 +75,16 @@ extension WindowTests {
         await model.start()
 
         let status = try #require(model.catalogBackupStatus)
-        let text = "Urgent: \(CatalogBackupText.damaged(status))"
+        let text = "Urgent: \(CatalogBackupText.startupMessage(.catalogDamaged, status))"
         #expect(text.contains("chidori made it on") == hasFolder)
+        let settingsText = "Urgent: \(CatalogBackupText.damaged(status))"
         let buttons = hasFolder ? restoreButtons : ["How to Restore"]
         let window = OffscreenWindow(AppShellView(model: model))
         defer { window.close() }
         let settings = OffscreenWindow(BackupSettings(model: model))
         defer { settings.close() }
         #expect(window.spokenNames(.staticText) == ["Can't open chidori", text])
-        #expect(settings.spokenNames(.staticText) == [text, "Problem: \(CatalogBackupText.catalogNotOpened)"])
+        #expect(settings.spokenNames(.staticText) == [settingsText, "Problem: \(CatalogBackupText.catalogNotOpened)"])
         #expect(window.spokenNames(.button) == buttons)
         #expect(settings.spokenNames(.button) == buttons)
         #expect(try !isBackUpNowInMenuEnabled(model))
@@ -141,7 +142,7 @@ extension WindowTests {
 
         #expect(window.spokenNames(.button) == restoreButtons)
         #expect(window.spokenNames(.staticText) == (isDamaged
-            ? ["Can't load the library", "Urgent: \(CatalogBackupText.damaged(status))"]
+            ? ["Can't load the library", "Urgent: \(CatalogBackupText.startupMessage(.catalogDamaged, status))"]
             : ["Can't load the library. \(AppStartupError.catalogReadFailed.userMessage)"]))
     }
 

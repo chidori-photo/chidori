@@ -6,7 +6,7 @@ import ChidoriFileSystem
 import ChidoriImaging
 
 /// Typed failures while opening the local catalog and app services.
-enum AppStartupError: Error, Equatable, Sendable {
+enum AppStartupError: Error, Equatable, Sendable, CaseIterable {
     case applicationSupportUnavailable
     case catalogDirectoryUnavailable
     case catalogOpenFailed

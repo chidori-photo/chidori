@@ -12,6 +12,7 @@ Feature: App startup shell
     Given the local catalog folder cannot be created
     When I launch chidori
     Then the window explains what failed and how to recover
+    And I can read that to its end, in the smallest window too
     And the app stays open
 
   @ui

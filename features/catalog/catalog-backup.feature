@@ -371,7 +371,8 @@ Feature: Catalog backups
     Given the catalog is so damaged that chidori can't open it
     And <backups>
     When I launch chidori
-    Then the window says so with the words and the symbol for a damaged catalog
+    Then the window says so with the symbol for a damaged catalog
+    And it says how I get my labels and keywords back, but nothing about going on
     And it offers <buttons>, and so does the Settings window
     And VoiceOver says that it is urgent
     And the files of the catalog are as they were
