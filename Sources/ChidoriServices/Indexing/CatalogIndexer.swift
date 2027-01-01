@@ -118,6 +118,10 @@ public actor CatalogIndexer {
     /// The places that couldn't be looked up and have held up a label, rating or keyword because of that, and the
     /// photos that waited. After quitting, both can happen once more.
     var earlierUnknownPlaces = UnknownPlaces()
+    /// When the old place of a missing photo first seemed to have something else that can't be opened, by the item's
+    /// ID (`isSurelyAnother`). If the photo is found and goes missing again, or another file is there, it begins anew.
+    /// After quitting, it does too.
+    var firstLooksWithoutOpening: [Int64: (missingSince: Int64, time: Duration, entry: FileEntry)] = [:]
     /// IDs of items whose fingerprints wait to be read, and those being read.
     var itemsToFingerprint: Set<Int64> = []
     /// Reads them one after another. Nil if none wait.

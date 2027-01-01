@@ -1282,6 +1282,10 @@ extension CatalogIndexer {
 
     /// Looks up places on the NAS and reads what is there if that is needed, several at once
     /// (`readTogether`).
+    ///
+    /// What seems to be another file is opened, too, because the Mac can go on saying the size and time of one
+    /// that was there before. Otherwise, a photo that is there would be taken for gone, and a label that waits for
+    /// it would go to a copy.
     private func lookAtPlaces(
         connection: RunConnection,
         run: RunToken,
@@ -1297,7 +1301,12 @@ extension CatalogIndexer {
             let absolutePath = Self.absolutePath(mountPath: mountPath, relative: item.path)
             let entry: FileEntry?
             do {
-                entry = try await reader.read { try fileSystem.entry(atPath: absolutePath) }
+                entry = try await reader.read {
+                    let found = try fileSystem.entry(atPath: absolutePath)
+                    guard let found, let file = ListedFile(found, path: item.path, otherName: item.otherName),
+                          !file.isFile(of: item) else { return found }
+                    return try fileSystem.openedEntry(atPath: absolutePath, onVolumeAt: mountPath)
+                }
             } catch FileSystemError.unavailable {
                 throw IndexingError.volumeDisconnected(folderID: folder.id)
             } catch where error is FileSystemError || error is NASReadError {
