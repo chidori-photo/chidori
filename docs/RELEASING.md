@@ -47,6 +47,10 @@ The three previous versions are in `~/Library/Application Support/Chidori Releas
 
 After a merge, `just merge` [notes on this Mac](CI.md#the-note-for-just-release) which files passed `just check` without a skipped test, and with which tools. If the release has exactly these files, the same macOS, Xcode, Swift, ffmpeg and ffprobe, no other files in `Sources`, `Packages` or `.swiftpm/configuration`, also none that Git ignores, and no file whose changes Git is told to overlook, it says "Left out just check" and when the check passed. In all other cases it runs the check, for example after a merge that changed only documents, because that is another set of files. To have it run in any case, delete the note first: `rm /tmp/chidori-merge-$UID/passed`. It doesn't compare packages that were edited in `.build/checkouts` or replaced with a mirror in SwiftPM's settings outside the checkout: after that, run `just check` yourself or delete the note. Everything else a release does stays the same.
 
+### The icon
+
+`scripts/build-app.sh` compiles `Assets/AppIcon/Chidori.icon` with Xcode's `actool`, and macOS draws it in the style that is chosen for all icons: light, dark, clear or tinted. To change the icon, open that file in Icon Composer, which comes with Xcode. `Assets/AppIcon/chidori-icon.svg`, which the README shows, is the same drawing in one piece, so change the shapes in both.
+
 ## Go back
 
 This example goes back from 0.0.3 to 0.0.2. Quit chidori first.
