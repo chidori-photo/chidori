@@ -54,7 +54,7 @@ public final class CatalogDatabase: CatalogStore, MoveMatchingCatalog, CatalogWr
         self.clock = clock
         workNoted = noteWork
         try Self.refuseUnknownMigrations(inCatalogAt: path)
-        var configuration = Configuration()
+        var configuration = Self.connectionConfiguration
         // Foreign keys are enabled explicitly so constraint failures are
         // enforced by SQLite, not only by domain checks.
         configuration.foreignKeysEnabled = true
@@ -76,9 +76,6 @@ public final class CatalogDatabase: CatalogStore, MoveMatchingCatalog, CatalogWr
         // cost the last changes, though it shouldn't damage the catalog.
         try dbQueue.writeWithoutTransaction { db in
             try db.execute(sql: "PRAGMA synchronous = FULL")
-            // `INSERT OR REPLACE` deletes a row first. SQLite asks the triggers that protect
-            // labels and ratings about that only with this.
-            try db.execute(sql: "PRAGMA recursive_triggers = ON")
         }
         // A new catalog has no migration yet, and one that is up to date has the last one.
         let newest = try dbQueue.read(Self.migrator.completedMigrations).last
@@ -86,6 +83,18 @@ public final class CatalogDatabase: CatalogStore, MoveMatchingCatalog, CatalogWr
             willUpgrade()
         }
         try Self.migrator.migrate(dbQueue)
+    }
+
+    /// What every connection to a catalog file starts with.
+    static var connectionConfiguration: Configuration {
+        var configuration = Configuration()
+        configuration.prepareDatabase { db in
+            // `INSERT OR REPLACE` deletes a row first. SQLite asks the triggers that protect
+            // labels, ratings and keywords about that only with this, and each connection has
+            // the setting for itself (#1258).
+            try db.execute(sql: "PRAGMA recursive_triggers = ON")
+        }
+        return configuration
     }
 
     /// Counts a change by the user once it is saved. Call it inside the transaction: if that

@@ -331,7 +331,10 @@ private func quittingBetweenTwoStepsLosesNothing(change: JobChange) throws {
 /// Data that chidori never writes. The second is about two folders that are inside each other.
 @Test(arguments: JobChange.allCases, [
     "UPDATE folders SET display_name = 'wrong' WHERE id = 1300",
-    "UPDATE folders SET parent_id = 1300 WHERE id = (SELECT parent_id FROM folders WHERE id = 1300)",
+    """
+    DROP TRIGGER prevent_present_folder_in_missing_folder_update;
+    UPDATE folders SET parent_id = 1300 WHERE id = (SELECT parent_id FROM folders WHERE id = 1300)
+    """,
 ])
 private func aDamagedFolderIsNoticedBeforeAnythingChanges(change: JobChange, damage: String) throws {
     let library = try Library(folderCount: 1_300)

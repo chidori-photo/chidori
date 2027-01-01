@@ -394,6 +394,80 @@ extension CatalogDatabase {
                 END;
                 """)
         }
+        migrator.registerMigration("v17_keep_keywords_and_missing_folders", foreignKeyChecks: .immediate) { db in
+            // Two more rules that a script can't get past. Only triggers, so no row is read or written.
+            //
+            // A photo with only keywords can't be deleted either (#1220). The foreign key of
+            // `media_item_keywords` refuses that only on a connection that checks foreign keys,
+            // and it lets `INSERT OR REPLACE` give the keywords to the new row.
+            //
+            // Nothing is present inside a missing folder (D5, #1257). An update is refused only if
+            // it changes where something is or whether it is missing. So rows that an earlier
+            // version left like that can still be saved, for example with a label.
+            try db.execute(sql: """
+                DROP TRIGGER prevent_annotated_item_delete;
+                CREATE TRIGGER prevent_annotated_item_delete
+                BEFORE DELETE ON media_items
+                WHEN OLD.color_label IS NOT NULL OR OLD.rating <> 0
+                    OR EXISTS (SELECT 1 FROM media_item_keywords WHERE item_id = OLD.id)
+                BEGIN
+                    SELECT RAISE(ABORT, 'a photo with a label, rating or keywords cannot be deleted');
+                END;
+
+                CREATE TRIGGER prevent_present_item_in_missing_folder_insert
+                BEFORE INSERT ON media_items
+                WHEN NEW.is_missing = 0
+                    AND EXISTS (SELECT 1 FROM folders WHERE id = NEW.folder_id AND is_missing = 1)
+                BEGIN
+                    SELECT RAISE(ABORT, 'nothing can be present in a missing folder');
+                END;
+                CREATE TRIGGER prevent_present_item_in_missing_folder_update
+                BEFORE UPDATE OF folder_id, is_missing ON media_items
+                WHEN NEW.is_missing = 0
+                    AND (OLD.is_missing <> 0 OR NEW.folder_id <> OLD.folder_id)
+                    AND EXISTS (SELECT 1 FROM folders WHERE id = NEW.folder_id AND is_missing = 1)
+                BEGIN
+                    SELECT RAISE(ABORT, 'nothing can be present in a missing folder');
+                END;
+
+                CREATE TRIGGER prevent_present_folder_in_missing_folder_insert
+                BEFORE INSERT ON folders
+                WHEN NEW.is_missing = 0
+                    AND EXISTS (SELECT 1 FROM folders WHERE id = NEW.parent_id AND is_missing = 1)
+                BEGIN
+                    SELECT RAISE(ABORT, 'nothing can be present in a missing folder');
+                END;
+                CREATE TRIGGER prevent_present_folder_in_missing_folder_update
+                BEFORE UPDATE OF parent_id, is_missing ON folders
+                WHEN NEW.is_missing = 0
+                    AND (OLD.is_missing <> 0 OR NEW.parent_id IS NOT OLD.parent_id)
+                    AND EXISTS (SELECT 1 FROM folders WHERE id = NEW.parent_id AND is_missing = 1)
+                BEGIN
+                    SELECT RAISE(ABORT, 'nothing can be present in a missing folder');
+                END;
+
+                -- A folder goes missing after everything in it did. Looking at what is directly
+                -- in it is enough, because of the triggers above.
+                CREATE TRIGGER prevent_missing_folder_with_present_contents
+                BEFORE UPDATE OF is_missing ON folders
+                WHEN NEW.is_missing = 1 AND OLD.is_missing = 0
+                    AND (EXISTS (SELECT 1 FROM media_items WHERE folder_id = NEW.id AND is_missing = 0)
+                        OR EXISTS (SELECT 1 FROM folders WHERE parent_id = NEW.id AND is_missing = 0))
+                BEGIN
+                    SELECT RAISE(ABORT, 'a folder with something present in it cannot be marked missing');
+                END;
+                -- `INSERT OR REPLACE` can put a missing folder in the place of one with content,
+                -- which the foreign keys refuse only on a connection that checks them.
+                CREATE TRIGGER prevent_missing_folder_with_present_contents_insert
+                BEFORE INSERT ON folders
+                WHEN NEW.is_missing = 1
+                    AND (EXISTS (SELECT 1 FROM media_items WHERE folder_id = NEW.id AND is_missing = 0)
+                        OR EXISTS (SELECT 1 FROM folders WHERE parent_id = NEW.id AND is_missing = 0))
+                BEGIN
+                    SELECT RAISE(ABORT, 'a folder with something present in it cannot be marked missing');
+                END;
+                """)
+        }
         return migrator
     }
 

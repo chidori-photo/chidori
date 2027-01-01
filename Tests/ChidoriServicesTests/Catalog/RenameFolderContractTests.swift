@@ -174,7 +174,10 @@ func aFolderGetsItsNewNameWithEverythingInIt(from old: String, to new: String) a
     VALUES (1, 1, 'Rome', 'Library/Rome', 'library/rome', 1)
     """,
     // The folder is missing, or has another name by now, or another spelling.
-    "UPDATE folders SET index_state = 'stale', listed_modified_at = NULL, is_missing = 1 WHERE display_path = 'Library/Trip'",
+    """
+    DROP TRIGGER prevent_missing_folder_with_present_contents;
+    UPDATE folders SET index_state = 'stale', listed_modified_at = NULL, is_missing = 1 WHERE display_path = 'Library/Trip'
+    """,
     "UPDATE folders SET display_name = 'Tour', display_path = 'Library/Tour', canonical_key = 'library/tour' WHERE display_path = 'Library/Trip'",
     "UPDATE folders SET display_name = 'TRIP', display_path = 'Library/TRIP' WHERE display_path = 'Library/Trip'",
 ])
@@ -215,7 +218,7 @@ func aFolderKeepsItsNameIfTheCatalogHasChangedSince(change: String) throws {
     ("UPDATE folders SET display_path = 'Library/Trip/Da' || char(0) || 'y' WHERE display_path = 'Library/Trip/Day'", false),
     ("UPDATE folders SET canonical_key = 'library/trip/da' || char(0) || 'y' WHERE display_path = 'Library/Trip/Day'", false),
     ("UPDATE folders SET parent_id = (SELECT id FROM folders WHERE display_path = 'Library/Trip/Day') WHERE display_path = 'Library/Trip'", false),
-    ("UPDATE folders SET parent_id = (SELECT id FROM folders WHERE display_path = 'Library/Trip/Gone'), display_path = 'Library/Trip/Gone/Trip', canonical_key = 'library/trip/gone/trip' WHERE display_path = 'Library/Trip'", true),
+    ("DROP TRIGGER prevent_present_folder_in_missing_folder_update; UPDATE folders SET parent_id = (SELECT id FROM folders WHERE display_path = 'Library/Trip/Gone'), display_path = 'Library/Trip/Gone/Trip', canonical_key = 'library/trip/gone/trip' WHERE display_path = 'Library/Trip'", true),
 ])
 func damagedFoldersKeepTheirPaths(damage: String, isInMissingFolder: Bool) throws {
     let library = try Library()

@@ -88,7 +88,7 @@ extension CatalogDatabase {
         for suffix in logSuffixes where fileManager.fileExists(atPath: path + suffix) {
             try fileManager.copyItem(atPath: path + suffix, toPath: copy + suffix)
         }
-        let queue = try DatabaseQueue(path: copy)
+        let queue = try DatabaseQueue(path: copy, configuration: connectionConfiguration)
         let value = try queue.read(read)
         try queue.close()
         return value

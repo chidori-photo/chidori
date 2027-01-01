@@ -17,7 +17,7 @@ extension CatalogDatabase: CatalogCopier {
         beforeCopyEnds: ((DatabaseBackupProgress) -> Void)? = nil
     ) throws -> CopiedCatalog {
         do {
-            var configuration = Configuration()
+            var configuration = Self.connectionConfiguration
             configuration.prepareDatabase(preparingCopy)
             let copy = try DatabaseQueue(path: path, configuration: configuration)
             // SQLite's backup function. It runs inside one read of the pool, so
