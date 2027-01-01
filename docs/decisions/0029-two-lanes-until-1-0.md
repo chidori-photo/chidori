@@ -48,9 +48,8 @@ The [invariants](../ARCHITECTURE.md#system-invariants), a backup before a releas
 6. Independent reviews by area: selection and labels, NAS access, the window, the rest.
 7. Bring the documents up to date.
 8. Rehearse on copies: an update from the oldest catalog, a restore, a NAS that disconnects during work.
-9. Two weeks of daily use without new features.
 
-It is ready when no known bug can lose or misplace what the user added, 14 nightly runs in a row passed without a second try, a restore and an update from an old catalog worked, every change with the label `fast-lane` has a test or a noted reason why not, and nothing in the two weeks had to be worked around.
+It is ready when no known bug can lose or misplace what the user added, 14 nightly runs in a row passed without a second try, a restore and an update from an old catalog worked, every change with the label `fast-lane` has a test or a noted reason why not, and nothing that the maintainer reported from daily use still has to be worked around. There is no fixed time of use to wait for (the maintainer, 2027-01-01).
 
 ## Rejected
 
