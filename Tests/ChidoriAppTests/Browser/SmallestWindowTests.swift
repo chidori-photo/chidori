@@ -243,7 +243,8 @@ extension WindowTests {
             for status in [ChangeChecks.Status.running, .idle] {
                 app.model.libraryWork.updateCheck(status)
                 await app.settle()
-                #expect(try app.buttons() == buttons)
+                expectSameButtons(
+                    try app.buttons(), as: buttons, "\(status), \(isAutomatic ? "automatic" : "asked for")")
                 #expect(app.window.subtitle == subtitle)
             }
         }

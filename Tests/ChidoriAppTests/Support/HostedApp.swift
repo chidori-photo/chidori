@@ -912,6 +912,20 @@ extension Motion {
     static let stopped = 10_000_000.0
 }
 
+/// Fails if a button came, went or moved since `before`, and names each one. A comparison of the two
+/// would only say `false` in the log of another Mac.
+@MainActor
+func expectSameButtons(
+    _ now: [String: NSRect], as before: [String: NSRect], _ moment: String,
+    sourceLocation: SourceLocation = #_sourceLocation
+) {
+    func place(_ frame: NSRect?) -> String { frame.map(NSStringFromRect) ?? "not there" }
+    let differences = Set(before.keys).union(now.keys).sorted()
+        .filter { before[$0] != now[$0] }
+        .map { "“\($0)” was \(place(before[$0])) and is \(place(now[$0]))" }
+    #expect(differences.isEmpty, "\(moment): \(differences.joined(separator: "; "))", sourceLocation: sourceLocation)
+}
+
 /// Runs when `value` is about to change, right after what changes it and before the window can show it.
 @MainActor
 func onNextChange(of value: () -> some Any, _ action: @escaping @MainActor () -> Void) {
