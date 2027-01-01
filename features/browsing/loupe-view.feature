@@ -157,7 +157,9 @@ Feature: Loupe view
       Given a photo that <problem>
       When I show it in Loupe view
       Then I keep seeing its thumbnail
-      And I read why below it, and VoiceOver says it
+      And I read why below it, with what helps if something does, and VoiceOver says it
+      And the tooltip of its thumbnail would say the same
+      And nothing of that is cut off in the smallest window
       And the next photo is shown
 
       Examples:

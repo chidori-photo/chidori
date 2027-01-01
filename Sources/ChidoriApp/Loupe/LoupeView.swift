@@ -327,8 +327,8 @@ struct LoupeView: View {
     private func messageLine(_ message: String) -> some View {
         HStack(spacing: 12) {
             Text(message)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                // In the smallest window with both sides, the longer ones need two.
+                .lineLimit(2)
             if let problem, LoupeText.canTryAgain(after: problem.error) {
                 Button("Try Again") {
                     self.problem = nil

@@ -355,7 +355,7 @@ extension WindowTests {
         defer { app.close() }
         model.selectItem(missing)
         model.openLoupe()
-        await waitUntil { (try? app.texts().contains("The file is missing.")) == true }
+        await waitUntil { (try? app.texts().contains("The file is missing. Put it back, then choose Check for Changes.")) == true }
         #expect(app.drawnImage?.width == 320)
         #expect(!model.canZoomLoupe)
     }

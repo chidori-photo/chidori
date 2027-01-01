@@ -39,8 +39,13 @@ enum LoupeText {
         return Date(timeIntervalSince1970: Double(milliseconds) / 1_000).formatted(style)
     }
 
-    /// Why only the thumbnail is shown, or nil if there is nothing more to show.
+    /// Why a photo can't be shown, and what helps if something does: below the photo in Loupe view, and in
+    /// the tooltip of a thumbnail. Nil if there is nothing more to show.
     static func message(for error: LargePhotoError) -> String? {
+        reason(for: error).map { [$0, advice(for: error)].compactMap(\.self).joined(separator: " ") }
+    }
+
+    private static func reason(for error: LargePhotoError) -> String? {
         switch error {
         case .missing: "The file is missing."
         case .disconnected: "The NAS doesn't answer."
@@ -51,6 +56,17 @@ enum LoupeText {
         case .tooLarge: "The photo is too large to show."
         case .noMemory: "There isn't enough memory to show the photo."
         case .showThumbnail: nil
+        }
+    }
+
+    /// Names only commands that exist, by their title (`LibraryIndexAction`).
+    private static func advice(for error: LargePhotoError) -> String? {
+        switch error {
+        case .missing: "Put it back, then choose Check for Changes."
+        // `AppModel.recover` sees to that.
+        case .disconnected: "chidori tries again by itself."
+        case .tooSlow, .unreadable, .noMemory: "Choose Check for Changes to try again."
+        case .damaged, .unsupported, .tooLarge, .showThumbnail: nil
         }
     }
 
