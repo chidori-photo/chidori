@@ -58,6 +58,14 @@ At most eight keywords are offered; a line below says how many more there are an
 No answer is highlighted until the user goes to one.
 "New:" with a plus stands before every keyword that Return would create.
 
+## Finding a keyword
+
+The filter, a rule of a smart collection and Move Keyword… find a keyword in the same way ([#1186](https://github.com/chidori-photo/chidori/issues/1186)): a search field with a magnifying glass, and below it an area like that of the suggestions, with at most eight keywords, each with those it is in, as plain text.
+Blue and the sign for Return mark the one that `Return` takes, and a row changes its tone under the pointer.
+One line below them, which never scrolls away, says how many more fit, or that no keyword has the text in its name, or that there are no keywords yet.
+The filter doesn't offer what is chosen already; if nothing else fits, the line says that no other keyword does.
+Until something is typed, the popovers have only the field, and the sheet of Move Keyword… keeps the room, so that its buttons don't move.
+
 ## Keywords of the selection
 
 Beside each keyword of the selection, a minus button removes it, and a plus button gives it to all photos if only some have it.

@@ -1,5 +1,5 @@
-// Scenarios: "Keywords by typing" in features/browsing/filter-bar.feature, "A keyword" in
-// features/collections/edit-smart-collections.feature, features/labeling/move-keyword.feature
+// Scenarios: "Keywords by typing" in features/browsing/filter-bar.feature, "The places that fit" in
+// features/labeling/move-keyword.feature, and the keyword in features/collections/edit-smart-collections.feature
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -56,9 +56,12 @@ private final class FinderWindow {
         let view: any View = switch place {
         case .filter: FilterKeywordList(model: model)
         case .rule:
-            KeywordChoiceList(keywords: try #require(model.keywordTree)) { [weak self] in
-                if let id = $0 { self?.chosenForRule.append(id) }
-            }
+            KeywordFinder(
+                keywords: model.keywordTree, fieldName: "Keyword for the rule",
+                onChoose: { [weak self] in self?.chosenForRule.append($0) }, onClose: {}
+            )
+            .padding(12)
+            .frame(width: 320)
         case .move: Sheet(model: model)
         }
         if place == .move { model.startMovingKeyword(moved) }
@@ -142,14 +145,44 @@ extension WindowTests {
         await finder.settle()
         try #require(finder.next == ["Family"])
         for key in [HostedApp.Key.down, .up, .down, .returnKey] { try await finder.press(key) }
-        withKnownIssue("The filter takes the arrow keys before the input method gets them") {
-            #expect(PretendInputMethod.keys == [125, 126, 125, 36])
-            #expect(finder.next == ["Family"])
-        } when: {
-            place == .filter
-        }
+        #expect(PretendInputMethod.keys == [125, 126, 125, 36])
+        #expect(finder.next == ["Family"])
         #expect(editor.hasMarkedText() && editor.string == "fami", "\(editor.string)")
         #expect(finder.chosen.isEmpty)
+    }
+
+    /// Such as the Return that opened the list, held down.
+    @Test(arguments: KeywordFinderPlace.allCases)
+    func returnThatIsHeldDownChoosesNothing(place: KeywordFinderPlace) async throws {
+        let finder = try await FinderWindow(place)
+        defer { finder.close() }
+        try await finder.type("fam")
+        try await finder.press(.returnKey, isRepeat: true)
+        await finder.model.newestChange?.value
+        #expect(finder.chosen.isEmpty)
+        #expect(finder.next == ["Family"])
+        try await finder.press(.returnKey)
+        await finder.model.newestChange?.value
+        #expect(finder.chosen == [try finder.model.keywordID("Family")])
+    }
+
+    @Test func escapeClosesTheFilterListAndChoosesNothing() async throws {
+        let finder = try await FinderWindow(.filter)
+        defer { finder.close() }
+        finder.model.filtering.isChoosingKeywords = true
+        try await finder.type("fam")
+        try await finder.press(.escape)
+        #expect(!finder.model.filtering.isChoosingKeywords)
+        #expect(finder.chosen.isEmpty)
+    }
+
+    @Test(arguments: KeywordFinderPlace.allCases)
+    func aLongListSaysHowManyMoreThereAre(place: KeywordFinderPlace) async throws {
+        let finder = try await FinderWindow(place, adding: (1...12).map { "Boat \($0)" }.joined(separator: ","))
+        defer { finder.close() }
+        try await finder.type("boat")
+        #expect(finder.rows().filter { $0.name.hasPrefix("Boat ") }.count == 8)
+        #expect(ExposedElement(try #require(finder.window.contentView)).all.map(\.text).contains(KeywordText.hidden(4)))
     }
 }
 #endif

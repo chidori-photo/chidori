@@ -501,10 +501,14 @@ private struct RuleParts: View {
             .frame(maxWidth: 260)
             .fixedSize(horizontal: path == nil, vertical: false)
             .popover(isPresented: $isChoosingKeyword, arrowEdge: .bottom) {
-                KeywordChoiceList(keywords: editor.context.keywords) { chosen in
-                    if let chosen { set(.keyword(chosen, includesNested: includesNested)) }
+                KeywordFinder(keywords: editor.context.keywords, fieldName: "Keyword for the rule") { chosen in
+                    set(.keyword(chosen, includesNested: includesNested))
+                    isChoosingKeyword = false
+                } onClose: {
                     isChoosingKeyword = false
                 }
+                .padding(12)
+                .frame(width: 320, alignment: .leading)
             }
         RuleButton(
             label: EditorText.nested, look: .checkBox(EditorText.nested, isOn: includesNested),

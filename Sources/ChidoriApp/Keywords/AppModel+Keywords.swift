@@ -147,6 +147,9 @@ enum KeywordText {
     }
     static let noneExist = "There are no keywords yet."
     static let noneFound = "No keyword has this in its name."
+    /// If only keywords that are chosen already have it.
+    static let noOtherFound = "No other keyword has this in its name."
+    static let finderHelp = "The arrow keys go through the keywords. Return chooses one, Escape closes the list."
     static let tooMany = "Too many photos and videos are selected to show or change their keywords. Select at most \(AppModel.labelLimit.formatted())."
 
     static func photos(_ count: Int) -> String {

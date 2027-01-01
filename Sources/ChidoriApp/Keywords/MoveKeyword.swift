@@ -11,8 +11,8 @@ struct KeywordMoving: Identifiable {
     /// The top level, unless the keyword is there, and then the keywords that fit the text.
     /// Those that the keyword can't go into are there too, or the user would look for them.
     private(set) var targets: [KeywordFinderRow] = []
-    /// How many other keywords fit the text.
-    private(set) var hiddenCount = 0
+    /// How many other keywords fit the text, or that none does.
+    private(set) var line: String?
     /// The one that Return and the button take.
     var highlighted: KeywordFinderRow? {
         didSet {
@@ -23,8 +23,6 @@ struct KeywordMoving: Identifiable {
     private(set) var problem: String?
 
     var id: Int64 { keywordID }
-    var finds: Bool { targets.contains { $0.keywordID != nil } }
-    var hasText: Bool { !text.allSatisfy(\.isWhitespace) }
 
     init(_ keywordID: Int64, in tree: KeywordTree) {
         self.keywordID = keywordID
@@ -48,10 +46,10 @@ struct KeywordMoving: Identifiable {
     }
 
     private mutating func updateTargets() {
-        let found = KeywordMatches(for: text, in: tree, limit: KeywordSuggestions.limit)
+        let found = KeywordMatches(for: text, in: tree)
         let isAtTheTop = tree.keyword(id: keywordID)?.parentID == nil
         targets = (isAtTheTop ? [] : [KeywordFinderRow(keywordID: nil, path: KeywordText.topLevel)]) + found.rows
-        hiddenCount = found.hiddenCount
+        line = found.line
     }
 
     private mutating func updateProblem() {
@@ -61,7 +59,7 @@ struct KeywordMoving: Identifiable {
     /// What VoiceOver says about the highlighted place.
     var spoken: String? {
         guard let highlighted, let index = targets.firstIndex(of: highlighted) else {
-            return hasText && !finds ? KeywordText.noneFound : nil
+            return line
         }
         return ["\(highlighted.path), \(index + 1) of \(targets.count)", problem].compactMap(\.self).joined(separator: ". ")
     }
@@ -282,7 +280,12 @@ struct MoveKeywordView: View {
                 onEscape: { model.keywordList.moving = nil },
                 onLeave: {}
             )
-            KeywordTargetList(moving: moving) { model.keywordList.moving?.highlighted = $0 }
+            KeywordFinderList(
+                rows: moving.targets, highlighted: moving.highlighted, takesReturn: moving.problem == nil,
+                line: moving.line, hasFixedHeight: true
+            ) { model.keywordList.moving?.highlighted = $0 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Places")
             // Always takes up its room, so that the buttons don't move while typing.
             KeywordProblem(text: moving.problem ?? " ")
                 .opacity(moving.problem == nil ? 0 : 1)
@@ -299,31 +302,6 @@ struct MoveKeywordView: View {
         }
         .padding()
         .frame(width: 400)
-    }
-}
-
-/// The places to choose from. Always equally high.
-private struct KeywordTargetList: View {
-    let moving: KeywordMoving
-    let onChoose: (KeywordFinderRow) -> Void
-
-    var body: some View {
-        KeywordFinderList(
-            rows: moving.targets, highlighted: moving.highlighted, takesReturn: moving.problem == nil, line: hint,
-            insets: EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10), onChoose: onChoose
-        )
-        // Nine places and the line below them.
-        .frame(height: 234)
-        .background(Color(nsColor: .tertiarySystemFill), in: .rect(cornerRadius: 8))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Places")
-    }
-
-    private var hint: String? {
-        if moving.hiddenCount > 0 {
-            return KeywordText.hidden(moving.hiddenCount)
-        }
-        return moving.hasText && !moving.finds ? KeywordText.noneFound : nil
     }
 }
 

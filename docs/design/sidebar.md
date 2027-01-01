@@ -118,7 +118,7 @@ For the number of keywords, it is a field for a whole number, or two for “is b
 The controls stand in columns, and a row keeps its height.
 A triangle in front marks a rule that names something deleted, a missing folder, or a collection that would make a loop.
 A value that is only missing isn't marked: beside Save, which is off then, stands what is missing, and only the first such thing.
-A keyword is found by typing.
+A keyword is [found by typing](right-panel.md#finding-a-keyword).
 A folder is chosen in the folder tree, where the arrow keys only go through it and `Return` or a click takes one.
 Smart collections are a menu with their collection folders as submenus, without those that would make a loop.
 Folders and collections are shown with the path to them, both written like `Trips/Italy` and cut off at the start.
