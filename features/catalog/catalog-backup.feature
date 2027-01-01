@@ -298,14 +298,16 @@ Feature: Catalog backups
     But a fault that can pass, such as a locked file or a full disk, doesn't count as damage
 
     Examples:
-      | change                                                   |
-      | set the color label of photos, also of some out of view  |
-      | rate photos                                              |
-      | add or remove keywords                                   |
-      | add or remove a keyword with its box in the Keyword List |
-      | rename, move or delete a keyword                         |
-      | undo or redo such a change                               |
-      | set the color label of a folder                          |
+      | change                                                             |
+      | set the color label of photos, also of some out of view            |
+      | rate photos                                                        |
+      | add or remove keywords                                             |
+      | add or remove a keyword with its box in the Keyword List           |
+      | rename, move or delete a keyword                                   |
+      | undo or redo such a change                                         |
+      | set the color label of a folder                                    |
+      | save, change, duplicate, move, rename or delete a smart collection |
+      | make, move, rename or delete a collection folder                   |
 
   @ui
   Scenario: A damaged catalog is urgent

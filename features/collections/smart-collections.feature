@@ -58,13 +58,6 @@ Feature: Smart collections
         | my Mac's disk is full  | that there isn't enough space on this Mac     |
         | the catalog is damaged | that the catalog is damaged                   |
 
-    @persistence @ui
-    Scenario: Damage that a smart collection or a collection folder finds is shown at once
-      Given a part of the catalog is damaged since the last check
-      When I make one of these changes
-      Then chidori says at once that I should restore the newest backup before I go on
-      But a fault that can pass, such as a locked file or a full disk, doesn't count as damage
-
   Rule: Collection folders keep my smart collections in order
 
     @domain @services @persistence
