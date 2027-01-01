@@ -668,7 +668,7 @@ extension AppModel {
 
     /// Makes a refused change to other photos, as the user asked for it. If the keywords are others by now, it
     /// asks or says so, as it would have done for the first ones.
-    func changeKeywords(again change: KeywordsToConfirm, of photos: PhotosMeant) {
+    func changeKeywords(again change: RefusedKeywords, of photos: PhotosMeant) {
         guard let photos = takePhotosToKeyword(photos, orRefuse: {
             sayNotChanged(change.edit, change.names, $0)
         }) else {
@@ -719,7 +719,7 @@ extension AppModel {
         case .failure(let failure):
             failToMake(
                 confirmed, failure.error,
-                refused: failure.photos.map { RefusedChange(change: .keywords(confirmed), photos: $0) })
+                refused: failure.photos.map { RefusedChange(change: .keywords(RefusedKeywords(confirmed)), photos: $0) })
             return
         }
         let change = made.change

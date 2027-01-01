@@ -90,8 +90,9 @@ struct KeywordQuestions: Sendable {
 
     var photos: PhotosToChange? { text.photos }
 
-    /// The same answers for other photos. What the names mean doesn't depend on those.
-    func about(_ photos: PhotosToChange) -> KeywordQuestions {
+    /// The same answers for other photos, or nil to keep only the answers. What the names mean doesn't
+    /// depend on those.
+    func about(_ photos: PhotosToChange?) -> KeywordQuestions {
         var questions = self
         questions.text.photos = photos
         return questions

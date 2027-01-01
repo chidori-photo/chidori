@@ -250,7 +250,7 @@ struct LibraryMessages: View {
         }
         if let text = model.labelErrorText {
             LibraryMessage(.problem, text) {
-                OtherPhotosButton(model: model, refused: model.refusedLabel)
+                OtherPhotosButton(model: model, refused: model.refusedChanges.label)
                 dismissButton("Dismiss Label Message") { model.labelError = nil }
             }
         }
@@ -263,7 +263,7 @@ struct LibraryMessages: View {
         }
         if let text = model.ratingErrorText {
             LibraryMessage(.problem, text) {
-                OtherPhotosButton(model: model, refused: model.refusedRating)
+                OtherPhotosButton(model: model, refused: model.refusedChanges.rating)
                 dismissButton("Dismiss Rating Message") { model.ratingError = nil }
             }
         }

@@ -141,7 +141,7 @@ private final class Scene {
         await finish()
         try #require(refusal == .moved && model.selection.itemIDs == Set(chosen))
         await readKeywords()
-        let refused = try #require(model.refusedLabel ?? model.refusedRating ?? model.refusedChanges.keywords)
+        let refused = try #require(model.refusedChanges.label ?? model.refusedChanges.rating ?? model.refusedChanges.keywords)
         try #require(model.offers(refused))
         return refused
     }
@@ -627,7 +627,8 @@ private let knownCalls = [
     "takeKeywordText": 1, "addKeywordText": 1, "pickKeyword": 1, "removeHighlightedKeyword": 1,
     "changeKeyword": 3, "confirmKeywords": 1, "addRecentKeyword": 2, "startPress": 2,
     "toggleChosenKeyword": 2, "addKeywordsOfActivePhoto": 1, "takeBack": 1, "undoKeywords": 1,
-    "repeatLastChange": 1, "changeOthers": 1,
+    // The second one only refuses, after a press that another selection ended.
+    "repeatLastChange": 1, "changeOthers": 2,
 ]
 
 /// Where the code says that a change is for what is selected now. That is only right where something begins:

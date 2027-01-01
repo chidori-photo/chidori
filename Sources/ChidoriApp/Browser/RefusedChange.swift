@@ -61,13 +61,37 @@ struct RefusedPhotos: Equatable, Sendable {
     }
 }
 
+/// What the user asked for when keywords were refused. Without the photos, of which the button takes others: their
+/// details would stay in memory as long as the message is there.
+struct RefusedKeywords {
+    let edit: KeywordEdit
+    let names: [String]
+    let text: KeywordEntry.Typed
+    let questions: KeywordQuestions?
+    let chosen: ChosenKeyword?
+    let asked: KeywordsToRepeat?
+    let repeated: [ChosenKeyword]
+    let keepsNumbers: Bool
+
+    init(_ change: KeywordsToConfirm) {
+        edit = change.edit
+        names = change.names
+        text = change.text
+        questions = change.questions?.about(nil)
+        chosen = change.chosen
+        asked = change.asked
+        repeated = change.repeated
+        keepsNumbers = change.keepsNumbers
+    }
+}
+
 /// A change that was refused, and that the message about it offers for the other photos.
 struct RefusedChange {
     enum Change {
         /// Nil takes the label away.
         case label(ChidoriDomain.Label?)
         case rating(Rating)
-        case keywords(KeywordsToConfirm)
+        case keywords(RefusedKeywords)
     }
 
     let change: Change
@@ -137,13 +161,9 @@ extension AppModel {
     var moment: SeenPhotos.Moment { .init(goneOn: seenPhotos.goneOnCount, filters: filtering.choiceCount) }
 
     /// What the messages say, with the number of photos if it is known.
-    var labelErrorText: String? { refusedLabel?.text(labelText) ?? labelError?.userMessage }
-    var ratingErrorText: String? { refusedRating?.text(labelText) ?? ratingError?.userMessage }
+    var labelErrorText: String? { refusedChanges.label?.text(labelText) ?? labelError?.userMessage }
+    var ratingErrorText: String? { refusedChanges.rating?.text(labelText) ?? ratingError?.userMessage }
     var keywordErrorText: String? { keywordError?.message(refusedChanges.keywords?.text(labelText)) }
-
-    /// What the message about a label is about. Nil if it says something else.
-    var refusedLabel: RefusedChange? { labelError == .itemsMoved ? refusedChanges.label : nil }
-    var refusedRating: RefusedChange? { ratingError == .itemsMoved ? refusedChanges.rating : nil }
 
     /// Reads the photos of a refused change again. Nil if the message can't have their number, also if
     /// chidori wants to quit and doesn't wait for this.
@@ -172,7 +192,6 @@ extension AppModel {
     func changeOthers(_ refused: RefusedChange, for photos: PhotosMeant) {
         var photos = photos
         if !offers(refused) {
-            // The same refusal as if others were selected.
             photos.lookedSelected = false
         }
         switch refused.change {
@@ -192,7 +211,12 @@ struct OtherPhotosButton: View {
 
     var body: some View {
         if let refused, model.offers(refused) {
-            PhotoButton(model: model) {
+            PhotoButton(model: model, refuse: {
+                // Says so in the message of its kind, and changes nothing.
+                var photos = $0
+                photos.lookedSelected = false
+                model.changeOthers(refused, for: photos)
+            }) {
                 model.changeOthers(refused, for: $0)
             } label: {
                 Text(refused.button)

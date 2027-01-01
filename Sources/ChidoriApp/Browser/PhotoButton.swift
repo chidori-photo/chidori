@@ -13,6 +13,9 @@ import SwiftUI
 /// photos that was for. The action says itself why it can't change them.
 struct PhotoButton<Content: View>: View {
     let model: AppModel
+    /// Says that the button went away during a press, because others are selected by then. Nil if that
+    /// belongs to the message about keywords.
+    var refuse: ((PhotosMeant) -> Void)?
     let action: (PhotosMeant) -> Void
     @ViewBuilder let label: Content
 
@@ -65,7 +68,11 @@ struct PhotoButton<Content: View>: View {
 
     private func sayIfOthersAreSelected(_ press: Press?) {
         if let press, !press.hasActed, !model.areStillMeant(press.photos) {
-            model.setKeywordError(.selectionChanged)
+            if let refuse {
+                refuse(press.photos)
+            } else {
+                model.setKeywordError(.selectionChanged)
+            }
         }
     }
 }

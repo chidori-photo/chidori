@@ -184,7 +184,7 @@ private final class SixPhotos {
         }
     }
 
-    var refused: RefusedChange? { model.refusedLabel ?? model.refusedRating ?? model.refusedChanges.keywords }
+    var refused: RefusedChange? { model.refusedChanges.label ?? model.refusedChanges.rating ?? model.refusedChanges.keywords }
     var texts: [String] {
         [model.labelErrorText, model.ratingErrorText, model.keywordErrorText].compactMap(\.self)
     }
@@ -300,12 +300,16 @@ private func theButtonIsGoneOnceIGoOn(event: GoingOn, change: MyChange) async th
 }
 
 private enum Looking: CaseIterable {
-    case loupe, nextInLoupe, newPhoto, otherChange
+    case anotherOfThem, loupe, nextInLoupe, newPhoto, otherChange
 
     @MainActor
     func happen(_ scene: SixPhotos) async throws {
         let (model, browser) = (scene.model, scene.browser)
         switch self {
+        // As a click on it in the grid.
+        case .anotherOfThem:
+            model.chooseItem(scene.others[1])
+            try #require(model.selection.activeID == scene.others[1])
         case .loupe: model.openLoupe()
         case .nextInLoupe:
             model.openLoupe()
@@ -437,7 +441,7 @@ func aPhotoThatTheCatalogCouldNotReadIsNotSaidToHaveChanged(anotherHasChanged: B
         ? "2 of 3 photos changed on the NAS or couldn't be read, and are no longer selected. None got the red label."
         : "1 of 3 photos couldn't be read and is no longer selected. None got the red label."))
     #expect(try browser.item(unseen).colorLabel == nil)
-    #expect(model.refusedLabel?.button == (anotherHasChanged ? "Label the Other One" : "Label the Other 2"))
+    #expect(model.refusedChanges.label?.button == (anotherHasChanged ? "Label the Other One" : "Label the Other 2"))
 }
 
 /// It can have the details of very many photos.
@@ -462,6 +466,19 @@ func aPhotoThatTheCatalogCouldNotReadIsNotSaidToHaveChanged(anotherHasChanged: B
 
 // MARK: - Several refused changes
 
+/// So a press on the button of one never ends on that of the next (`OtherPhotosButton`).
+@MainActor
+@Test func eachRefusedChangeHasANumberOfItsOwn() throws {
+    let changes = RefusedChanges()
+    let change = RefusedChange(change: .label(.red), photos: try #require(photos(6, left: 4)))
+    changes.set(change, for: \.label)
+    changes.set(change, for: \.rating)
+    let first = try #require(changes.label).number
+    #expect(changes.rating?.number != first)
+    changes.set(change, for: \.label)
+    #expect(changes.label?.number != first)
+}
+
 /// The second one was for all 6 photos as well.
 @MainActor
 @Test func twoRefusedChangesHaveAButtonEach() async throws {
@@ -473,7 +490,7 @@ func aPhotoThatTheCatalogCouldNotReadIsNotSaidToHaveChanged(anotherHasChanged: B
     await labeling.value
     await model.newestChange?.value
     #expect(scene.texts == [MyChange.label.text, MyChange.stars.text])
-    let (label, rating) = (try #require(model.refusedLabel), try #require(model.refusedRating))
+    let (label, rating) = (try #require(model.refusedChanges.label), try #require(model.refusedChanges.rating))
     #expect(label.number != rating.number)
     model.changeOthers(label, for: model.photosNow)
     #expect(model.offers(rating))
@@ -638,6 +655,7 @@ extension WindowTests {
         try await app.mouse(.leftMouseUp, at: point)
         await model.newestChange?.value
         #expect(Set(try scene.labeled()) == (event == nil ? Set(scene.others) : []))
+        #expect(model.keywordError == nil, "it is no message about keywords")
     }
 
     /// Before the window has noticed, a second refusal takes the place of the first. Its button is another one.
@@ -650,7 +668,7 @@ extension WindowTests {
         await app.openForClicks()
         try await MyChange.label.make(in: model)
         await app.settle()
-        let first = try #require(model.refusedLabel)
+        let first = try #require(model.refusedChanges.label)
         let frame = app.window.convertFromScreen(try #require(try app.buttons()[first.button]))
         let point = NSPoint(x: frame.midX, y: frame.midY)
         try await app.mouse(.leftMouseDown, at: point)
