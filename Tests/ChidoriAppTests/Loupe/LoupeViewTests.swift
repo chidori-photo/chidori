@@ -94,13 +94,15 @@ extension WindowTests {
         await waitUntil { app.largePhoto != nil }
     }
 
-    @Test(arguments: ["Escape", "menu"])
-    func theGridComesBackAsItWas(how: String) async throws {
-        let app = try await openApp()
+    @Test(arguments: ["Escape", "menu"], [NSScroller.Style.overlay, .legacy])
+    func theGridComesBackAsItWas(how: String, scrollBars: NSScroller.Style) async throws {
+        let app = try await openApp(scrollBars: scrollBars)
         defer { app.close() }
         // The selected photo is completely in view. Otherwise the grid would scroll to it.
         try app.scrollGrid(to: 2_082)
         await app.settle()
+        // Rows are lower beside a permanent scroll bar, so the first one could still be cut off.
+        try await app.scrollGrid(by: try app.photosInView().distance - 8)
         let before = try app.photosInView()
         let first = before.range.lowerBound
         try await app.click(first + 1, in: try app.grid())
