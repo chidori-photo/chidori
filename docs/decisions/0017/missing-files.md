@@ -40,7 +40,7 @@ Decided in December 2026 and built on 2027-01-01 ([#643](https://github.com/chid
 - **If the folder itself was to be listed and is gone,** the one above is listed, and the one above that if it is gone too. Folders that were never completely indexed are only looked up, because no check lists them. A chosen folder inside a renamed one waits with it.
 - **If matching finds a photo gone and its folder too,** it asks the same question first, and the photo waits with its folder. Otherwise a new copy elsewhere would get the label of a photo that only has another path. The random test found that.
 - **An index job doesn't compare.** It reads everything in the new folder anyway. Neither does expanding a folder in the tree, which lists only folders that may have changed: then the new one is added, and the long way begins. During a check, expanding marks nothing missing. It only ends the comparison, and the folder goes on waiting.
-- **What stays as it is:** the folder's label, IDs, ratings, keywords and dates added. Thumbnails are made again. A folder that moved to another one goes the long way, and its own label stays behind.
+- **What stays as it is:** the folder's label, IDs, ratings, keywords, dates added, the open folder and the selection. Thumbnails are made again. A folder that moved to another one goes the long way, and its own label stays behind.
 
 ## 5. Names that differ only by case or Unicode form
 

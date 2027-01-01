@@ -358,6 +358,7 @@ extension AppModel {
                 browserError = nil
             }
         }
+        let folderBefore = folderContents?.folder
         switch workspace.contents {
         case .unchanged:
             if isAnotherSource {
@@ -377,6 +378,7 @@ extension AppModel {
             }
             setBrowserError(error, folderID: folderID)
         }
+        if let folderBefore { saveNewPath(of: folderBefore) }
     }
 
     /// Shows no folder and no smart collection, because there is none or it couldn't be read.

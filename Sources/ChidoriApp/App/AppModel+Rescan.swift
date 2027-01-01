@@ -249,7 +249,7 @@ extension AppModel {
             return true
         }
         if hasRescanned == true {
-            await indexNewChosenFolders(using: environment)
+            await goOnAfterOpenedFolders(using: environment)
         }
     }
 
@@ -279,6 +279,18 @@ extension AppModel {
             return true
         }
         if hasRescanned == true {
+            await goOnAfterOpenedFolders(using: environment)
+        }
+    }
+
+    /// Starts what the opened folders have left to do, once nothing keeps it from starting.
+    private func goOnAfterOpenedFolders(using environment: AppEnvironment) async {
+        let waitsForNewName = waitingFolderChecks.waitsForNewName
+        waitingFolderChecks.waitsForNewName = false
+        if waitsForNewName, scheduledRescansEnabled, let changeChecks {
+            // An index job would go first. New folders are indexed once this is over.
+            await changeChecks.compareRenamedFolders()
+        } else {
             await indexNewChosenFolders(using: environment)
         }
     }
@@ -326,6 +338,7 @@ extension AppModel {
             }
             if let report {
                 outage.folderTriedAgain = nil
+                if report.waitsForNewName { waitingFolderChecks.waitsForNewName = true }
                 await showChanges(in: report, using: environment)
                 await decideAboutOtherFiles(otherFiles, using: environment)
             } else {
