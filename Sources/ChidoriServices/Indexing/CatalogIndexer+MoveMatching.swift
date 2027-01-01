@@ -312,9 +312,10 @@ extension CatalogIndexer {
     /// Whether enough was looked up for this match. If it would move a label, rating or keyword, that is
     /// every size of the round, and nothing that an interrupted round has looked up may be too old for it.
     /// Neither may be what a folder said instead of a lookup, also in this round. And a folder that the check
-    /// knows to have changed has to be listed first: a copy can be there. The match then stays for the matching
-    /// after that, and this one needs no other round for it. So it does if the photo can be in a place that
-    /// couldn't be looked up (`waitsForUnknownPlace`).
+    /// knows to have changed, or that couldn't be read before, has to be listed first: a copy can be there. The match
+    /// then stays for the matching after that, and this one needs no other round for it. So it does if the photo can
+    /// be in a place that couldn't be looked up, or in such a folder that this check doesn't list
+    /// (`waitsForUnknownPlace`, `waitsForUnreadFolder`).
     private func canDecide(
         _ match: PossibleMatch, like fingerprint: ContentFingerprint, rescan: inout ScheduledRescan,
         sizes: inout MatchingSizes
@@ -323,8 +324,10 @@ extension CatalogIndexer {
         // The only one. There can be several new ones, and then the label moves to none of them. But they wait like
         // a single one: once they were compared, a copy that turns up later would be the only new one (issue #1335).
         let missing = match.missing[0]
-        guard !rescan.hasChangedFoldersToList else { return false }
+        guard !rescan.hasChangedFoldersToList, !rescan.hasUnreadFoldersToList else { return false }
         rememberedLookups.note(newItemIDs: match.new.map(\.id), like: fingerprint)
+        // Before anything is looked up for it, because it can wait for hours, with a check every few minutes.
+        if try waitsForUnreadFolder(missing, rescan: rescan) { return false }
         guard sizes.areAllLookedUp else {
             // One that waits already in this check does so whatever the folders say, so none is asked for it.
             if rescan.unknownPlaces.holdUp(missing.id) {
@@ -360,20 +363,33 @@ extension CatalogIndexer {
         return true
     }
 
-    /// Whether this missing photo may be in a place that this check couldn't look up. Nobody knows even the size of
-    /// what is there, so it can be any photo, and a new one like it only a copy.
+    /// Whether this missing photo may be in a place that this check couldn't look up, or in a folder that couldn't be
+    /// read. Nobody knows even the size of what is there, so it can be any photo, and a new one like it only a copy.
     ///
     /// Such a place can fail for good, and in a big library each check can have another one. So neither may
     /// hold up a label again and again. A place does so in one check, and once more only after it could be
-    /// looked up. And each photo waits in one check, and once more only if it was found and went missing again.
+    /// looked up. And each photo waits in one check, and once more only if it was found and went missing again. If one
+    /// of them was a folder, it goes on waiting after that (`waitsForUnreadFolder`).
     private func waitsForUnknownPlace(_ missing: MediaItem, rescan: inout ScheduledRescan) throws -> Bool {
-        guard !rescan.unknownPlaces.itemIDs.isEmpty else { return false }
+        guard !rescan.unknownPlaces.isEmpty else { return false }
         // It is back since it was read. The next matching sees that.
         // swift-mutation-testing:disable-next-line With false, the label stays too: its photo is found in its place.
         guard let since = try store.missingSince(itemID: missing.id) else { return true }
-        if rescan.unknownPlaces.waitingSince[missing.id] == since { return true }
-        if earlierUnknownPlaces.waitingSince[missing.id] == since { return false }
-        rescan.unknownPlaces.waitingSince[missing.id] = since
+        if rescan.unknownPlaces.waitingSince[missing.id] != since {
+            if earlierUnknownPlaces.waitingSince[missing.id] == since { return false }
+            rescan.unknownPlaces.waitingSince[missing.id] = since
+        }
+        labelsWaitingForFolders.add(missing.id, missingSince: since, waitingFor: rescan.unknownPlaces.folderIDs)
+        return true
+    }
+
+    /// Whether this missing photo has waited because of a folder that couldn't be read, and no check of all folders has
+    /// tried that since. How many other checks there were meanwhile doesn't matter.
+    private func waitsForUnreadFolder(_ missing: MediaItem, rescan: ScheduledRescan) throws -> Bool {
+        guard let since = labelsWaitingForFolders.missingSince(of: missing.id),
+              try store.missingSince(itemID: missing.id) == since else { return false }
+        // It can just as well be in one that couldn't be read only later.
+        labelsWaitingForFolders.add(missing.id, missingSince: since, waitingFor: rescan.unknownPlaces.folderIDs)
         return true
     }
 

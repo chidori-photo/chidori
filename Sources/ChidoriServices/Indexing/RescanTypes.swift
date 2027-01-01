@@ -76,6 +76,8 @@ public struct ScheduledRescan: Sendable {
     /// Whether a folder said that it has changed, and the check isn't through with listing those. A copy of a
     /// labeled photo can be there, so until then no label, rating or keyword moves (`CatalogIndexer.canDecide`).
     var hasChangedFoldersToList = false
+    /// The same for folders that couldn't be read before. They are listed after those, whatever their time says.
+    var hasUnreadFoldersToList = false
     /// Whether photos may have moved in folders that seemed changed and were listed since it last matched, or
     /// a label may have waited for that.
     var hasChangesToMatch = false
@@ -110,8 +112,9 @@ public struct ScheduledRescan: Sendable {
     /// The twins that couldn't be read for the first time in this check, and hold up matches until its
     /// end (`CatalogIndexer.failedTwinIDs`).
     var failedTwinIDs: Set<Int64> = []
-    /// The places that it couldn't look up. They hold up labels, ratings and keywords until its end, and also while
-    /// what it left is read: that lists no folder, so it may not notice what is there.
+    /// The places that it couldn't look up, and the folders that couldn't be read before, if it doesn't list all. They
+    /// hold up labels, ratings and keywords until its end, and also while what it left is read: that lists no folder, so
+    /// it may not notice what is there.
     var unknownPlaces = UnknownPlaces()
     /// Whether it has begun to match, so that what is remembered of lookups is its own.
     var hasBegunMatching = false
@@ -232,6 +235,9 @@ public struct ScheduledRescan: Sendable {
         if let twins = previous?.twins, !twins.toRead.isEmpty { self.twins = twins }
         hasMatchedLeftovers = true
     }
+
+    /// Whether it lists all folders that may have changed. Other checks leave out most of the library.
+    var isOfAllFolders: Bool { looksForChanges && folderIDs == nil }
 
     /// Whether an earlier part of the check has looked at the folder, also before quitting.
     func isDone(with folder: Folder, at now: Int64) -> Bool {

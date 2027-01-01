@@ -199,8 +199,9 @@ Feature: Labels and keywords follow photos that I move soon
   Scenario: A folder that can never be read doesn't hold up labels again and again
     Given a label waits because a folder couldn't be read
     When I move another labeled photo, and open its new folder
-    Then that one has its label there within minutes
-    But if the folder could be read in between and fails again, the next label waits once more
+    Then its label waits for the same check of all folders
+    But once that check couldn't read the folder either, the labels of photos that I move later don't wait for it
+    And if the folder could be read in between and fails again, the next label waits once more
 
   @services
   Scenario: I solve the problem of a folder that couldn't be read
