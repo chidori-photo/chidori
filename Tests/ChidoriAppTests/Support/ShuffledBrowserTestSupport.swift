@@ -241,7 +241,7 @@ final class ShuffledBrowser {
         AppModel(
             openEnvironment: { environment }, pollInterval: pollInterval, folderListInterval: folderListInterval,
             scheduledRescansEnabled: false,
-            pauseBetweenConnectionChecks: { try await Task.sleep(for: connectionCheckInterval) },
+            pauseBetweenConnectionChecks: { _ in try await Task.sleep(for: connectionCheckInterval) },
             sortPreferenceStore: sortStore, shuffleSettingsStore: settingsStore,
             orderProgressDelay: progressDelay, browserStateStore: stateStore,
             browserStateSaveDelay: .zero)

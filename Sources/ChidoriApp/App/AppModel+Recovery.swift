@@ -123,25 +123,36 @@ extension AppModel {
             return false
         }
         // What fails from now on needs the next check.
-        var failed = outage.unexplained
+        let failed = outage.unexplained
         outage.unexplained = [:]
         outage.pause = nil
-        let nasAnswers = await environment.indexer.nasAnswers()
-        if nasAnswers, volume.availability == .unavailable {
+        let answer = await environment.indexer.checkNAS()
+        if answer == .answers, volume.availability == .unavailable {
             // It is back without a report of macOS.
             await lookAtVolume()
         }
         // While a refresh runs, the window can still show the volume as gone. Its end is news.
-        guard nasAnswers, volume.availability != .unavailable else {
+        guard answer == .answers, volume.availability != .unavailable else {
             outage.pictures.formUnion(failed.keys)
             outage.triedAgain.subtract(failed.keys)
             outage.isAway = true
             // macOS may not have reported it. Nothing waits for this, because it can take as
             // long as the NAS doesn't answer.
             Task { [weak self] in await self?.lookAtVolume() }
-            outage.pause = Task { [pauseBetweenConnectionChecks] in try? await pauseBetweenConnectionChecks() }
+            outage.pause = Task { [pauseBetweenConnectionChecks] in
+                try? await pauseBetweenConnectionChecks(.seconds(30))
+            }
             return true
         }
+        await nasAnswersAgain(failed, using: environment)
+        return true
+    }
+
+    /// Lets everything load again that couldn't, after a connection check has passed.
+    private func nasAnswersAgain(
+        _ failedSinceCheck: [OutageLosses.Picture: Bool], using environment: AppEnvironment
+    ) async {
+        var failed = failedSinceCheck
         if outage.isAway {
             // All that failed since the last check did so during the outage, or as it ended.
             outage.pictures.formUnion(failed.keys)
@@ -181,6 +192,5 @@ extension AppModel {
                 outage.isCheckingFolder = false
             }
         }
-        return true
     }
 }

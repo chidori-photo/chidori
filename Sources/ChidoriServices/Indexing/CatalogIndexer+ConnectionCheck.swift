@@ -81,23 +81,33 @@ extension CatalogIndexer {
         }
     }
 
-    /// Whether the NAS answers: the connection check without any file or folder in doubt.
+    /// What the connection check without any file or folder in doubt finds.
     ///
     /// It has a thread of its own. However often it is repeated during a stall, only one read
     /// is left behind, and the others wait for that one until their time limit.
-    public func nasAnswers() async -> Bool {
+    public func checkNAS() async -> NASAnswer {
         do {
             guard let root = try store.rootFolder(), let volume = try store.volume(id: root.volumeID) else {
-                return false
+                return .notMounted
             }
             let run = try await Self.connect(
                 to: volume, for: root.id, connection: connection, reader: repeatedCheckReader)
             let verdict = try await connectionChecker.run(
                 ConnectionCheck(mount: run.mount), on: volume, using: repeatedCheckReader)
-            return verdict != .disconnected
+            return verdict == .disconnected ? .silent : .answers
+        } catch IndexingError.volumeUnavailable {
+            return .notMounted
         } catch {
-            return false
+            return .silent
         }
+    }
+
+    /// What `checkNAS` finds.
+    public enum NASAnswer: Equatable, Sendable {
+        case answers
+        /// The volume is mounted, but the NAS doesn't answer.
+        case silent
+        case notMounted
     }
 
     /// What a listing no longer shows, and what it still does. A connection
