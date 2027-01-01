@@ -35,7 +35,7 @@ private extension ShuffledBrowser {
         }
         let gate = ReadGate()
         readGates.append(gate)
-        pages.afterNextItemIDsRead { gate.pass() }
+        pages.afterNextItemIDsRead(ofFolder: folder.id) { gate.pass() }
         let model = model
         let task = Task { await model.selectFolder(folder.id) }
         await waitUntil { gate.didEnter }
