@@ -1,8 +1,10 @@
-// Covers "A change finds the catalog damaged" in features/catalog/catalog-backup.feature, and "If the
-// catalog can't be changed, I read why" in features/collections/smart-collections.feature.
+// Covers "A change finds the catalog damaged" in features/catalog/catalog-backup.feature, "If the
+// catalog can't be changed, I read why" in features/collections/smart-collections.feature, and "A name
+// that couldn't be saved" in features/labeling/own-label-names.feature.
 #if DEBUG
 import Foundation
 import GRDB
+import Observation
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -34,6 +36,7 @@ private let texts: [OwnChangeInTheApp: String] = [
     .moveCollectionFolder: "“Trips” wasn't moved. The catalog is damaged.",
     .renameCollectionFolder: "Couldn't save the name. The catalog is damaged.",
     .deleteCollectionFolder: "Couldn't delete the collection folder “Trips”. The catalog is damaged.",
+    .labelName: "Couldn't save the name “To print” for the blue label. The catalog is damaged.",
 ]
 
 @MainActor
@@ -175,6 +178,59 @@ func whatITypedInTheEditorIsStillThere(change: OwnChangeInTheApp, isDamaged: Boo
         #expect(model.collections.editor == nil)
         let saved = try #require(try catalog.smartCollections().first { $0.name?.text == "Videos" })
         #expect(try catalog.smartCollection(id: saved.id).rules == rules)
+    }
+}
+
+/// In the field in Settings. Damage is news even if the user typed something else meanwhile.
+@MainActor
+@Test(arguments: [false, true])
+func whatITypedAsTheNameOfALabelIsStillThere(goesOnTyping: Bool) async throws {
+    try await withModelOnDisk { model, catalog in
+        let change = OwnChangeInTheApp.labelName
+        let scene = try await ModelToChange(for: change, model)
+        let naming = model.labelNaming
+        let damage = try damage(change.table, of: catalog)
+
+        if goesOnTyping {
+            model.saveLabelName(.blue)
+            naming.type("Later", for: .blue)
+            await model.newestChange?.value
+        } else {
+            try await change.make(in: scene)
+        }
+        let typed = goesOnTyping ? "Later" : "To print"
+        #expect(naming.fieldText(for: .blue) == typed)
+        #expect((naming.problem(with: .blue) == nil) == goesOnTyping, "the message is about the other name")
+        #expect(model.isCatalogDamaged)
+
+        try repair(damage, of: catalog)
+        try await change.make(in: scene)
+        #expect(naming.problem(with: .blue) == nil)
+        #expect(try catalog.labelNames()[.blue]?.text == typed)
+    }
+}
+
+/// The message would name something that nobody tried to save.
+@MainActor
+@Test func aNameTypedWhileTheDamageIsBeingShownHasNoMessage() async throws {
+    try await withModelOnDisk { model, catalog in
+        let change = OwnChangeInTheApp.labelName
+        _ = try await ModelToChange(for: change, model)
+        let naming = model.labelNaming
+        let damage = try damage(change.table, of: catalog)
+
+        // Runs right before the damage is shown, so after the change has failed.
+        withObservationTracking {
+            _ = model.isCatalogDamaged
+        } onChange: {
+            MainActor.assumeIsolated { naming.type("Later", for: .blue) }
+        }
+        model.saveLabelName(.blue)
+        await model.newestChange?.value
+        #expect(model.isCatalogDamaged)
+        #expect(naming.fieldText(for: .blue) == "Later")
+        #expect(naming.problem(with: .blue) == nil)
+        try repair(damage, of: catalog)
     }
 }
 

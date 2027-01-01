@@ -47,6 +47,7 @@ struct ModelToChange {
         case .changeCollection:
             await model.editRules(of: try #require(model.collections.collection(winterID)))
             try typeInEditor()
+        case .labelName: model.labelNaming.type("To print", for: .blue)
         default: break
         }
     }
@@ -65,6 +66,8 @@ enum OwnChangeInTheApp: String, CaseIterable, Sendable {
     case saveFilter, newCollection, changeCollection, duplicateCollection, moveCollection, renameCollection,
          deleteCollection
     case newCollectionFolder, moveCollectionFolder, renameCollectionFolder, deleteCollectionFolder
+    /// The user's own name for a color label.
+    case labelName
 
     /// The table that the change begins with.
     var table: String {
@@ -77,6 +80,7 @@ enum OwnChangeInTheApp: String, CaseIterable, Sendable {
             "smart_collections"
         case .newCollectionFolder, .moveCollectionFolder, .renameCollectionFolder, .deleteCollectionFolder:
             "collection_folders"
+        case .labelName: "label_names"
         }
     }
 
@@ -129,6 +133,8 @@ enum OwnChangeInTheApp: String, CaseIterable, Sendable {
             let asked = try #require(model.collections.folderToDelete)
             model.collections.folderToDelete = nil
             model.delete(asked)
+        // As Return does. Types nothing again after a failure.
+        case .labelName: model.saveLabelName(.blue, isAgain: true)
         }
         await model.newestChange?.value
     }
@@ -156,6 +162,7 @@ enum OwnChangeInTheApp: String, CaseIterable, Sendable {
              .deleteCollectionFolder:
             model.collections.error?.userMessage
         case .newCollection, .changeCollection: model.collections.editor?.failure
+        case .labelName: model.labelNaming.problem(with: .blue)
         case .renameCollection, .newCollectionFolder, .renameCollectionFolder:
             model.collections.naming?.failure(of: Self.typedName)
         }

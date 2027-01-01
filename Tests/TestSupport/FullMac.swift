@@ -27,6 +27,8 @@ public enum FullMac {
             BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
         CREATE TRIGGER test_fill_deleted_collection_folder AFTER DELETE ON collection_folders
             BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
+        CREATE TRIGGER test_fill_label_name AFTER INSERT ON label_names
+            BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
         PRAGMA max_page_count = 1
         """
     /// As after the user freed some space.
