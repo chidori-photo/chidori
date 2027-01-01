@@ -92,31 +92,6 @@ func theLineBelowAVideoIsTheSameAsBelowAPhoto(place: CellPlace) throws {
     }
 }
 
-/// The blue label's dot has almost the color of the fill.
-@MainActor
-@Test func theActivePhotoStillShowsItsLabelInTheFilmstrip() throws {
-    let shown = CellOnScreen(.filmstrip)
-    defer { shown.close() }
-    let state = try loadedThumbnail(.square)
-    shown.cell.selectionState = .active
-    shown.show(try cellItem(), state)
-    let fill = try shown.picture()[shown.filledText.minX + 1, shown.filledText.minY + 1]
-    for label in ChidoriDomain.Label.allCases {
-        shown.show(try cellItem(label: label), state)
-        let picture = try shown.picture()
-        let line = shown.filledText
-        shown.cell.selectionState = .none
-        let plain = try shown.picture()
-        let dot = try #require(plain.bounds(in: line) { $0.saturation > 0.4 })
-        // White is right at the dot's edge, and not only in the name after it.
-        let white = try #require(picture.bounds(in: line) { $0.saturation < 0.3 && $0.contrast(to: fill) >= 3 })
-        #expect(white.minX <= dot.minX + 1, "\(label): \(white)")
-        // Inside is the label's color, as on a photo that isn't active.
-        #expect(plain[dot.midX, dot.midY] == picture[dot.midX, dot.midY], "\(label)")
-        shown.cell.selectionState = .active
-    }
-}
-
 extension WindowTests {
     /// How many thumbnails are whole between the toolbars, without their texts.
     private func wholeThumbnails(_ app: HostedApp) throws -> (grid: Int, filmstrip: Int) {

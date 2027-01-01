@@ -88,8 +88,13 @@ func labelIsAtTheRightBelowThePhotoAndNextToItsName(place: CellPlace, shape: Pho
         // The dot is first and has the label's color, so this looks at the last letter.
         let color = try #require(
             text.attribute(.foregroundColor, at: text.length - 1, effectiveRange: nil) as? NSColor)
-        for (appearance, white) in zip(appearances, [0.85, 0.22, 0.85, 0.22]) {
-            #expect(try contrast(of: color, onWhite: white, in: appearance) >= 4.5, "\(text.string), \(appearance.rawValue)")
+        // A cell that isn't selected, a selected one and the active one.
+        for (light, dark) in [(0.85, 0.22), (0.67, 0.36), (0.62, 0.39)] {
+            for (appearance, white) in zip(appearances, [light, dark, light, dark]) {
+                #expect(
+                    try contrast(of: color, onWhite: white, in: appearance) >= 4.5,
+                    "\(text.string), \(white), \(appearance.rawValue)")
+            }
         }
     }
 }
@@ -143,8 +148,10 @@ func cellsKeepTheirSizeAndTheirTextsInPlace(place: CellPlace) throws {
     try check("details not read yet")
     shown.cell.configureUnavailable(itemID: 3, layout: place.layout)
     try check("details unavailable")
-    shown.cell.selectionState = .selected
-    try check("selected")
+    for state in [ThumbnailCollectionItem.SelectionState.selected, .active, .single] {
+        shown.cell.selectionState = state
+        try check("\(state)")
+    }
 }
 
 @MainActor
@@ -246,7 +253,7 @@ func aFailedThumbnailLooksDifferentFromOneThatIsLoading(place: CellPlace) throws
     let shown = CellOnScreen(.smallestInGrid)
     defer { shown.close() }
     shown.show(try cellItem(label: .blue), .loading)
-    shown.cell.selectionState = .selected
+    shown.cell.selectionState = .active
     _ = try shown.picture()
     for appearance in appearances.reversed() {
         shown.use(appearance)
@@ -260,7 +267,7 @@ func aFailedThumbnailLooksDifferentFromOneThatIsLoading(place: CellPlace) throws
         let new = CellOnScreen(.smallestInGrid, appearance: appearance)
         defer { new.close() }
         new.show(try cellItem(label: .blue), .loading)
-        new.cell.selectionState = .selected
+        new.cell.selectionState = .active
         let expected = try new.picture()
         #expect(changed.showsSameThumbnail(as: expected), "\(appearance.rawValue)")
         #expect(changed.cell == expected.cell, "\(appearance.rawValue)")
@@ -271,27 +278,78 @@ func aFailedThumbnailLooksDifferentFromOneThatIsLoading(place: CellPlace) throws
 /// Scenario "The active photo looks different" in features/browsing/selection.feature.
 @MainActor
 @Test(arguments: CellPlace.allCases)
-func theActivePhotoHasAFilledName(place: CellPlace) throws {
+func selectedCellsDifferAndOnlyTheActivePhotoHasTheOutline(place: CellPlace) throws {
     for appearance in [NSAppearance.Name.aqua, .darkAqua] {
         let shown = CellOnScreen(place, appearance: appearance)
         defer { shown.close() }
-        shown.show(try cellItem(), try loadedThumbnail(.square))
-        shown.cell.selectionState = .selected
-        let selected = try shown.picture()
-        shown.cell.selectionState = .active
-        let active = try shown.picture()
-        #expect(active.showsSameThumbnail(as: selected), "nothing more covers the photo")
+        let photo = try loadedThumbnail(.square)
+        for (item, state) in [
+            (try cellItem(), photo), (try cellItem(rating: .rejected), photo), (try cellItem(isMissing: true), photo),
+            (try cellItem(isMissing: true), nil), (try cellItem(), .loading), (try cellItem(), .unavailable),
+        ] as [(MediaItem, ThumbnailState?)] {
+            shown.show(item, state)
+            func picture(_ state: ThumbnailCollectionItem.SelectionState) throws -> CellPicture {
+                shown.cell.selectionState = state
+                return try shown.picture()
+            }
+            func outline(_ picture: CellPicture) -> CellPicture.Pixel {
+                picture[picture.thumbnail.minX - 1, picture.thumbnail.midY]
+            }
+            let (plain, selected, active) = (try picture(.none), try picture(.selected), try picture(.active))
+            let isDark = appearance == .darkAqua
+            // One has to see at a glance which photos a label or a rating goes to. The active one also has the
+            // outline, so its own step may be small.
+            for (one, next, least) in [(plain, selected, 1.6), (selected, active, 1.1)] {
+                #expect(one.cell.contrast(to: next.cell) >= least, "\(item), \(appearance.rawValue)")
+                #expect((next.cell.luminance > one.cell.luminance) == isDark, "lighter only in dark mode")
+            }
+            #expect(outline(plain) == plain.cell && outline(selected) == selected.cell)
+            #expect(outline(active) != active.cell)
+            // The only selected photo looks as the active one of several does.
+            let single = try picture(.single)
+            #expect(single.cell == active.cell && outline(single) == outline(active))
+            // A recycled cell shows the next photo without any of it.
+            let next = try picture(.none)
+            #expect(next.cell == plain.cell && outline(next) == plain.cell)
+            #expect(next.showsSameThumbnail(as: plain))
+        }
+    }
+}
 
-        let name = shown.filledText
-        let background = active[name.minX + 1, name.minY + 1]
-        #expect(background != selected[name.minX + 1, name.minY + 1], "\(appearance.rawValue)")
-        #expect(active[name.maxX - 1, name.maxY - 1] == background, "a plain rectangle")
-        let text = active.colors(in: name.insetBy(dx: 1, dy: 1)).max { $0.contrast(to: background) < $1.contrast(to: background) }
-        #expect(try #require(text).contrast(to: background) >= 4.5, "\(appearance.rawValue)")
+/// What stands in for a photo has to be seen on each cell.
+@MainActor
+@Test(arguments: CellPlace.allCases, [NSAppearance.Name.aqua, .darkAqua])
+func symbolsAreReadableInSelectedCells(place: CellPlace, appearance: NSAppearance.Name) throws {
+    let shown = CellOnScreen(place, appearance: appearance)
+    defer { shown.close() }
+    for selection in [ThumbnailCollectionItem.SelectionState.selected, .active] {
+        shown.cell.selectionState = selection
+        for (item, state) in [(try cellItem(isMissing: true), nil), (try cellItem(), .unavailable)] as [(MediaItem, ThumbnailState?)] {
+            shown.show(item, state)
+            let picture = try shown.picture()
+            let strongest = picture.colors(in: picture.thumbnail).map { $0.contrast(to: picture.cell) }.max() ?? 1
+            #expect(strongest >= 3, "\(selection): \(strongest)")
+        }
+    }
+}
 
-        // A recycled cell shows the next photo without it.
-        shown.cell.selectionState = .none
-        #expect(try shown.picture()[name.minX + 1, name.minY + 1] == selected[name.minX + 1, name.minY + 1])
+/// The plain area of a photo that is loading must neither melt into a selected cell nor look like one.
+@MainActor
+@Test(arguments: CellPlace.allCases, [NSAppearance.Name.aqua, .darkAqua])
+func theLoadingAreaDiffersFromSelectedCells(place: CellPlace, appearance: NSAppearance.Name) throws {
+    let shown = CellOnScreen(place, appearance: appearance)
+    defer { shown.close() }
+    shown.show(try cellItem(), .loading)
+    func colors(_ state: ThumbnailCollectionItem.SelectionState) throws -> (area: CellPicture.Pixel, cell: CellPicture.Pixel) {
+        shown.cell.selectionState = state
+        let picture = try shown.picture()
+        return (picture[picture.thumbnail.midX, picture.thumbnail.midY], picture.cell)
+    }
+    let plain = try colors(.none)
+    for state in [ThumbnailCollectionItem.SelectionState.selected, .active] {
+        let (area, cell) = try colors(state)
+        #expect(area.contrast(to: cell) >= 1.15, "\(state): \(area), \(cell)")
+        #expect(plain.area.contrast(to: cell) >= 1.15, "\(state): \(plain.area), \(cell)")
     }
 }
 
@@ -306,7 +364,7 @@ func selectionIsAnOutlineAndTheBlueLabelADot(place: CellPlace) throws {
     #expect(labeled.bounds(in: labeled.thumbnail, of: isColored) == nil)
 
     shown.show(try cellItem(), state)
-    shown.cell.selectionState = .selected
+    shown.cell.selectionState = .active
     let selected = try shown.picture()
     #expect(selected.bounds(in: selected.captions, of: isColored) == nil)
     #expect(selected.bounds(in: CGRect(origin: .zero, size: place.cellSize), of: isColored)
@@ -316,21 +374,26 @@ func selectionIsAnOutlineAndTheBlueLabelADot(place: CellPlace) throws {
 /// Blue where the keys go, and gray elsewhere.
 @MainActor
 @Test(arguments: CellPlace.allCases, [NSAppearance.Name.aqua, .darkAqua])
-func theSpaceAroundASelectedPhotoIsFilled(place: CellPlace, appearance: NSAppearance.Name) throws {
+func theSpaceAroundTheActivePhotoIsFilled(place: CellPlace, appearance: NSAppearance.Name) throws {
     let shown = CellOnScreen(place, appearance: appearance)
     defer { shown.close() }
-    // What is free beside a photo that isn't square stays as it is too.
+    // What is free beside a photo that isn't square stays a part of the cell.
     for (shape, color) in [(PhotoShape.square, NSColor.white), (.square, .black), (.square, .systemBlue), (.landscape, .gray)] {
         shown.show(try cellItem(), try loadedThumbnail(shape, color: color))
         shown.cell.selectionState = .none
         let plain = try shown.picture()
-        shown.cell.selectionState = .selected
+        shown.cell.selectionState = .active
         for isEmphasized in [true, false] {
             shown.cell.isEmphasized = isEmphasized
             let selected = try shown.picture()
             let photo = selected.thumbnail
-            #expect(selected.showsSameThumbnail(as: plain), "nothing lies over the photo")
-            #expect(selected.colors(in: selected.captions) == plain.colors(in: selected.captions))
+            if shape == .square {
+                #expect(selected.showsSameThumbnail(as: plain), "nothing lies over the photo")
+            } else {
+                #expect(selected[photo.midX, photo.midY] == plain[photo.midX, photo.midY], "nor over this one")
+                #expect(selected[photo.midX, photo.minY + 1] == selected.cell)
+            }
+            #expect(selected.colors(in: selected.captions) == [selected.cell])
             let sides = [
                 CGRect(x: photo.minX - 4, y: photo.minY - 4, width: photo.width + 8, height: 4),
                 CGRect(x: photo.minX - 4, y: photo.maxY, width: photo.width + 8, height: 4),
@@ -340,39 +403,13 @@ func theSpaceAroundASelectedPhotoIsFilled(place: CellPlace, appearance: NSAppear
             let outline = selected[photo.minX - 1, photo.midY]
             #expect(sides.allSatisfy { selected.colors(in: $0) == [outline] }, "one color all around")
             #expect(isColored(outline) == isEmphasized)
-            #expect(outline.contrast(to: plain.cell) >= 2.5, "\(outline)")
+            // WCAG asks for 3:1, here to the cell that the line is on.
+            #expect(outline.contrast(to: selected.cell) >= 3, "\(outline)")
         }
         // A recycled cell shows the next photo without it.
         shown.cell.selectionState = .none
         let (x, y) = (plain.thumbnail.minX - 1, plain.thumbnail.midY)
         #expect(try shown.picture()[x, y] == plain.cell)
-    }
-}
-
-/// Scenario "The selection is gray where the keys don't go" in features/browsing/selection.feature.
-@MainActor
-@Test(arguments: CellPlace.allCases, [NSAppearance.Name.aqua, .darkAqua])
-func theActivePhotoStillDiffersInAGraySelection(place: CellPlace, appearance: NSAppearance.Name) throws {
-    let shown = CellOnScreen(place, appearance: appearance)
-    defer { shown.close() }
-    shown.cell.isEmphasized = false
-    let name = shown.filledText
-    for label in ChidoriDomain.Label.allCases.map(Optional.some) + [nil] {
-        shown.show(try cellItem(label: label), try loadedThumbnail(.square))
-        shown.cell.selectionState = .selected
-        let selected = try shown.picture()
-        shown.cell.selectionState = .active
-        let active = try shown.picture()
-        let fill = active[name.minX + 1, name.minY + 1]
-        #expect(fill != selected[name.minX + 1, name.minY + 1])
-        #expect(!isColored(fill))
-        let strongest = active.colors(in: name.insetBy(dx: 1, dy: 1)).map { $0.contrast(to: fill) }.max() ?? 1
-        #expect(strongest >= 4.5, "\(strongest)")
-        // As after the keys come back.
-        shown.cell.isEmphasized = true
-        #expect(isColored(try shown.picture()[name.minX + 1, name.minY + 1]))
-        shown.cell.isEmphasized = false
-        #expect(try shown.picture().colors(in: name) == active.colors(in: name))
     }
 }
 
@@ -385,16 +422,16 @@ func theOutlineForAMenuIsDashedAroundThePhoto(place: CellPlace, appearance: NSAp
     shown.show(try cellItem(), try loadedThumbnail(.square))
     let plain = try shown.picture()
     /// Along the upper edge, beside the photo: whether each half point differs from the background.
-    func line(_ picture: CellPicture, contrast: Double = 3) -> [Bool] {
+    func line(_ picture: CellPicture) -> [Bool] {
         let area = picture.thumbnail
         return stride(from: area.minX, to: area.maxX, by: 0.5).map {
-            picture[$0, area.minY - 2].contrast(to: plain.cell) >= contrast
+            picture[$0, area.minY - 2].contrast(to: picture.cell) >= 3
         }
     }
     #expect(!line(plain).contains(true))
     shown.cell.isOutlinedForMenu = true
     let picture = try shown.picture()
-    // WCAG asks for 3:1. The dashes tell it from the outline of a selected photo, also a gray one.
+    // WCAG asks for 3:1. The dashes tell it from the outline of the active photo, also a gray one.
     let marks = line(picture)
     let dashes = zip(marks, marks.dropFirst()).count { !$0 && $1 }
     #expect(dashes >= 5 && marks.contains(true) && marks.contains(false), "\(dashes) dashes")
@@ -404,8 +441,7 @@ func theOutlineForAMenuIsDashedAroundThePhoto(place: CellPlace, appearance: NSAp
     for texts in [picture.captions, name] {
         #expect(picture.colors(in: texts) == plain.colors(in: texts), "nor its texts")
     }
-    shown.cell.selectionState = .selected
+    shown.cell.selectionState = .active
     shown.cell.isOutlinedForMenu = false
-    let selected = try shown.picture()
-    #expect(!line(selected, contrast: 2.5).contains(false), "the outline of a selected photo has no gaps")
+    #expect(!line(try shown.picture()).contains(false), "the outline of the active photo has no gaps")
 }

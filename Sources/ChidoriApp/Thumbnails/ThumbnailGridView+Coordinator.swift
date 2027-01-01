@@ -284,7 +284,7 @@ extension ThumbnailGridView {
             }
         }
 
-        /// Shows the selection in blue if the keys go to the photos in this view, or else in gray.
+        /// Shows the outline of the active photo in blue if the keys go to the photos in this view, or else in gray.
         @objc func showEmphasis() {
             let isEmphasized = collectionView?.isEmphasized == true
             for cell in cells.allObjects {
@@ -296,8 +296,7 @@ extension ThumbnailGridView {
             guard selection.contains(itemID) else {
                 return .none
             }
-            // A single one needs no mark to tell it from others.
-            return selection.count > 1 && selection.activeID == itemID ? .active : .selected
+            return selection.activeID != itemID ? .selected : selection.count > 1 ? .active : .single
         }
 
         /// For VoiceOver: the cells of selected items that exist now.

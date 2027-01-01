@@ -184,15 +184,6 @@ final class CellOnScreen {
         window.appearance = NSAppearance(named: appearance)
     }
 
-    /// Where the text is that is filled for the active photo: its name, or the only line in the
-    /// filmstrip. In points from the cell's top left corner.
-    var filledText: CGRect {
-        let isGrid = place.layout == .grid
-        return CGRect(
-            x: 5, y: isGrid ? 3 : thumbnail.maxY + ThumbnailGridMetrics.margin, width: place.cellSize.width - 10,
-            height: isGrid ? ThumbnailGridMetrics.nameHeight : ThumbnailGridMetrics.filmstripCaptionHeight)
-    }
-
     /// The square with the photo, in points from the cell's top left corner.
     var thumbnail: CGRect {
         CGRect(x: 10, y: ThumbnailGridMetrics.aboveThumbnail(place.layout), width: place.side, height: place.side)

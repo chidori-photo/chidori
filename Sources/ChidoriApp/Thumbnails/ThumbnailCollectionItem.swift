@@ -15,6 +15,7 @@ private final class ThumbnailSquareView: NSImageView {
             }
             if newValue {
                 let view = DimmingView(frame: bounds)
+                view.cellColor = cellColor
                 view.wantsLayer = true
                 view.autoresizingMask = [.width, .height]
                 addBelowBadges(view)
@@ -28,6 +29,11 @@ private final class ThumbnailSquareView: NSImageView {
 
     /// Only there while it is needed, which is seldom.
     private var dimming: DimmingView?
+
+    /// That of the cell, which depends on the selection.
+    var cellColor = CellColor.matte {
+        didSet { dimming?.cellColor = cellColor }
+    }
 
     /// The badges stay as clear as those of other photos.
     private func addBelowBadges(_ view: NSView) {
@@ -293,13 +299,21 @@ private final class DimmingView: NSView {
     // A plain layer and not `draw`, which macOS lets go beyond the view and over other cells.
     override var wantsUpdateLayer: Bool { true }
 
+    var cellColor = CellColor.matte {
+        didSet {
+            if cellColor != oldValue {
+                needsDisplay = true
+            }
+        }
+    }
+
     /// AppKit calls it again when the appearance changes.
     override func updateLayer() {
-        layer?.backgroundColor = CellColor.dimming.cgColor
+        layer?.backgroundColor = cellColor.withAlphaComponent(0.65).cgColor
     }
 }
 
-/// The line that fills the space around a selected photo, up to the photo's edge. It is a border and
+/// The line that fills the space around the active photo, up to the photo's edge. It is a border and
 /// not a filled square behind the photo, which would be seen beside one that isn't square.
 private final class SelectionOutlineView: NSView {
     /// Blue instead of gray.
@@ -313,12 +327,10 @@ private final class SelectionOutlineView: NSView {
 
     override var wantsUpdateLayer: Bool { true }
 
-    /// AppKit calls it again when the appearance changes. Both colors have a contrast of about 4:1
-    /// to the window's background, in light and dark. AppKit's color for a selection without the
-    /// keyboard is made for the background of text: a line in it has only 1.4:1.
+    /// AppKit calls it again when the appearance changes.
     override func updateLayer() {
         layer?.borderWidth = ThumbnailGridMetrics.margin
-        layer?.borderColor = (isEmphasized ? NSColor.controlAccentColor : .gray).cgColor
+        layer?.borderColor = (isEmphasized ? CellColor.outlineWithKeys : CellColor.outline).cgColor
     }
 }
 
@@ -343,10 +355,18 @@ private final class ThumbnailCellView: NSView, NSViewToolTipOwner {
     // A plain layer and not `draw`, so that no cell needs memory for a picture of a gray area.
     override var wantsUpdateLayer: Bool { true }
 
+    var color = CellColor.matte {
+        didSet {
+            if color != oldValue {
+                needsDisplay = true
+            }
+        }
+    }
+
     /// A layer keeps the plain color that it got, while an `NSColor` can differ between light and dark
     /// mode. So AppKit calls this again when the appearance changes, and not while cells scroll.
     override func updateLayer() {
-        layer?.backgroundColor = CellColor.matte.cgColor
+        layer?.backgroundColor = color.cgColor
         // The cell beside this one has the other half.
         layer?.borderWidth = ThumbnailGridMetrics.hairline / 2
         layer?.borderColor = NSColor.windowBackgroundColor.cgColor
@@ -448,9 +468,15 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
 
     enum SelectionState {
         case none
+        /// The only one. It is the active one too, but there is nothing to tell it from.
+        case single
+        /// One of several.
         case selected
         /// The one of several selected items that Loupe view and the details show.
         case active
+
+        /// Whether it has the outline.
+        var isActive: Bool { self == .single || self == .active }
     }
 
     /// Set instead of `isSelected`, which belongs to the collection view's own
@@ -459,23 +485,21 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         didSet {
             if selectionState != oldValue {
                 updateSelectionAppearance()
-                updateCaption()
             }
         }
     }
 
-    /// Whether the selection is blue, because the keys go to the photos in this view, or gray.
+    /// Whether the outline is blue, because the keys go to the photos in this view, or gray.
     /// AppKit calls it that in the rows of its lists.
     var isEmphasized = false {
         didSet {
-            if isEmphasized != oldValue, selectionState != .none {
-                showSelection()
-                updateCaption()
+            if isEmphasized != oldValue, selectionState.isActive {
+                showSelectionOutline()
             }
         }
     }
 
-    /// Stays once it is there, because cells are used again for photos that are selected or not.
+    /// Stays once it is there, because cells are used again for photos that are active or not.
     private var selectionOutline: SelectionOutlineView?
 
     /// Whether an open menu is about this photo although it isn't selected.
@@ -516,7 +540,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     }
 
     private func showSelectionOutline() {
-        guard selectionState != .none else {
+        guard selectionState.isActive else {
             selectionOutline?.isHidden = true
             return
         }
@@ -531,18 +555,17 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
     }
 
-    /// The active one of several also has a filled name, as selected files do in Finder. So it differs
-    /// by more than color, and nothing covers the photo. The filmstrip has no names and fills its only
-    /// line.
+    /// All selected photos have another cell, and only the active one has the outline. So it differs by
+    /// more than color, and nothing covers the photo.
     private func showSelection() {
+        let color = switch selectionState {
+        case .none: CellColor.matte
+        case .selected: CellColor.selected
+        case .single, .active: CellColor.active
+        }
+        (view as? ThumbnailCellView)?.color = color
+        thumbnailView.cellColor = color
         showSelectionOutline()
-        let isActive = selectionState == .active
-        let fill = isEmphasized ? NSColor.selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
-        nameLabel.drawsBackground = isActive
-        nameLabel.backgroundColor = fill
-        stateLabel.drawsBackground = isActive && !showsName
-        stateLabel.backgroundColor = fill
-        nameLabel.textColor = isActive && isEmphasized ? .alternateSelectedControlTextColor : .labelColor
     }
 
     private func updateSelectionAppearance() {
@@ -929,7 +952,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             label: captionLabel.map { LabelInCaption($0, configuredLabels) },
             rating: captionRating,
             layout: configuredLayout,
-            fill: showsName || selectionState != .active ? .none : isEmphasized ? .blue : .gray,
             lineWidth: room > 0 ? room : .infinity
         )
         stateLabel.attributedStringValue = texts.ratingAndState

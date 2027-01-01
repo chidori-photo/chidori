@@ -12,6 +12,7 @@ Part of [DESIGN.md](../../DESIGN.md#layout).
 Each photo has one matte cell, as in Lightroom Classic, which holds all that chidori says about it: the name at the top left, the photo in the middle, the rating and the state at the bottom left, and the color label at the bottom right.
 The cells touch, with a hairline of one point in the color of the window's background between them, and the photo has no other square.
 A cell is darker than the window's background in light mode, 85 percent white, and lighter in dark mode, 22 percent white, so that a white or a black photo can be told from it.
+Those of selected photos have other grays (The Active Photo Rule).
 Nothing moves when something comes or goes in another corner. Only the state makes room for a rating at its left.
 A click anywhere in the cell is a click on its photo.
 The filmstrip has the same cells without names.
@@ -74,15 +75,18 @@ The photos have the keyboard if the button had it.
 
 ## The Active Photo Rule
 
-Every selected photo has the same outline.
+The cells of selected photos have another gray, far enough from that of the others that one sees at a glance which photos a label or a rating goes to, whatever they show and also if they are rejected, missing or still loading.
+In dark mode they are lighter, 36 percent white; in light mode they are darker, 67 percent white, because a white photo would melt into a lighter cell.
+That is a contrast of at least 1.6:1 to the other cells.
+The cell of the active photo goes a small step further, to 39 and 62 percent white.
+Only the active photo has an outline, also if it is the only one that is selected.
 It fills 4 points around the square that the photo fits into, so it covers nothing of the photo, and no cell changes its size.
-It is blue where the keys go and gray elsewhere, both with a contrast of 2.8:1 to 3:1 to the cell in light and dark.
-Among several, the active one also has a filled name, as selected files do in Finder, in the system's blue or gray for selections.
-In the filmstrip, which has no names, the line below the photo is filled instead, with a small triangle if it has nothing else to say, and on blue with a white edge around the label's dot.
-So it differs by shape and not only by color.
+It is blue where the keys go and gray elsewhere, darker than the system's blue in light mode and lighter in dark mode, so that it has a contrast of at least 3:1 to the active cell.
+With another accent color in System Settings, the contrast can be lower, but the gray of the cell still tells the active photo.
+So the active photo differs by shape and not only by color, in the filmstrip as in the grid.
 
 While a context menu is open for a photo that isn't selected, that photo has a dashed line in the color of text, in the space around it.
-The outline of a selected photo is solid and twice as wide, so the two differ by shape, also when it is gray.
+The outline of the active photo is solid and twice as wide, so the two differ by shape, also when it is gray.
 
 ## The Badge Rule
 

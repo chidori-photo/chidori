@@ -28,21 +28,11 @@ struct CellTexts {
 ///    single letter the spaces may get narrower still.
 @MainActor
 enum CellCaption {
-    /// What is behind the line: nothing, or the color of the selection below the active photo of the
-    /// filmstrip, which has no name to fill.
-    enum Fill {
-        case none
-        case blue
-        /// While the keys go elsewhere.
-        case gray
-    }
-
     private struct Key: Hashable {
         let detail: String
         let label: LabelInCaption?
         let rating: Rating
         let layout: ThumbnailGridViewLayout
-        let fill: Fill
         /// How much room the line has. Nil if it looks the same at every width.
         let lineWidth: CGFloat?
 
@@ -60,13 +50,12 @@ enum CellCaption {
 
     /// - Parameter lineWidth: How much room both ends have together.
     static func texts(
-        detail: String, label: LabelInCaption?, rating: Rating, layout: ThumbnailGridViewLayout,
-        fill: Fill = .none, lineWidth: CGFloat
+        detail: String, label: LabelInCaption?, rating: Rating, layout: ThumbnailGridViewLayout, lineWidth: CGFloat
     ) -> CellTexts {
         // A rating, a color or a state that is alone has room below every photo.
         let partCount = [rating != .unrated, label != nil, !detail.isEmpty].count(where: \.self)
         let key = Key(
-            detail: detail, label: label, rating: rating, layout: layout, fill: fill,
+            detail: detail, label: label, rating: rating, layout: layout,
             lineWidth: partCount > 1 || label?.isOwn == true ? lineWidth : nil)
         return made.text(for: key) { fitting(key) }
     }
@@ -141,9 +130,8 @@ enum CellCaption {
     private static func ends(
         _ key: Key, _ label: LabelInCaption?, state: String? = nil, isShort: Bool, narrowerBy change: CGFloat = 0
     ) -> Ends {
-        let color = key.fill == .blue ? NSColor.alternateSelectedControlTextColor : .labelColor
-        let start = CaptionLine(color: color, key.role, spacesNarrowerBy: change)
-        let end = CaptionLine(color: color, key.role, alignment: .right, spacesNarrowerBy: change)
+        let start = CaptionLine(color: .labelColor, key.role, spacesNarrowerBy: change)
+        let end = CaptionLine(color: .labelColor, key.role, alignment: .right, spacesNarrowerBy: change)
         // One star is narrower than a star with the number, which only the filmstrip has.
         start.addRating(
             key.rating, hasNumber: key.layout == .filmstrip || isShort && key.rating != .stars(.one), hasWord: !isShort)
@@ -151,16 +139,10 @@ enum CellCaption {
             start.addState(state ?? key.detail)
         }
         if let label {
-            // Only the dot has the label's color. On blue, a white edge keeps it apart, also a blue one. A
-            // negative width, in percent of the font size, means edge and filling.
-            end.add("●", key.fill == .blue
-                ? [.foregroundColor: label.label.nsColor, .strokeColor: color, .strokeWidth: -12]
-                : [.foregroundColor: label.label.nsColor])
+            // Only the dot has the label's color.
+            end.add("●", [.foregroundColor: label.label.nsColor])
             end.addSpace()
             end.add(label.name)
-        } else if start.text.length == 0, key.fill != .none {
-            // An empty line that is filled could pass for a part of the photo.
-            start.add("▲")
         }
         let hasBoth = start.text.length > 0 && end.text.length > 0
         return Ends(start: start, end: end, gap: hasBoth ? gap - change : 0)

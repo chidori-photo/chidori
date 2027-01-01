@@ -489,7 +489,9 @@ final class HostedApp {
     }
 
     /// The positions of the photos in view that look selected.
-    func selectedCells(in view: NSCollectionView, _ states: Set<ThumbnailCollectionItem.SelectionState> = [.selected, .active]) -> [Int] {
+    func selectedCells(
+        in view: NSCollectionView, _ states: Set<ThumbnailCollectionItem.SelectionState> = [.single, .selected, .active]
+    ) -> [Int] {
         view.indexPathsForVisibleItems().filter { path in
             (view.item(at: path) as? ThumbnailCollectionItem).map { states.contains($0.selectionState) } == true
         }.map(\.item).sorted()

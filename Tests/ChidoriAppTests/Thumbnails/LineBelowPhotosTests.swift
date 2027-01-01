@@ -301,19 +301,3 @@ func whyAPhotoFailedCanBeReadInFull(place: CellPlace) throws {
     // 10 points instead of 9, in both directions.
     #expect(try ink(.smallestInGrid) > ink(.filmstrip) * 1.1)
 }
-
-@MainActor
-@Test(arguments: CellPlace.filmstrips)
-func theFilledLineInTheFilmstripHasRoomForBothEnds(place: CellPlace) throws {
-    let shown = CellOnScreen(place)
-    defer { shown.close() }
-    shown.show(try cellItem(label: .red), try loadedThumbnail(.square))
-    let background = try shown.picture().cell
-    shown.cell.selectionState = .active
-    let picture = try shown.picture()
-    let (line, middle) = (shown.filledText, shown.filledText.midY)
-    #expect(picture[line.minX - 0.5, middle] == background)
-    #expect(picture[line.maxX, middle] == background)
-    #expect(picture[line.minX, middle] != background)
-    #expect(picture[line.maxX - 0.5, middle] != background)
-}

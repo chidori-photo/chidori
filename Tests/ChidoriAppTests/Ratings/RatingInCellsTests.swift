@@ -95,7 +95,7 @@ func aRatingIsEasyToRead(place: CellPlace, appearance: NSAppearance.Name) throws
             let contrast = picture.colors(in: line).map { $0.contrast(to: background) }.max() ?? 1
             #expect(contrast >= 4.5, "\(rating), \(state): \(contrast)")
             // No color says it.
-            #expect(state == .active || picture.bounds(in: line) { $0.saturation > 0.4 } == nil, "\(rating)")
+            #expect(picture.bounds(in: line) { $0.saturation > 0.4 } == nil, "\(rating)")
         }
     }
 }
@@ -108,7 +108,7 @@ func onlyThePhotoOfARejectedItemIsDimmed(place: CellPlace, appearance: NSAppeara
     let photo = try loadedThumbnail(.square, color: .orange)
     func middle(_ rating: Rating, selected: Bool = false) throws -> (photo: CellPicture.Pixel, outline: CellPicture.Pixel) {
         shown.show(try cellItem(rating: rating), photo)
-        shown.cell.selectionState = selected ? .selected : .none
+        shown.cell.selectionState = selected ? .active : .none
         let picture = try shown.picture()
         let area = picture.thumbnail
         return (picture[area.midX, area.midY], picture[area.minX - 1, area.midY])
@@ -119,7 +119,16 @@ func onlyThePhotoOfARejectedItemIsDimmed(place: CellPlace, appearance: NSAppeara
     let dimmed = try middle(.rejected).photo
     #expect(dimmed.contrast(to: background) < plain.contrast(to: background) * 0.75, "\(dimmed), \(plain)")
     #expect(dimmed.contrast(to: background) > 1.05, "it can still be seen")
-    // The outline of a selected one is as strong as that of others.
+    // It recedes into its own cell, whatever color that has.
+    for state in [ThumbnailCollectionItem.SelectionState.none, .selected, .active] {
+        shown.show(try cellItem(rating: .rejected), photo)
+        shown.cell.selectionState = state
+        let picture = try shown.picture()
+        let pale = picture[picture.thumbnail.midX, picture.thumbnail.midY]
+        let expected = 0.35 * Double(plain.green) + 0.65 * Double(picture.cell.green)
+        #expect(abs(Double(pale.green) - expected) <= 5, "\(state): \(pale), \(picture.cell)")
+    }
+    // The outline of the active one is as strong as that of others.
     #expect(try middle(.rejected, selected: true).outline == middle(.unrated, selected: true).outline)
     #expect(try middle(.unrated).photo == plain, "the next photo in the same cell")
 
