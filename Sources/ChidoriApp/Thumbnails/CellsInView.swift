@@ -19,6 +19,8 @@ final class CellsInView {
     private var look: Task<Void, Never>?
     /// Whether it is about to look, for tests.
     var isLooking: Bool { look != nil }
+    /// How often the view was left behind, for tests.
+    private(set) var repairCount = 0
 
     init(of view: NSCollectionView) {
         self.view = view
@@ -54,6 +56,7 @@ final class CellsInView {
         guard isLeftBehind, let clip = view?.enclosingScrollView?.contentView else {
             return
         }
+        repairCount += 1
         // Says when it happened, which may tell one day why.
         logger.notice("macOS lost track of what a list has in view")
         // Not the width, by which the grid arranges its rows.

@@ -242,8 +242,19 @@ final class HostedApp {
         }
     }
 
+    /// Fails if a list only has its photos because `CellsInView` noticed that they weren't there.
+    func expectNoRepair(sourceLocation: SourceLocation = #_sourceLocation) async {
+        for list in lists {
+            await waitUntil { !list.cellsInView.isLooking }
+            #expect(list.cellsInView.repairCount == 0, sourceLocation: sourceLocation)
+        }
+    }
+
     /// Lets SwiftUI apply changes of the model and lay out the window. Returns once the
     /// main thread has nothing left to do and that no longer moves any view.
+    ///
+    /// While the window is minimized, it leaves the layout to macOS, which lays out nothing then
+    /// before the window is back.
     ///
     /// It doesn't wait for other threads, such as one that reads a photo, or for the
     /// sidebar to stop sliding: use `waitUntil` for those.
@@ -259,9 +270,9 @@ final class HostedApp {
                 Issue.record("The window doesn't come to rest")
                 return
             }
-            window.layoutIfNeeded()
+            if !window.isMiniaturized { window.layoutIfNeeded() }
             await waitUntilMainThreadIsIdle()
-            window.layoutIfNeeded()
+            if !window.isMiniaturized { window.layoutIfNeeded() }
             let now = viewStates()
             quietTurns = now == before ? quietTurns + 1 : 0
             before = now
@@ -306,7 +317,7 @@ final class HostedApp {
     ///   its own if that matters and they come before the others.
     /// - Parameter settles: False if something then comes that `Motion.timeScale` slowed down.
     func showPhotos(
-        numbers: ClosedRange<Int>, metadata: TechnicalMetadata? = nil,
+        numbers: some Collection<Int>, metadata: TechnicalMetadata? = nil,
         id: (Int) -> Int64 = { Int64(10_000 + $0) }, settles: Bool = true
     ) async throws {
         let contents = try #require(model.folderContents)
