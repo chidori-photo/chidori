@@ -43,6 +43,7 @@ struct KeywordListSection: View {
             } : nil,
             expandsOnlyKnown: true,
             menuItems: { $0.first.map { KeywordContextMenu(model: model, keywordID: $0).items } ?? [] },
+            closingItems: { model.closingKeywords(clicked: $0).items },
             allowsSeveral: false,
             leavesKeyboard: true,
             revealed: list.revealed,

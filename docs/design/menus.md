@@ -53,6 +53,7 @@ If other photos are selected by the time a label is chosen, nothing changes and 
 
 A keyword has the same context menu in the Keyword List, among the keywords of the photos, in Recent Keywords and in the filter bar with its popover.
 It has three groups: filter by it alone or remove it from the filter, and add it or remove it; rename or move it; delete it.
+In the Keyword List, Close Other Keywords and Close All Keywords follow Move, because only there something can be closed.
 It is about the keyword under the pointer, whichever one is highlighted, and opening it changes nothing.
 Adding and removing does what the box in the Keyword List does, and with several photos the title says how many: Add “Rome” to 40 Photos.
 If another keyword has the same name, the titles have the path (“Italy > Rome”).
@@ -74,13 +75,23 @@ The Library menu ends with the items for the highlighted smart collection, which
 The Help menu has Keyboard Shortcuts, which opens the [list of all keys](keyboard.md#the-list-of-all-keys), and macOS's field for searching the menus.
 chidori has no help book.
 
+## Closing what is open in a list
+
+The folder tree, the collections and the Keyword List have two items that [close much at once](sidebar.md#what-stays-open): Close Other Folders and Close All Folders, and the same with Collection Folders and Keywords.
+They are in the context menu of each list: in a group of their own for folders, and elsewhere right before the line above Delete, because there are three groups already.
+In the menu bar, those for folders and collections are in the Library menu, and those for keywords in the Keywords menu.
+The titles are the same in both, because Close All alone is what macOS calls closing all windows.
+They have no keys.
+They are gray if there is nothing to close, or while the list is hidden or narrowed by a text, and their tooltip says which.
+An open folder inside a closed one doesn't count for that, because nobody would see a change.
+
 ## Items for folders
 
 A context menu has Index Folder only while something in the folder is left to index or to check again.
 Reindex Folder is in the Library menu, where it is about the folders selected in the tree.
 The items for folders say so there, because the Photo menu has the same for photos: Folder Color Label, or Color Label for 3 Folders, and Reveal Folder in Finder.
 
-New Smart Collection for This Folder… is last in the context menu, and follows New Smart Collection… in the Library menu.
+New Smart Collection for This Folder… is the last of the items about the folder in its context menu, and follows New Smart Collection… in the Library menu.
 With several folders it is gray, and its tooltip says why.
 It isn't left out there as Reveal in Finder is, because the user would look for it.
 

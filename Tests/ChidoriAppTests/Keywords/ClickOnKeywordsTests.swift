@@ -383,7 +383,7 @@ extension WindowTests {
         try await app.click(at: app.point(.name, of: "Family"))
         #expect(try app.contextMenu(of: "Italy > Rome").choices == [
             "Show Only Photos with “Rome”", "Add “Rome” to 2 Photos", "Rename “Rome”…", "Move “Rome”…",
-            "Delete “Rome”…",
+            "Close Other Keywords (off)", "Close All Keywords", "Delete “Rome”…",
         ])
         #expect(try app.contextMenu(of: "Family").choices[1] == "Remove “Family” from 2 Photos", "both have it")
 
@@ -421,7 +421,7 @@ extension WindowTests {
         // macOS opens no empty menu.
         #expect(try app.menu(onRightClickAt: below)?.items.map(\.title) ?? [] == [])
         #expect(app.highlightedPath == "Italy > Rome", "the keys are still about it")
-        #expect(try app.menu(onRightClickAt: app.point(.name, of: "Italy > Rome"))?.choices.count == 5)
+        #expect(try app.menu(onRightClickAt: app.point(.name, of: "Italy > Rome"))?.choices.count == 7)
     }
 
     /// The rest of the menu isn't about the photos.
@@ -430,7 +430,8 @@ extension WindowTests {
         defer { app.close() }
         let model = app.model
         let off = [
-            "Show Only Photos with “Rome”", "Add “Rome” (off)", "Rename “Rome”…", "Move “Rome”…", "Delete “Rome”…",
+            "Show Only Photos with “Rome”", "Add “Rome” (off)", "Rename “Rome”…", "Move “Rome”…",
+            "Close Other Keywords (off)", "Close All Keywords", "Delete “Rome”…",
         ]
         // Without these, the waits below would never end.
         try #require(try app.contextMenu(of: "Italy > Rome").choices == off)

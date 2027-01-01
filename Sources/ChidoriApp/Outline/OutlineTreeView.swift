@@ -37,6 +37,8 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     var expandsOnlyKnown = false
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
+    /// See `OutlineTreeController.closingItems`.
+    var closingItems: ((ID?) -> [OutlineMenuItem])?
     /// See `OutlineTreeController.onChoose`.
     var onChoose: ((ID) -> Void)?
     /// See `OutlineTreeController.onReturn`.
@@ -129,6 +131,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         controller.toolTip = toolTip
         controller.checkboxes = checkboxes
         controller.menuItems = menuItems
+        controller.closingItems = closingItems
         controller.onChoose = onChoose
         controller.onReturn = onReturn
         controller.onDoubleClick = onDoubleClick

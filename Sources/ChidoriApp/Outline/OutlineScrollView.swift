@@ -135,12 +135,14 @@ final class OutlineScrollView: SidewaysScrollView {
     /// in view. AppKit keeps the distance from the top instead, so rows that appear
     /// further up would push everything down.
     ///
-    /// - Parameter newRow: Finds the row after the change, from AppKit's item for it before.
-    func keepingRowsInPlace(_ change: () -> Void, newRow: (_ item: Any) -> Int?) {
+    /// - Parameters:
+    ///   - staying: Another row that stays instead.
+    ///   - newRow: Finds the row after the change, from AppKit's item for it before.
+    func keepingRowsInPlace(staying: Int? = nil, _ change: () -> Void, newRow: (_ item: Any) -> Int?) {
         // Below the toolbar, which covers rows.
         let top = clipView.bounds.minY + clipView.contentInsets.top
         // At the start, the heading stays in view.
-        let stayingRow = rowUnderPointer ?? (top > 0 ? list.row(at: NSPoint(x: 1, y: top)) : -1)
+        let stayingRow = staying ?? rowUnderPointer ?? (top > 0 ? list.row(at: NSPoint(x: 1, y: top)) : -1)
         guard let item = list.item(atRow: stayingRow) else {
             change()
             return

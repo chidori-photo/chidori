@@ -44,7 +44,8 @@ extension WindowTests {
         let model = try await makeModel()
         let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
         let first = ["Add Keywords…", "Add Keywords of Active Photo", "Add or Remove the Chosen Keyword", "Choose Keyword for Shift-K…"]
-        let second = ["-", "Go to Keyword List", "Rename Keyword…", "Move Keyword…", "Delete Keyword…"]
+        let second = ["-", "Go to Keyword List", "Rename Keyword…", "Move Keyword…", "Delete Keyword…",
+            "Close Other Keywords", "Close All Keywords"]
         #expect(menuTitles(menu) == first + second)
 
         let rome = try model.keywordID("Italy > Rome")

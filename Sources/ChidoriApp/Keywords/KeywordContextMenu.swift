@@ -39,16 +39,7 @@ struct KeywordContextMenu: View {
         ]
     }
 
-    var body: some View {
-        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-            if item.startsGroup {
-                Divider()
-            }
-            Button(item.title, role: item.isDestructive ? .destructive : nil, action: item.action)
-                .disabled(!item.isEnabled)
-                .help(item.help ?? "")
-        }
-    }
+    var body: some View { OutlineMenuButtons(items: items) }
 }
 
 extension View {

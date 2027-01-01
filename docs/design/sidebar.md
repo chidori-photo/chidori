@@ -45,6 +45,12 @@ If everything was closed, everything is.
   A folder that is missing for now is open again when it is back, if it was open.
 - **Option-click** on a triangle closes everything inside for good.
   After an ordinary click, what was open inside is open again with it.
+- **Close Other Folders** closes everything but the open folder and those it is in, and **Close All Folders** everything but the root folder, without which there would be one row.
+  Both also close what is open inside a closed folder, or is missing for now.
+  The collections and the keywords have the same two, Close All down to their top level, because they have no root.
+  Where nothing in the list is open, as with keywords, Close Other leaves the way to the row that was right-clicked, or else to the highlighted one.
+  The row that was right-clicked, or else the open one, keeps its place on the screen; if it has no row anymore, the closest one around it that has one takes the place.
+  What is open and selected stays so, and nothing else is highlighted.
 - **What opens only for a moment** isn't remembered: a collection folder under a drag that ends elsewhere, and a folder whose subfolders weren't found.
 
 Nothing is looked for on the NAS because it was open.

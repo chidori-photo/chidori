@@ -95,6 +95,11 @@ private func openApp(showsPanel: Bool = true, adding keywords: String? = nil) as
     return app
 }
 
+/// Only the list has something to close.
+private func closing(in place: KeywordPlace) -> [String] {
+    place == .list ? ["Close Other Keywords", "Close All Keywords"] : []
+}
+
 extension WindowTests {
     @Test(arguments: KeywordPlace.allCases, WayToTheMenu.allCases)
     func aKeywordHasTheSameMenuInAllPlaces(place: KeywordPlace, way: WayToTheMenu) async throws {
@@ -106,10 +111,10 @@ extension WindowTests {
         let (keywords, selection) = (try model.savedKeywords(of: twoPhotos), model.selection)
         let menu = try #require(try app.contextMenu(at: place.button, by: way))
         #expect(menuTitles(menu) == [
-            "Show Only Photos with “Rome”", "Remove “Rome” from 2 Photos", "-", "Rename “Rome”…", "Move “Rome”…", "-",
-            "Delete “Rome”…",
-        ])
-        #expect(menu.items.allSatisfy { $0.isEnabled || $0.isSeparatorItem })
+            "Show Only Photos with “Rome”", "Remove “Rome” from 2 Photos", "-", "Rename “Rome”…", "Move “Rome”…",
+        ] + closing(in: place) + ["-", "Delete “Rome”…"])
+        // Only what Rome is in is open.
+        #expect(menu.items.allSatisfy { $0.isEnabled || $0.isSeparatorItem || $0.title == "Close Other Keywords" })
         await model.newestChange?.value
         await app.settle()
         #expect(model.keywordList.highlighted == (try model.keywordID("Family")))
@@ -211,8 +216,8 @@ extension WindowTests {
         for place in KeywordPlace.allCases {
             #expect(try app.menuTitles(at: place.button) == [
                 "Show Only Photos with “\(rome)”", "Remove “\(rome)” from 2 Photos", "-",
-                "Rename “\(rome)”…", "Move “\(rome)”…", "-", "Delete “\(rome)”…",
-            ], "\(place)")
+                "Rename “\(rome)”…", "Move “\(rome)”…",
+            ] + closing(in: place) + ["-", "Delete “\(rome)”…"], "\(place)")
         }
         #expect(try app.menuTitles(at: "Family").contains("Rename “Family”…"))
         // The menu bar has the same titles.
@@ -266,7 +271,8 @@ extension WindowTests {
         }
         await app.settle()
         let menu = try #require(try app.contextMenu(at: "Italy"))
-        #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.isEnabled) == [true, false, true, true, true])
+        // The two before the last one close keywords, and none is open.
+        #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.isEnabled) == [true, false, true, true, false, false, true])
         #expect(menu.items[1].toolTip == reason)
         gate.open()
         await model.newestChange?.value

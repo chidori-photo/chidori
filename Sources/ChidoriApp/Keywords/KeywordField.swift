@@ -452,6 +452,7 @@ private struct KeywordListMenuItems: View {
         // While it is gray, ⌘⌫ belongs to the text fields.
         .keyboardShortcut(row == nil ? nil : KeyboardShortcut(.delete, modifiers: .command))
         .disabled(row == nil)
+        OutlineClosingItems { model.closingKeywords() }
     }
 
     /// SwiftUI brings an item of the menu bar up to date only when macOS asks for it, such as
