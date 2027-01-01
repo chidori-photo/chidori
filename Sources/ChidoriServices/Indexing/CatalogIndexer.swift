@@ -125,6 +125,9 @@ public actor CatalogIndexer {
     /// ID (`isSurelyAnother`). If the photo is found and goes missing again, or another file is there, it begins anew.
     /// After quitting, it does too.
     var firstLooksWithoutOpening: [Int64: (missingSince: Int64, time: Duration, entry: FileEntry)] = [:]
+    /// What was compared to find out which folders only got another name, by the ID of the folder that they are in
+    /// (`takeNewNames`).
+    var comparedFolders: [Int64: ComparedFolders] = [:]
     /// IDs of items whose fingerprints wait to be read, and those being read.
     var itemsToFingerprint: Set<Int64> = []
     /// Reads them one after another. Nil if none wait.

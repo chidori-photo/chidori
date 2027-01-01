@@ -17,7 +17,7 @@ extension CatalogIndexer {
         var isUndecided = false
     }
 
-    private enum LookupResult {
+    enum LookupResult {
         case there
         case gone
         /// It took too long to trust the answer.
@@ -214,7 +214,7 @@ extension CatalogIndexer {
     ///
     /// - Parameter opening: Whether to open it, so that the answer is never an old one of the Mac
     ///   (`FileSystem.openedEntry`).
-    private func lookUp(
+    func lookUp(
         _ path: RelativePath,
         as kind: FileEntryKind,
         opening: Bool,
