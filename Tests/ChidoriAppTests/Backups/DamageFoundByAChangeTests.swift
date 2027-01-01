@@ -4,6 +4,7 @@
 #if DEBUG
 import Foundation
 import GRDB
+import Observation
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -206,6 +207,30 @@ func whatITypedAsTheNameOfALabelIsStillThere(goesOnTyping: Bool) async throws {
         try await change.make(in: scene)
         #expect(naming.problem(with: .blue) == nil)
         #expect(try catalog.labelNames()[.blue]?.text == typed)
+    }
+}
+
+/// The message would name something that nobody tried to save.
+@MainActor
+@Test func aNameTypedWhileTheDamageIsBeingShownHasNoMessage() async throws {
+    try await withModelOnDisk { model, catalog in
+        let change = OwnChangeInTheApp.labelName
+        _ = try await ModelToChange(for: change, model)
+        let naming = model.labelNaming
+        let damage = try damage(change.table, of: catalog)
+
+        // Runs right before the damage is shown, so after the change has failed.
+        withObservationTracking {
+            _ = model.isCatalogDamaged
+        } onChange: {
+            MainActor.assumeIsolated { naming.type("Later", for: .blue) }
+        }
+        model.saveLabelName(.blue)
+        await model.newestChange?.value
+        #expect(model.isCatalogDamaged)
+        #expect(naming.fieldText(for: .blue) == "Later")
+        #expect(naming.problem(with: .blue) == nil)
+        try repair(damage, of: catalog)
     }
 }
 
