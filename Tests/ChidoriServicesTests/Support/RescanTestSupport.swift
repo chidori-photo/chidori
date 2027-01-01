@@ -19,6 +19,7 @@ final class RescanHasher: ContentHasher, @unchecked Sendable {
     }
 
     /// Checks the file's size, time and kind against this file system, as a real hasher does.
+    /// It looks at the file once, so it doesn't notice a file changing during the read.
     func setFileSystem(_ fileSystem: any FileSystem) {
         lock.withLock { self.fileSystem = fileSystem }
     }
@@ -31,6 +32,7 @@ final class RescanHasher: ContentHasher, @unchecked Sendable {
     }
 
     func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
+        let outcome = beginCall(path)
         if let fileSystem = lock.withLock({ fileSystem }) {
             let entry: FileEntry?
             do {
@@ -42,11 +44,12 @@ final class RescanHasher: ContentHasher, @unchecked Sendable {
             }
             guard let entry else { throw ContentHashingError.notFound }
             guard entry.kind == .regularFile else { throw ContentHashingError.notRegularFile }
-            guard entry.fileSize == size, entry.modifiedAt == modifiedAt else {
+            guard entry.fileSize == size, let entryModified = entry.modifiedAt,
+                  KnownFile.isSameTime(entryModified, modifiedAt) else {
                 throw ContentHashingError.fileChanged
             }
         }
-        if let outcome = beginCall(path) {
+        if let outcome {
             return try outcome.get()
         }
         throw ContentHashingError.notFound

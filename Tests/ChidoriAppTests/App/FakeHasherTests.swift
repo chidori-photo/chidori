@@ -10,12 +10,18 @@ import TestSupport
     let fileSystem = FakeFileSystem([
         root: [
             FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+            FileEntry(name: "later.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 5_400),
             FileEntry(name: "Folder", kind: .directory),
         ]
     ])
     let expected = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
     let hasher = FakeHasher(fingerprint: expected, fileSystem: fileSystem)
     #expect(try hasher.quickFingerprint(atPath: root + "/a.jpg", size: 100, modifiedAt: 1_000) == expected)
+    // Only whole seconds count, so 5.400 and 5.000 are the same file.
+    #expect(try hasher.quickFingerprint(atPath: root + "/later.jpg", size: 100, modifiedAt: 5_000) == expected)
+    #expect(throws: ContentHashingError.fileChanged) {
+        _ = try hasher.quickFingerprint(atPath: root + "/later.jpg", size: 100, modifiedAt: 4_000)
+    }
     #expect(throws: ContentHashingError.fileChanged) {
         _ = try hasher.quickFingerprint(atPath: root + "/a.jpg", size: 99, modifiedAt: 1_000)
     }
@@ -28,8 +34,19 @@ import TestSupport
     #expect(throws: ContentHashingError.notFound) {
         _ = try hasher.quickFingerprint(atPath: root + "/missing.jpg", size: 100, modifiedAt: 1_000)
     }
-    fileSystem.setFailure(.unavailable, at: root + "/a.jpg")
-    #expect(throws: ContentHashingError.unavailable) {
-        _ = try hasher.quickFingerprint(atPath: root + "/a.jpg", size: 100, modifiedAt: 1_000)
+    // A path below a file is not found, as the real hasher says, not "not a regular file".
+    #expect(throws: ContentHashingError.notFound) {
+        _ = try hasher.quickFingerprint(atPath: root + "/a.jpg/below", size: 100, modifiedAt: 1_000)
+    }
+    for (fileError, hashingError) in [
+        (FileSystemError.permissionDenied, ContentHashingError.permissionDenied),
+        (.unavailable, .unavailable),
+        (.timedOut, .unavailable),
+        (.ioFailure(5), .ioFailure(5)),
+    ] {
+        fileSystem.setFailure(fileError, at: root + "/a.jpg")
+        #expect(throws: hashingError) {
+            _ = try hasher.quickFingerprint(atPath: root + "/a.jpg", size: 100, modifiedAt: 1_000)
+        }
     }
 }

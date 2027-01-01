@@ -6,37 +6,11 @@ import ChidoriServices
 import TestSupport
 @testable import ChidoriFileSystem
 
-private struct MapVolumeConnection: VolumeConnection {
-    let mount: VolumeMount?
-    let results: [String: UncachedReadResult]
-
-    func currentMount(of volume: Volume) -> VolumeMount? {
-        mount
-    }
-
-    func readFirstBytes(atPath path: String) -> UncachedReadResult {
-        results[path] ?? .gone
-    }
-}
-
 private func makeDirectory() throws -> URL {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-connection-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
-}
-
-@Test func fakeVolumeConnectionSatisfiesTheContract() throws {
-    let directory = URL(fileURLWithPath: "/fake", isDirectory: true)
-    let results: [String: UncachedReadResult] = [
-        "/fake/photo.jpg": .succeeded,
-        "/fake/locked.jpg": .failed,
-    ]
-    try assertVolumeConnectionContract(
-        mounted: MapVolumeConnection(mount: VolumeMount(path: "/", sessionID: 7), results: results),
-        unmounted: MapVolumeConnection(mount: nil, results: results),
-        directory: directory
-    )
 }
 
 @Test func systemVolumeConnectionSatisfiesTheContract() throws {

@@ -154,6 +154,7 @@ extension ContentFingerprint {
 
 /// Returns `fingerprint` for a file of that version, and refuses another size, time, kind or
 /// missing file, as `ContentHasher` asks. The files are those the test gave `fileSystem`.
+/// It looks at the file once, so it doesn't notice a file changing during the read.
 struct FakeHasher: ContentHasher {
     let fingerprint: ContentFingerprint
     let fileSystem: FakeFileSystem
@@ -169,7 +170,9 @@ struct FakeHasher: ContentHasher {
         }
         guard let entry else { throw ContentHashingError.notFound }
         guard entry.kind == .regularFile else { throw ContentHashingError.notRegularFile }
-        guard entry.fileSize == size, entry.modifiedAt == modifiedAt else {
+        // Only whole seconds count, as `KnownFile.isSameTime` and the real hashers do.
+        guard entry.fileSize == size, let entryModified = entry.modifiedAt,
+              KnownFile.isSameTime(entryModified, modifiedAt) else {
             throw ContentHashingError.fileChanged
         }
         return try fingerprint.forFile(size: size)
