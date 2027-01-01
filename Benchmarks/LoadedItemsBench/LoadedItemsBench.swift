@@ -197,12 +197,12 @@ struct MadeUpThumbnails: ThumbnailGenerator {
 
     func thumbnailJPEG(
         atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         // Every thumbnail then counts as unavailable.
         guard ProcessInfo.processInfo.environment["CHIDORI_NO_THUMBNAILS"] == nil else {
             throw ImageDecodingError.unreadable
         }
-        return jpeg
+        return ReadPicture(data: jpeg, file: nil)
     }
 }
 

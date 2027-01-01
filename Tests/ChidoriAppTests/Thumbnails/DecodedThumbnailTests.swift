@@ -28,10 +28,10 @@ private final class RealThumbnailGenerator: ThumbnailGenerator, @unchecked Senda
 
     func thumbnailJPEG(
         atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         lock.withLock {
             calls += 1
-            return isBroken ? damagedJPEG : jpeg
+            return ReadPicture(data: isBroken ? damagedJPEG : jpeg, file: nil)
         }
     }
 }

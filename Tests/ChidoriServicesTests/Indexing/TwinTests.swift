@@ -580,7 +580,7 @@ private func thumbnailsOfTwinsShowTheRightPictures(moves: String, labels: [Chara
     func picture(_ item: MediaItem) async throws -> Character {
         let request = try ThumbnailRequest(
             itemID: item.id, kind: .photo, absolutePath: testMountPath + "/" + item.path.displayPath,
-            volumeID: item.volumeID, relativePath: item.path, fileSize: item.fileSize,
+            mountPath: testMountPath, volumeID: item.volumeID, relativePath: item.path, fileSize: item.fileSize,
             modifiedAt: item.modifiedAt, editVersion: 0
         )
         var result = try await thumbnails.cachedThumbnail(for: item)

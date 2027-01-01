@@ -148,11 +148,11 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         record(path)
         cancellation.onCancel { self.recordCancellation() }
         gate.blockUntilOpen()
-        return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
+        return ReadPicture(data: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9]), file: nil)
     }
 }
 

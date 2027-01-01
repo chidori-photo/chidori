@@ -80,7 +80,7 @@ struct LargePhotoBench {
                     isOpen = true
                     return false
                 }
-                _ = try loader.decode(file, at: .fit(display))
+                _ = try loader.decode(file.data, at: .fit(display))
             }
         }
         let file = try Data(contentsOf: url)

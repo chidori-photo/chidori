@@ -180,36 +180,66 @@ struct LargePhotosTests {
         #expect(await photos.cachedBytes == 0)
     }
 
+    /// The file that was open says which one the photo is of, so nobody looks it up.
+    @Test func aPhotoThatComesWithItsFileIsNotLookedUp() async throws {
+        let item = try addPhotos(1)[0]
+        let files = TestFileSystem()
+        files.setBeforeEntry { Issue.record("looked up \($0)") }
+        let photos = makePhotos(fileSystem: files)
+        let other = PictureSource.SeenFile(size: 200, modifiedAt: 1_000)
+        loader.setSeenFile(other, of: absolute("Library/0.jpg"))
+        #expect(try await photos.show(item, fitting: Self.box).source == .anotherFile(other))
+        #expect(await photos.cachedBytes == 0)
+        #expect(loader.reads.count == 1, "the photo is surely of this file, so it isn't read once more")
+
+        // Only whole seconds count.
+        loader.setSeenFile(.init(size: 100, modifiedAt: 1_900), of: absolute("Library/0.jpg"))
+        for _ in 1...2 {
+            #expect(try await photos.show(item, fitting: Self.box).source == .knownFile)
+        }
+        #expect(loader.reads.count == 2)
+    }
+
     /// The files that are there one after the other, by their sizes. The catalog knows the one with 100 bytes.
     /// After the last one, nothing changes anymore.
+    ///
+    /// - Parameter saysItsFile: For each reading, whether the picture comes with its file. If it does, nobody
+    ///   looks.
     @Test(arguments: [
-        ([100], 100, .knownFile),
-        ([200], 200, .anotherFile(.init(size: 200, modifiedAt: 1_000))),
+        ([100], [], 100, .knownFile),
+        ([200], [], 200, .anotherFile(.init(size: 200, modifiedAt: 1_000))),
         // Replaced once more, before its file was looked up and then after that.
-        ([200, 300], 300, .anotherFile(.init(size: 300, modifiedAt: 1_000))),
-        ([200, 200, 300], 200, .unclear),
+        ([200, 300], [], 300, .anotherFile(.init(size: 300, modifiedAt: 1_000))),
+        ([200, 200, 300], [], 200, .unclear),
         // The earlier one is back.
-        ([200, 200, 100], 200, .unclear),
-    ] as [([Int64], Int64, PictureSource)])
+        ([200, 200, 100], [], 200, .unclear),
+        // Whatever takes its place afterwards, a picture that comes with its file is of that one.
+        ([100, 200], [true], 100, .knownFile),
+        ([200, 100], [true], 200, .anotherFile(.init(size: 200, modifiedAt: 1_000))),
+        ([200, 200, 100], [false, true], 200, .anotherFile(.init(size: 200, modifiedAt: 1_000))),
+    ] as [([Int64], [Bool], Int64, PictureSource)])
     func aPictureIsOnlyTakenForAFileThatWasThereBeforeAndAfterIt(
-        sizes: [Int64], seen: Int64, source: PictureSource
+        sizes: [Int64], saysItsFile: [Bool], seen: Int64, source: PictureSource
     ) {
         // Each reading and each lookup is a step.
         var step = 0
-        var isRead = false
-        func size() -> Int64 { sizes[min(step, sizes.count - 1)] }
-        let result = PictureSource.reading {
-            let picture = size()
+        var readCount = 0
+        func file() -> PictureSource.SeenFile {
+            .init(size: sizes[min(step, sizes.count - 1)], modifiedAt: 1_000)
+        }
+        let result = PictureSource.reading(.init(size: 100, modifiedAt: 1_000)) {
+            let file = file()
+            let saysFile = saysItsFile.indices.contains(readCount) && saysItsFile[readCount]
             // Replaced in the moment after it was read.
             step += 1
-            isRead = true
-            return picture
+            readCount += 1
+            return ReadPicture(data: Data("\(file.size)".utf8), file: saysFile ? file : nil)
         } lookUp: {
-            #expect(isRead)
-            let size = size()
-            return size == 100 ? .knownFile : .anotherFile(.init(size: size, modifiedAt: 1_000))
+            #expect(readCount > 0)
+            let file = file()
+            return file.size == 100 ? .knownFile : .anotherFile(file)
         }
-        #expect(result.picture == seen && result.source == source)
+        #expect(result.picture == Data("\(seen)".utf8) && result.source == source)
     }
 
     // MARK: - Order

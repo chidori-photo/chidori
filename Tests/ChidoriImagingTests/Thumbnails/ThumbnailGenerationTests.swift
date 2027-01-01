@@ -141,7 +141,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
         kind: .photo,
         spec: .current,
         cancellation: ReadCancellation()
-    )
+    ).data
     #expect(isJPEG(large))
     #expect(isBaselineJPEG(large))
     #expect(try jpegDimensions(large) == (512, 256))
@@ -151,7 +151,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
         kind: .photo,
         spec: .current,
         cancellation: ReadCancellation()
-    )
+    ).data
     #expect(isJPEG(small))
     #expect(try jpegDimensions(small) == (7, 5))
 
@@ -160,7 +160,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
         kind: .photo,
         spec: .current,
         cancellation: ReadCancellation()
-    )
+    ).data
     #expect(isJPEG(rotated))
     #expect(try jpegDimensions(rotated) == (256, 512))
 }
@@ -246,7 +246,7 @@ func videoThumbnailIsGeneratedAtSpecAndNeverUpscaled() throws {
         kind: .video,
         spec: .current,
         cancellation: ReadCancellation()
-    )
+    ).data
     #expect(isJPEG(small))
     #expect(try jpegDimensions(small) == (64, 48))
 
@@ -255,7 +255,7 @@ func videoThumbnailIsGeneratedAtSpecAndNeverUpscaled() throws {
         kind: .video,
         spec: .current,
         cancellation: ReadCancellation()
-    )
+    ).data
     #expect(isJPEG(large))
     #expect(isBaselineJPEG(large))
     #expect(try jpegDimensions(large) == (512, 256))
@@ -265,7 +265,7 @@ func videoThumbnailIsGeneratedAtSpecAndNeverUpscaled() throws {
         kind: .video,
         spec: .current,
         cancellation: ReadCancellation()
-    )
+    ).data
     #expect(isJPEG(rotated))
     #expect(try jpegDimensions(rotated) == (256, 512))
 

@@ -19,6 +19,8 @@ private struct LoaderFixture {
     let text: String
     let missing: String
     let photoContent: Data
+    /// The size and time of the photo's file.
+    let photoFile: PictureSource.SeenFile
 }
 
 private func box(_ width: Int, _ height: Int) throws -> LargePhotoSize {
@@ -29,11 +31,12 @@ private func box(_ width: Int, _ height: Int) throws -> LargePhotoSize {
 private func checkContract(_ fixture: LoaderFixture) throws {
     let loader = fixture.loader
     func read(_ path: String) throws -> Data {
-        try loader.readFile(atPath: path) { false }
+        try loader.readFile(atPath: path) { false }.data
     }
 
     let file = try read(fixture.photo)
     #expect(file == fixture.photoContent)
+    #expect(try loader.readFile(atPath: fixture.photo) { false }.file == fixture.photoFile)
     #expect(try read(fixture.empty).isEmpty)
     #expect(throws: LargePhotoError.missing) { try read(fixture.missing) }
     #expect(throws: CancellationError.self) {
@@ -64,6 +67,8 @@ private func checkContract(_ fixture: LoaderFixture) throws {
 @Test func fakeLargePhotoLoaderSatisfiesTheContract() throws {
     let loader = FakeLargePhotoLoader()
     loader.setFile("/photo.jpg", "400 200")
+    let photoFile = PictureSource.SeenFile(size: 7, modifiedAt: 1_000)
+    loader.setSeenFile(photoFile, of: "/photo.jpg")
     loader.setFile("/empty.jpg", "")
     loader.setFile("/text.jpg", "not a photo")
     try checkContract(LoaderFixture(
@@ -72,7 +77,8 @@ private func checkContract(_ fixture: LoaderFixture) throws {
         empty: "/empty.jpg",
         text: "/text.jpg",
         missing: "/missing.jpg",
-        photoContent: Data("400 200".utf8)
+        photoContent: Data("400 200".utf8),
+        photoFile: photoFile
     ))
 }
 
@@ -88,13 +94,16 @@ private func checkContract(_ fixture: LoaderFixture) throws {
         try content.write(to: directory.appendingPathComponent(name))
     }
     func path(_ name: String) -> String { directory.appendingPathComponent(name).path }
+    try FileManager.default.setAttributes(
+        [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: path("photo.jpg"))
     try checkContract(LoaderFixture(
         loader: ImageIOLargePhotoLoader(),
         photo: path("photo.jpg"),
         empty: path("empty.jpg"),
         text: path("text.jpg"),
         missing: path("missing.jpg"),
-        photoContent: photo
+        photoContent: photo,
+        photoFile: PictureSource.SeenFile(size: Int64(photo.count), modifiedAt: 1_700_000_000_000)
     ))
 }
 

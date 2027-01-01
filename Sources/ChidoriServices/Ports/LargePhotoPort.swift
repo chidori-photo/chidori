@@ -91,12 +91,12 @@ public enum LargePhotoError: Error, Equatable, Sendable {
 /// themselves is untrusted: both steps have limits on the memory they use.
 public protocol LargePhotoLoader: Sendable {
     /// Reads a whole file. Asks `isCanceled` before each part it reads, so that a
-    /// photo nobody waits for anymore stops using the connection.
+    /// photo nobody waits for anymore stops using the connection. Says which file it has read.
     ///
     /// - Throws: `LargePhotoError`, or `CancellationError` once `isCanceled` says
     ///   so. `missing` and `unreadable` are only what macOS said: during an outage
     ///   it says so about good files too, so the caller checks the connection.
-    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data
+    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> ReadPicture
 
     /// Decodes the content of a file, turned upright. HDR photos are shown in
     /// standard range.

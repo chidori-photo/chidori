@@ -12,7 +12,7 @@ private struct LoaderOnNAS: LargePhotoLoader {
     let nas: UnsteadyNAS
     let photos: NumberedPhotoLoader
 
-    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data {
+    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> ReadPicture {
         let file = try photos.readFile(atPath: path, isCanceled: isCanceled)
         guard nas.readFirstBytes(atPath: path) == .succeeded else {
             throw LargePhotoError.unreadable

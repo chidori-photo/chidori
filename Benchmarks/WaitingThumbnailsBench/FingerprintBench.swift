@@ -248,7 +248,7 @@ final class CheckedLibrary: Sendable {
             let id = Int64(lastID.add(0))
             return Task { [self] in
                 _ = try await thumbnails.requestThumbnail(for: ThumbnailRequest(
-                    itemID: id, kind: .photo, absolutePath: "/\(id).jpg", volumeID: 1,
+                    itemID: id, kind: .photo, absolutePath: "/\(id).jpg", mountPath: "/", volumeID: 1,
                     relativePath: RelativePath("\(id).jpg"), fileSize: 1, modifiedAt: 1, editVersion: 0
                 ), priority: .visible)
             }

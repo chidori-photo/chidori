@@ -12,9 +12,9 @@ private struct StalledGenerator: ThumbnailGenerator {
 
     func thumbnailJPEG(
         atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         try stall.block()
-        return jpeg(tag: 1)
+        return ReadPicture(data: jpeg(tag: 1), file: nil)
     }
 }
 

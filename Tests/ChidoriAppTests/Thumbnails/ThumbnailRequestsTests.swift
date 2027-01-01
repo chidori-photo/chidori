@@ -16,7 +16,7 @@ private func waitingTask() -> Task<Void, Never> {
 
 private func sentRequest() throws -> ThumbnailRequest {
     try ThumbnailRequest(
-        itemID: 1, kind: .photo, absolutePath: "/Volumes/Test/a.jpg", volumeID: 1,
+        itemID: 1, kind: .photo, absolutePath: "/Volumes/Test/a.jpg", mountPath: "/Volumes/Test", volumeID: 1,
         relativePath: RelativePath("a.jpg"), fileSize: 1, modifiedAt: 1, editVersion: 0)
 }
 

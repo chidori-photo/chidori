@@ -459,12 +459,12 @@ final class FakeThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         let recorded = recordCall(at: path)
         if let failure = recorded.failure {
             throw failure
         }
-        return recorded.data
+        return ReadPicture(data: recorded.data, file: nil)
     }
 
     var thumbnailJPEGTestData: Data {

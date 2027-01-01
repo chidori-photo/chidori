@@ -84,11 +84,11 @@ Feature: What I give to a photo goes to the photo that I see
 
   @services @ui
   Scenario: The NAS doesn't say whether it is the same photo
-    Given I see a photo, but looking up its file failed right after it was read
+    Given I see the thumbnail of a video, but looking up its file failed right after it was made
     When I label it
     Then it gets no label, and I read that it has moved or changed
     And chidori checks its folder only then
-    When the NAS answers, and I select the photo and label it again
+    When the NAS answers, and I select it and label it again
     Then it has the label
 
   @ui

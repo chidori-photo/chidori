@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import ImageIO
+import ChidoriServices
 
 /// A photo of which only those parts are read that ImageIO looks at.
 ///
@@ -51,6 +52,8 @@ final class PartlyReadPhoto {
 
     var isComplete: Bool { bytesRead == file.size }
     var fileSize: Int { file.size }
+    /// Which file this is. What `look` returned is of this one, because it makes sure that nobody wrote to it.
+    var seenFile: PictureSource.SeenFile? { file.seenFile }
 
     /// Opens the file and reads its first part.
     ///

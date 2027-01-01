@@ -27,6 +27,8 @@ public struct ThumbnailRequest: Hashable, Sendable {
     public let itemID: Int64
     public let kind: MediaKind
     public let absolutePath: String
+    /// Where the volume is mounted that has `absolutePath`. For a library on the Mac's own disk, it is "/".
+    public let mountPath: String
     public let volumeID: Int64
     public let relativePath: RelativePath
     public let fileSize: Int64
@@ -37,6 +39,7 @@ public struct ThumbnailRequest: Hashable, Sendable {
         itemID: Int64,
         kind: MediaKind,
         absolutePath: String,
+        mountPath: String,
         volumeID: Int64,
         relativePath: RelativePath,
         fileSize: Int64,
@@ -53,12 +56,16 @@ public struct ThumbnailRequest: Hashable, Sendable {
         self.itemID = itemID
         self.kind = kind
         self.absolutePath = absolutePath
+        self.mountPath = mountPath
         self.volumeID = volumeID
         self.relativePath = relativePath
         self.fileSize = fileSize
         self.modifiedAt = modifiedAt
         self.editVersion = editVersion
     }
+
+    /// The size and time that the catalog has.
+    var knownFile: PictureSource.SeenFile { PictureSource.SeenFile(size: fileSize, modifiedAt: modifiedAt) }
 }
 
 /// Result of a thumbnail request, including whether the bytes came from cache.

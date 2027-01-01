@@ -14,10 +14,12 @@ struct ImageIOThumbnailGenerator: Sendable {
 
     /// Throws `CancellationError` once `cancellation` says so: before each part that is read, and
     /// before ImageIO starts anew. ImageIO itself can't be stopped.
-    func thumbnailJPEG(atPath path: String, spec: ThumbnailSpec, cancellation: ReadCancellation) throws -> Data {
+    func thumbnailJPEG(atPath path: String, spec: ThumbnailSpec, cancellation: ReadCancellation) throws -> ReadPicture {
         let result: Data?
+        let file: PictureSource.SeenFile?
         do {
             let photo = try PartlyReadPhoto(path: path) { cancellation.isCanceled }
+            file = photo.seenFile
             if photo.fileSize <= Self.largestReadInOneGo, try !photo.look(Self.mayHavePreview) {
                 try photo.readAll()
             }
@@ -33,7 +35,7 @@ struct ImageIOThumbnailGenerator: Sendable {
         guard let result else {
             throw ImageDecodingError.unreadable
         }
-        return result
+        return ReadPicture(data: result, file: file)
     }
 
     /// Whether it is worth trying the first part alone. A wrong answer only costs time: ImageIO

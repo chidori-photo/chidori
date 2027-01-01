@@ -60,6 +60,7 @@ public struct ThumbnailRequestBuilder: Sendable {
             itemID: item.id,
             kind: item.kind,
             absolutePath: Self.absolutePath(mountPath: mountPath, relative: item.path),
+            mountPath: mountPath,
             volumeID: item.volumeID,
             relativePath: item.path,
             fileSize: item.fileSize,

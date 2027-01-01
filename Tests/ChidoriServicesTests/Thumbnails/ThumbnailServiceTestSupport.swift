@@ -19,6 +19,7 @@ func request(
         itemID: itemID,
         kind: kind,
         absolutePath: "/Volumes/library/\(path)",
+        mountPath: "/Volumes",
         volumeID: volumeID,
         relativePath: try RelativePath("Library/\(path)"),
         fileSize: fileSize,
@@ -45,17 +46,22 @@ func key(for request: ThumbnailRequest, spec: ThumbnailSpec = .current) throws -
 final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
     /// Gets the path. May block its thread, as reads from the NAS do.
     typealias Operation = @Sendable (String, ReadCancellation) throws -> Data
+    /// Says which file the picture of a photo is of. A video never comes with that.
+    typealias OpenedFile = @Sendable (String) -> PictureSource.SeenFile?
 
     private let lock = NSLock()
     private let operation: Operation
+    private let openedFile: OpenedFile
     private var recordedCalls: [String] = []
     private var activeCount = 0
     private var highestActive = 0
 
     init(
-        operation: @escaping Operation = { _, _ in jpeg(tag: 1) }
+        operation: @escaping Operation = { _, _ in jpeg(tag: 1) },
+        openedFile: @escaping OpenedFile = { _ in nil }
     ) {
         self.operation = operation
+        self.openedFile = openedFile
     }
 
     private func beginCall(path: String) {
@@ -77,10 +83,10 @@ final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         beginCall(path: path)
         defer { endCall() }
-        return try operation(path, cancellation)
+        return ReadPicture(data: try operation(path, cancellation), file: kind == .photo ? openedFile(path) : nil)
     }
 
     func calls() -> [String] {

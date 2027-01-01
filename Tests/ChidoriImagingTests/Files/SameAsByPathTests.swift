@@ -28,7 +28,7 @@ struct SameAsByPathTests {
             let thumbnail = try #require(ByPath.thumbnail(of: file))
             #expect(try decoder.thumbnailJPEG(
                 atPath: file.path, kind: .photo, spec: .current, cancellation: ReadCancellation()
-            ) == thumbnail)
+            ).data == thumbnail)
         }
     }
 
@@ -46,7 +46,7 @@ struct SameAsByPathTests {
             #expect(details == ByPath.details(of: file))
             let thumbnail = try orNil {
                 try decoder.thumbnailJPEG(
-                    atPath: file.path, kind: .photo, spec: .current, cancellation: ReadCancellation())
+                    atPath: file.path, kind: .photo, spec: .current, cancellation: ReadCancellation()).data
             }
             let before = ByPath.thumbnail(of: file)
             // Half of the file still has the preview.

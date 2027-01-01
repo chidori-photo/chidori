@@ -137,7 +137,7 @@ struct TIFFPhotoTests {
     private struct NoFixture: Error {}
 
     private func thumbnail(of path: String) throws -> Data {
-        try decoder.thumbnailJPEG(atPath: path, kind: .photo, spec: .current, cancellation: ReadCancellation())
+        try decoder.thumbnailJPEG(atPath: path, kind: .photo, spec: .current, cancellation: ReadCancellation()).data
     }
 
     private func expectNoPhoto(in file: Data, _ reason: LargePhotoError) throws {
@@ -157,7 +157,7 @@ struct TIFFPhotoTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appending(path: "scan.tif")
         try content.write(to: file)
-        try body(file.path, loader.readFile(atPath: file.path) { false })
+        try body(file.path, loader.readFile(atPath: file.path) { false }.data)
     }
 
     /// Red, green, blue and white, as the numbers of a color space.

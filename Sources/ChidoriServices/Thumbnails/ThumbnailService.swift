@@ -458,7 +458,7 @@ public actor ThumbnailService {
         let cancellation = ReadCancellation()
         do {
             return try await reader.read(wantedSince: { waiters.visibleSince }) { [generator, fileSystem] in
-                try PictureSource.reading {
+                try PictureSource.reading(request.knownFile) {
                     try generator.thumbnailJPEG(
                         atPath: request.absolutePath,
                         kind: request.kind,
@@ -481,7 +481,7 @@ public actor ThumbnailService {
     ) -> PictureSource {
         do {
             return try .of(
-                request.absolutePath, fileSize: request.fileSize, modifiedAt: request.modifiedAt, in: fileSystem)
+                request.absolutePath, onVolumeAt: request.mountPath, known: request.knownFile, in: fileSystem)
         } catch {
             // An error of another kind could contain the path.
             let reason = (error as? FileSystemError).map { "\($0)" } ?? "unknown error"

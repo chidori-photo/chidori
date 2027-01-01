@@ -1,4 +1,21 @@
+import Foundation
 import ChidoriDomain
+
+/// A picture that was read from the NAS, and the file that it is of.
+public struct ReadPicture: Sendable {
+    /// The JPEG of a thumbnail, or all that a photo file has.
+    public let data: Data
+    /// What the open file said about itself, or nil if that isn't known: ffmpeg opens a video itself, and
+    /// someone can write to a photo while it is read.
+    ///
+    /// It has no default value, so that no adapter forgets to say it.
+    public let file: PictureSource.SeenFile?
+
+    public init(data: Data, file: PictureSource.SeenFile?) {
+        self.data = data
+        self.file = file
+    }
+}
 
 /// Whether a picture shows the photo that the catalog has in that place.
 ///
@@ -10,7 +27,7 @@ public enum PictureSource: Equatable, Sendable {
     /// The file has the size and time that the catalog knows. Pictures from the cache count as this
     /// too: only those of such files get there. Nobody knows that of thumbnails that a version before
     /// `is_checked` made (decision 0012), but they aren't looked up, because that would take one lookup
-    /// for each. For the same reason, nobody notices a picture of another file if the known one was put back
+    /// for each. For the same reason, nobody notices the picture of another video if the known one was put back
     /// in the moment between reading and looking up.
     case knownFile
     /// The picture is of another file, which is there with this size and time. Nil if none is there anymore:
@@ -39,43 +56,62 @@ public enum PictureSource: Equatable, Sendable {
         }
     }
 
-    /// Reads a picture and says which file it is of. It looks the file up right after reading it, so that
-    /// one replaced meanwhile is noticed too.
+    /// Reads a picture and says which file it is of.
     ///
-    /// If another file is there, it can have come before or after the picture was read. So the picture is
-    /// read once more, and only the second one counts: it was read between two lookups that found the same
-    /// file. That takes twice as long, but only for a photo that was replaced.
+    /// The file that was open for it says that best: nobody else has to be asked, and the Mac never gives an
+    /// old answer about an open file. Only for a picture that doesn't come with its file, `lookUp` finds out
+    /// what is there right afterwards, so that one replaced meanwhile is noticed too. If another file is there
+    /// then, it can have come before or after the picture was read. So the picture is read once more, and only
+    /// the second one counts: it was read between two looks that found the same file. That takes twice as
+    /// long, but only for a video that was replaced, or a photo that someone writes to.
     ///
-    /// - Parameter lookUp: `of`, for the file that `read` reads.
-    static func reading<Picture>(
-        _ read: () throws -> Picture, lookUp: () -> PictureSource
-    ) rethrows -> (picture: Picture, source: PictureSource) {
+    /// - Parameters:
+    ///   - known: The size and time that the catalog has.
+    ///   - lookUp: `of`, for the file that `read` reads.
+    static func reading(
+        _ known: SeenFile, _ read: () throws -> ReadPicture, lookUp: () -> PictureSource
+    ) rethrows -> (picture: Data, source: PictureSource) {
         let picture = try read()
+        if let file = picture.file {
+            return (picture.data, of(file, known: known))
+        }
         let source = lookUp()
         guard case .anotherFile(_?) = source else {
-            return (picture, source)
+            return (picture.data, source)
         }
         let again = try read()
-        return (again, lookUp() == source ? source : .unclear)
+        if let file = again.file {
+            return (again.data, of(file, known: known))
+        }
+        return (again.data, lookUp() == source ? source : .unclear)
     }
 
-    /// Looks the file up. It costs one lookup on the NAS and blocks its thread.
+    private static func of(_ file: SeenFile, known: SeenFile) -> PictureSource {
+        file.size == known.size && KnownFile.isSameTime(file.modifiedAt, known.modifiedAt)
+            ? .knownFile : .anotherFile(file)
+    }
+
+    /// Opens the file to find out which one is there. Only looking it up could give the size and time of an
+    /// earlier one (`FileSystem.openedEntry`). It takes two or three round trips to the NAS and blocks its
+    /// thread.
     ///
-    /// - Parameter fileSystem: Without it, as in previews, nothing is compared.
+    /// - Parameters:
+    ///   - mountPath: Where the volume is mounted that has `path`.
+    ///   - known: The size and time that the catalog has.
+    ///   - fileSystem: Without it, as in previews, nothing is compared.
     static func of(
-        _ path: String, fileSize: Int64, modifiedAt: Int64, in fileSystem: (any FileSystem)?
+        _ path: String, onVolumeAt mountPath: String, known: SeenFile, in fileSystem: (any FileSystem)?
     ) throws -> PictureSource {
         guard let fileSystem else {
             return .knownFile
         }
-        guard let file = try fileSystem.entry(atPath: path) else {
+        guard let file = try fileSystem.openedEntry(atPath: path, onVolumeAt: mountPath) else {
             return .anotherFile(nil)
         }
         // Without both, a check of the folder wouldn't take it for another file either (decision 0017).
         guard let size = file.fileSize, let time = file.modifiedAt else {
             return .unclear
         }
-        return size == fileSize && KnownFile.isSameTime(time, modifiedAt)
-            ? .knownFile : .anotherFile(SeenFile(size: size, modifiedAt: time))
+        return of(SeenFile(size: size, modifiedAt: time), known: known)
     }
 }

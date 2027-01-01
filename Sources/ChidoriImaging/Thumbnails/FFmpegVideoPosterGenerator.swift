@@ -19,7 +19,7 @@ struct FFmpegVideoPosterGenerator: Sendable {
         atPath path: String,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         let maxPixel = spec.maxPixelSize
         // Bound each axis independently so small videos are never upscaled.
         let scale = "scale=w='min(\(maxPixel),iw)':h='min(\(maxPixel),ih)':force_original_aspect_ratio=decrease"
@@ -65,6 +65,7 @@ struct FFmpegVideoPosterGenerator: Sendable {
               ImageIOThumbnailGenerator.isJPEG(output.stdout) else {
             throw ImageDecodingError.unreadable
         }
-        return output.stdout
+        // ffmpeg doesn't say which file it has opened.
+        return ReadPicture(data: output.stdout, file: nil)
     }
 }

@@ -181,12 +181,12 @@ private final class ReplacedFiles: ThumbnailGenerator, ContentHasher, @unchecked
 
     func thumbnailJPEG(
         atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         let number = lock.withLock {
             made.append(path)
             return UInt8(made.count)
         }
-        return Data([0xFF, 0xD8, 0xFF, 0xE0, number, 0xFF, 0xD9])
+        return ReadPicture(data: Data([0xFF, 0xD8, 0xFF, 0xE0, number, 0xFF, 0xD9]), file: nil)
     }
 }
 

@@ -30,11 +30,13 @@ private final class Pictures: ThumbnailGenerator, ContentHasher, LargePhotoLoade
 
     func thumbnailJPEG(
         atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
-    ) throws -> Data {
-        Data([0xFF, 0xD8, 0xFF, 0xE0, try number(path), 0xFF, 0xD9])
+    ) throws -> ReadPicture {
+        ReadPicture(data: Data([0xFF, 0xD8, 0xFF, 0xE0, try number(path), 0xFF, 0xD9]), file: nil)
     }
 
-    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data { Data([try number(path)]) }
+    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> ReadPicture {
+        ReadPicture(data: Data([try number(path)]), file: nil)
+    }
 
     func decode(_ file: Data, at _: LargePhotoSize) throws(LargePhotoError) -> LargePhoto {
         let pixels = Data(repeating: file.first ?? 0, count: size.width * size.height * LargePhoto.bytesPerPixel)

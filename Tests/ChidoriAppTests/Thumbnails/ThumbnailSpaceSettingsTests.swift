@@ -72,8 +72,8 @@ private final class CacheApp {
     /// Makes a real thumbnail.
     func addThumbnail(_ number: Int64) async throws {
         _ = try await #require(model.environment).thumbnailService.requestThumbnail(for: ThumbnailRequest(
-            itemID: number, kind: .photo, absolutePath: "/Volumes/Test/\(number).jpg", volumeID: 1,
-            relativePath: try RelativePath("\(number).jpg"), fileSize: 100, modifiedAt: 1_000, editVersion: 0))
+            itemID: number, kind: .photo, absolutePath: "/Volumes/Test/\(number).jpg", mountPath: "/Volumes/Test",
+            volumeID: 1, relativePath: try RelativePath("\(number).jpg"), fileSize: 100, modifiedAt: 1_000, editVersion: 0))
     }
 
     func files() -> [String] {

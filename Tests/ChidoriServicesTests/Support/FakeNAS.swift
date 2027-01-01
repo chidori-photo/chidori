@@ -96,6 +96,16 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         }
     }
 
+    /// What a file says about itself to whoever opens it, or nil if there is none at this path.
+    func seenFile(_ path: String) -> PictureSource.SeenFile? {
+        lock.withLock {
+            guard case .file(let size, let modified, _)? = nodes[path] else {
+                return nil
+            }
+            return PictureSource.SeenFile(size: size, modifiedAt: modified)
+        }
+    }
+
     // MARK: - Changing files
 
     func addFolders(_ paths: String...) {

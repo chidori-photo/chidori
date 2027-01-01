@@ -38,7 +38,7 @@ struct PartlyReadPhotoTests {
         func thumbnail(of content: Data) throws -> Data {
             try withFile(content) { file in
                 try ChidoriImageDecoder().thumbnailJPEG(
-                    atPath: file.path, kind: .photo, spec: .current, cancellation: ReadCancellation())
+                    atPath: file.path, kind: .photo, spec: .current, cancellation: ReadCancellation()).data
             }
         }
         #expect(try thumbnail(of: content) == thumbnail(of: content.prefix(firstPart)))
