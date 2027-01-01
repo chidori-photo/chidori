@@ -8,7 +8,7 @@ import AppKit
 /// with the same symbol share one picture, so nothing is drawn while scrolling.
 class ThumbnailBadge: NSView {
     static let side: CGFloat = 16
-    /// How far the first one is from the edges of the photo. The outline of a selected one is in
+    /// How far the first one is from the edges of the photo. The outline of the active one is in
     /// between.
     static let inset: CGFloat = 4
     /// How far two of them are apart.

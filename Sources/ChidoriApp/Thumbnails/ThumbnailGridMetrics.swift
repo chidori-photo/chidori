@@ -16,7 +16,7 @@ enum ThumbnailGridMetrics {
     /// How much taller or shorter one step of the menu or VoiceOver makes them.
     static let filmstripStep: Double = 8
 
-    /// Space between the thumbnail and the texts above and below it. The outline of a selected photo
+    /// Space between the thumbnail and the texts above and below it. The outline of the active photo
     /// fills it.
     static let margin: Double = 4
     /// Space in a cell on both sides of the thumbnail.
@@ -30,7 +30,7 @@ enum ThumbnailGridMetrics {
     /// The line with the name above the photo, and the one below it with rating, state and label.
     static let nameHeight: Double = 16
     static let captionHeight: Double = 14
-    /// The only line in the filmstrip, for rating, state and label. It is filled below the active photo.
+    /// The only line in the filmstrip, for rating, state and label.
     static let filmstripCaptionHeight: Double = 15
 
     /// Space around the grid's cells, and before and after those of the filmstrip. The cells

@@ -136,7 +136,7 @@ Exact spacing rhythm is **[to be resolved during implementation]**.
 
 **The One Cell Rule.** Each photo has one matte cell with its name, rating, state and label in the corners, and the cells touch, with a hairline between them. ([in full](docs/design/grid.md#the-one-cell-rule))
 
-**The Active Photo Rule.** Every selected photo has the same outline, and among several, the active one also has a filled name, or in the filmstrip a filled line. ([in full](docs/design/grid.md#the-active-photo-rule))
+**The Active Photo Rule.** The cells of selected photos have another gray, that of the active one most of all, and only the active photo has an outline, in the filmstrip too. ([in full](docs/design/grid.md#the-active-photo-rule))
 
 **The Badge Rule.** A badge is a small symbol over a lower corner of a thumbnail that says what can't be seen in it: keywords or a missing photo at the right, and at the left a video, with its length. ([in full](docs/design/grid.md#the-badge-rule))
 

@@ -238,10 +238,16 @@ Feature: Select several photos
     @ui
     Scenario: The active photo looks different
       Given several photos are selected
-      Then each has an outline that fills the space around it and covers nothing of the photo
-      And the active one also has a filled background behind its name, or in the filmstrip a filled line below it
-      And I can tell them from the others in light and in dark mode, whatever the photos show and whether the outline is blue or gray
+      Then their cells are lighter than the others in dark mode, and darker in light mode
+      And the cell of the active one goes a step further
+      And only the active one has an outline, which fills the space around it and covers nothing of the photo
+      And I can tell all of this in the grid and in the filmstrip, whatever the photos show, whether they are rejected, missing or still loading, and whether the outline is blue or gray
       And I can read what is there
+
+    @ui
+    Scenario: A single selected photo is the active one
+      When I select only one photo
+      Then it looks like the active one of several
 
     @ui
     Scenario: The number of selected photos

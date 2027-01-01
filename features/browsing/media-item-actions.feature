@@ -62,7 +62,7 @@ Feature: Media item browser actions
   @ui
   Scenario: I see which photo a menu is about
     When I right-click a photo that isn't selected
-    Then it has a dashed outline while the menu is open, which no selected photo has
+    Then it has a dashed outline while the menu is open, unlike the solid one of the active photo
     And I can see it in light and in dark mode, and it covers nothing of the photo
     And VoiceOver says the photo's name, and that it isn't selected
     When the menu closes, whether I chose something or not, or the photo leaves the view

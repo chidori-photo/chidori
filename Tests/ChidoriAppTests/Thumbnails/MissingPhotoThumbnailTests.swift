@@ -155,7 +155,7 @@ func badgesAndSelectionOfAMissingPhotoAreAsStrongAsOthers(
             #expect(symbol.luminance > 0.99, "white, and not dimmed")
             #expect(symbol.contrast(to: picture[badge.midX, badge.minY + 1]) >= 3)
         }
-        shown.cell.selectionState = .selected
+        shown.cell.selectionState = .active
         let missing = try shown.picture()
         shown.show(try cellItem(hasKeywords: true), photo)
         let present = try shown.picture()
