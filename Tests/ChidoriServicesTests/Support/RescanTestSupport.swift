@@ -12,9 +12,16 @@ final class RescanHasher: ContentHasher, @unchecked Sendable {
     private let lock = NSLock()
     private let outcomes: [String: Result<ContentFingerprint, ContentHashingError>]
     private var calls: [String] = []
+    private var fileSystem: (any FileSystem)?
 
     init(outcomes: [String: Result<ContentFingerprint, ContentHashingError>] = [:]) {
         self.outcomes = outcomes
+    }
+
+    /// Checks the file's size, time and kind against this file system, as a real hasher does.
+    /// It looks at the file once, so it doesn't notice a file changing during the read.
+    func setFileSystem(_ fileSystem: any FileSystem) {
+        lock.withLock { self.fileSystem = fileSystem }
     }
 
     private func beginCall(_ path: String) -> Result<ContentFingerprint, ContentHashingError>? {
@@ -25,7 +32,24 @@ final class RescanHasher: ContentHasher, @unchecked Sendable {
     }
 
     func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
-        if let outcome = beginCall(path) {
+        let outcome = beginCall(path)
+        if let fileSystem = lock.withLock({ fileSystem }) {
+            let entry: FileEntry?
+            do {
+                entry = try fileSystem.entry(atPath: path)
+            } catch let error as FileSystemError {
+                throw ContentHashingError(fileSystem: error)
+            } catch {
+                throw ContentHashingError.unavailable
+            }
+            guard let entry else { throw ContentHashingError.notFound }
+            guard entry.kind == .regularFile else { throw ContentHashingError.notRegularFile }
+            guard entry.fileSize == size, let entryModified = entry.modifiedAt,
+                  KnownFile.isSameTime(entryModified, modifiedAt) else {
+                throw ContentHashingError.fileChanged
+            }
+        }
+        if let outcome {
             return try outcome.get()
         }
         throw ContentHashingError.notFound
@@ -135,7 +159,10 @@ func makeRescanIndexer(
     batchSize: Int = 2,
     reader: NASReader = NASReader()
 ) -> CatalogIndexer {
-    CatalogIndexer(
+    if let rescanHasher = hasher as? RescanHasher {
+        rescanHasher.setFileSystem(fileSystem)
+    }
+    return CatalogIndexer(
         store: catalog.database,
         writer: catalog.database,
         fileSystem: fileSystem,
