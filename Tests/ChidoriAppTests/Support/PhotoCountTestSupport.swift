@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// Counts in the real catalog. A count can fail or wait for a gate, and then it has read the

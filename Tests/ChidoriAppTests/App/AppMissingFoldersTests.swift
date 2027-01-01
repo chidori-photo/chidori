@@ -4,6 +4,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let libraryPath = "/Volumes/Test/Library"

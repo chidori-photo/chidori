@@ -4,6 +4,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// Settings in a file of their own, so that the test stays out of the real ones.

@@ -14,6 +14,9 @@ private protocol FileSystemContractFixture {
     var rootPath: String { get }
     /// Where the volume is mounted that has it.
     var mountPath: String { get }
+    /// Makes every call for this path fail with `error`, if the fixture can. Real file systems
+    /// can't be made to fail with a chosen error.
+    func injectFailure(at path: String, with error: FileSystemError) -> Bool
     func tearDown() throws
 }
 
@@ -64,6 +67,7 @@ private struct LocalFixture: FileSystemContractFixture {
     var rootPath: String { rootURL.path }
     var mountPath: String { rootURL.deletingLastPathComponent().path }
 
+    func injectFailure(at path: String, with error: FileSystemError) -> Bool { false }
     func tearDown() throws {
         try? FileManager.default.removeItem(at: rootURL)
     }
@@ -74,23 +78,36 @@ private struct FakeFixture: FileSystemContractFixture {
     let fileSystem: any FileSystem
     let rootPath: String
     var mountPath = testMountPath
+    let failureInjector: ((String, FileSystemError) -> Void)?
+
+    static let unsortedRootEntries = [
+        FileEntry(name: "photo.JPG", kind: .regularFile, fileSize: 5, modifiedAt: photoModifiedAt),
+        FileEntry(name: "linkdir", kind: .symlink),
+        FileEntry(name: "Album", kind: .directory),
+        FileEntry(name: "pipe", kind: .other),
+        FileEntry(name: "link.jpg", kind: .symlink),
+        FileEntry(name: "Empty", kind: .directory),
+    ]
+
+    static let albumEntries = [
+        FileEntry(name: "nested.txt", kind: .regularFile, fileSize: 0, modifiedAt: nestedModifiedAt),
+    ]
 
     static func testFileSystem() -> FakeFixture {
         let root = "/fake-root"
         let fake = TestFileSystem()
         // Deliberately unsorted; the contract verifies adapters sort by name.
-        fake.set(root, [
-            FileEntry(name: "photo.JPG", kind: .regularFile, fileSize: 5, modifiedAt: photoModifiedAt),
-            FileEntry(name: "linkdir", kind: .symlink),
-            FileEntry(name: "Album", kind: .directory),
-            FileEntry(name: "pipe", kind: .other),
-            FileEntry(name: "link.jpg", kind: .symlink),
-            FileEntry(name: "Empty", kind: .directory),
-        ])
-        fake.set(root + "/Album", [
-            FileEntry(name: "nested.txt", kind: .regularFile, fileSize: 0, modifiedAt: nestedModifiedAt),
-        ])
-        return FakeFixture(fileSystem: fake, rootPath: root)
+        fake.set(root, unsortedRootEntries)
+        fake.set(root + "/Album", albumEntries)
+        return FakeFixture(fileSystem: fake, rootPath: root, failureInjector: { fake.fail($0, $1) })
+    }
+
+    static func appFileSystem() -> FakeFixture {
+        let root = "/fake-root"
+        let fake = FakeFileSystem([:])
+        fake.setListing(unsortedRootEntries, at: root)
+        fake.setListing(albumEntries, at: root + "/Album")
+        return FakeFixture(fileSystem: fake, rootPath: root, failureInjector: { fake.setFailure($1, at: $0) })
     }
 
     static func nas() -> FakeFixture {
@@ -101,7 +118,21 @@ private struct FakeFixture: FileSystemContractFixture {
         fake.addEntry("Library/link.jpg", .symlink)
         fake.addEntry("Library/linkdir", .symlink)
         fake.addEntry("Library/pipe", .other)
-        return FakeFixture(fileSystem: fake, rootPath: testMountPath + "/Library")
+        return FakeFixture(
+            fileSystem: fake, rootPath: testMountPath + "/Library",
+            failureInjector: { path, error in
+                let relative = String(path.dropFirst(testMountPath.count + 1))
+                fake.failListing(of: relative, error)
+                fake.failLookup(of: relative, error)
+                fake.failFolderTime(of: relative, error)
+            }
+        )
+    }
+
+    func injectFailure(at path: String, with error: FileSystemError) -> Bool {
+        guard let failureInjector else { return false }
+        failureInjector(path, error)
+        return true
     }
 
     func tearDown() throws {}
@@ -166,6 +197,21 @@ private func assertFileSystemContract(_ fixture: any FileSystemContractFixture) 
     _ = try fixture.fileSystem.folderModificationTime(atPath: fixture.rootPath + "/Album")
     #expect(throws: FileSystemError.notFound) {
         _ = try fixture.fileSystem.folderModificationTime(atPath: fixture.rootPath + "/missing")
+    }
+    // A fake can make one path fail as after an outage. Every failure but "not found" throws.
+    let unavailable = fixture.rootPath + "/unavailable"
+    if fixture.injectFailure(at: unavailable, with: .unavailable) {
+        #expect(throws: FileSystemError.unavailable) { _ = try fixture.fileSystem.entry(atPath: unavailable) }
+        #expect(throws: FileSystemError.unavailable) { _ = try fixture.fileSystem.entryKind(atPath: unavailable) }
+        #expect(throws: FileSystemError.unavailable) {
+            _ = try fixture.fileSystem.openedEntry(atPath: unavailable, onVolumeAt: fixture.mountPath)
+        }
+        #expect(throws: FileSystemError.unavailable) {
+            _ = try fixture.fileSystem.folderModificationTime(atPath: unavailable)
+        }
+        #expect(throws: FileSystemError.unavailable) {
+            _ = try fixture.fileSystem.listDirectory(atPath: unavailable)
+        }
     }
     for name in ["photo.JPG", "linkdir"] {
         #expect(throws: FileSystemError.notDirectory, "\(name)") {
@@ -309,4 +355,8 @@ func aFolderHasANewTimeAfterWhatHappensDirectlyInIt(isFake: Bool) throws {
 
 @Test func fakeNASSatisfiesContract() throws {
     try assertFileSystemContract(FakeFixture.nas())
+}
+
+@Test func appFakeFileSystemSatisfiesContract() throws {
+    try assertFileSystemContract(FakeFixture.appFileSystem())
 }

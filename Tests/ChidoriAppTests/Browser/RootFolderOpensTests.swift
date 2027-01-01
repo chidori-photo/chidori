@@ -7,6 +7,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// A window with a root folder that was just added, so none of its subfolders are known.

@@ -163,7 +163,8 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
             case .notDirectory:
                 let name = String(path.split(separator: "/").last ?? "")
                 return FileEntry(name: name, kind: .regularFile)
-            default: break
+            case let failure?: throw failure
+            case nil: break
             }
             let parent = Self.parent(of: path)
             if entries[parent] == nil, let kind = listedEntry(atPath: parent)?.kind, kind != .directory {

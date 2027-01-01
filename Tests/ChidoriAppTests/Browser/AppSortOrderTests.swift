@@ -3,6 +3,7 @@ import Testing
 import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 // Steps for features/browsing/sort-order.feature.

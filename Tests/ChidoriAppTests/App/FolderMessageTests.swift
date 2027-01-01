@@ -6,6 +6,7 @@ import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let dismiss = "Dismiss Message about This Folder"
