@@ -239,6 +239,14 @@ Before a move or a new name, the catalog reads the place and the compared name o
 - **Deleting a keyword** also deletes those nested in it, and says first how many keywords and photos that affects, missing photos included. If these numbers have changed by the time the user confirms, nothing is deleted and the question comes again. The photos then no longer have its parents either, because those were only implied. If it was the one for `⇧K`, none is chosen anymore, and `⇧K` doesn't create it again. The recent keywords leave it out. Undo brings both back.
 
 - **The recent keywords keep their numbers while they are used** ([#882](https://github.com/chidori-photo/chidori/issues/882), decided by the maintainer on 2026-12-27). Only a keyword that the user types or ticks becomes number 1, at the next selection. One added by its number doesn't, and neither does the one for `⇧K`, which has a key of its own. Until then, each use put a keyword first, so `⌥5` meant another one on the next photo. The price: a keyword that is only used by its number moves back as others are typed, and is gone after nine of them.
+- **Repeat adds all keywords of the last change again** ([#893](https://github.com/chidori-photo/chidori/issues/893)), through the same functions as any other, and so it does with a label or a rating. It keeps the keywords by their IDs, and those that were new by their path too, as `⇧K` does:
+    - A renamed or moved keyword is the same one. Repeat moves none, also if the change before did.
+    - One that undo took away is created again, because Repeat is still about the same change.
+    - One that the user deleted is left out, as in the title, and not created again. If that is undone, it is back, and counts as if it had never been deleted: if undo then takes it away too, it is created again.
+    - If one would be new, and another keyword has its name since then, nothing is added and a message says so. Repeat doesn't ask as `⇧K` does, because there is no setting that an answer could change: the user types what he wants, and is asked then. The actor step compares this too.
+    - What a typed text means is known only once the changes before are saved. If Repeat is pressed before that, it waits, and adds what was typed or nothing.
+    - Chosen in the menu, it does what was last when the menu opened, as its title said then. The key does what is last at the press.
+    - A change that was refused while it was made, such as for a photo whose file is another one by now, is remembered all the same: the user asked for it, and can give it to the next photo or try again. One that never began isn't, such as with no photo selected.
 
 ### 7. Tests
 

@@ -37,7 +37,8 @@ private func itemsWithKeys() async throws -> [(title: String, key: KeyboardShort
         isLoupe ? model.openLoupe() : model.closeLoupe()
         model.collections.hasKeyboard = isLoupe
         for view in [
-            AnyView(SelectionMenuItems(model: model)), AnyView(GridMenuItems(model: model)),
+            AnyView(RepeatMenuItem(model: model)), AnyView(SelectionMenuItems(model: model)),
+            AnyView(GridMenuItems(model: model)),
             AnyView(PhotoMenuItems(model: model)), AnyView(KeywordMenuItems(model: model)),
             AnyView(LibraryMenuItems(model: model)), AnyView(KeyListButton()),
         ] {
@@ -53,7 +54,7 @@ private let otherWords = [
     "Z": "Zoom between fit and the level used last", "⌥1": "Add one of the nine keywords used last",
     "\\": "Show or Hide Filter Bar", "F6": "Show or Hide Filmstrip", "F7": "Show or Hide Sidebar",
     "F8": "Show or Hide Right Panel", "⌃⌘P": "Pause or Resume Indexing",
-    "⌘I": "Index or Reindex Folder",
+    "⌘I": "Index or Reindex Folder", "⌘Y": "Repeat the last label, rating or keywords",
 ]
 
 @MainActor
@@ -103,7 +104,7 @@ private let otherWords = [
     ("ctrl", ["Pause or Resume Indexing", "Index Details"]),
     ("label", [
         "Red label", "Yellow label", "Done (green label)", "To print for the grandparents (blue label)",
-        "Purple label", "No label",
+        "Purple label", "No label", "Repeat the last label, rating or keywords",
     ]),
     ("  FILTER bar ", ["Show or Hide Filter Bar"]),
     ("meadow", []),

@@ -53,6 +53,7 @@ struct Chidori: App {
         .defaultLaunchBehavior(.presented)
         .commands {
             AboutCommands()
+            RepeatCommand(model: model)
             SelectionCommands(model: model)
             GridCommands(model: model)
             LibraryCommands(model: model, showWindow: { delegate.showWindow() })

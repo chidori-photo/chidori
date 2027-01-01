@@ -1,6 +1,7 @@
 // Covers system invariant S9 in docs/ARCHITECTURE.md: a change reaches only the photos that the user
 // chose. Scenarios: features/labeling/color-labels.feature, features/labeling/ratings.feature,
-// features/labeling/edit-keywords.feature, features/labeling/undo.feature
+// features/labeling/edit-keywords.feature, features/labeling/undo.feature,
+// features/labeling/repeat-last-change.feature
 // just quick always runs this file.
 #if DEBUG
 import AppKit
@@ -95,6 +96,13 @@ private final class Scene {
         // With photos that nobody scrolled to, some commands ask first. The one that is replaced is in
         // view, so that a refresh deselects it.
         await load(command.asks ? [chosen[1]] : trip)
+        if let earlier = command.earlier {
+            model.selectItem(clicked)
+            _ = await model.photosToChange.details().items
+            try await earlier(self)
+            await finish()
+            try #require(!hasError)
+        }
         model.selectItem(chosen[0])
         model.extendSelection(to: chosen[2])
         try #require(model.selection.itemIDs == Set(chosen) && model.selection.activeID == chosen[0])
@@ -234,6 +242,8 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
     let ifOthersAreSelected: Refusal
     /// Whether Loupe view is open. A command is for all selected photos there too.
     private(set) var isInLoupe = false
+    /// What the user gave to another photo before he chose these, for Repeat.
+    private(set) var earlier: (@MainActor @Sendable (Scene) async throws -> Void)?
     /// What the user does before the event. Returns what he does after it.
     let begin: @MainActor @Sendable (Scene) async throws -> Step
 
@@ -254,9 +264,9 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
         self.init(name, .selected, given: given) { scene in { try await press(scene) } }
     }
 
-    static let all = labels + ratings + keywords + undo + inLoupe
+    static let all = labels + ratings + keywords + repeating + undo + inLoupe
 
-    static let inLoupe = (labels + ratings + keywords)
+    static let inLoupe = (labels + ratings + keywords + repeating)
         .map { command in
             var command = command
             command.testDescription += ", in Loupe view"
@@ -411,6 +421,51 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
         },
     ]
 
+    private static let repeatable: [
+        (name: String, refusal: Refusal, change: @MainActor @Sendable (Scene) async throws -> Void)
+    ] = [
+        ("a label", .moved, { try $0.press(.six) }),
+        ("a rating", .moved, { try $0.press(.x) }),
+        ("several keywords", .selectionChanged, {
+            $0.model.keywordEntry.text = "Rome, Boats"
+            $0.model.takeKeywordText()
+        }),
+    ]
+
+    /// Repeat after each kind of change, with its key, chosen in the open menu, and after the question that
+    /// it asks. Adding keywords asks none.
+    static let repeating = repeatable.flatMap { name, refusal, change in
+        [
+            PhotoCommand("key to repeat \(name)") { $0.model.repeatLastChange() },
+            PhotoCommand("Repeat of \(name) in the menu", .named, ifOthersAreSelected: refusal) { scene in
+                let (change, photos) = (scene.model.lastChange.change, scene.model.photosNow)
+                return { scene.model.repeatLastChange(change, for: photos) }
+            },
+        ].map { $0.after(change) }
+    } + [
+        PhotoCommand("Repeat of a label after a question", .named, asks: true) { scene in
+            scene.model.repeatLastChange()
+            let question = try #require(scene.model.labelToConfirm)
+            scene.model.labelToConfirm = nil
+            return { await scene.model.confirmLabel(question) }
+        }.after { try $0.press(.six) },
+        PhotoCommand(
+            "Repeat of a rating after a question", .named, asks: true, ifOthersAreSelected: .selectionChanged
+        ) { scene in
+            scene.model.repeatLastChange()
+            await scene.model.newestChange?.value
+            let question = try #require(scene.model.ratingToConfirm)
+            scene.model.ratingToConfirm = nil
+            return { scene.model.confirmRating(question) }
+        }.after { try $0.press(.x) },
+    ]
+
+    private func after(_ earlier: @escaping @MainActor @Sendable (Scene) async throws -> Void) -> PhotoCommand {
+        var command = self
+        command.earlier = earlier
+        return command
+    }
+
     private static let undoable: [(name: String, change: @MainActor @Sendable (Scene) throws -> Void)] = [
         ("label", { try $0.press(.six) }), ("rating", { try $0.press(.x) }),
         ("keyword", { $0.model.changeSelectedKeyword(.add([.existing($0.rome)])) }),
@@ -518,6 +573,7 @@ private let knownCalls = [
     "takeKeywordText": 1, "addKeywordText": 1, "pickKeyword": 1, "removeHighlightedKeyword": 1,
     "changeKeyword": 3, "confirmKeywords": 1, "addRecentKeyword": 2, "startPress": 2,
     "toggleChosenKeyword": 2, "addKeywordsOfActivePhoto": 1, "takeBack": 1, "undoKeywords": 1,
+    "repeatLastChange": 1,
 ]
 
 /// Where the code says that a change is for what is selected now. That is only right where something begins:

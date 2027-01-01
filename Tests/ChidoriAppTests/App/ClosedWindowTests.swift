@@ -13,6 +13,7 @@ import TestSupport
 @MainActor
 private func menus(_ model: AppModel) -> [NSMenu] {
     [
+        NSHostingMenu(rootView: AnyView(RepeatMenuItem(model: model))),
         NSHostingMenu(rootView: AnyView(SelectionMenuItems(model: model))),
         NSHostingMenu(rootView: AnyView(GridMenuItems(model: model))),
         NSHostingMenu(rootView: AnyView(LibraryMenuItems(model: model))),

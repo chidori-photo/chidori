@@ -84,7 +84,7 @@ extension AppModel {
         }
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
-        folderLabelCount += 1
+        lastChange.startLabelingFolders()
         let service = environment.setFolderColorLabel
         // Returns the error instead of throwing it, because the folders saved before
         // count too.
@@ -132,7 +132,7 @@ extension AppModel {
                let folder = saved.first(where: { contents.source == .folder($0.id) }) {
                 folderContents = contents.with(folder)
             }
-            newestFolderLabel = folderLabelCount
+            lastChange.foldersGotLabel()
         }
         if let failure {
             folderLabelError = failure
@@ -250,6 +250,7 @@ extension AppModel {
             }
             return
         }
+        lastChange.note(label)
         let change = afterEarlierChanges { await $0.setLabel(label, for: photos) }
         if goesOn {
             OtherPhotoMenuItems.step(forward: true, leavingSelection: true, in: self)
@@ -277,6 +278,7 @@ extension AppModel {
         guard canLabelOrSayWhy() else {
             return
         }
+        lastChange.note(confirmed.label)
         let change = afterEarlierChanges { await $0.setLabel(confirmed.label, for: confirmed.photos) }
         if confirmed.goesOn {
             stepToPhoto(forward: true, leavingSelection: true)

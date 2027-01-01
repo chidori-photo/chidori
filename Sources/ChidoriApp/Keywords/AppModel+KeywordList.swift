@@ -373,12 +373,13 @@ extension AppModel {
 
     /// Takes the keywords that the user deleted out of the filter, which would show no photo
     /// anymore. The one for ⇧K is no longer chosen, even if ⇧K created it: it mustn't create
-    /// it again. If the deletion is undone, it is chosen again.
+    /// it again. The same goes for Repeat. If the deletion is undone, both have it again.
     func forgetDeletedKeywords(_ change: KeywordChange) {
         let deletedIDs = Set(change.deletedKeywords.map(\.id))
         if let id = chosenKeywordSetting?.id, deletedIDs.contains(id) {
             chosenKeywordSetting = ChosenKeyword(.existing(id))
         }
+        lastChange.noteDeletedKeywords(deletedIDs, restored: Set(change.newKeywords.map(\.id)))
         var filter = filtering.chosen
         filter.keywordIDs.subtract(deletedIDs)
         setFilter(filter)

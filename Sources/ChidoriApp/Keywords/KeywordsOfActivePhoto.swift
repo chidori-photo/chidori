@@ -43,8 +43,10 @@ extension AppModel {
             setKeywordError(.onlyActiveSelected)
             return
         }
+        let asked = lastChange.startAdding()
         // The change before can be the one that gives the active photo its keywords.
         afterEarlierChanges { model in
+            defer { asked.end() }
             guard let keywords = model.environment?.photoKeywords else {
                 return
             }
@@ -70,7 +72,9 @@ extension AppModel {
             }
             // The active photo is among them although it gets nothing. If another photo took
             // its place, its item still stands for the one that the user saw (decision 0017, section 8).
-            await model.confirmOrChange(.add(ids.map(KeywordChoice.existing)), of: chosen, keepsNumbers: true)
+            let choices = ids.map(KeywordChoice.existing)
+            asked.set(choices, in: read.tree)
+            await model.confirmOrChange(.add(choices), of: chosen, asked: asked, keepsNumbers: true)
         }
     }
 }
