@@ -143,8 +143,7 @@ take_slots() {
   if ((need == 1)); then order="13 12 11"; fi
   if ((rank == 1)); then
     if merge_goes_on; then
-      # If it was its turn, it no longer is, and nobody should read its name there.
-      if lock 14; then : > "$slots/queue"; fi
+      # If it was its turn, it no longer is.
       exec 14>>"$slots/queue"
       hold_none
       makes_way=yes

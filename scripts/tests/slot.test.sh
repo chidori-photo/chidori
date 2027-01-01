@@ -374,7 +374,6 @@ begin benchmark --all
 check "without a merge, it says nothing of one" says_nothing_of_it benchmark
 CHIDORI_NICE=0 begin merge
 check "a merge check gets the slot that a benchmark kept" until_true runs merge
-check "the benchmark gives back its turn" until_true test ! -s "$work/slots/queue"
 end second
 begin other
 check "so that others go past it" until_true runs other
@@ -390,6 +389,17 @@ let_go
 check "it runs once nobody waits" until_true runs benchmark
 touch "$work/go"
 wait 2>/dev/null || true
+
+# A check that needs one slot takes the last one that is free.
+reset
+begin other
+check "an ordinary build has the last slot" until_true runs other
+CHIDORI_NICE=0 begin merge
+check "so a release build gets the one before" until_true runs merge
+begin benchmark --all
+check "and the benchmark sees it there" says_it_makes_way benchmark
+touch "$work/go"
+wait
 
 reset
 hold 1 65 "a merge check"

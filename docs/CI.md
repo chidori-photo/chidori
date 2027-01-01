@@ -145,6 +145,7 @@ A benchmark needs all three slots, so while a merge or release check ran, it wou
 - **How it sees one:** by the name that the check writes into its files, and by the lock that `just merge` has from its start to its end, also between two checks. Once it has looked twice, a second apart, and seen neither, it is second in the list again.
 - **Its 15 minutes** don't include this time, but after an hour in all it gives up too.
 - **What it doesn't see:** `just local-check` while that tests the scripts, which takes no slot, and a release in a terminal.
+- **Between two steps of a merge,** such as red-first and the check, builds that went past it can take a slot, as when no benchmark waits.
 - **One that runs already** goes on, and the merge waits for it.
 
 ## Additional checks
