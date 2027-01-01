@@ -43,6 +43,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
     /// The menu for the nodes that the user right-clicked.
     var menuItems: (([ID]) -> [OutlineMenuItem])?
+    /// The items that close many nodes, for the row that the user right-clicked, if any (`OutlineClosing`).
+    var closingItems: ((ID?) -> [OutlineMenuItem])?
     /// The checkboxes before the names, in place of symbols. A tree has them from the start or never.
     /// Call `refreshCheckboxes` whenever they can look different.
     var checkboxes: OutlineCheckboxes<ID>? {
@@ -96,6 +98,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         super.init()
         memory.idsInView = { [weak self] in self?.idsInView ?? [] }
         memory.followInView = { [weak self] in self?.follow($0, isOpen: $1) }
+        memory.followClosing = { [weak self] in self?.followClosing(showing: $0) }
         configureList()
     }
 
@@ -565,6 +568,36 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         if isOpen { restoreBindingSelectionIfNeeded() }
     }
 
+    /// Closes what whoever keeps the memory has closed at once. AppKit would need a call for each node, and
+    /// opens again what was open inside a closed one. It forgets all of that with new boxes.
+    private func followClosing(showing id: ID?) {
+        // Afterwards, everything is loaded again.
+        guard !openNodes.opensAll else {
+            return
+        }
+        let previousState = isApplyingState
+        isApplyingState = true
+        scrollView.keepingRowsInPlace(staying: id.flatMap(closestRow)?.row) {
+            reload(lastNodes)
+        } newRow: { item in
+            (item as? OutlineNodeBox<ID>).flatMap { closestRow(to: $0.id)?.row }
+        }
+        isApplyingState = previousState
+        rowsChanged()
+        restoreBindingSelectionIfNeeded()
+        if let shown = id.flatMap(closestRow) { show(shown.id) }
+    }
+
+    /// The row of a node, or else of the closest one around it that has one.
+    private func closestRow(to id: ID) -> (id: ID, row: Int)? {
+        var next = boxes[id]
+        while let box = next {
+            if let row = row(for: box.id) { return (box.id, row) }
+            next = box.parent
+        }
+        return nil
+    }
+
     /// Leaves the rows in view where they are while others appear above them.
     private func keepingRowsInPlace(_ change: () -> Void) {
         scrollView.keepingRowsInPlace(change) { item in
@@ -658,12 +691,23 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         // Otherwise AppKit decides by itself which items are enabled.
         menu.autoenablesItems = false
         var ids = selectedIDs
-        if let clicked = (outlineView.item(atRow: row) as? OutlineNodeBox<ID>)?.id {
+        let clicked = (outlineView.item(atRow: row) as? OutlineNodeBox<ID>)?.id
+        if let clicked {
             if !ids.contains(clicked) { ids = [clicked] }
         } else if leavesKeyboard {
             ids = []
         }
-        for item in ids.isEmpty ? [] : menuItems?(ids) ?? [] {
+        var items = ids.isEmpty ? [] : menuItems?(ids) ?? []
+        if !items.isEmpty, var closing = closingItems?(clicked), !closing.isEmpty {
+            if let last = items.last, last.startsGroup {
+                // Deleting stays last, and there are no more than three groups (docs/design/menus.md).
+                items.insert(contentsOf: closing, at: items.count - 1)
+            } else {
+                closing[0].startsGroup = true
+                items += closing
+            }
+        }
+        for item in items {
             if item.startsGroup {
                 menu.addItem(.separator())
             }

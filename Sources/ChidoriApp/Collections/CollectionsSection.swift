@@ -57,6 +57,7 @@ struct CollectionsSection: View {
                     selection: highlighted,
                     accessibilityLabel: "Collections",
                     menuItems: { model.collectionMenu(for: $0) },
+                    closingItems: { model.closingCollections(clicked: $0).items },
                     onChoose: { model.chooseCollectionRow($0) },
                     onReturn: { model.enterCollectionRow($0) },
                     onDoubleClick: { model.editCollectionRow($0) },

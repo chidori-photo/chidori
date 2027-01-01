@@ -27,8 +27,12 @@ final class OutlineMemory<ID: Hashable & Sendable> {
     var idsInView: () -> [ID] = { [] }
     /// Opens or closes a node in the view, if there is one. The view sets it, like `idsInView`.
     var followInView: (ID, _ isOpen: Bool) -> Void = { _, _ in }
+    /// Closes in the view what was closed here at once, and keeps a node in view. The view sets it too.
+    var followClosing: (_ shownID: ID?) -> Void = { _ in }
     /// Tells whoever keeps this that a node was opened or closed, whoever did it.
     var onChange: () -> Void = {}
+    /// The same for SwiftUI.
+    let revision = OutlineRevision()
 
     /// Whether the top level is open the first time.
     private let opensTopLevel: Bool
@@ -80,7 +84,7 @@ final class OutlineMemory<ID: Hashable & Sendable> {
         isInUse = true
         if opensTopLevel {
             openIDs = Set(ids)
-            onChange()
+            changed()
         }
         saveSoon()
     }
@@ -101,7 +105,7 @@ final class OutlineMemory<ID: Hashable & Sendable> {
         } else if passingIDs.remove(id) != nil || isNew {
             saveSoon()
         }
-        if isNew { onChange() }
+        if isNew { changed() }
     }
 
     func setClosed(_ id: ID) {
@@ -109,7 +113,7 @@ final class OutlineMemory<ID: Hashable & Sendable> {
             return
         }
         if passingIDs.remove(id) == nil { saveSoon() }
-        onChange()
+        changed()
     }
 
     /// Everything that is open for the time being stays open.
@@ -123,14 +127,33 @@ final class OutlineMemory<ID: Hashable & Sendable> {
 
     /// Forgets all others, which are gone for good. Only for a list of everything that there is: a
     /// folder that is missing for now opens again when it is back.
-    func forget(allBut ids: some Sequence<ID>) {
+    func forget(allBut ids: some Sequence<ID>) { keepOpen(ids) }
+
+    /// Closes all others for the user, also in the view: what is open inside a closed one too, and what
+    /// isn't in the tree now.
+    ///
+    /// - Parameter shownID: What stays in view, or else the node around it that still has a row.
+    func close(allBut ids: some Sequence<ID>, showing shownID: ID?) {
+        if keepOpen(ids) { followClosing(shownID) }
+    }
+
+    /// - Returns: Whether any others were open.
+    @discardableResult
+    private func keepOpen(_ ids: some Sequence<ID>) -> Bool {
         let count = openIDs.count
         openIDs.formIntersection(ids)
         passingIDs.formIntersection(openIDs)
-        if openIDs.count != count {
-            saveSoon()
-            onChange()
+        guard openIDs.count != count else {
+            return false
         }
+        saveSoon()
+        changed()
+        return true
+    }
+
+    private func changed() {
+        revision.number += 1
+        onChange()
     }
 
     // MARK: - After chidori was quit
@@ -152,7 +175,7 @@ final class OutlineMemory<ID: Hashable & Sendable> {
         passingIDs = []
         isInUse = saved != nil
         shownSelection = nil
-        onChange()
+        changed()
     }
 
     private func saveSoon() {

@@ -60,6 +60,7 @@ struct LibraryFolderListView: View {
                 heading: AnyView(heading),
                 onExpand: { await model.listSubfolders(of: $0) },
                 menuItems: { model.folderMenu(for: $0) },
+                closingItems: { model.closingFolders(clicked: $0).items },
                 memory: model.folderTree.memory
             )
             // The tree fills the sidebar and scrolls under the toolbar.

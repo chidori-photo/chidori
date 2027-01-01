@@ -92,6 +92,7 @@ struct LibraryMenuItems: View {
             }
         }
         .disabled(!model.canRevealFolder(model.selectedFolderIDs))
+        OutlineClosingItems { model.closingFolders() }
         Button("Dismiss Message about This Folder") { model.dismissFolderMessage() }
             .disabled(!model.hasFolderMessage)
     }
@@ -148,6 +149,7 @@ struct LibraryMenuItems: View {
         .keyboardShortcut(
             isOff || !model.collections.hasKeyboard ? nil : KeyboardShortcut(.delete, modifiers: .command))
         .disabled(isOff)
+        OutlineClosingItems { model.closingCollections() }
     }
 
     /// As with the Keyword List, the menu bar can still have the key after the list has lost the

@@ -449,7 +449,7 @@ extension WindowTests {
         try #require(menu.delegate).menuNeedsUpdate?(menu)
         #expect(menuTitles(menu) == [
             "New Smart Collection…", "New Collection Folder…", "-", "Edit Rules…", "Rename…", "New One Like This…",
-            "Duplicate", "Move to", "-", "Delete…",
+            "Duplicate", "Move to", "Close Other Collection Folders", "Close All Collection Folders", "-", "Delete…",
         ])
         try app.choose("Delete…", in: menu)
         #expect(model.collections.toDelete?.name?.text == "Italy")
