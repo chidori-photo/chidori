@@ -186,7 +186,8 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
             cancellation: ReadCancellation()
         )
     }
-    expectThumbnailError(.unreadable) {
+    // As Loupe view says about the same file: nothing in it looks like a photo.
+    #expect(throws: LargePhotoError.unsupported) {
         try generator.thumbnailJPEG(
             atPath: corruptURL.path,
             kind: .photo,

@@ -189,7 +189,9 @@ extension ThumbnailGridView {
             var isKnown = true
             if let item = loadedItems[itemID] {
                 let state = model.thumbnails[itemID]
-                cell.configure(item: item, state: state, labels: labels, layout: layout, fadesIn: fadesIn)
+                cell.configure(
+                    item: item, state: state, failure: model.thumbnails.failures[itemID], labels: labels,
+                    layout: layout, fadesIn: fadesIn)
                 if needsRequest(itemID, in: state) {
                     requestThumbnail(for: itemID)
                 }

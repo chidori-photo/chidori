@@ -32,8 +32,8 @@ final class ThumbnailsInMemory {
     /// Goes up with every change to `states`. SwiftUI compares this
     /// number instead of all thumbnails to see whether the grid needs an update.
     private(set) var changeCount = 0
-    /// Why thumbnails couldn't be loaded, for their tooltips. Has only those that are `.unavailable`.
-    @ObservationIgnored private(set) var failures: [Int64: any Error] = [:]
+    /// Why thumbnails couldn't be loaded, for their cells. Has only those that are `.unavailable`.
+    @ObservationIgnored private(set) var failures: [Int64: ThumbnailFailure] = [:]
     /// The items with a loaded thumbnail, by when it was last shown.
     @ObservationIgnored private var recency = RecencyList()
     /// What their decoded pictures take in memory.
@@ -110,7 +110,7 @@ final class ThumbnailsInMemory {
 
     func noteFailure(_ error: any Error, for itemID: Int64) {
         self[itemID] = .unavailable
-        failures[itemID] = error
+        failures[itemID] = ThumbnailFailure(error)
     }
 
     /// Lets a view ask for this thumbnail again if it failed, and forgets why it did.
@@ -171,6 +171,8 @@ final class ThumbnailsInMemory {
 /// Loading thumbnails for visible cells and prefetched cells.
 extension ThumbnailsInMemory {
     private static let defaultOwner = UUID()
+    /// Waits for those that the user tries again, so that no view ends that by scrolling away.
+    private static let tryAgainOwner = UUID()
 
     /// Requests a thumbnail for a media item unless one is already loaded or
     /// an owner at the same or higher priority already requested it (`ThumbnailRequests`).
@@ -254,6 +256,16 @@ extension ThumbnailsInMemory {
                 self.onEnd(itemID, error)
             }
         }
+    }
+
+    /// Loads a thumbnail once more that failed. Until that is done it counts as failed, for the same
+    /// reason, so nothing flickers if it fails again.
+    func tryAgain(_ item: MediaItem, priority: ThumbnailPriority) {
+        guard let source, failures[item.id] != nil,
+              let generation = requests.ask(for: item.id, priority: priority, owner: Self.tryAgainOwner) else {
+            return
+        }
+        requests.setTask(load(item, generation: generation, from: source), for: item.id)
     }
 
     /// Cancels one owner's request (`ThumbnailRequests.cancel`).

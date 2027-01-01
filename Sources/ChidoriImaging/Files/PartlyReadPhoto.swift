@@ -34,7 +34,8 @@ final class PartlyReadPhoto {
     enum Failure: Error {
         /// The file is larger than the limit.
         case tooLarge
-        /// Also for an empty file, as macOS reserves no memory without a size.
+        /// macOS reserves no memory for a file without content.
+        case empty
         case noMemory
     }
 
@@ -68,6 +69,9 @@ final class PartlyReadPhoto {
         file = try OriginalFile(path: path)
         guard file.size <= Self.maxFileSize else {
             throw Failure.tooLarge
+        }
+        guard file.size > 0 else {
+            throw Failure.empty
         }
         guard let memory = ReservedMemory(byteCount: file.size) else {
             throw Failure.noMemory

@@ -22,6 +22,8 @@ final class PhotosInMenu {
     /// How many of them can get keywords and ratings, 0 if none can. Nil if that isn't known, because the
     /// title must never have a wrong number.
     let keywordCount: Int?
+    /// Those that couldn't be loaded (`AppModel.failedPhotos`).
+    let failedIDs: Set<Int64>
     /// The different labels that they have now, where nil stands for no label. Empty while
     /// that isn't known.
     private var labels: Set<Label?> = []
@@ -60,12 +62,13 @@ final class PhotosInMenu {
     ///   - keywordCount: How many can get keywords, if the catalog was asked that before.
     init(
         _ selection: MediaSelection, areSelected: Bool, clicked: MediaItem?, summary: PhotoSummary?,
-        keywordCount: Int? = nil, lookedSelected: Bool = true
+        keywordCount: Int? = nil, lookedSelected: Bool = true, failedIDs: Set<Int64> = []
     ) {
         self.selection = selection
         self.areSelected = areSelected
         self.lookedSelected = lookedSelected
         self.clicked = clicked
+        self.failedIDs = failedIDs
         guard let summary else {
             self.keywordCount = nil
             needsLabels = false

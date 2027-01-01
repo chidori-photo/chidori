@@ -41,7 +41,7 @@ struct SameAsByPathTests {
             try content.prefix(Int(Double(content.count) * part)).write(to: file)
             let decoder = ChidoriImageDecoder()
 
-            // Something else than an `ImageDecodingError` ends the test.
+            // Any error that says something else than that there is no picture in it ends the test.
             let details = try orNil { try decoder.photoMetadata(atPath: file.path) }
             #expect(details == ByPath.details(of: file))
             let thumbnail = try orNil {
@@ -73,7 +73,7 @@ struct SameAsByPathTests {
     private func orNil<Value>(_ read: () throws -> Value) throws -> Value? {
         do {
             return try read()
-        } catch ImageDecodingError.unreadable {
+        } catch ImageDecodingError.unreadable, LargePhotoError.damaged, LargePhotoError.unsupported {
             return nil
         }
     }

@@ -116,7 +116,7 @@ struct TIFFPhotoTests {
         }
         let tooLarge = Self.handmadeTIFF(width: 15_000, height: 10_001, picture: .compressed)
         try withFile(tooLarge) { path, file in
-            #expect(throws: ImageDecodingError.unreadable) { try thumbnail(of: path) }
+            #expect(throws: LargePhotoError.tooLarge) { try thumbnail(of: path) }
             #expect(throws: LargePhotoError.tooLarge) { try loader.decode(file, at: .full) }
         }
     }
@@ -144,7 +144,7 @@ struct TIFFPhotoTests {
         try withFile(file) { path, file in
             // This makes it an unsupported file.
             #expect(throws: ImageDecodingError.unreadable) { try decoder.photoMetadata(atPath: path) }
-            #expect(throws: ImageDecodingError.unreadable) { try thumbnail(of: path) }
+            #expect(throws: reason) { try thumbnail(of: path) }
             #expect(throws: reason) { try loader.decode(file, at: .full) }
         }
     }

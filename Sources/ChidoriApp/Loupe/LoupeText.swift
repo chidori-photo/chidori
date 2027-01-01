@@ -45,6 +45,39 @@ enum LoupeText {
         reason(for: error).map { [$0, advice(for: error)].compactMap(\.self).joined(separator: " ") }
     }
 
+    /// The same for a thumbnail, which can also lack the tool that reads videos.
+    static func message(for failure: ThumbnailFailure) -> String? {
+        switch failure {
+        case .photo(let error): message(for: error)
+        case .noFFmpeg:
+            "FFmpeg, which chidori needs for videos, is missing. Install it with Homebrew, then choose Check for Changes."
+        }
+    }
+
+    /// The reason in a word or two, for the line below a thumbnail. None is wider than "Unsupported", so each has
+    /// room below the smallest one (The Full Line Rule in docs/design/grid.md).
+    static func state(for failure: ThumbnailFailure) -> String {
+        switch failure {
+        // "FFmpeg missing" has no room in the filmstrip, and reads as if the file were missing.
+        case .noFFmpeg: "No FFmpeg"
+        case .photo(let error):
+            switch error {
+            case .missing: "Missing"
+            case .disconnected: "NAS away"
+            case .tooSlow: "Too slow"
+            case .unreadable: "Unreadable"
+            case .damaged: "Damaged"
+            case .unsupported: "Unsupported"
+            case .tooLarge: "Too large"
+            case .noMemory: "No memory"
+            case .showThumbnail: unavailable
+            }
+        }
+    }
+
+    /// Only if nobody knows why.
+    static let unavailable = "Unavailable"
+
     /// The same for the line in Loupe view. Without the advice to try again where that has a button for it.
     static func messageBelowPhoto(for error: LargePhotoError) -> String? {
         error != .disconnected && canTryAgain(after: error) ? reason(for: error) : message(for: error)
@@ -64,13 +97,13 @@ enum LoupeText {
         }
     }
 
-    /// Names only commands that exist, by their title (`LibraryIndexAction`).
+    /// Names only commands that exist, by their title (`LibraryIndexAction`, `TryAgainMenuItem`).
     private static func advice(for error: LargePhotoError) -> String? {
         switch error {
         case .missing: "Put it back, then choose Check for Changes."
         // `AppModel.recover` sees to that.
         case .disconnected: "chidori tries again by itself."
-        case .tooSlow, .unreadable, .noMemory: "Choose Check for Changes to try again."
+        case .tooSlow, .unreadable, .noMemory: "Right-click it and choose Try Again."
         case .damaged, .unsupported, .tooLarge, .showThumbnail: nil
         }
     }

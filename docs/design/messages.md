@@ -102,6 +102,8 @@ If the same can work the next time and chidori knows what it was, the message ha
   The text says what to do.
   If some of the photos have changed, there is a button for the others instead, with their number, which goes as soon as the selection is another one ([above](#messages)).
 - **There is none if something else has to happen first,** such as a check for changes after a file wasn't found.
+- **For photos below which it says why they failed,** it is in their [context menu](menus.md#photos) and the Photo menu, with the same words as beside the large photo.
+  The user chooses it there himself, so it is also there for a damaged photo, whose file he may have replaced, and the reason isn't said again if it is the same.
 
 ## The Status First Rule
 

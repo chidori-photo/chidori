@@ -60,5 +60,7 @@ struct PhotoMenuItems: View {
         }
         .keyboardShortcut(MediaItemCommands.shortcuts[.openVideoExternally])
         .disabled(!model.canPerformMediaItemAction(.openVideoExternally))
+        Divider()
+        TryAgainMenuItem(model: model, photos: model.photosInMenuBar)
     }
 }

@@ -27,8 +27,8 @@ Feature: Tooltips of thumbnails
       | problem                          | what helps                                  |
       | is missing                       | I can put it back and check for changes     |
       | is on a NAS that doesn't answer  | chidori tries again by itself               |
-      | took too long to load            | I can check for changes to try again        |
-      | couldn't be read                 | I can check for changes to try again        |
+      | took too long to load            | I can choose Try Again in its context menu  |
+      | couldn't be read                 | I can choose Try Again in its context menu  |
       | needs FFmpeg, which is missing   | I can install it and check for changes      |
 
   @ui

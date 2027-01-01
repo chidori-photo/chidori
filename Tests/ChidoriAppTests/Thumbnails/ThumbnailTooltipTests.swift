@@ -101,24 +101,26 @@ func theTooltipSaysThatAPhotoIsStillLoading(place: CellPlace) throws {
 
 // MARK: - What the model knows
 
-/// What a thumbnail can fail with, and what the tooltip says then.
-private let failures: [(any Error & Sendable, String)] = [
-    (ThumbnailServiceError.volumeUnavailable, "The NAS doesn't answer. chidori tries again by itself."),
-    (NASReadError.timedOut, "The file took too long to load. Choose Check for Changes to try again."),
-    (ImageDecodingError.timedOut, "The file took too long to load. Choose Check for Changes to try again."),
-    (ImageDecodingError.unreadable, "The file couldn't be read. Choose Check for Changes to try again."),
-    (CatalogError.storageFailure, "The file couldn't be read. Choose Check for Changes to try again."),
-    (LargePhotoError.noMemory, "There isn't enough memory to show the photo. Choose Check for Changes to try again."),
-    (LargePhotoError.damaged, "The file is damaged."),
-    (ImageDecodingError.unsupported, unsupported),
-    (ImageDecodingError.toolUnavailable,
+/// What a thumbnail can fail with, and what the line below it and the tooltip say then.
+private let failures: [(any Error & Sendable, String, String)] = [
+    (ThumbnailServiceError.volumeUnavailable, "NAS away", "The NAS doesn't answer. chidori tries again by itself."),
+    (NASReadError.timedOut, "Too slow", "The file took too long to load. Right-click it and choose Try Again."),
+    (ImageDecodingError.timedOut, "Too slow", "The file took too long to load. Right-click it and choose Try Again."),
+    (ImageDecodingError.unreadable, "Unreadable", "The file couldn't be read. Right-click it and choose Try Again."),
+    (CatalogError.storageFailure, "Unreadable", "The file couldn't be read. Right-click it and choose Try Again."),
+    (LargePhotoError.noMemory, "No memory",
+     "There isn't enough memory to show the photo. Right-click it and choose Try Again."),
+    (LargePhotoError.damaged, "Damaged", "The file is damaged."),
+    (LargePhotoError.tooLarge, "Too large", "The photo is too large to show."),
+    (ImageDecodingError.unsupported, "Unsupported", unsupported),
+    (ImageDecodingError.toolUnavailable, "No FFmpeg",
      "FFmpeg, which chidori needs for videos, is missing. Install it with Homebrew, then choose Check for Changes."),
 ]
 
 @MainActor
 @Test(arguments: failures.indices, [ThumbnailGridViewLayout.grid, .filmstrip])
 func theTooltipSaysWhyAThumbnailFailed(failure: Int, layout: ThumbnailGridViewLayout) async throws {
-    let (error, reason) = failures[failure]
+    let (error, state, reason) = failures[failure]
     let generator = FakeThumbnailGenerator()
     generator.setFailure(error)
     let folder = try await LargeFolder(names: ["a.jpg"], thumbnailGenerator: generator)
@@ -136,6 +138,8 @@ func theTooltipSaysWhyAThumbnailFailed(failure: Int, layout: ThumbnailGridViewLa
     let (calls, reads) = (generator.callCount, folder.probe.itemReadCount)
     #expect(cell.tooltip() == "a.jpg\n\(reason)")
     #expect(cell.view.accessibilityHelp() == reason)
+    #expect(cell.line?.stringValue == state)
+    #expect(cell.view.accessibilityLabel() == "a.jpg, Photo, \(state)")
     #expect(generator.callCount == calls && folder.probe.itemReadCount == reads, "nothing is read for it")
 
     generator.setFailure(nil)
@@ -145,6 +149,7 @@ func theTooltipSaysWhyAThumbnailFailed(failure: Int, layout: ThumbnailGridViewLa
     grid.update()
     #expect(cell.tooltip() == (layout == .grid ? "" : "a.jpg"))
     #expect(cell.view.accessibilityHelp() == nil)
+    #expect(cell.line?.stringValue == "")
 }
 
 /// Otherwise, chidori would remember one for every photo that ever failed.

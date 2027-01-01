@@ -10,7 +10,7 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
     private let lock = NSLock()
     private var isMounted = true
     private var answers = true
-    private var errors: [String: ImageDecodingError] = [:]
+    private var errors: [String: any Error] = [:]
     private var results: [String: UncachedReadResult] = [:]
     private var defaultResult = UncachedReadResult.succeeded
     private var readNames: [String] = []
@@ -32,6 +32,9 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
     /// Makes the thumbnail of this photo fail while everything else can be read, or with nil,
     /// lets it load.
     func fail(_ name: String, with error: ImageDecodingError?) { lock.withLock { errors[name] = error } }
+
+    /// The same for a photo that can be read, but has no picture in it.
+    func damage(_ name: String) { lock.withLock { errors[name] = LargePhotoError.damaged } }
 
     /// Sets how connection checks read a file, or every file without its own result.
     func setResult(_ result: UncachedReadResult, atPath path: String? = nil) {
