@@ -120,4 +120,5 @@ Each rule stands here in one sentence. What exactly it says, why, and what it co
 - **New folder states such as `failed` or `missing`.** Every combination would need its own state, for example failed but indexed before.
 - **Recognizing renamed folders by file IDs.** Those over SMB haven't been checked. Until 2027, renamed folders weren't recognized at all, because matching the files restores the labels that matter most. It leaves the folder's own label behind, and reads every photo again ([#643](https://github.com/chidori-photo/chidori/issues/643)).
 - **Giving a folder its new name first and comparing its labeled photos later.** A label could be on another photo meanwhile, and a mistake couldn't be taken back.
+- **Comparing small folders while they are opened.** The check starts at once anyway, so it would save nothing.
 - **Treating a file whose case and content both changed as a conflict.** The old item can't be confirmed missing on a share that ignores case, and the photo would disappear from the app until the user renames it.

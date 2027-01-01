@@ -6,6 +6,9 @@ struct WaitingFolderChecks {
 
     /// The newest folder that the user opened. It comes first.
     var opened: OpenedFolderCheck?
+    /// Whether one of those that are done found folders that may only have another name. A check has to find that
+    /// out (`ChangeChecks.compareRenamedFolders`).
+    var waitsForNewName = false
     /// The folders of pictures that showed another file than the catalog knows.
     private var ofPictures: [Int64] = []
     /// When the last check of a folder began because of a picture.

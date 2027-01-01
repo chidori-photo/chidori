@@ -67,6 +67,9 @@ public struct ScheduledRescan: Sendable {
     /// nobody knows. It reads no photo for them that isn't needed for the chosen folder. What it finds
     /// there isn't part of its report, because the user chose the other one.
     private var otherFolderIDs: Set<Int64>
+    /// Whether it ends once it has looked again at the folders that may only have got another name
+    /// (`CatalogIndexer.compareRenamedFolders`).
+    private(set) var onlyComparesNames = false
     /// Whether it reads all labeled photos with a twin again, also in folders that it doesn't list.
     /// Otherwise only those in the folders that it lists.
     let isDaily: Bool
@@ -242,6 +245,13 @@ public struct ScheduledRescan: Sendable {
         unknownPlaces = previous?.unknownPlaces ?? UnknownPlaces()
         if let twins = previous?.twins, !twins.toRead.isEmpty { self.twins = twins }
         hasMatchedLeftovers = true
+    }
+
+    /// One that only looks again at the folders that may have got another name, right after the user has opened
+    /// one of them. It counts as reading photos, because that is what takes long about it.
+    init(onlyComparingNamesWithLimit hashingLimit: Int) {
+        self.init(readingWhatIsLeftAfter: nil, hashingLimit: hashingLimit)
+        onlyComparesNames = true
     }
 
     /// Counts it too. So call it right before the folders in this one are compared.

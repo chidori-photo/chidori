@@ -27,6 +27,8 @@ private struct TravelLibrary {
     /// The items when everything was indexed, and "Library/Travel/Trip".
     let items: [MediaItem]
     let tripFolder: Folder
+    let pauses = CheckPauses()
+    let events = CheckEvents()
 
     var nas: FakeNAS { library.nas }
     var catalog: CatalogDatabase { library.catalog.database }
@@ -68,6 +70,14 @@ private struct TravelLibrary {
     }
 
     func reopened() throws -> TravelLibrary { try TravelLibrary(reopening: self) }
+
+    /// What starts and continues the checks of this library.
+    func makeChecks() -> ChangeChecks {
+        ChangeChecks(
+            store: catalog, indexer: library.indexer, clock: library.clock,
+            pauseBeforeContinuing: { [pauses] in try await pauses.pause() },
+            report: { [events] in await events.receive($0) })
+    }
 
     /// Whether the next look at what is left has something to do. All photos have a fingerprint.
     func looksAgainSoon() async throws -> Bool {
@@ -1017,4 +1027,61 @@ func aCopyElsewhereTakesNoLabelFromARenamedFolder(isCopyOpened: Bool) async thro
     try #expect(library.item(travel + "/two.jpg").colorLabel == .red)
     try #expect(library.item(travel + "/one.jpg").colorLabel == nil)
     try #expect(library.folder(rome).id == travels.tripFolder.id)
+}
+
+// MARK: - The check that opening a folder starts
+
+/// The window hears of the new names before anything else, and nobody waits until photos are read.
+@Test func aCheckStartsAtOnceAndLooksOnlyAtTheNames() async throws {
+    let travels = try await TravelLibrary()
+    let checks = travels.makeChecks()
+    travels.nas.move(trip, to: rome)
+    try await travels.open(travel)
+    let listings = travels.nas.listings.count
+    await checks.compareRenamedFolders()
+    try await waitUntil { travels.events.received.contains(.over(.gotThrough)) }
+    try travels.expectOnlyAnotherName()
+    let ids = try travels.catalog.foldersInside(folderID: travels.tripFolder.id).map(\.id) + [travels.tripFolder.id]
+    #expect(travels.events.received.contains(.found(Set(ids))))
+    #expect(travels.events.received.first == .started(isAutomatic: true))
+    // No other folder, and none under its new name.
+    #expect(travels.nas.listings[listings...] == [travel, rome, rome + "/Day", rome + "/Day/Night"])
+}
+
+/// A photo that can't be read isn't tried again every few minutes. Looking at names in between says nothing about
+/// that.
+@Test func lookingAtNamesForgetsNothingAboutUnreadPhotos() async throws {
+    let travels = try await TravelLibrary()
+    let (nas, library) = (travels.nas, travels.library)
+    let checks = travels.makeChecks()
+    nas.addPhoto("Library/Other/bad.jpg", "8")
+    travels.recordReads { if $0.hasSuffix("bad.jpg") { throw ContentHashingError.permissionDenied } }
+    while let check = await checks.dueCheck() { _ = await checks.run(check, isAutomatic: true) }
+    nas.move(trip, to: rome)
+    try await travels.open(travel)
+    await checks.compareRenamedFolders()
+    try await waitUntil { try library.folder(travel).id > 0 && checks.status == .idle }
+    #expect(await checks.dueCheck() == nil)
+}
+
+/// It goes on by itself once the user has opened another folder.
+@Test func aCheckOfNamesGoesOnAfterMakingWay() async throws {
+    let travels = try await TravelLibrary()
+    let checks = travels.makeChecks()
+    travels.nas.move(trip, to: rome)
+    try await travels.open(travel)
+    let gate = TestGate()
+    let isReading = TestFlag()
+    travels.recordReads { if $0 == rome + "/Day/b.jpg" { isReading.set(); gate.wait() } }
+    await checks.compareRenamedFolders()
+    await isReading.wait()
+    await checks.during(.openedFolder) {
+        gate.open()
+        travels.recordReads()
+        _ = try? await travels.open("Library/Other")
+    }
+    try travels.expectNothingMissing()
+    travels.pauses.endNext()
+    try await waitUntil { travels.events.received.contains(.over(.gotThrough)) }
+    try travels.expectOnlyAnotherName()
 }

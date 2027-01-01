@@ -256,6 +256,17 @@ public actor ChangeChecks {
         }
     }
 
+    /// Finds out at once which folders only got another name, because the user has just opened one of them
+    /// (`RescanReport.waitsForNewName`). Returns at once.
+    ///
+    /// Next to another check or other work, it does nothing. That check begins with them when it goes on, and
+    /// without one, the next look does (`runWhenDue`).
+    public func compareRenamedFolders() {
+        Task.immediate {
+            _ = await run(ScheduledRescan(onlyComparingNamesWithLimit: hashingLimit), isAutomatic: true)
+        }
+    }
+
     private func run(_ rescan: ScheduledRescan, inFolders folderIDs: [Int64], isAutomatic: Bool) async -> End? {
         guard chosenFolderIDs == nil else {
             return nil
@@ -452,11 +463,13 @@ public actor ChangeChecks {
             do {
                 try await indexer.compareRenamedFolders(&rescan)
                 tell(rescan.takeChanges())
-                try await indexer.matchLeftovers(&rescan)
-                tell(rescan.takeChanges())
-                try await indexer.checkChangedFolders(&rescan)
-                tell(rescan.takeChanges())
-                try await indexer.rescanScheduledFolders(&rescan)
+                if !rescan.onlyComparesNames {
+                    try await indexer.matchLeftovers(&rescan)
+                    tell(rescan.takeChanges())
+                    try await indexer.checkChangedFolders(&rescan)
+                    tell(rescan.takeChanges())
+                    try await indexer.rescanScheduledFolders(&rescan)
+                }
             } catch {
                 failure = error
             }
@@ -630,7 +643,8 @@ public actor ChangeChecks {
     /// only reads photos says nothing about when all folders are due, and one of chosen folders says
     /// nothing at all.
     private func recordEnd(of rescan: ScheduledRescan, cutShortSince start: Int64? = nil) {
-        guard rescan.folderIDs == nil else { return }
+        // One that only compares names says nothing about what is left to read.
+        guard rescan.folderIDs == nil, !rescan.onlyComparesNames else { return }
         last = rescan
         isReadingCutShort = !rescan.looksForChanges && start != nil
         if rescan.looksForChanges {

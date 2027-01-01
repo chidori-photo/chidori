@@ -228,6 +228,24 @@ extension AppModel {
         }
     }
 
+    /// The open folder, or one above it, can have got another name outside chidori. The next launch finds the folder
+    /// and its photos only by their new paths.
+    ///
+    /// - Parameter before: The open folder as it was before the library was read again.
+    func saveNewPath(of before: Folder) {
+        guard let folder = folderContents?.folder, folder.id == before.id else { return }
+        let (old, new) = (before.path.canonicalKey, folder.path.canonicalKey)
+        guard old != new else { return }
+        func moved(_ key: String) -> String { key.hasPrefix(old + "/") ? new + key.dropFirst(old.count) : key }
+        browserStateItemKeys = browserStateItemKeys.mapValues(moved)
+        browserScrollAnchors = browserScrollAnchors.mapValues {
+            BrowserScrollAnchor(
+                itemID: $0.itemID, itemCanonicalKey: $0.itemCanonicalKey.map(moved), offsetX: $0.offsetX,
+                offsetY: $0.offsetY)
+        }
+        recordBrowserStateChange()
+    }
+
     /// Schedules a debounced save of the current folder, selection and anchors.
     func recordBrowserStateChange() {
         guard isBrowserStateReady else {
