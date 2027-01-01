@@ -12,11 +12,11 @@ public struct ChangedAnnotations: Equatable, Sendable {
 
     public init() {}
 
-    public init(_ change: AnnotationChange) { add(change) }
+    public init(_ change: UndoableChange) { add(change) }
 
     public var isEmpty: Bool { self == ChangedAnnotations() }
 
-    public mutating func add(_ change: AnnotationChange) {
+    public mutating func add(_ change: UndoableChange) {
         switch change {
         case .colorLabels(let change):
             for photo in change.photos {

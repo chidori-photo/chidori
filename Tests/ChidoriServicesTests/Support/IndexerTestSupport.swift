@@ -421,7 +421,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.deleteKeyword(keywordID)
     }
 
-    func undo(_ change: AnnotationChange) throws -> UndoneChange {
+    func undo(_ change: UndoableChange) throws -> UndoneChange {
         try base.undo(change)
     }
 

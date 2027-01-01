@@ -425,7 +425,7 @@ public protocol CatalogWriter: Sendable {
     /// keyword that is gone. Otherwise the step would stay in the way of all before it.
     ///
     /// The change that it returns has only what it really did. Undoing that one is redo.
-    func undo(_ change: AnnotationChange) throws -> UndoneChange
+    func undo(_ change: UndoableChange) throws -> UndoneChange
     /// Saves the fingerprint that was read from the file of `item`, if the item is
     /// still in that place with that file (`MediaItem.isStillInPlace(_:)`) and has
     /// none yet. It compares and writes in one transaction. Returns whether it saved.

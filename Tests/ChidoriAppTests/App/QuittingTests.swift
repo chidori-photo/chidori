@@ -83,7 +83,7 @@ private extension ShuffledBrowser {
         let (environment, item) = (environment, try item(photo))
         model.afterEarlierChanges { model in
             await gate.wait()
-            _ = try? await model.changePhotos(using: environment) { try $0.setColorLabels([item], label: .purple) }
+            _ = try? await model.makeChange(using: environment) { try $0.setColorLabels([item], label: .purple) }
         }
     }
 

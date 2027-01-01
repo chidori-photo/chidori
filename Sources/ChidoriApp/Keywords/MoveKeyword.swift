@@ -180,7 +180,7 @@ extension AppModel {
             let name = KeywordText.titleName(of: keywordID, in: model.keywordTree) ?? ""
             model.keepChosenKeyword()
             do {
-                let change = try await model.changePhotos(using: environment) {
+                let change = try await model.makeChange(using: environment) {
                     try $0.moveKeyword(keywordID, into: parentID)
                 }
                 // Asked before the list has the new place, where the keyword can be out of sight.

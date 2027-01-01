@@ -4,7 +4,7 @@ import ChidoriServices
 
 /// Undoing changes to labels, ratings and keywords (decision 0021, section 4).
 extension CatalogDatabase {
-    public func undo(_ change: AnnotationChange) throws -> UndoneChange {
+    public func undo(_ change: UndoableChange) throws -> UndoneChange {
         try writeCatalog { db in
             let undone = switch change {
             case .colorLabels(let change): try undo(db, change)

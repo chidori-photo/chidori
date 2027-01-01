@@ -278,7 +278,7 @@ private struct Bench {
         func photo<Value>(_ before: Value, _ after: Value) -> ValueChange<Value>.Photo {
             .init(itemID: 1, fileSize: 1, modifiedAt: 1, before: before, after: after)
         }
-        let changes: [(String, AnnotationChange)] = [
+        let changes: [(String, UndoableChange)] = [
             ("Red for a photo without a label", .colorLabels(ColorLabelChange(photos: [photo(nil, .red)], matchCount: 0))),
             ("Blue instead of red", .colorLabels(ColorLabelChange(photos: [photo(.red, .blue)], matchCount: 0))),
             ("4 stars for an unrated photo", .ratings(RatingChange(photos: [photo(.unrated, .stars(.four))], matchCount: 0))),

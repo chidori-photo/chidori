@@ -60,7 +60,7 @@ public typealias ColorLabelChange = ValueChange<Label?>
 public typealias RatingChange = ValueChange<Rating>
 
 /// One change to labels, ratings or keywords, with everything that undoing it needs.
-public enum AnnotationChange: Equatable, Sendable {
+public enum UndoableChange: Equatable, Sendable {
     case colorLabels(ColorLabelChange)
     case ratings(RatingChange)
     case keywords(KeywordChange)
@@ -122,7 +122,7 @@ public enum AnnotationChange: Equatable, Sendable {
 /// What undoing a change did.
 public struct UndoneChange: Equatable, Sendable {
     /// Undoing is a change too, so taking it back is undoing this one.
-    public let change: AnnotationChange
+    public let change: UndoableChange
     /// How many photos kept something that the change gave them, or didn't get back what
     /// it took: their file is another one by now, they or the keyword are gone from the
     /// catalog, or a match brought them the same or another label, rating or keyword.
@@ -141,7 +141,7 @@ public struct UndoneChange: Equatable, Sendable {
     public let notMoved: [KeywordName]
 
     public init(
-        change: AnnotationChange, leftOutCount: Int, leftOutOtherCount: Int = 0, takenName: KeywordName? = nil,
+        change: UndoableChange, leftOutCount: Int, leftOutOtherCount: Int = 0, takenName: KeywordName? = nil,
         newNames: [KeywordRename] = [], notMoved: [KeywordName] = []
     ) {
         self.change = change

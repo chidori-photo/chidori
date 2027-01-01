@@ -681,7 +681,7 @@ private extension KeywordTree {
             second += wanted.count
 
             // A photo that has all of it already isn't a step.
-            guard !AnnotationChange.keywords(change).isEmpty else { continue }
+            guard !UndoableChange.keywords(change).isEmpty else { continue }
             _ = try await test.changes.undo()
             #expect(try test.state() == state, "seed \(seed): undoing \(text)")
             _ = try await test.changes.redo()

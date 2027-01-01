@@ -80,7 +80,7 @@ func anotherBackupIsDueAfterMuchWorkOnceNothingChanges(
     let photos = (1...3).map { KeywordChange.Photo(itemID: $0, fileSize: 1, modifiedAt: 1, keywordIDs: [4]) }
     let rome = Keyword(id: 4, parentID: nil, name: try KeywordName("Rome"))
     let label = ColorLabelChange.Photo(itemID: 1, fileSize: 1, modifiedAt: 1, before: nil, after: .red)
-    let changes: [(AnnotationChange, Int)] = [
+    let changes: [(UndoableChange, Int)] = [
         (.keywords(KeywordChange(.removed, photos: photos, deletedKeywords: [rome], matchCount: 0)), 3),
         (.keywords(KeywordChange(.removed, deletedKeywords: [rome], matchCount: 0)), 1),
         (.keywords(KeywordChange(.added, matchCount: 0)), 0),

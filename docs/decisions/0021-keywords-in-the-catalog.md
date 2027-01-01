@@ -202,7 +202,7 @@ The catalog remembers in memory what matches brought (`MatchHistory`), and numbe
 
 **Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.
 
-**Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos there (`AppModel.changePhotos`). If the write fails, the history stays as it is.
+**Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos there (`AppModel.makeChange`). If the write fails, the history stays as it is.
 
 **In the window,** changes, undo and redo run one after the other in the order in which the user asked for them, so ⌘Z also takes back a change that is still being written. Holding ⌘Z down undoes one change, because nobody could follow more. If the user labeled a folder after the change that undo would take back, the menu says "Undo Set Red Label on Photos", so that it doesn't seem to mean the folder.
 
