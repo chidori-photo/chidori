@@ -44,6 +44,23 @@ private func rename(
     return try #require(box.value)
 }
 
+/// The NAS can have renamed the file just before the connection was lost.
+@Test(arguments: [ENOTCONN, ETIMEDOUT, EIO, ESTALE, EHOSTDOWN])
+func aLostConnectionLeavesOpenWhetherTheFileWasRenamed(code: Int32) {
+    guard case .unclear = LocalFileMover.outcome(ofFailedRename: code) else {
+        Issue.record("\(code) doesn't say that nothing was renamed")
+        return
+    }
+}
+
+@Test(arguments: [ENOENT, EEXIST, ENOTDIR, ELOOP, EACCES, EPERM, EXDEV, ENOTSUP, EINVAL, ENAMETOOLONG, EROFS])
+func aRefusedRenameChangedNothing(code: Int32) {
+    guard case .failed = LocalFileMover.outcome(ofFailedRename: code) else {
+        Issue.record("\(code) refuses the rename")
+        return
+    }
+}
+
 /// A test seam tells the mover that one of the two parent folders belongs to another mounting.
 /// Both folders are on the temporary mount, so without the check the rename would succeed.
 @Test(arguments: ["Album/Inside", "Other/Deeper"])

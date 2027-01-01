@@ -48,8 +48,7 @@ public struct LocalFileMover: FileMover, Sendable {
         sessionOf: @escaping @Sendable (Int32) throws -> UInt64
     ) -> FileRenameOutcome {
         do {
-            try renameNow(request, sessionOf: sessionOf)
-            return .renamed
+            return try renameNow(request, sessionOf: sessionOf)
         } catch let error as FileRenameError {
             return .failed(error)
         } catch {
@@ -57,10 +56,11 @@ public struct LocalFileMover: FileMover, Sendable {
         }
     }
 
+    /// What it throws comes from before the rename, so nothing was renamed.
     private static func renameNow(
         _ request: FileRenameRequest,
         sessionOf: @escaping @Sendable (Int32) throws -> UInt64
-    ) throws {
+    ) throws -> FileRenameOutcome {
         let from = request.from
         let to = request.to
         guard from.mount.path.utf8.elementsEqual(to.mount.path.utf8) else {
@@ -86,7 +86,22 @@ public struct LocalFileMover: FileMover, Sendable {
 
         // `RENAME_EXCL` refuses to replace a file, folder or link that is already there.
         guard renameatx_np(fromFolder, fromName, toFolder, toName, UInt32(RENAME_EXCL)) == 0 else {
-            throw Self.error(errno)
+            return outcome(ofFailedRename: errno)
+        }
+        return .renamed
+    }
+
+    /// Only an error that clearly refuses the rename means that nothing happened. After any other
+    /// one, such as a lost connection, the NAS may have done it.
+    static func outcome(ofFailedRename code: Int32) -> FileRenameOutcome {
+        let error = Self.error(code)
+        switch error {
+        case .unavailable:
+            return .unclear(error)
+        case .ioFailure where ![EINVAL, ENAMETOOLONG, EROFS].contains(code):
+            return .unclear(error)
+        default:
+            return .failed(error)
         }
     }
 

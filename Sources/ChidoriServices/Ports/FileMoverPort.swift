@@ -22,7 +22,7 @@ public struct FileRenameRequest: Equatable, Sendable {
     }
 }
 
-/// Why a rename did not happen. Nothing is ever replaced.
+/// What went wrong. Whether the name changed all the same says `FileRenameOutcome`.
 public enum FileRenameError: Error, Equatable, Sendable {
     /// The source or the folder that should hold the destination isn't there.
     case notFound
@@ -45,7 +45,11 @@ public enum FileRenameError: Error, Equatable, Sendable {
 /// How one rename ended, before or after a long stall.
 public enum FileRenameOutcome: Equatable, Sendable {
     case renamed
+    /// Nothing was renamed.
     case failed(FileRenameError)
+    /// The call ended with an error that leaves open whether the name changed: the NAS can have
+    /// renamed it just before the connection was lost. Only looking at both places tells.
+    case unclear(FileRenameError)
 }
 
 /// Port that can only rename one file or folder, and never replaces or writes one.

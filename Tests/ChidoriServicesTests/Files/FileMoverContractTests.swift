@@ -384,7 +384,7 @@ func aFileMoverNeverReplacesAnything(isReal: Bool) async throws {
         fixture.mover,
         from: mounted("Album", on: fixture.mount),
         to: mounted("Album/Inside/New", on: fixture.mount))
-    #expect(intoDescendant != .renamed)
+    #expect(intoDescendant == .failed(.ioFailure(EINVAL)))
     #expect(try fixture.exists("Album/photo.jpg"))
     #expect(try fixture.exists("Album/Inside/deep.txt"))
     #expect(try fixture.exists("Album/Inside/New") == false)
