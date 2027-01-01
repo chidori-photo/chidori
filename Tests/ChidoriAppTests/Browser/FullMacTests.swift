@@ -1,4 +1,5 @@
-// Covers features/labeling/when-saving-fails.feature.
+// Covers features/labeling/when-saving-fails.feature, and "If the catalog can't be changed, I read why"
+// in features/collections/smart-collections.feature.
 #if DEBUG
 import Testing
 import ChidoriDomain
@@ -20,6 +21,17 @@ private let texts: [OwnChangeInTheApp: String] = {
         .undo: "Couldn't undo “Set Red Label”, \(why)",
         .redo: "Couldn't redo “Set Red Label”, \(why)",
         .folderLabel: "There isn't enough space on this Mac, so the folder's color label didn't change. Free some space, then try again.",
+        .saveFilter: "Couldn't save the smart collection “Red”. \(keyword)",
+        .newCollection: "Couldn't save the smart collection. \(keyword)",
+        .changeCollection: "Couldn't save the smart collection. \(keyword)",
+        .duplicateCollection: "Couldn't duplicate the smart collection “Winter”. \(keyword)",
+        .moveCollection: "“Winter” wasn't moved. \(keyword)",
+        .renameCollection: "Couldn't save the name. \(keyword)",
+        .deleteCollection: "Couldn't delete the smart collection “Winter”. \(keyword)",
+        .newCollectionFolder: "Couldn't make the collection folder. \(keyword)",
+        .moveCollectionFolder: "“Trips” wasn't moved. \(keyword)",
+        .renameCollectionFolder: "Couldn't save the name. \(keyword)",
+        .deleteCollectionFolder: "Couldn't delete the collection folder “Trips”. \(keyword)",
     ]
 }()
 

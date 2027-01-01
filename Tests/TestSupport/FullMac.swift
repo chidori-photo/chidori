@@ -15,6 +15,18 @@ public enum FullMac {
             BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
         CREATE TRIGGER test_fill_unlink AFTER DELETE ON media_item_keywords
             BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
+        CREATE TRIGGER test_fill_new_collection AFTER INSERT ON smart_collections
+            BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
+        CREATE TRIGGER test_fill_changed_collection AFTER UPDATE ON smart_collections
+            BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
+        CREATE TRIGGER test_fill_deleted_collection AFTER DELETE ON smart_collections
+            BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
+        CREATE TRIGGER test_fill_new_collection_folder AFTER INSERT ON collection_folders
+            BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
+        CREATE TRIGGER test_fill_changed_collection_folder AFTER UPDATE ON collection_folders
+            BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
+        CREATE TRIGGER test_fill_deleted_collection_folder AFTER DELETE ON collection_folders
+            BEGIN INSERT INTO test_filler VALUES (zeroblob(1000000)); END;
         PRAGMA max_page_count = 1
         """
     /// As after the user freed some space.

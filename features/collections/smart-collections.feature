@@ -43,6 +43,28 @@ Feature: Smart collections
       Then all of them are there, and that one has no name
       And giving it a new name makes it work again
 
+  Rule: If the catalog can't be changed, I read why
+
+    @persistence @ui
+    Scenario Outline: I see why a smart collection or a collection folder couldn't be saved
+      Given <problem>
+      When I save, change, duplicate, move, rename or delete a smart collection, or make, move,
+        rename or delete a collection folder
+      Then nothing has changed, and the message names <cause> and doesn't only tell me to try again
+      And what I typed in the editor is still there, and I can save it once the cause is gone
+
+      Examples:
+        | problem                | cause                                         |
+        | my Mac's disk is full  | that there isn't enough space on this Mac     |
+        | the catalog is damaged | that the catalog is damaged                   |
+
+    @persistence @ui
+    Scenario: Damage that a smart collection or a collection folder finds is shown at once
+      Given a part of the catalog is damaged since the last check
+      When I make one of these changes
+      Then chidori says at once that I should restore the newest backup before I go on
+      But a fault that can pass, such as a locked file or a full disk, doesn't count as damage
+
   Rule: Collection folders keep my smart collections in order
 
     @domain @services @persistence
