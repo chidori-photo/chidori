@@ -55,6 +55,7 @@ struct EventLogText: Equatable, Sendable {
         case .collections(let changed): collectionText(changed)
         case .undo(let change): takenBack(change, .undo)
         case .redo(let change): takenBack(change, .redo)
+        case .indexJob: ""
         }
     }
 
@@ -226,6 +227,7 @@ struct EventLogText: Equatable, Sendable {
 
     static func name(of category: EventCategory) -> String {
         switch category {
+        case .check: ""
         case .changes: "My Changes"
         case .chidori: "chidori"
         }

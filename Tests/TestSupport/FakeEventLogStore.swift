@@ -92,6 +92,8 @@ public final class FakeEventLogStore: EventLogStore {
         return state.withLock { ($0.rows.count, $0.rows.keys.max()) }
     }
 
+    public func interruptRunning(before run: Int64) async throws -> Int { 0 }
+
     public func cleanUp(lastBefore time: Int64, limit: Int, target: Int) async throws -> Int {
         try await arrive()
         return state.withLock { state in

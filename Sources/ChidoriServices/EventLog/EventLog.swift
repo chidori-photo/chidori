@@ -92,6 +92,15 @@ public actor EventLog {
         }
     }
 
+    /// Notes that work began. Its entry says that it runs until `end`, or, if chidori ends before
+    /// that, until the next start, which makes it say that it was interrupted.
+    public nonisolated func begin(_ event: LoggedEvent) -> LoggedWork {
+        LoggedWork(number: 0, startedAt: clock.nowMilliseconds())
+    }
+
+    /// Replaces the entry with how the work ended.
+    public nonisolated func end(_ work: LoggedWork, _ state: EventState, _ event: LoggedEvent) {}
+
     /// Notes that chidori quits, and holds up this thread until everything is saved, but no longer
     /// than `limit`.
     ///

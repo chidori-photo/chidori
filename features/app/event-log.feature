@@ -51,6 +51,44 @@ Feature: The event log
     Then a warning says that it wasn't quit properly, and when the log last heard of it
 
   @services @ui
+  Scenario: An index job is in the log
+    Given chidori indexes my library
+    When I look into the log
+    Then an entry says that it still runs
+    And once it is done, the same entry says how many folders and photos it indexed and how long it took
+
+  @services @ui
+  Scenario Outline: An index job that doesn't come to its end
+    Given chidori indexes my library
+    When <trouble>
+    Then the job's entry says <entry>, and how far it had come
+
+    Examples:
+      | trouble                               | entry                                      |
+      | I pause it                            | that it was stopped                        |
+      | I choose other folders for a new one  | that it was stopped                        |
+      | the NAS disconnects                   | that it failed, and that the NAS went away |
+      | several folders in a row can't be read | that it failed, and how many couldn't      |
+
+  @services
+  Scenario: A paused job goes on
+    Given I paused an index job
+    When I resume it days later
+    Then a new entry says how the rest went, and that it went on with an earlier job
+    And the earlier entry stays as it was
+
+  @services
+  Scenario: Some folders of an index job can't be read
+    When chidori indexes folders, and one of them can't be read
+    Then the entry is a warning that says how many couldn't be read
+
+  @services @persistence
+  Scenario: chidori ends while it indexes
+    Given chidori crashed, or the Mac lost its power, while chidori indexed
+    When I open chidori again
+    Then the job's entry says that chidori ended before it was done
+
+  @services @ui
   Scenario Outline: The log doesn't work
     Given the log <trouble>
     When I label photos, undo that and quit chidori
@@ -61,6 +99,19 @@ Feature: The event log
       | trouble           |
       | can't be opened   |
       | can't be written  |
+      | hangs             |
+
+  @services
+  Scenario Outline: An index job while the log doesn't work
+    Given the log <trouble>
+    When chidori indexes folders
+    Then the job does and saves the same as without a log
+
+    Examples:
+      | trouble           |
+      | can't be opened   |
+      | can't be written  |
+      | is damaged        |
       | hangs             |
 
   @services

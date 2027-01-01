@@ -125,6 +125,44 @@ private func undone(folders count: Int, of all: Int, leftOut: Int = 0) -> TakenB
         #expect(shown.category == .changes && shown.kind == "My Changes")
     }
 
+    @Test(arguments: [
+        (LoggedIndexJob(folderCount: 12, finishedCount: 12, photoCount: 3_400), 252, EventState.done,
+         "Indexed 12 folders with 3,400 photos in 4 min, 12 sec."),
+        (LoggedIndexJob(folderCount: 12, finishedCount: 12, photoCount: 3_400, failedCount: 2), 252, .done,
+         "Indexed 12 folders with 3,400 photos in 4 min, 12 sec. 2 folders couldn't be read."),
+        (LoggedIndexJob(folderCount: 12, finishedCount: 5, photoCount: 900), 60, .stopped,
+         "Indexed 5 of 12 folders with 900 photos in 1 min. Stopped."),
+        (LoggedIndexJob(folderCount: 2, finishedCount: 1, photoCount: 1, cause: "volumeDisconnected"), 0, .failed,
+         "Indexed 1 of 2 folders with 1 photo. Failed: the volume disconnected."),
+        (LoggedIndexJob(
+            folderCount: 6, finishedCount: 6, photoCount: 0, failedCount: 5, cause: "tooManyFailures"), 0, .failed,
+         "Indexed 6 of 6 folders with 0 photos. 5 folders couldn't be read. "
+            + "Failed: several folders in a row couldn't be read."),
+        (LoggedIndexJob(folderCount: 1, cause: "other", error: "invalidStoredData"), 0, .failed,
+         "Indexed 0 of 1 folder with 0 photos. Failed: invalidStoredData."),
+        // A cause of a newer version.
+        (LoggedIndexJob(folderCount: 1, cause: "cosmicRays"), 0, .failed,
+         "Indexed 0 of 1 folder with 0 photos. Failed: cosmicRays."),
+        (LoggedIndexJob(), 0, .running, "Indexing. Still running."),
+        (LoggedIndexJob(), 0, .interrupted, "Indexing. chidori ended before it was done."),
+        (LoggedIndexJob(isResumed: true, folderCount: 1, finishedCount: 1, photoCount: 2), 0, .done,
+         "Indexed 1 folder with 2 photos. It went on with an earlier job."),
+        (LoggedIndexJob(isAutomatic: true, folderCount: 1, finishedCount: 1, photoCount: 2), 0, .done,
+         "Indexed 1 folder with 2 photos. chidori started it for new folders."),
+    ] as [(LoggedIndexJob, Int64, EventState, String)])
+    func anIndexJobSaysHowFarItCameAndHowLongItTook(
+        job: LoggedIndexJob, seconds: Int64, state: EventState, text: String
+    ) {
+        let entry = EventLogEntry(
+            id: 1, startedAt: 0, endedAt: seconds * 1_000, lastAt: seconds * 1_000, state: state, severity: .routine,
+            count: 1, contents: .known(.indexJob(job), others: [:]))
+        #expect(texts.text(for: entry) == text)
+    }
+
+    @Test func indexingHasACategoryOfItsOwn() {
+        #expect(EventLogText.name(of: EventCategory.check) == "Checks and Indexing")
+    }
+
     /// Also when midnight was a moment ago. The year is only there if it is another one.
     @Test(arguments: [
         ("2026-12-29T00:00:00Z", "Today"), ("2026-12-28T00:00:00Z", "Yesterday"),

@@ -53,6 +53,11 @@ private let stored: [(LoggedEvent, kind: String, json: String)] = [
         folder: nil, change: 3)),
      "changes.redo", #"{"action":{"count":2,"name":"add-keywords"},"change":3,"changedNothing":false,"#
         + #""leftOut":0,"photos":2}"#),
+    (.indexJob(LoggedIndexJob(
+        isResumed: true, isAutomatic: false, folderCount: 12, finishedCount: 5, photoCount: 900, failedCount: 1,
+        folder: harbor, cause: "volumeDisconnected", error: "volumeDisconnected(folderID: 3)")),
+     "check.index", #"{"automatic":false,"cause":"volumeDisconnected","done":5,"error":"volumeDisconnected(folderID: 3)","#
+        + #""failed":1,"folder":{"id":7,"path":"Library/Harbor"},"folders":12,"photos":900,"resumed":true}"#),
 ]
 
 @Suite struct LoggedEventCodingTests {

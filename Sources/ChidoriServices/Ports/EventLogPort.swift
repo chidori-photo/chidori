@@ -92,6 +92,12 @@ public protocol EventLogStore: Sendable {
     /// - Returns: How many are left.
     func cleanUp(lastBefore time: Int64, limit: Int, target: Int) async throws -> Int
 
+    /// Marks every entry that still says that its work runs, and that a run before `run` wrote, as
+    /// interrupted: chidori ended before the work did.
+    ///
+    /// - Returns: How many it marked.
+    func interruptRunning(before run: Int64) async throws -> Int
+
     /// Lets go of the file, before a new one takes its place. Every later call fails.
     func close() async
 }

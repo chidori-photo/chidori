@@ -124,6 +124,8 @@ public final class EventLogDatabase: EventLogStore {
         }
     }
 
+    public func interruptRunning(before run: Int64) async throws -> Int { 0 }
+
     public func cleanUp(lastBefore time: Int64, limit: Int, target: Int) async throws -> Int {
         try await Self.translatingErrors {
             try await self.pool.write { db in

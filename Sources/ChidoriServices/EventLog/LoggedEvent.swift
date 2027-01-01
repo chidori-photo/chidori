@@ -22,10 +22,12 @@ public enum LoggedEvent: Equatable, Sendable {
     case collections(ChangedCollection)
     case undo(TakenBackChange)
     case redo(TakenBackChange)
+    case indexJob(LoggedIndexJob)
 
     public var severity: EventSeverity {
         switch self {
         case .notQuit, .entriesMissing: .warning
+        case .indexJob: .routine
         case .opened, .quit, .labels, .ratings, .keywords, .folderLabels, .collections, .undo, .redo: .routine
         }
     }
@@ -36,6 +38,7 @@ public enum LoggedEvent: Equatable, Sendable {
         case .labels(let changed), .ratings(let changed), .keywords(let changed): changed.folder
         case .folderLabels(let changed): changed.folder
         case .undo(let change), .redo(let change): change.folder
+        case .indexJob(let job): job.folder
         case .opened, .notQuit, .quit, .entriesMissing, .collections: nil
         }
     }
@@ -54,6 +57,7 @@ public enum EventKind: String, CaseIterable, Sendable {
     case collections = "changes.collections"
     case undo = "changes.undo"
     case redo = "changes.redo"
+    case indexJob = "check.index"
 }
 
 /// The details of an event, as they are in the JSON.

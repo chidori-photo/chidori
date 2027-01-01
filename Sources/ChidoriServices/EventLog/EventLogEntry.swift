@@ -1,5 +1,6 @@
 /// What an entry is about. Its raw value is what comes before the dot in the kind of an event.
 public enum EventCategory: String, CaseIterable, Sendable {
+    case check
     case changes
     case chidori
 }

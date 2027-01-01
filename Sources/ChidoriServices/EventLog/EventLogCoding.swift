@@ -15,6 +15,7 @@ extension LoggedEvent {
         case .collections: .collections
         case .undo: .undo
         case .redo: .redo
+        case .indexJob: .indexJob
         }
     }
 
@@ -28,6 +29,7 @@ extension LoggedEvent {
         case .folderLabels(let details): try Self.json(of: details)
         case .collections(let details): try Self.json(of: details)
         case .undo(let details), .redo(let details): try Self.json(of: details)
+        case .indexJob(let details): try Self.json(of: details)
         }
     }
 
@@ -58,6 +60,7 @@ extension EventLogEntry.Contents {
             case .collections: try Self.read(json, LoggedEvent.collections)
             case .undo: try Self.read(json, LoggedEvent.undo)
             case .redo: try Self.read(json, LoggedEvent.redo)
+            case .indexJob: try Self.read(json, LoggedEvent.indexJob)
             }
         } catch {
             self = .unknown(kind: kind, json: json)

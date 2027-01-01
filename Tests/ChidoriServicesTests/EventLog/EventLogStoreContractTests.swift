@@ -33,6 +33,27 @@ private func event(
 }
 
 @Suite struct EventLogStoreContractTests {
+    /// What a crash leaves: work that still says it runs, of an earlier run.
+    @Test(arguments: EventLogStoreKind.allCases)
+    func onlyRunningEntriesOfEarlierRunsBecomeInterrupted(kind: EventLogStoreKind) async throws {
+        try await kind.with { store in
+            func entry(_ state: EventState, run: Int64) -> StoredEvent {
+                StoredEvent(
+                    startedAt: 100, endedAt: state == .running ? nil : 200, lastAt: 200, state: state,
+                    severity: .warning, count: 1, run: run, kind: "check.index", contents: "{}")
+            }
+            let events = [entry(.running, run: 2), entry(.done, run: 2), entry(.running, run: 3)]
+            _ = try await store.save(events.map { EventToSave($0) })
+
+            #expect(try await store.interruptRunning(before: 3) == 1)
+
+            var expected = events
+            expected[0].state = .interrupted
+            let rows = try await store.rows(matching: EventQuery(), before: nil, limit: 100)
+            #expect(rows.reversed().map(\.event) == expected)
+        }
+    }
+
     @Test(arguments: EventLogStoreKind.allCases)
     func entriesComeBackAsTheyWereSavedTheNewestFirst(kind: EventLogStoreKind) async throws {
         try await kind.with { store in
