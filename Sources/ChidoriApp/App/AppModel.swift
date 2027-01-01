@@ -296,15 +296,10 @@ public final class AppModel {
     @ObservationIgnored var quitting: Quitting?
     /// Set while the next change waits for the window (`unlessQuitting`).
     @ObservationIgnored var windowUpdate: CheckedContinuation<Void, Never>?
-    /// What the user gave to photos last.
+    /// What the user gave to photos last, and how many labels he chose for folders.
     let lastChange = LastChange()
-    /// How many labels the user has chosen for folders. Each change to photos remembers how many
-    /// there were (`UndoHistory`), so that the menu knows what came later.
-    @ObservationIgnored var folderLabelCount = 0
-    /// The same when the user asked for the change to photos that runs now.
+    /// How many labels for folders there were when the user asked for the change to photos that runs now.
     @ObservationIgnored var folderLabelsBeforeChange = 0
-    /// Which of them a folder got last.
-    var newestFolderLabel = 0
     /// What the last undo or redo did, or that a change did nothing and so can't be undone.
     /// Until the user dismisses it or goes on.
     var undoReport: UndoReport? {

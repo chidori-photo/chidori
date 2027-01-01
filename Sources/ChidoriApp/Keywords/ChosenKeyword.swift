@@ -1,9 +1,9 @@
 import SwiftUI
 import ChidoriDomain
 
-/// The keyword that the user chose for ⇧K.
+/// The keyword that the user chose for ⇧K, or one that he added and Repeat adds again.
 struct ChosenKeyword {
-    /// What the user chose. Undo can delete a new keyword again after ⇧K created it. Then
+    /// What the user chose. Undo can delete a new keyword again after it was added. Then
     /// this still says which one it was.
     let choice: KeywordChoice
     /// Its ID, once it exists.
@@ -104,8 +104,10 @@ extension AppModel {
         guard let photos = takePhotosToKeyword(photos, orRefuse: setKeywordError) else {
             return
         }
+        let asked = lastChange.startAdding()
         // Whether it exists and all have it depends on the changes before.
         afterEarlierChanges { model in
+            defer { asked.end() }
             guard let keywords = model.environment?.photoKeywords else {
                 return
             }
@@ -137,8 +139,10 @@ extension AppModel {
             if case .existing(let id) = option.choice, read.counts.onPhotos[id] == total {
                 await model.confirmOrChange(.remove(id), of: photos)
             } else {
+                asked.set([chosen])
                 await model.confirmOrChange(
-                    .add([option.choice]), of: photos, chosen: option.isNew ? chosen : nil, keepsNumbers: true)
+                    .add([option.choice]), of: photos, chosen: option.isNew ? chosen : nil, asked: asked,
+                    keepsNumbers: true)
             }
         }
     }

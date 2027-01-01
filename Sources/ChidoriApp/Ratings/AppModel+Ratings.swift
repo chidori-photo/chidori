@@ -113,6 +113,7 @@ extension AppModel {
             afterEarlierChanges { await $0.askAboutRating(rating, of: photos, goesOn: goesOn) }
             return
         }
+        lastChange.note(rating)
         afterEarlierChanges { await $0.rate(photos, rating) }
         if goesOn {
             OtherPhotoMenuItems.step(forward: true, leavingSelection: true, in: self)
@@ -128,6 +129,7 @@ extension AppModel {
         guard canRateOrSayWhy() else {
             return
         }
+        lastChange.note(confirmed.rating)
         afterEarlierChanges { await $0.rate(confirmed.photos, confirmed.rating) }
         if confirmed.goesOn {
             stepToPhoto(forward: true, leavingSelection: true)

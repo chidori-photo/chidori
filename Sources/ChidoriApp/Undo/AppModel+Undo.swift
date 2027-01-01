@@ -22,7 +22,7 @@ extension AppModel {
             toldFailureCount = failedChangeCount
         }
         runningChangeCount += 1
-        let folderLabels = folderLabelCount
+        let folderLabels = lastChange.folderLabelCount
         let task = Task {
             await earlier?.value
             folderLabelsBeforeChange = folderLabels
@@ -74,6 +74,7 @@ extension AppModel {
             // Only once it is done is it known what the next ⌘Z takes back.
             return UndoMenu(undo: "", redo: "")
         }
+        let newestFolderLabel = lastChange.newestFolderLabel
         return UndoMenu(
             undo: undoState.undo.map {
                 UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeUndo < newestFolderLabel, labels: labelText)

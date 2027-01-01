@@ -168,12 +168,16 @@ extension AppModel {
     ///
     /// For a key of the menu bar, nobody opened a menu, so it is about those that are selected now.
     var photosOfMenuItem: PhotosMeant {
-        let isKey = SelectionMenuItems.itemKey(NSApplication.shared.currentEvent) != nil
-        return isKey ? photosNow : openedMenu.photos ?? photosNow
+        isItemChosenByKey ? photosNow : openedMenu.photos ?? photosNow
     }
 
+    var isItemChosenByKey: Bool { SelectionMenuItems.itemKey(NSApplication.shared.currentEvent) != nil }
+
     /// Notes what the menu that opens now is about, whichever it is.
-    func menuDidOpen() { openedMenu.photos = photosNow }
+    func menuDidOpen() {
+        openedMenu.photos = photosNow
+        openedMenu.change = lastChange.change
+    }
 
     /// Finds out what the menu bar says about the selected photos. Only now: SwiftUI works out
     /// its items after every change, and going through 100,000 photos each time would hold up

@@ -89,13 +89,15 @@ final class PhotosInMenu {
     }
 }
 
-/// What the menu that opened last is about. It knows nothing about `AppModel`, which notes both when
+/// What the menu that opened last is about. It knows nothing about `AppModel`, which notes all of it when
 /// a menu opens (`menuDidOpen`, `menuBarDidOpen`).
 @MainActor
 @Observable
 final class OpenedMenu {
     /// The photos that were selected then, whichever menu it is. No view shows them.
     @ObservationIgnored var photos: PhotosMeant?
+    /// What Repeat was about then.
+    @ObservationIgnored var change: RepeatableChange?
     /// The photos that the menu bar was about when it opened last. `AppModel.photosInMenuBar` says
     /// whether it still is.
     var inMenuBar: PhotosInMenu?

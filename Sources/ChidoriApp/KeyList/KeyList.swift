@@ -83,6 +83,7 @@ enum KeyList {
                     .init(.upArrow, modifiers: .shift), .init(.downArrow, modifiers: .shift)),
                 Row("Undo", .init("z")),
                 Row("Redo", .init("z", modifiers: [.shift, .command])),
+                Row("Repeat the last label, rating or keywords", .init("y")),
             ]),
             Group(name: "Grid and Loupe view", rows: [
                 Row("Grid", .plain("g"), .plain(.escape)),

@@ -37,6 +37,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case chosenExistsElsewhere(String)
     /// Repeat was pressed right after a key that then added no keyword.
     case nothingToRepeat
+    /// Repeat would create a keyword, but another one has this name by now.
+    case repeatedExistsElsewhere(String)
     /// A keyword stays where it is.
     case notMoved(String, reason: String)
     /// The Mac's disk has no room for the change.
@@ -106,6 +108,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
             "A keyword called “\(name)” exists somewhere else by now. Choose again what Shift-K adds."
         case .nothingToRepeat:
             "Nothing was repeated, because the change before added no keyword."
+        case .repeatedExistsElsewhere(let name):
+            "A keyword called “\(name)” exists somewhere else by now. Type what you want to add."
         case .notMoved(let name, let reason):
             "“\(name)” wasn't moved. \(reason)"
         case .macFull:
@@ -154,6 +158,10 @@ struct KeywordsToConfirm {
     var questions: KeywordQuestions?
     /// The one for ⇧K, if it would be new.
     var chosen: ChosenKeyword?
+    /// What Repeat does again later.
+    var asked: KeywordsToRepeat?
+    /// What Repeat does again now, if one of them would be new.
+    var repeated: [ChosenKeyword] = []
     /// Whether it was added with a key of its own, so that the numbers of the recent keywords
     /// must not change.
     var keepsNumbers = false
@@ -169,8 +177,10 @@ struct KeywordsToConfirm {
     /// change, so that nothing comes in between.
     func isStillTrue(in keywords: PhotoKeywords) throws -> Bool {
         if let questions { return try questions.isStillTrue(in: keywords) }
-        if let chosen { return try chosen.nameElsewhere(in: keywords.all()) == nil }
-        return true
+        let new = repeated + [chosen].compactMap(\.self)
+        guard !new.isEmpty else { return true }
+        let tree = try keywords.all()
+        return new.allSatisfy { $0.nameElsewhere(in: tree) == nil }
     }
 
     func isSame(as other: KeywordsToConfirm) -> Bool {
@@ -340,7 +350,11 @@ extension AppModel {
             keywordEntry.questions = nil
             if questions.photos != nil {
                 keywordEntry.empty()
-                afterEarlierChanges { await $0.add(questions) }
+                var asked: KeywordsToRepeat?
+                if case .add(let choices, _)? = questions.edit {
+                    asked = lastChange.noteAdding(choices, in: questions.tree)
+                }
+                afterEarlierChanges { [questions, asked] in await $0.add(questions, asked: asked) }
             } else {
                 chooseKeyword(questions)
             }
@@ -388,8 +402,12 @@ extension AppModel {
             keywordEntry.take(option, after: typed)
         }
         let text = TypedKeywordText(paths: paths, chosen: option, entry: keywordEntry.empty(), photos: photos)
+        let asked = photos == nil ? nil : lastChange.startAdding()
         // A name can mean what the change before creates.
-        afterEarlierChanges { await $0.findAndAdd(text) }
+        afterEarlierChanges {
+            await $0.findAndAdd(text, asked: asked)
+            asked?.end()
+        }
     }
 
     /// While another folder opens, no message is needed: the photos are about to go.
@@ -441,7 +459,10 @@ extension AppModel {
     /// - Parameters:
     ///   - isAgain: Whether the user has answered already, but the keywords were others by then.
     ///   - problem: What VoiceOver says again before the question, which could break it off.
-    func findAndAdd(_ text: TypedKeywordText, isAgain: Bool = false, after problem: String? = nil) async {
+    ///   - asked: Gets what the text means, for Repeat.
+    func findAndAdd(
+        _ text: TypedKeywordText, isAgain: Bool = false, after problem: String? = nil, asked: KeywordsToRepeat? = nil
+    ) async {
         guard let keywords = environment?.photoKeywords else {
             return
         }
@@ -470,7 +491,10 @@ extension AppModel {
                 // The answers were about something else, so it isn't clear what the user wants.
                 failToAdd(text.entry, to: photos, .keywordsChanged)
             } else if photos != nil {
-                await add(questions)
+                if case .add(let choices, _)? = questions.edit {
+                    asked?.set(choices, in: questions.tree)
+                }
+                await add(questions, asked: asked)
             } else if text.asksAboutChosen {
                 // The other keyword is gone again, so there is nothing to ask.
                 setKeywordError(.keywordsChanged)
@@ -503,9 +527,10 @@ extension AppModel {
     }
 
     /// Gives the photos what they get after all questions are answered.
-    private func add(_ questions: KeywordQuestions) async {
+    private func add(_ questions: KeywordQuestions, asked: KeywordsToRepeat?) async {
         if let photos = questions.photos, let edit = questions.edit {
-            await confirmOrChange(edit, of: photos, text: questions.text.entry, questions: questions)
+            await confirmOrChange(
+                edit, of: photos, text: questions.text.entry, questions: questions, asked: asked)
         }
     }
 
@@ -514,7 +539,13 @@ extension AppModel {
     /// Takes a keyword away from these photos, or gives it to all of them if only some have it.
     func changeKeyword(_ edit: KeywordEdit, of photos: PhotosMeant, keepsNumbers: Bool = false) {
         if let photos = takePhotosToKeyword(photos, orRefuse: { sayNotChanged(edit, keywordNames(of: edit), $0) }) {
-            afterEarlierChanges { await $0.confirmOrChange(edit, of: photos, keepsNumbers: keepsNumbers) }
+            var asked: KeywordsToRepeat?
+            if case .add(let choices, _) = edit {
+                asked = lastChange.noteAdding(choices, in: keywordTree)
+            }
+            afterEarlierChanges { [asked] in
+                await $0.confirmOrChange(edit, of: photos, asked: asked, keepsNumbers: keepsNumbers)
+            }
         }
     }
 
@@ -601,12 +632,13 @@ extension AppModel {
     /// Adding never asks, because it overwrites nothing: a message has the number of photos, and Undo.
     func confirmOrChange(
         _ edit: KeywordEdit, of photos: PhotosToChange, text: KeywordEntry.Typed = .init(),
-        questions: KeywordQuestions? = nil, chosen: ChosenKeyword? = nil, keepsNumbers: Bool = false
+        questions: KeywordQuestions? = nil, chosen: ChosenKeyword? = nil, asked: KeywordsToRepeat? = nil,
+        repeated: [ChosenKeyword] = [], keepsNumbers: Bool = false
     ) async {
         let names = keywordNames(of: edit)
         var change = KeywordsToConfirm(
             edit: edit, names: names, photos: photos, text: text, questions: questions, chosen: chosen,
-            keepsNumbers: keepsNumbers)
+            asked: asked, repeated: repeated, keepsNumbers: keepsNumbers)
         if case .remove = edit, asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) {
             // Before the comparison below: other photos can be selected meanwhile.
             change.otherCount = await photos.countOfThoseWithoutKeywords()
@@ -653,6 +685,8 @@ extension AppModel {
                 await findAndAdd(text, isAgain: true)
             } else if let chosen = confirmed.chosen {
                 await askAboutChosenKeyword(chosen)
+            } else {
+                failToMake(confirmed, .keywordsChanged)
             }
             return
         case .failure(let error):
@@ -663,6 +697,9 @@ extension AppModel {
         if let tree = keywordTree, !change.newKeywords.isEmpty || !change.moves.isEmpty {
             // Known at once, also while the panel is hidden.
             keywordTree = tree.changed(by: change)
+        }
+        if let keywordTree, let asked = confirmed.asked {
+            lastChange.noteIDs(of: asked, in: keywordTree)
         }
         if case .add(let choices, _) = confirmed.edit {
             if !confirmed.keepsNumbers {

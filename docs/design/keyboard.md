@@ -27,6 +27,7 @@ Each arrives with its feature.
 | `⇧⌘K` | Go to the field above the Keyword List | [#251](https://github.com/chidori-photo/chidori/issues/251) |
 | `⌘⌫` | Delete the keyword that is highlighted in the Keyword List, or what is highlighted in the list of collections while that has the keyboard, after a question | [#251](https://github.com/chidori-photo/chidori/issues/251), [#300](https://github.com/chidori-photo/chidori/issues/300) |
 | `⌘Z`, `⇧⌘Z` | Undo, redo | [#249](https://github.com/chidori-photo/chidori/issues/249) |
+| `⌘Y` | Repeat the last label, rating or keywords for the selected photos | [#893](https://github.com/chidori-photo/chidori/issues/893) |
 | `\` | Show or hide the filter bar. The filter stays on | [#250](https://github.com/chidori-photo/chidori/issues/250) |
 | `⌘F` | Filter by a keyword | [#250](https://github.com/chidori-photo/chidori/issues/250) |
 | `6` to `9`, `P`, `U` | Red, yellow, green, blue or purple label, or remove it; with `⇧` also go to the next photo | [#252](https://github.com/chidori-photo/chidori/issues/252) |
@@ -108,6 +109,14 @@ A new key also goes into `KeyList`; a test fails if a menu item has a key that i
 - **`⌘Z` belongs to the text while one is edited,** also when there is nothing in it to undo.
   In sheets and the settings it never changes photos.
   Holding it down undoes one change.
+- **`⌘Y` gives the selected photos what the user gave to others last:** a color label, a rating, or all keywords that were added at once.
+  It is the key for Repeat in Microsoft Office, and neither Lightroom Classic on the Mac nor macOS has another use for it in an app like this: only Finder does, for Quick Look.
+  It remembers what was asked for, not what changed, so it stays the same after an undo, and nothing of it is there when chidori opens again.
+  Taking something away isn't repeated, nor are undo, redo and labels for folders, and a question that was canceled doesn't count.
+  The questions, limits, messages and undo are those of the change itself.
+  A renamed or moved keyword is still the same one, and a deleted one is left out.
+  If a keyword would be new again and another one has its name by now, nothing changes and a message says so.
+  As `⇧K`, it does nothing while text is typed or in another window, and holding it down works only once.
 - **The keys for ratings and color labels belong to the photos:** while the folder tree has the keyboard, a 2 looks for a folder such as 2024, and no key labels a folder.
   Holding one down works only once, because with `⇧` it would go through the folder.
   Pressing one again changes nothing.
