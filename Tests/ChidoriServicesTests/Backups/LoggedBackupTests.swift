@@ -160,6 +160,43 @@ struct LoggedBackupTests {
         #expect(next.store.events.map(\.run) == [2])
     }
 
+    /// The log of the entries of other backups and of much else doesn't matter.
+    @Test func theSameFailureIsCountedHoweverMuchWasLoggedSince() async throws {
+        let lab = try BackupLab()
+        lab.connection.setMount(nil, of: lab.share)
+        let test = LogTest()
+        let backups = lab.makeBackups(eventLog: test.log)
+        await backups.backUp()
+        for change in 1...30 { test.log.record(LogTest.labels(change)) }
+        for _ in 1...30 {
+            let work = test.log.begin(.backupToICloud(LoggedBackup()))
+            test.log.end(work, .done, .backupToICloud(LoggedBackup()))
+        }
+        await test.log.waitUntilSaved()
+
+        await backups.backUp()
+        await test.log.waitUntilSaved()
+
+        #expect(test.store.events.filter { $0.kind == "backup.nas" }.map(\.count) == [2])
+    }
+
+    /// The second failure is then saved together with the first one.
+    @Test func twoEqualFailuresThatAreSavedTogetherAreOneEntry() async throws {
+        let lab = try BackupLab()
+        lab.connection.setMount(nil, of: lab.share)
+        let test = LogTest()
+        test.store.hang()
+        let backups = lab.makeBackups(eventLog: test.log)
+        await backups.backUp()
+        await test.store.waitUntilItHangs()
+        await backups.backUp()
+        test.store.goOn()
+
+        let logged = await entries(in: test)
+        #expect(logged.map(\.count) == [2])
+        #expect(logged.map(\.state) == [.failed])
+    }
+
     @Test func anotherFailureASuccessOrADayInBetweenBeginsANewEntry() async throws {
         let lab = try BackupLab()
         let test = LogTest()

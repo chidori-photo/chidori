@@ -227,21 +227,14 @@ public actor EventLog {
         if missing > 0, let last = events.last {
             try batch.add(.entriesMissing(MissingEntries(count: missing)), at: last.time)
         }
-        let ids = try await store.save(batch.events)
+        let ids = try await store.save(batch.events, removing: counted)
         // Meanwhile, someone who read can have found damage. The IDs are those of the old file then.
         guard file == damagedFiles else { return }
         lostEarlierEntries = false
         growing = batch.growing(savedAs: ids)
         works = batch.works(savedAs: ids)
-        entryCount? += batch.newCount
+        entryCount? += batch.newCount - counted.count
         if !counted.isEmpty {
-            do {
-                try await store.remove(counted)
-                entryCount? -= counted.count
-            } catch {
-                // The rest is saved. The entry stays, and the next start says it was interrupted.
-                failed(error)
-            }
             tell(.removed)
         } else if !listeners.isEmpty {
             tell(.saved(zip(ids, batch.events).map { EventLogEntry(EventLogRow(id: $0, event: $1.event)) }))
@@ -256,10 +249,7 @@ public actor EventLog {
         let kind = waiting.event.kind
         var newest = batch.newest(kind)
         if newest == nil {
-            let query = EventQuery(categories: Set(EventCategory(rawValue: kind.category).map { [$0] } ?? []))
-            let own = batch.savedID(of: work.work)
-            newest = try await store.rows(matching: query, before: nil, limit: 20)
-                .first { $0.event.kind == kind.rawValue && $0.id != own }
+            newest = try await store.newest(kind: kind.rawValue, besides: batch.savedID(of: work.work))
                 .map { EventBatch.Earlier(id: $0.id, event: $0.event) }
         }
         guard let newest, newest.event.state == .failed,

@@ -63,10 +63,11 @@ public final class FakeEventLogStore: EventLogStore {
         if let error = state.withLock({ $0.isClosed ? .failed(code: "closed") : $0.error }) { throw error }
     }
 
-    public func save(_ events: [EventToSave]) async throws -> [Int64] {
+    public func save(_ events: [EventToSave], removing ids: [Int64]) async throws -> [Int64] {
         try await arrive()
         return state.withLock { state in
             state.saves += 1
+            for id in ids { state.rows[id] = nil }
             return events.map { new in
                 if let id = new.id {
                     if state.rows[id] != nil { state.rows[id] = new.event }
@@ -79,18 +80,19 @@ public final class FakeEventLogStore: EventLogStore {
         }
     }
 
-    public func remove(_ ids: [Int64]) async throws {
-        try await arrive()
-        state.withLock { state in
-            for id in ids { state.rows[id] = nil }
-        }
-    }
-
     public func rows(matching query: EventQuery, before id: Int64?, limit: Int) async throws -> [EventLogRow] {
         try await arrive()
         return state.withLock { state in
             state.rows.sorted { $0.key > $1.key }.map { EventLogRow(id: $0.key, event: $0.value) }
                 .filter { $0.id < id ?? .max && query.fits(EventLogEntry($0)) }.prefix(limit).map(\.self)
+        }
+    }
+
+    public func newest(kind: String, besides id: Int64?) async throws -> EventLogRow? {
+        try await arrive()
+        return state.withLock { state in
+            state.rows.filter { $0.value.kind == kind && $0.key != id }.max { $0.key < $1.key }
+                .map { EventLogRow(id: $0.key, event: $0.value) }
         }
     }
 

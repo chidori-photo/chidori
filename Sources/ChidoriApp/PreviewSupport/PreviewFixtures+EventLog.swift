@@ -67,8 +67,11 @@ private struct PreviewEventLogStore: EventLogStore {
 
     init(_ events: [StoredEvent]) { self.events = events }
 
-    func save(_ events: [EventToSave]) async throws -> [Int64] { events.map { _ in 1 } }
-    func remove(_ ids: [Int64]) async throws {}
+    func save(_ events: [EventToSave], removing ids: [Int64]) async throws -> [Int64] { events.map { _ in 1 } }
+    func newest(kind: String, besides id: Int64?) async throws -> EventLogRow? {
+        try await rows(matching: EventQuery(), before: nil, limit: events.count)
+            .first { $0.event.kind == kind && $0.id != id }
+    }
     func rows(matching query: EventQuery, before id: Int64?, limit: Int) async throws -> [EventLogRow] {
         Array(events.enumerated().map { EventLogRow(id: Int64($0.offset + 1), event: $0.element) }.reversed()
             .filter { $0.id < id ?? .max && query.fits(EventLogEntry($0)) }.prefix(limit))

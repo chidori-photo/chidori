@@ -59,6 +59,22 @@ private final class Openings: Sendable {
         }
     }
 
+    /// Or a failure that was counted in an earlier entry could stay there as well, or be lost.
+    @Test func entriesAreOnlyRemovedIfTheNewOnesAreSaved() async throws {
+        try await withFolder { folder, _ in
+            let store = try EventLogDatabase(directory: folder, replacing: false)
+            let ids = try await store.save([EventToSave(event)])
+            var impossible = event
+            impossible.count = 0
+
+            await #expect(throws: EventLogStoreError.self) {
+                _ = try await store.save([EventToSave(impossible)], removing: ids)
+            }
+
+            #expect(try await rows(store).map(\.id) == ids)
+        }
+    }
+
     @Test(arguments: ["damaged", "no database"])
     func aDamagedFileIsReplacedAndNothingElseIsTouched(what: String) async throws {
         try await withFolder { folder, url in
