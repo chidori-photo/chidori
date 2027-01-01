@@ -56,10 +56,10 @@ Feature: Missing files and folders
       | I pause indexing      |
 
   @services
-  Scenario: A renamed folder keeps its labels although chidori quit
-    Given an indexed folder with labeled photos was renamed on the NAS
-    When chidori quits before everything under the old name is missing
-    And later checks find the new name
+  Scenario: A folder that moved into another one keeps its labels although chidori quit
+    Given an indexed folder with labeled photos was moved into another folder on the NAS
+    When chidori quits before everything in the old place is missing
+    And later checks find the new place
     Then each photo there has its label
 
   @services

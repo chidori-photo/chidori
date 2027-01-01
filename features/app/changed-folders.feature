@@ -134,7 +134,7 @@ Feature: Changed folders
       | a photo in it is moved to another folder                |
       | a labeled photo changes places with one in it           |
       | a photo in it is overwritten in place                   |
-      | the folder is renamed                                   |
+      | the folder is moved into another one                    |
 
   @services
   Scenario: A labeled photo takes the place of one that wasn't looked up

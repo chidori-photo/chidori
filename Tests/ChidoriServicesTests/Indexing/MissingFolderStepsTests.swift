@@ -156,24 +156,24 @@ private func afterEachStep(
     }
 }
 
-@Test func aRenamedFolderKeepsItsLabelsAfterQuitting() async throws {
-    try await afterEachStep({ $0.nas.move("Library/Trip", to: "Library/Italy") }) { library, step in
+@Test func aMovedFolderKeepsItsLabelsAfterQuitting() async throws {
+    try await afterEachStep({ $0.nas.move("Library/Trip", to: "Library/Other/Trip") }) { library, step in
         try await library.rescanAll()
         // The new folder is inside a chosen one.
         _ = try library.catalog.database.queueAutomaticIndexJob()
         _ = try await library.indexer.runNextJob()
         try await library.rescanAll()
         for (path, label) in [("1", Label?.some(.red)), ("2", nil), ("Day/3", .green), ("Day/4", nil)] {
-            #expect(try library.item("Library/Italy/\(path).jpg").colorLabel == label, "\(path) after \(step) steps")
+            #expect(try library.item("Library/Other/Trip/\(path).jpg").colorLabel == label, "\(path) after \(step) steps")
         }
         #expect(try library.missingPaths() == [], "after \(step) steps")
     }
 }
 
 @Test func aFolderThatIsBackBeforeItWasMissingHasAllItsPhotos() async throws {
-    try await afterEachStep({ $0.nas.move("Library/Trip", to: "Library/Elsewhere") }) { library, step in
+    try await afterEachStep({ $0.nas.move("Library/Trip", to: "Library/Other/Trip") }) { library, step in
         // With the times that its folders had before, so nothing in them seems to have changed.
-        library.nas.move("Library/Elsewhere", to: "Library/Trip")
+        library.nas.move("Library/Other/Trip", to: "Library/Trip")
         try await library.rescanAll()
         #expect(try library.missingPaths() == [], "after \(step) steps")
         #expect(try library.item("Library/Trip/Day/3.jpg").colorLabel == .green)

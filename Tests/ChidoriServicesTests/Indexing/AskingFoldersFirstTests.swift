@@ -610,18 +610,19 @@ func photosThatSwapPlacesAfterTheirFoldersWereAskedKeepTheirLabels(isOriginalLab
     try await library.expectLabel(onlyOn: isOriginalLabeled ? "a" : "b", isKept: isOriginalLabeled, after: copies)
 }
 
-@Test func aFolderThatIsRenamedAfterItWasAskedKeepsItsLabels() async throws {
+@Test func aFolderThatMovesAfterItWasAskedKeepsItsLabels() async throws {
     let copies = try await CopyLibrary(waits: true)
     let (library, nas) = (copies.library, copies.nas)
     nas.addFile("Library/A/red.jpg", size: 600, content: "e")
     library.clock.advance(by: 10 * minute)
     try await copies.check()
     try await library.labelAndRead("Library/A/red.jpg")
-    copies.before(asking: "Library/Z") { $0.move("Library/A", to: "Library/Renamed") }
+    // By then, both folders above it have said that nothing changed.
+    copies.before(asking: "Library/Z") { $0.move("Library/A", to: "Library/C/A") }
     try await copies.check()
     nas.setBeforeFolderTime(nil)
     try await library.expectLabel(onlyOn: "e", after: copies)
-    #expect(try library.presentWithLabel() == ["Library/Renamed/red.jpg"])
+    #expect(try library.presentWithLabel() == ["Library/C/A/red.jpg"])
     #expect(try library.presentPaths("Library/A") == [])
 }
 
