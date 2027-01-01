@@ -142,7 +142,7 @@ extension NSWindow {
 
 extension WindowTests {
     /// Here and in every other folder, only the button for the details says so.
-    @Test func aProblemElsewhereIsOnlyInTheToolbar() async throws {
+    @Test(.likeOnTheMaintainersMac) func aProblemElsewhereIsOnlyInTheToolbar() async throws {
         let model = PreviewFixtures.makeModel()
         let app = await HostedApp(model)
         defer { app.close() }

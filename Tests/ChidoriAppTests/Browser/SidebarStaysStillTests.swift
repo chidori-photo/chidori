@@ -108,7 +108,7 @@ private func folderList(_ folders: [Int: Int], previous: FolderList?) throws -> 
 extension WindowTests {
     /// Whatever happens in whatever order, no row that is in view moves unless there is no other way.
     /// `ShownList.expected` says which way that is.
-    @Test(arguments: layoutSeeds(1...24, inMerge: 6))
+    @Test(.likeOnTheMaintainersMac, arguments: layoutSeeds(1...24, inMerge: 6))
     func noRowMovesByItself(seed: UInt64) async throws {
         var random = SplitMix64(seed: seed)
         let model = PreviewFixtures.makeModel()

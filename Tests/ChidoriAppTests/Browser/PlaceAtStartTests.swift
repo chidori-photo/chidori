@@ -212,7 +212,7 @@ extension WindowTests {
 
     /// macOS gives the window and the sidebar the sizes that they had when chidori quit, but not
     /// always before the photos are there. In a smaller view, the selected photo can be out of view.
-    @Test(arguments: LateSize.allCases)
+    @Test(.likeOnTheMaintainersMac, arguments: LateSize.allCases)
     func theViewsAreWhereTheyWereOnceTheyHaveTheirSize(late: LateSize) async throws {
         let library = try await LargeLibrary(order: .filename)
         defer { library.remove() }
@@ -246,7 +246,7 @@ extension WindowTests {
     }
 
     /// From then on, another size leaves the photos in view that I scrolled to.
-    @Test func theViewsDoNotReturnOnceIHaveScrolled() async throws {
+    @Test(.likeOnTheMaintainersMac) func theViewsDoNotReturnOnceIHaveScrolled() async throws {
         let library = try await LargeLibrary(order: .filename)
         defer { library.remove() }
         library.model.selectItem(library.shown[1_999])

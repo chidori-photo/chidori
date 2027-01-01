@@ -204,7 +204,7 @@ extension WindowTests {
         #expect(changes == 0)
     }
 
-    @Test(arguments: [false, true])
+    @Test(.likeOnTheMaintainersMac, arguments: [false, true])
     func thePhotosAreWhereILeftThem(hasNewMessage: Bool) async throws {
         let model = try makeLoupeModel(NumberedPhotoLoader())
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))

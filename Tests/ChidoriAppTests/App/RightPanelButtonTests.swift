@@ -72,7 +72,7 @@ private extension HostedApp {
 }
 
 extension WindowTests {
-    @Test func theButtonDoesWhatTheMenuItemDoes() async throws {
+    @Test(.likeOnTheMaintainersMac) func theButtonDoesWhatTheMenuItemDoes() async throws {
         let (model, _) = try makeKeywordModel()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         defer { app.close() }
@@ -115,7 +115,7 @@ extension WindowTests {
         }
     }
 
-    @Test func theButtonLeavesTheKeyboardWhereItIs() async throws {
+    @Test(.likeOnTheMaintainersMac) func theButtonLeavesTheKeyboardWhereItIs() async throws {
         let (model, _) = try makeKeywordModel()
         let app = await HostedApp(model)
         defer { app.close() }
@@ -137,7 +137,7 @@ extension WindowTests {
     }
 
     /// Next to the widest sidebar, with every button that the index can suggest.
-    @Test func theButtonHasItsPlaceAtTheEndOfTheSmallestWindow() async throws {
+    @Test(.likeOnTheMaintainersMac) func theButtonHasItsPlaceAtTheEndOfTheSmallestWindow() async throws {
         let models: [(String, AppModel)] = [
             ("idle", PreviewFixtures.makeModel()),
             ("nothing left", PreviewFixtures.makeModel(includePartialFolders: false)),

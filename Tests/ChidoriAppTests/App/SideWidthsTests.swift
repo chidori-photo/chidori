@@ -81,7 +81,7 @@ private extension HostedApp {
 }
 
 extension WindowTests {
-    @Test func bothSidesAreAsWideAsIDragThem() async throws {
+    @Test(.likeOnTheMaintainersMac) func bothSidesAreAsWideAsIDragThem() async throws {
         let app = await openApp()
         defer { app.close() }
         try app.expectWidths([260, 939, 240])
@@ -99,7 +99,7 @@ extension WindowTests {
         try app.expectWidths([320, 619, 500])
     }
 
-    @Test func aDoubleClickOnAnEdgeBringsBackTheNormalWidth() async throws {
+    @Test(.likeOnTheMaintainersMac) func aDoubleClickOnAnEdgeBringsBackTheNormalWidth() async throws {
         let app = await openApp()
         defer { app.close() }
         try await app.drag(.sidebar, to: 400)
@@ -118,7 +118,7 @@ extension WindowTests {
         }
     }
 
-    @Test func bothSidesKeepTheirWidthInANewWindowAndAfterARestart() async throws {
+    @Test(.likeOnTheMaintainersMac) func bothSidesKeepTheirWidthInANewWindowAndAfterARestart() async throws {
         let (defaults, remove) = try temporaryDefaults()
         defer { remove() }
         func makeModel() throws -> AppModel {
@@ -140,7 +140,7 @@ extension WindowTests {
         }
     }
 
-    @Test func aSmallWindowMakesThemNarrowerForTheTimeBeing() async throws {
+    @Test(.likeOnTheMaintainersMac) func aSmallWindowMakesThemNarrowerForTheTimeBeing() async throws {
         let app = await openApp()
         defer { app.close() }
         try await app.drag(.rightPanel, to: 500)
@@ -161,7 +161,7 @@ extension WindowTests {
     }
 
     /// The other side gives way, and the photos stay as wide as they are.
-    @Test func inTheSmallestWindowAnEdgeStillFollowsThePointer() async throws {
+    @Test(.likeOnTheMaintainersMac) func inTheSmallestWindowAnEdgeStillFollowsThePointer() async throws {
         let app = await openApp(size: HostedApp.smallest)
         defer { app.close() }
         try await app.drag(.rightPanel, to: 500)
@@ -176,7 +176,7 @@ extension WindowTests {
         try app.expectWidths([300, 809, 330])
     }
 
-    @Test func aHiddenSideComesBackWithItsWidth() async throws {
+    @Test(.likeOnTheMaintainersMac) func aHiddenSideComesBackWithItsWidth() async throws {
         let app = await openApp()
         defer { app.close() }
         try await app.drag(.sidebar, to: 400)
@@ -204,7 +204,7 @@ extension WindowTests {
         #expect(app.window.frame.width == 960)
     }
 
-    @Test func theButtonsAboveThePanelStayWhileItsEdgeIsDragged() async throws {
+    @Test(.likeOnTheMaintainersMac) func theButtonsAboveThePanelStayWhileItsEdgeIsDragged() async throws {
         let app = await openApp()
         defer { app.close() }
         let names = ["Grid", "Loupe", "More Index Actions", "Index Details", "Hide Right Panel"]
@@ -219,7 +219,7 @@ extension WindowTests {
         }
     }
 
-    @Test func theMenuMakesThemWiderAndNarrower() async throws {
+    @Test(.likeOnTheMaintainersMac) func theMenuMakesThemWiderAndNarrower() async throws {
         let app = await openApp(size: NSSize(width: 960, height: 600))
         defer { app.close() }
         try await app.choose("Wider Sidebar")
@@ -245,7 +245,7 @@ extension WindowTests {
     }
 
     /// The panel gets the room of the sidebar only once that has slid away.
-    @Test(.enabled("macOS slides nothing while the display sleeps") { PretendWindow.canBePictured })
+    @Test(.likeOnTheMaintainersMac, .enabled("macOS slides nothing while the display sleeps") { PretendWindow.canBePictured })
     func nothingEndsOutsideTheWindowWhileTheSidebarSlides() async throws {
         let app = await openApp(size: HostedApp.smallest)
         defer { app.close() }
@@ -271,7 +271,7 @@ extension WindowTests {
 }
 
 @MainActor
-@Test(arguments: [
+@Test(.likeOnTheMaintainersMac, arguments: [
     ("abc" as any Sendable, 260.0), (Double.nan, 260), (-5.0, 210), (1e9, 500), (333.4, 333),
 ] as [(any Sendable, Double)])
 func aSavedWidthThatMakesNoSenseGivesAValidOne(saved: any Sendable, expected: Double) throws {

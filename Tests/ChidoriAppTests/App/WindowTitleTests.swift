@@ -113,7 +113,7 @@ extension WindowTests {
         }
     }
 
-    @Test(arguments: [NSScroller.Style.overlay, .legacy])
+    @Test(.likeOnTheMaintainersMac, arguments: [NSScroller.Style.overlay, .legacy])
     func thePhotosGoOnBeneathTheTitleAndTheButtonsStayAtTheRight(scrollBars: NSScroller.Style) async throws {
         for size in [HostedApp.smallest, NSSize(width: 1_440, height: 848), NSSize(width: 2_560, height: 1_390)] {
             let app = await HostedApp(PreviewFixtures.makeModel(), size: size)

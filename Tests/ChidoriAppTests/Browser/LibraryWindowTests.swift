@@ -293,7 +293,7 @@ extension WindowTests {
         #expect(names.contains("Item color label, nothing selected"))
     }
 
-    @Test func theToolbarKeepsStillAndCompleteInTheSmallestWindow() async throws {
+    @Test(.likeOnTheMaintainersMac) func theToolbarKeepsStillAndCompleteInTheSmallestWindow() async throws {
         let models: [(String, AppModel)] = [
             ("idle", PreviewFixtures.makeModel()),
             ("nothing indexed", PreviewFixtures.makeNotIndexedModel()),

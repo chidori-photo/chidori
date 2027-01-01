@@ -387,7 +387,7 @@ extension WindowTests {
     }
 
     /// The whole list is lower or higher on the screen then.
-    @Test func theCollectionsMoveWithTheWindow() async throws {
+    @Test(.likeOnTheMaintainersMac) func theCollectionsMoveWithTheWindow() async throws {
         let size = NSSize(width: 960, height: 700)
         let app = try await openApp(folders: 5, collections: 170, size: size)
         defer { app.close() }
