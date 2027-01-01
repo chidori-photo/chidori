@@ -24,7 +24,8 @@ In a low window they take less, so that a full row of photos of the default size
 Without any, the area is gone.
 Selecting a photo never adds or removes one.
 After undo or redo there is one only if none of the changed photos is in view, or if some were left out; VoiceOver says what was undone each time.
-For a smart collection or a collection folder there always is one, with its name, or with the reason why it can't be undone by now.
+For the label of a folder, a smart collection or a collection folder there always is one, because its row can be out of view: with its name, or with the reason why it was left out or can't be undone by now.
+For several folders it has their number instead.
 A change of keywords gets one while the panel that shows them is hidden.
 Adding keywords gets one with the panel too if it reached 100 photos or more, or some that weren't in view: it takes the place of a question, so it stays when another folder opens ([decision 0021](../decisions/0021-keywords-in-the-catalog.md)), so the number of photos comes first, and then how many of them weren't in view.
 It has Undo, for that change only, stays when another folder opens, and is gone with the next one.

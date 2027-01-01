@@ -59,10 +59,6 @@ final class KeywordsToRepeat {
 
 /// What the user gave to photos last: a label, a rating or keywords. It remembers what he asked for, not
 /// what changed, so it stays the same after an undo. Nothing is saved when chidori quits.
-///
-/// It also counts the labels for folders, which can't be repeated or undone, so that Edit > Undo can say
-/// when it is about photos although a folder got a label since. They are here because `AppModel` mustn't
-/// store more values (decision 0028).
 @MainActor
 @Observable
 final class LastChange {
@@ -70,11 +66,6 @@ final class LastChange {
     /// The keywords that the user deleted, so they mustn't be created again. Undo gives them their old
     /// IDs back, and no other keyword ever gets those.
     private var deletedIDs: Set<Int64> = []
-    /// How many labels the user has chosen for folders. Each change to photos remembers how many
-    /// there were (`UndoHistory`).
-    @ObservationIgnored private(set) var folderLabelCount = 0
-    /// Which of them a folder got last.
-    private(set) var newestFolderLabel = 0
 
     var change: RepeatableChange? {
         var change = newest
@@ -124,9 +115,6 @@ final class LastChange {
 
     /// Notes the IDs of those that exist by now, so that they are still found under another name.
     func noteIDs(of added: KeywordsToRepeat, in tree: KeywordTree) { added.noteIDs(in: tree, except: deletedIDs) }
-
-    func startLabelingFolders() { folderLabelCount += 1 }
-    func foldersGotLabel() { newestFolderLabel = folderLabelCount }
 
     // MARK: - What is repeated
 

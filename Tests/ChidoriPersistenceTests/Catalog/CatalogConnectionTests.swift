@@ -99,6 +99,6 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
             #expect(ContinuousClock.now - start > .seconds(1))
             try db.execute(sql: "ROLLBACK")
         }
-        #expect(try catalog.setFolderColorLabel(folderID: 1, label: .red).colorLabel == .red)
+        #expect(try catalog.setFolderColorLabel(folderID: 1, label: .red).folder.colorLabel == .red)
     }
 }

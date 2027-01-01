@@ -66,9 +66,9 @@ Feature: Undoing the color labels of folders
       Then only Trip is green again
 
       Examples:
-        | since                                |
+        | since                                  |
         | got another label without this history |
-        | is gone from the catalog             |
+        | is gone from the catalog               |
 
     @services
     Scenario: A missing folder

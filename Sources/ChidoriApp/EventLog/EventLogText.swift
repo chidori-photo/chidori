@@ -51,6 +51,7 @@ struct EventLogText: Equatable, Sendable {
             ratingText(changed) + Self.time(for: changed, duration) + "."
         case .keywords(let changed):
             keywordText(changed) + Self.time(for: changed, duration) + "."
+        case .folderLabels(let changed): folderLabelText(changed)
         case .collections(let changed): collectionText(changed)
         case .undo(let change): takenBack(change, .undo)
         case .redo(let change): takenBack(change, .redo)
@@ -93,6 +94,14 @@ struct EventLogText: Equatable, Sendable {
         }
     }
 
+    private func folderLabelText(_ changed: ChangedFolders) -> String {
+        guard case .labelFolders(let label, let count) = changed.action.action else {
+            return "Labels changed for folders."
+        }
+        let folders = LibrarySummaryText.foldersText(count)
+        return label.map { "\(labels.labelText(for: $0)) for \(folders)." } ?? "Label removed from \(folders)."
+    }
+
     private func collectionText(_ changed: ChangedCollection) -> String {
         guard case .collections(let action, let isFolder) = changed.action.action else {
             return "Changed a smart collection."
@@ -120,10 +129,18 @@ struct EventLogText: Equatable, Sendable {
         } else {
             direction == .undo ? "Undid" : "Redid"
         }
-        let photos = change.photoCount > 0 ? " for \(Self.photos(change.photoCount))" : ""
+        var target = change.photoCount > 0 ? " for \(Self.photos(change.photoCount))" : ""
+        var leftOutText = Self.photos(change.leftOutCount)
+        if case .labelFolders(_, let count) = change.action.action {
+            leftOutText = LibrarySummaryText.foldersText(change.leftOutCount)
+            // The name of the step has the number of all.
+            if let changed = change.folderCount, 0 < changed, changed < count {
+                target = " for \(LibrarySummaryText.foldersText(changed))"
+            }
+        }
         let leftOut = change.leftOutCount > 0
-            ? " \(Self.photos(change.leftOutCount)) \(change.leftOutCount == 1 ? "was" : "were") left out." : ""
-        return "\(start) “\(name)”\(keyword)\(photos).\(leftOut)"
+            ? " \(leftOutText) \(change.leftOutCount == 1 ? "was" : "were") left out." : ""
+        return "\(start) “\(name)”\(keyword)\(target).\(leftOut)"
             .replacing(",.", with: ".")
     }
 

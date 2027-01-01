@@ -267,10 +267,10 @@ public final class AppModel {
     }
     var labelErrorSequence = 0
     /// Apart from `labelError`, so that neither takes the other away.
-    var folderLabelError: FolderLabelError?
+    var folderLabelError: FolderLabelError? {
+        didSet { if let folderLabelError { quitting?.folderLabelError = folderLabelError } }
+    }
     var folderLabelErrorSequence = 0
-    /// Whether a label for folders is being saved.
-    var isUpdatingLabel = false
     /// What became of the photos of refused changes, for the messages about those.
     let refusedChanges = RefusedChanges()
     /// The label for many photos that the user is asked about.
@@ -285,26 +285,22 @@ public final class AppModel {
     var ratingToConfirm: RatingToConfirm?
     /// What `UndoableChanges` can undo and redo now.
     var undoState = UndoHistory.State()
-    /// How many changes to the labels and keywords of photos run or wait.
+    /// How many changes to photos, keywords, the labels of folders or smart collections run or wait.
     var runningChangeCount = 0
     /// How many of them failed or were refused since chidori was opened.
     @ObservationIgnored var failedChangeCount = 0
     /// The same without the change that runs now, whose message may still be missing.
     @ObservationIgnored var toldFailureCount = 0
-    /// How many of them changed nothing, because the photos already were as the user wanted.
+    /// How many of them changed nothing, because everything already was as the user wanted.
     @ObservationIgnored var emptyChangeCount = 0
     /// The last of them. The next one waits for it.
     @ObservationIgnored var newestChange: Task<Void, Never>?
-    /// Set while folders get a label, which doesn't wait for the changes above.
-    @ObservationIgnored var folderLabeling: Task<Void, Never>?
     /// Set while the user has chosen to quit and changes are still being saved.
     @ObservationIgnored var quitting: Quitting?
     /// Set while the next change waits for the window (`unlessQuitting`).
     @ObservationIgnored var windowUpdate: CheckedContinuation<Void, Never>?
-    /// What the user gave to photos last, and how many labels he chose for folders.
+    /// What the user gave to photos last.
     let lastChange = LastChange()
-    /// How many labels for folders there were when the user asked for the change to photos that runs now.
-    @ObservationIgnored var folderLabelsBeforeChange = 0
     /// What the last undo or redo did, or that a change did nothing and so can't be undone.
     /// Until the user dismisses it or goes on.
     var undoReport: UndoReport? {
@@ -577,7 +573,7 @@ public final class AppModel {
     @ObservationIgnored var ratingsSetDuringLoad: [Int64: Rating] = [:]
     /// The same for keywords.
     @ObservationIgnored var keywordsChangedDuringLoad = KeywordsChangedDuringLoad()
-    @ObservationIgnored var foldersLabeledDuringLoad: [Int64: Folder] = [:]
+    @ObservationIgnored var foldersLabeledDuringLoad: [Int64: Label?] = [:]
     @ObservationIgnored var selectionGeneration = 0
     @ObservationIgnored var currentSnapshot: LibrarySnapshot? {
         didSet { updateDockProgress() }

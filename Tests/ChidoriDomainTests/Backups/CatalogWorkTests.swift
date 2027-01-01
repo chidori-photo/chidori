@@ -88,6 +88,8 @@ func anotherBackupIsDueAfterMuchWorkOnceNothingChanges(
         (.ratings(RatingChange(photos: [], matchCount: 0)), 0),
         (.rename(KeywordRename(keywordID: 4, before: rome.name, after: try KeywordName("Roma"))), 1),
         (.rename(KeywordRename(keywordID: 4, before: rome.name, after: rome.name)), 0),
+        (.folderLabels(FolderLabelChange(folders: (1...3).map { .init(folderID: $0, before: nil, after: .red) })), 3),
+        (.folderLabels(FolderLabelChange(folders: [])), 0),
     ]
     for (change, count) in changes {
         #expect(change.workCount == count, "\(change)")

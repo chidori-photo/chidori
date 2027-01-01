@@ -16,6 +16,8 @@ extension LoggedEvent {
         case .colorLabels: .labels(photos())
         case .ratings: .ratings(photos())
         case .keywords, .rename: .keywords(photos())
+        case .folderLabels:
+            .folderLabels(ChangedFolders(action: LoggedAction(action), folder: folder.map(LoggedFolder.init), change: id))
         case .collections(let change): .collections(ChangedCollection(action: LoggedAction(action), change, id: id))
         }
     }
@@ -54,9 +56,10 @@ private extension TakenBackChange {
     init(_ result: UndoHistory.Result) {
         let change = result.undone.change
         let collection = if case .collections(let change) = change { change.entry.name?.text } else { String?.none }
+        let folderCount = if case .folderLabels(let change) = change { change.folders.count } else { Int?.none }
         let names = LoggedEvent.keywordNames(result.action, change)
         self.init(
-            action: LoggedAction(result.action), photoCount: change.photoCount,
+            action: LoggedAction(result.action), photoCount: change.photoCount, folderCount: folderCount,
             leftOutCount: result.undone.leftOutCount, changedNothing: change.isEmpty,
             folder: result.folder.map(LoggedFolder.init), change: result.changeID,
             keyword: names.newName ?? names.keyword, collection: collection)
@@ -68,7 +71,7 @@ extension GrowingChange {
     init?(_ action: UndoHistory.Action, _ change: UndoableChange, view: PhotoSource?, folder: CommonFolder?) {
         guard (1...Self.mostPhotos).contains(change.photoCount) else { return nil }
         switch action {
-        case .renameKeyword, .deleteKeyword, .moveKeywords, .collections: return nil
+        case .renameKeyword, .deleteKeyword, .moveKeywords, .labelFolders, .collections: return nil
         case .setLabel, .removeLabel, .rate, .addKeywords, .removeKeyword: break
         }
         self.init(view: view, itemIDs: change.itemIDs, folder: folder)

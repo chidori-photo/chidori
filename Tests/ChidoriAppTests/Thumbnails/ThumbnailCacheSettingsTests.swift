@@ -340,7 +340,6 @@ private func withThumbnailService(
         listSubfolders: environment.listSubfolders,
         getFolderContentsPage: environment.getFolderContentsPage,
         getMediaItems: environment.getMediaItems,
-        setFolderColorLabel: environment.setFolderColorLabel,
         undoableChanges: environment.undoableChanges,
         photoKeywords: environment.photoKeywords,
         filterMediaItems: environment.filterMediaItems,

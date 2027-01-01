@@ -1,8 +1,8 @@
 import ChidoriDomain
 import ChidoriServices
 
-/// Changing the labels and keywords of photos, and smart collections, so that it can be undone (decision
-/// 0021, section 4).
+/// Changing the labels and keywords of photos, the labels of folders, and smart collections, so that it can be
+/// undone (decision 0021, section 4).
 extension AppModel {
     /// Runs one change after the other, in the order in which the user asked for them.
     /// Undo and redo wait here too, so ⌘Z takes back a change that is still running.
@@ -22,10 +22,8 @@ extension AppModel {
             toldFailureCount = failedChangeCount
         }
         runningChangeCount += 1
-        let folderLabels = lastChange.folderLabelCount
         let task = Task {
             await earlier?.value
-            folderLabelsBeforeChange = folderLabels
             await change(self)
             runningChangeCount -= 1
             toldFailureCount = failedChangeCount
@@ -38,9 +36,9 @@ extension AppModel {
         return task
     }
 
-    /// Makes one change to the labels or keywords of photos, or to smart collections
-    /// (`changeCollections`). All of them go through here, inside `afterEarlierChanges`, because only
-    /// these can be undone.
+    /// Makes one change to the labels or keywords of photos, to the labels of folders, or to smart
+    /// collections (`changeCollections`). All of them go through here, inside `afterEarlierChanges`, because
+    /// only these can be undone.
     ///
     /// `isolated` runs the closure in the actor: away from the main thread, and nothing
     /// else changes any of them meanwhile.
@@ -55,8 +53,7 @@ extension AppModel {
         undoReport = nil
         keywordNotice = nil
         do {
-            let result = try await environment.undoableChanges.make(
-                after: folderLabelsBeforeChange, in: folderContents?.source, change)
+            let result = try await environment.undoableChanges.make(in: folderContents?.source, change)
             undoState = await environment.undoableChanges.state
             collections.counts.annotationsChanged(await environment.undoableChanges.takeChanged())
             if isNew, undoState.isAfterEmptyChange {
@@ -75,15 +72,9 @@ extension AppModel {
             // Only once it is done is it known what the next ⌘Z takes back.
             return UndoMenu(undo: "", redo: "")
         }
-        let newestFolderLabel = lastChange.newestFolderLabel
         return UndoMenu(
-            undo: undoState.undo.map {
-                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeUndo < newestFolderLabel, labels: labelText)
-            },
-            redo: undoState.redo.map {
-                UndoText.name($0, namesPhotos: undoState.folderLabelsBeforeRedo < newestFolderLabel, labels: labelText)
-            }
-        )
+            undo: undoState.undo.map { UndoText.name($0, labels: labelText) },
+            redo: undoState.redo.map { UndoText.name($0, labels: labelText) })
     }
 
     /// Undoes the newest change, or does the one again that was undone last.
@@ -154,8 +145,12 @@ extension AppModel {
             await showChange(change, of: itemIDs, using: environment)
             let hasLeftOut = result.undone.leftOutCount > 0 || result.undone.takenName != nil
                 || !result.undone.newNames.isEmpty || !result.undone.notMoved.isEmpty || result.undone.refusal != nil
+            var folderName: String?
+            if case .folderLabels(let labels) = change, let folder = labels.folders.first {
+                folderName = folderList.known([folder.folderID]).first?.displayName
+            }
             report(UndoReport(
-                text: UndoText.report(result, direction, labels: labelText),
+                text: UndoText.report(result, direction, folderName: folderName, labels: labelText),
                 isShown: hasLeftOut || isAfterEmptyChange || visibleItemIDs.isDisjoint(with: itemIDs),
                 kind: hasLeftOut ? .problem : .done
             ))
@@ -165,9 +160,9 @@ extension AppModel {
         }
     }
 
-    /// Shows what the photos have now, or the smart collections. They can be anywhere in the library, so this only
-    /// reads those that the open folder has details of. The others are read when a cell
-    /// shows them.
+    /// Shows what the photos, the folders or the smart collections have now. Photos can be anywhere in
+    /// the library, so this only reads those that the open folder has details of. The others are read
+    /// when a cell shows them.
     private func showChange(
         _ change: UndoableChange, of itemIDs: [Int64], using environment: AppEnvironment
     ) async {
@@ -192,6 +187,8 @@ extension AppModel {
             await showAgain(itemIDs, using: environment)
             // Also without any of them: they may fit the filter that hides them.
             await filterAfterChange(.labels)
+        case .folderLabels(let labels):
+            await showFolderLabels(labels)
         case .collections(let change):
             await showUndone(change)
         }

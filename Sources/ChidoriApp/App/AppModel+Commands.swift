@@ -262,8 +262,7 @@ extension AppModel {
         var items = [
             OutlineMenuItem(
                 title: labels.title,
-                isEnabled: canLabelFolders(labels),
-                help: isUpdatingLabel ? "Another color label is still being saved." : nil,
+                isEnabled: !labels.folderIDs.isEmpty,
                 submenu: ColorLabelText.choices.map { label in
                     OutlineMenuItem(
                         title: labelText.labelText(for: label),
@@ -272,7 +271,7 @@ extension AppModel {
                         image: label?.swatch(called: labelText.labelText(for: label))
                     ) { [weak self] in
                         // At once, so that quitting right after it waits for it.
-                        Task.immediate { await self?.setFolderLabel(label, for: labels) }
+                        Task.immediate { await self?.setFolderLabel(label, for: labels.folderIDs) }
                     }
                 }
             ),
@@ -352,22 +351,6 @@ extension AppModel {
     /// The color label of the folders selected in the tree, for the Library menu.
     var selectionLabelMenu: FolderLabelMenu {
         FolderLabelMenu(folders: folderList.known(selectedFolderIDs))
-    }
-
-    func canLabelFolders(_ menu: FolderLabelMenu) -> Bool {
-        !menu.folderIDs.isEmpty && !isUpdatingLabel
-    }
-
-    /// Labels all folders of a menu. Stops at the first one that fails, so that its
-    /// message stays.
-    func setFolderLabel(_ label: ChidoriDomain.Label?, for menu: FolderLabelMenu) async {
-        let labeled = await setFolderLabel(label, for: menu.folderIDs)
-        let all = LibrarySummaryText.foldersText(menu.folderIDs.count)
-        if labeled == menu.folderIDs.count {
-            say(labelText.changed(label, all))
-        } else if labeled > 0 {
-            say(labelText.changed(label, "\(labeled.formatted()) of \(all)"))
-        }
     }
 }
 

@@ -81,10 +81,10 @@ struct LibraryMenuItems: View {
         Menu(labels.menuBarTitle) {
             ColorLabelMenuItems(text: model.labelText, isChecked: labels.isChecked) { label in
                 // At once, so that quitting right after it waits for it.
-                Task.immediate { await model.setFolderLabel(label, for: labels) }
+                Task.immediate { await model.setFolderLabel(label, for: labels.folderIDs) }
             }
         }
-        .disabled(!model.canLabelFolders(labels))
+        .disabled(labels.folderIDs.isEmpty)
         // Without a key: ⌘R is about the active photo everywhere (docs/design/keyboard.md).
         Button("Reveal Folder in Finder") {
             if let folder = model.folderToReveal(among: model.selectedFolderIDs) {

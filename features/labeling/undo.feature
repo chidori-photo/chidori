@@ -1,7 +1,7 @@
 Feature: Undoing and redoing labels and keywords
   I can take back every color label and keyword that I gave to photos or took away
   from them, until I quit chidori. An undo never changes a photo whose file is
-  another one by now.
+  another one by now. Labels of folders are in undo-folder-labels.feature.
 
   @domain @services
   Scenario: A change to a whole selection is one step
@@ -85,11 +85,9 @@ Feature: Undoing and redoing labels and keywords
     Then the blue label is undone
 
   @ui
-  Scenario: The next message about labels replaces the one before
-    Given a message says that nothing changed
-    When I label a folder
-    Then that message stays, because it is about photos
-    When a label for photos can't be set
+  Scenario: The next change ends the message about the one before
+    Given a message says that nothing changed, or what was undone
+    When I label a folder, or a label for photos can't be set
     Then that message is gone
 
   @services
@@ -220,21 +218,6 @@ Feature: Undoing and redoing labels and keywords
     Then the photo keeps the keyword, because undo still belongs to the text
     When I press Escape and then ⌘Z
     Then the photo loses the keyword
-
-  @ui
-  Scenario: Undo after labeling a folder
-    Given I gave a photo a red label, and then a folder
-    Then the Edit menu says that Undo is about photos
-    When I undo
-    Then the folder keeps its label
-    And the Edit menu still says that Redo is about photos
-
-  @ui
-  Scenario: The Edit menu names the photos only if the folder came later
-    Given I gave a photo a red label, then a folder a label, and then the photo a blue one
-    Then the Edit menu doesn't name the photos
-    When I undo the blue label
-    Then the Edit menu says that the next Undo is about photos
 
   @ui
   Scenario: The window shows the result at once

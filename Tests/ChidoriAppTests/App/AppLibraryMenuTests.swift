@@ -509,17 +509,17 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(try item("No label", [a]).isChecked)
 
     try item("Green label", [a]).action()
-    await waitUntil { labels() == [.green, nil, nil] && !library.model.isUpdatingLabel }
+    await waitUntil { labels() == [.green, nil, nil] }
     #expect(labels() == [.green, nil, nil])
     #expect(try menu([a]).submenu.filter(\.isChecked).map(\.title) == ["Green label"])
     // Only a label that all of them have is checked.
     #expect(try menu([a, b]).submenu.allSatisfy { !$0.isChecked })
 
     try item("Blue label", [a, b]).action()
-    await waitUntil { labels() == [.blue, .blue, nil] && !library.model.isUpdatingLabel }
+    await waitUntil { labels() == [.blue, .blue, nil] }
     #expect(labels() == [.blue, .blue, nil])
     try item("No label", [b]).action()
-    await waitUntil { labels() == [.blue, nil, nil] && !library.model.isUpdatingLabel }
+    await waitUntil { labels() == [.blue, nil, nil] }
     #expect(labels() == [.blue, nil, nil])
 }
 
@@ -531,15 +531,15 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     try await library.select("Library/B", "Library/C")
     let menu = model.selectionLabelMenu
     #expect(menu.title == "Color Label for 2 Folders")
-    #expect(model.canLabelFolders(menu))
-    await model.setFolderLabel(.red, for: menu)
+    #expect(!menu.folderIDs.isEmpty)
+    await model.setFolderLabel(.red, for: menu.folderIDs)
     #expect(model.folderList.known(menu.folderIDs).map(\.colorLabel) == [.red, .red])
     #expect(model.selectionLabelMenu.isChecked(.red))
 
     // The first failure stops it, so its message isn't replaced.
     let gone = try Folder(id: 999, volumeID: 1, parentID: 1, path: try RelativePath("Gone"), indexState: .notIndexed)
     let known = model.folderList.known([try library.id("Library/B")])
-    await model.setFolderLabel(.green, for: FolderLabelMenu(folders: [gone] + known))
+    await model.setFolderLabel(.green, for: FolderLabelMenu(folders: [gone] + known).folderIDs)
     #expect(model.folderLabelError == .notFound)
     #expect(model.folderList.known([try library.id("Library/B")]).map(\.colorLabel) == [.red])
 }
@@ -555,12 +555,12 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     func folders() -> [Folder] { model.folderList.known(ids) }
     let before = model.folderList.buildCount
 
-    await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders()))
+    await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders()).folderIDs)
     #expect(folders().map(\.colorLabel) == [.red, .red, .red])
     #expect(model.folderContents?.folder?.colorLabel == .red)
     #expect(model.folderList.buildCount == before + 1)
     #expect(model.folderLabelError == nil)
-    #expect(model.folderList.settingColorLabel(.blue, of: [999]) === model.folderList, "not in the list")
+    #expect(model.folderList.settingColorLabels([999: .blue]) === model.folderList, "not in the list")
 }
 
 @MainActor
@@ -576,7 +576,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     folders.insert(gone, at: 2)
     let before = model.folderList.buildCount
 
-    await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders))
+    await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders).folderIDs)
     #expect(labels() == [.red, .red, nil])
     #expect(try ids.map { try library.environment.catalogStore.folder(id: $0)?.colorLabel } == [.red, .red, nil])
     #expect(model.folderContents?.folder?.colorLabel == .red)
@@ -585,7 +585,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(model.folderList.buildCount == before + 1)
 
     // Nothing was saved, so there is nothing new to show.
-    await model.setFolderLabel(.blue, for: FolderLabelMenu(folders: folders.reversed().suffix(3)))
+    await model.setFolderLabel(.blue, for: FolderLabelMenu(folders: folders.reversed().suffix(3)).folderIDs)
     #expect(labels() == [.red, .red, nil])
     #expect(model.folderLabelError == .notFound)
     #expect(model.folderList.buildCount == before + 1)

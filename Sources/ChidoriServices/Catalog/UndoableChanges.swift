@@ -1,7 +1,7 @@
 import ChidoriDomain
 
-/// Changes the labels, ratings and keywords of photos, the keywords themselves, and smart collections with their
-/// folders, and undoes and redoes that (decision 0021, section 4).
+/// Changes the labels, ratings and keywords of photos, the labels of folders, the keywords themselves, and smart
+/// collections with their folders, and undoes and redoes that (decision 0021, section 4).
 ///
 /// The window makes every such change here, because only these can be undone. An actor
 /// does one thing at a time, away from the main thread. Writing a change to the catalog
@@ -17,7 +17,6 @@ public actor UndoableChanges {
     private let eventLog: EventLog?
     private let newlyAnnotated: @Sendable (_ itemIDs: [Int64]) -> Void
     private var history = UndoHistory()
-    private var folderLabels = 0
     private var view: PhotoSource?
     private var changed = ChangedAnnotations()
 
@@ -52,14 +51,11 @@ public actor UndoableChanges {
 
     /// Makes one change.
     ///
-    /// - Parameter folderLabels: How many labels the user had chosen for folders before asking for
-    ///   it (`UndoHistory.State`).
     /// - Parameter view: What the user has open. For the event log, where going through the photos of
     ///   one view is one entry.
     public func make<Result: Sendable>(
-        after folderLabels: Int, in view: PhotoSource? = nil, _ change: @Sendable (isolated UndoableChanges) throws -> Result
+        in view: PhotoSource? = nil, _ change: @Sendable (isolated UndoableChanges) throws -> Result
     ) rethrows -> Result {
-        self.folderLabels = folderLabels
         self.view = view
         return try change(self)
     }
@@ -68,8 +64,37 @@ public actor UndoableChanges {
     /// (`CatalogWriter.setMediaItemColorLabels`). `shown` are the photos as the user saw them.
     public func setColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
         let (items, change) = try writer.setMediaItemColorLabels(shown, label: label)
-        record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change), of: shown)
+        record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change), in: CommonFolder(of: shown))
         return items
+    }
+
+    /// Sets or clears the labels of folders, one after the other, as one step. Stops at the first one that
+    /// fails. Those before it keep their new label, and undo takes that back.
+    ///
+    /// - Returns: How many of the folders have the label now, what changed, and why it stopped.
+    /// - Throws: Why it stopped, if no folder got the label.
+    public func setFolderLabels(
+        _ folderIDs: [Int64], label: Label?
+    ) throws -> (count: Int, change: FolderLabelChange, failure: (any Error)?) {
+        var (count, failure, place) = (0, (any Error)?.none, CommonFolder?.none)
+        var changed: [FolderLabelChange.Folder] = []
+        for id in folderIDs {
+            do {
+                let (folder, before) = try writer.setFolderColorLabel(folderID: id, label: label)
+                count += 1
+                guard before != label else { continue }
+                let own = CommonFolder(id: id, path: folder.path)
+                place = changed.isEmpty ? own : place?.shared(with: own)
+                changed.append(.init(folderID: id, before: before, after: label))
+            } catch {
+                failure = error
+                break
+            }
+        }
+        if count == 0, let failure { throw failure }
+        let change = FolderLabelChange(folders: changed)
+        record(.labelFolders(label, count: changed.count), .folderLabels(change), in: place)
+        return (count, change, failure)
     }
 
     /// Rates or rejects photos, or removes their ratings: all of them or none
@@ -80,7 +105,7 @@ public actor UndoableChanges {
         _ shown: [MediaItem], rating: Rating
     ) throws -> (items: [MediaItem], change: RatingChange) {
         let result = try writer.setMediaItemRatings(shown, rating: rating)
-        record(.rate(rating), .ratings(result.change), of: shown)
+        record(.rate(rating), .ratings(result.change), in: CommonFolder(of: shown))
         return result
     }
 
@@ -92,14 +117,14 @@ public actor UndoableChanges {
         let count = Set(change.photos.lazy.flatMap(\.keywordIDs)).count
         record(
             change.moves.isEmpty ? .addKeywords(count: count) : .moveKeywords(count: change.moves.count),
-            .keywords(change), of: shown)
+            .keywords(change), in: CommonFolder(of: shown))
         return change
     }
 
     /// Takes a keyword away like `PhotoKeywords.remove`.
     public func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
         let change = try keywords.remove(keywordID, from: shown)
-        record(.removeKeyword, .keywords(change), of: shown)
+        record(.removeKeyword, .keywords(change), in: CommonFolder(of: shown))
         return change
     }
 
@@ -160,10 +185,13 @@ public actor UndoableChanges {
 
     /// Every new change ends here, once the catalog has it.
     ///
-    /// - Parameter shown: The photos that it was for. The event log says where they are.
-    private func record(_ action: UndoHistory.Action, _ change: UndoableChange, of shown: [MediaItem] = []) {
-        let folder = eventLog == nil || change.isEmpty ? nil : CommonFolder(of: shown)
-        let id = history.record(action, change, after: folderLabels, in: folder)
+    /// - Parameter place: Where the photos or folders are, for the event log. `@autoclosure` makes a
+    ///   function of it, so nobody looks for it if it isn't needed.
+    private func record(
+        _ action: UndoHistory.Action, _ change: UndoableChange, in place: @autoclosure () -> CommonFolder? = nil
+    ) {
+        let folder = eventLog == nil || change.isEmpty ? nil : place()
+        let id = history.record(action, change, in: folder)
         note(change)
         if let id {
             eventLog?.record(

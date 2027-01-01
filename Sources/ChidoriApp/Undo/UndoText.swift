@@ -25,16 +25,14 @@ struct UndoReport: Equatable {
 
 /// What the menu, the messages and VoiceOver say about undo.
 enum UndoText {
-    /// - Parameter namesPhotos: Says that it is about photos. After a folder got a label,
-    ///   which can't be undone, "Undo Set Red Label" would seem to mean the folder.
-    static func name(
-        _ action: UndoHistory.Action, namesPhotos: Bool = false, labels: ColorLabelText
-    ) -> String {
+    static func name(_ action: UndoHistory.Action, labels: ColorLabelText) -> String {
         switch action {
         case .setLabel(let label):
-            (labels.names[label] == nil ? "Set \(labels.name(for: label)) Label" : "Set Label \(labels.quoted(label))") + (namesPhotos ? " on Photos" : "")
-        case .removeLabel:
-            "Remove Label" + (namesPhotos ? " from Photos" : "")
+            labels.names[label] == nil ? "Set \(labels.name(for: label)) Label" : "Set Label \(labels.quoted(label))"
+        case .removeLabel: "Remove Label"
+        case .labelFolders(let label, let count):
+            name(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, labels: labels)
+                + (label == nil ? " from " : " on ") + (count == 1 ? "Folder" : "\(count.formatted()) Folders")
         case .rate(.unrated): "Remove Rating"
         case .rate(.rejected): "Reject"
         case .rate(.stars): "Set Rating"
@@ -70,12 +68,16 @@ enum UndoText {
         return "“\(name)”"
     }
 
+    /// - Parameter folderName: That of the first folder whose label changed, if the change was about folders.
     static func report(
-        _ result: UndoHistory.Result, _ direction: UndoDirection, labels: ColorLabelText
+        _ result: UndoHistory.Result, _ direction: UndoDirection, folderName: String? = nil, labels: ColorLabelText
     ) -> String {
         let name = quoted(result.action, labels)
         if case .collections(let change) = result.undone.change {
             return report(change, refusal: result.undone.refusal, name, direction)
+        }
+        if case .folderLabels(let change) = result.undone.change, case .labelFolders(_, let count) = result.action {
+            return report(change, of: count, leftOut: result.undone.leftOutCount, name, folderName, direction)
         }
         let count = result.undone.change.photoCount
         let leftOut = result.undone.leftOutCount
@@ -104,6 +106,31 @@ enum UndoText {
         return done + renamed + leftOutText
     }
 
+    /// The labels of folders. Only a single one is named, and only if some of several were left out is the
+    /// number of the others said, because the name of the step has it.
+    ///
+    /// - Parameter count: How many folders the user's change was about.
+    private static func report(
+        _ change: FolderLabelChange, of count: Int, leftOut: Int, _ name: String, _ folderName: String?,
+        _ direction: UndoDirection
+    ) -> String {
+        let done = if change.folders.isEmpty, leftOut > 0 {
+            "Couldn't \(verb(direction)) \(name)."
+        } else {
+            (direction == .undo ? "Undid " : "Redid ") + name
+                + (count == 1 ? folderName.map { " for “\($0)”" } ?? ""
+                    : change.folders.count < count ? " for \(LibrarySummaryText.foldersText(change.folders.count))" : "")
+                + "."
+        }
+        let leftOutText = switch leftOut {
+        case 0: ""
+        case 1: " 1 folder was left out, because it is gone from the catalog or has another label by now."
+        default:
+            " \(LibrarySummaryText.foldersText(leftOut)) were left out, because they are gone from the catalog or have other labels by now."
+        }
+        return done + leftOutText
+    }
+
     static func failure(
         _ action: UndoHistory.Action?, _ direction: UndoDirection, _ error: any Error, labels: ColorLabelText
     ) -> String {
@@ -127,7 +154,7 @@ enum UndoText {
     /// When the user pressed Undo in a message that was about an older change by then.
     static let changedSince = "Nothing was undone, because something else was changed since then."
 
-    /// When the change before it left the photos as they were.
+    /// When the change before it left everything as it was.
     static func nothingToTakeBack(_ direction: UndoDirection) -> String {
         "Nothing was \(direction == .undo ? "undone" : "redone"), because the change before didn't change anything."
     }

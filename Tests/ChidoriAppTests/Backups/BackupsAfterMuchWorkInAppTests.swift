@@ -31,7 +31,7 @@ func labelingManyPhotosLeadsToAnotherBackupByItself() async throws {
     clock.advance(bySeconds: 120 * 60)
 
     for label in [ChidoriDomain.Label.red, .green] {
-        _ = try await environment.undoableChanges.make(after: 0) { try $0.setColorLabels(photos, label: label) }
+        _ = try await environment.undoableChanges.make { try $0.setColorLabels(photos, label: label) }
     }
     // Each photo twice. At once, because chidori can quit at any moment.
     try #require(app.settings.loadWork().photoCount == 500)

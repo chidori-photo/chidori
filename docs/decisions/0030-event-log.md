@@ -47,7 +47,7 @@ Nothing chidori does or decides depends on the log. If it is missing, damaged, f
 
 ### 4. My changes
 
-`UndoableChanges` tells the log about each change right after the catalog has it, undo and redo included. No command can forget that, because there is no other way in the window to change the labels, ratings and keywords of photos, or smart collections.
+`UndoableChanges` tells the log about each change right after the catalog has it, undo and redo included. No command can forget that, because there is no other way in the window to change the labels, ratings and keywords of photos, the labels of folders, or smart collections.
 
 - **Each change has an ID,** which it keeps while it is undone and redone. An undo names it.
 - **Going through photos one by one is one entry,** as long as the kind of change and the open folder or collection stay the same and each pause is at most five minutes. The issue said "the folder", which would have been one entry for nearly each photo in a view with subfolders in random order. So the view decides, and the entry has the folder that all its photos are in or below.
@@ -56,7 +56,8 @@ Nothing chidori does or decides depends on the log. If it is missing, damaged, f
 - **A change that is an entry of its own ends those of its kind.** Otherwise labels that came after it would be in an entry before it.
 - **Changes to the keywords themselves,** such as a new name, are entries of their own, with the names.
 - **Changes to smart collections and their folders** are entries of their own too, with the name, and the new one if it was renamed. They are about no photos, so they have a kind of their own, `changes.collections`.
-- **Not in the log:** labels for folders and the names of labels. They don't go through `UndoableChanges`.
+- **Labels for folders** are entries of their own too, `changes.folder-labels`, with how many folders got the label. The entry leads to the folder, or to the one that all of them are in or below. They were added on January 1, 2027, when they could be undone ([#1209](https://github.com/nledford/chidori/issues/1209)).
+- **Not in the log:** the names of labels. They don't go through `UndoableChanges`.
 
 ### 5. chidori itself
 

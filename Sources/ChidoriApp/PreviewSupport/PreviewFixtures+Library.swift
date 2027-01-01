@@ -250,7 +250,6 @@ extension PreviewFixtures {
             ),
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: 512),
             getMediaItems: GetMediaItems(store: database),
-            setFolderColorLabel: SetFolderColorLabel(writer: database),
             labelNames: ColorLabelNames(catalog: database, writer: database),
             undoableChanges: UndoableChanges(
                 keywords: database, writer: database, eventLog: nil, newlyAnnotated: { _ in }),

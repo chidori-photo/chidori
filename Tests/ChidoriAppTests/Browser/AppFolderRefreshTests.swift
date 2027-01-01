@@ -590,7 +590,7 @@ private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) as
     // A rescan can also change a label, when it finds that a file was renamed.
     _ = try await folder.environment.undoableChanges.setColorLabels(
         try folder.environment.catalogStore.mediaItems(ids: [selected.id]), label: .green)
-    _ = try folder.environment.setFolderColorLabel.execute(folderID: folder.photos.id, label: .green)
+    _ = try await folder.environment.undoableChanges.setFolderLabels([folder.photos.id], label: .green)
 
     await folder.model.refreshLibrary()
 

@@ -143,3 +143,21 @@ func aPhotoKeepsItsKeywords(
     #expect(answer.leftOut.count == 4)
     #expect(answer.leftOutOtherCount == 2)
 }
+
+/// Every label before, after and now, and a folder that is gone. Only one that still has the label of the change
+/// gets back what it had.
+@Test func aFolderGetsItsLabelBackOnlyIfItStillHasTheOneOfTheChange() {
+    let labels: [Label?] = [nil, .red, .green]
+    for before in labels {
+        for after in labels where after != before {
+            let change = FolderLabelChange(folders: [.init(folderID: 7, before: before, after: after)])
+            for now in labels {
+                let (restored, leftOutCount) = UndoRule.undo(change, now: [7: now, 8: after])
+                #expect(restored.folders == (now == after ? [.init(folderID: 7, before: after, after: before)] : []))
+                #expect(leftOutCount == (now == after || now == before ? 0 : 1))
+            }
+            let (restored, leftOutCount) = UndoRule.undo(change, now: [:])
+            #expect(restored.folders.isEmpty && leftOutCount == 1)
+        }
+    }
+}

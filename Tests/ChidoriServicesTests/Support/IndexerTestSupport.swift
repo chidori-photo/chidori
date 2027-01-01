@@ -379,7 +379,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         return try base.markFolderStale(folderID: folderID)
     }
 
-    func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder {
+    func setFolderColorLabel(folderID: Int64, label: Label?) throws -> (folder: Folder, before: Label?) {
         try base.setFolderColorLabel(folderID: folderID, label: label)
     }
 

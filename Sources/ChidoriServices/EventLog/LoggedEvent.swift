@@ -18,6 +18,7 @@ public enum LoggedEvent: Equatable, Sendable {
     case labels(ChangedPhotos)
     case ratings(ChangedPhotos)
     case keywords(ChangedPhotos)
+    case folderLabels(ChangedFolders)
     case collections(ChangedCollection)
     case undo(TakenBackChange)
     case redo(TakenBackChange)
@@ -25,7 +26,7 @@ public enum LoggedEvent: Equatable, Sendable {
     public var severity: EventSeverity {
         switch self {
         case .notQuit, .entriesMissing: .warning
-        case .opened, .quit, .labels, .ratings, .keywords, .collections, .undo, .redo: .routine
+        case .opened, .quit, .labels, .ratings, .keywords, .folderLabels, .collections, .undo, .redo: .routine
         }
     }
 
@@ -33,6 +34,7 @@ public enum LoggedEvent: Equatable, Sendable {
     public var folder: LoggedFolder? {
         switch self {
         case .labels(let changed), .ratings(let changed), .keywords(let changed): changed.folder
+        case .folderLabels(let changed): changed.folder
         case .undo(let change), .redo(let change): change.folder
         case .opened, .notQuit, .quit, .entriesMissing, .collections: nil
         }
@@ -48,6 +50,7 @@ public enum EventKind: String, CaseIterable, Sendable {
     case labels = "changes.labels"
     case ratings = "changes.ratings"
     case keywords = "changes.keywords"
+    case folderLabels = "changes.folder-labels"
     case collections = "changes.collections"
     case undo = "changes.undo"
     case redo = "changes.redo"
@@ -149,6 +152,23 @@ public struct ChangedPhotos: EventDetails {
     }
 }
 
+/// One change to the labels of folders. The action says how many got it.
+public struct ChangedFolders: EventDetails {
+    public var action: LoggedAction
+    /// The folder itself, or the one that all of them are in or below.
+    public var folder: LoggedFolder?
+    /// The ID of the change, as for photos.
+    public var change: Int
+
+    public init(action: LoggedAction, folder: LoggedFolder?, change: Int) {
+        self.action = action
+        self.folder = folder
+        self.change = change
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case action, folder, change }
+}
+
 /// One change to a smart collection or a collection folder.
 public struct ChangedCollection: EventDetails {
     public var action: LoggedAction
@@ -174,7 +194,9 @@ public struct TakenBackChange: EventDetails {
     /// What was undone or done again.
     public var action: LoggedAction
     public var photoCount: Int
-    /// Photos that kept what they had (`UndoneChange.leftOutCount`).
+    /// How many folders have another label now. Nil if it was about something else.
+    public var folderCount: Int?
+    /// Photos or folders that kept what they had (`UndoneChange.leftOutCount`).
     public var leftOutCount: Int
     /// Whether nothing at all could be undone.
     public var changedNothing: Bool
@@ -187,11 +209,12 @@ public struct TakenBackChange: EventDetails {
     public var collection: String?
 
     public init(
-        action: LoggedAction, photoCount: Int, leftOutCount: Int, changedNothing: Bool, folder: LoggedFolder?,
-        change: Int, keyword: String? = nil, collection: String? = nil
+        action: LoggedAction, photoCount: Int, folderCount: Int? = nil, leftOutCount: Int, changedNothing: Bool,
+        folder: LoggedFolder?, change: Int, keyword: String? = nil, collection: String? = nil
     ) {
         self.action = action
         self.photoCount = photoCount
+        self.folderCount = folderCount
         self.leftOutCount = leftOutCount
         self.changedNothing = changedNothing
         self.folder = folder
@@ -203,6 +226,7 @@ public struct TakenBackChange: EventDetails {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case action, changedNothing, folder, change, keyword, collection
         case photoCount = "photos"
+        case folderCount = "folders"
         case leftOutCount = "leftOut"
     }
 }

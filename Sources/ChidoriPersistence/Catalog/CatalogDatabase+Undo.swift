@@ -11,6 +11,7 @@ extension CatalogDatabase {
             case .ratings(let change): try undo(db, change)
             case .keywords(let change): try undo(db, change)
             case .rename(let rename): try Self.undo(db, rename)
+            case .folderLabels(let change): try Self.undo(db, change)
             case .collections(let change): try Self.undo(db, change)
             }
             noteWork(db, undone.change.workCount)
@@ -64,6 +65,29 @@ extension CatalogDatabase {
             leftOutCount: 0,
             takenName: isTaken ? rename.before : nil
         )
+    }
+
+    /// A missing folder gets its label back too, because it is still in the catalog.
+    private static func undo(_ db: Database, _ change: FolderLabelChange) throws -> UndoneChange {
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT folders.id, folders.color_label
+            FROM json_each(?) AS changed CROSS JOIN folders ON folders.id = changed.value
+            """, arguments: [try json(change.folders.map(\.folderID))])
+        var labels: [Int64: Label?] = [:]
+        for row in rows { labels.updateValue(try label(stored: row[1]), forKey: row[0]) }
+        let (restored, leftOutCount) = UndoRule.undo(change, now: labels)
+        let write = try db.makeStatement(sql: "UPDATE folders SET color_label = ? WHERE id = ?")
+        for folder in restored.folders {
+            try write.execute(arguments: [folder.after?.rawValue, folder.folderID])
+        }
+        return UndoneChange(change: .folderLabels(restored), leftOutCount: leftOutCount)
+    }
+
+    private static func label(stored: String?) throws -> Label? {
+        try stored.map { stored in
+            guard let label = Label(rawValue: stored) else { throw CatalogError.invalidStoredData }
+            return label
+        }
     }
 
     private func undo(_ db: Database, _ change: KeywordChange) throws -> UndoneChange {

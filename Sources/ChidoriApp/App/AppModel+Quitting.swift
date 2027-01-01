@@ -15,12 +15,13 @@ extension AppModel {
         /// What `failedChangeCount` was without the failures that no message has told yet.
         let failuresBefore: Int
         /// Whether something failed that isn't counted there, because ⌘Z after it doesn't
-        /// mean it: the label of a folder, or an undo that was refused. Also set if the user wants
-        /// to keep on editing rules.
+        /// mean it, such as an undo that was refused. Or ⌘Z does, because some of several folders got
+        /// their label. Also set if the user wants to keep on editing rules.
         var hasOtherFailure = false
         /// The last messages about failures. A later change that succeeds takes them away, and so
         /// does a key that did nothing, whose message isn't kept here (`isFailure`).
         var labelError: LabelActionError?
+        var folderLabelError: FolderLabelError?
         var ratingError: RatingActionError?
         var keywordError: KeywordActionError?
         var undoProblem: UndoReport?
@@ -76,6 +77,7 @@ extension AppModel {
         }
         self.quitting = nil
         labelError = quitting.labelError ?? labelError
+        folderLabelError = quitting.folderLabelError ?? folderLabelError
         ratingError = quitting.ratingError ?? ratingError
         keywordError = quitting.keywordError ?? keywordError
         if undoReport?.kind != .problem, let problem = quitting.undoProblem {
@@ -97,7 +99,7 @@ extension AppModel {
     /// tasks says itself that it is done, before it ends. Otherwise the loop above could
     /// find the same one again without end.
     private var unsavedChange: Task<Void, Never>? {
-        runningChangeCount > 0 ? newestChange : folderLabeling
+        runningChangeCount > 0 ? newestChange : nil
     }
 
     /// Brings the window up to date after a change, which can take seconds: it may load the

@@ -154,10 +154,11 @@ Built since, with rejected photos: [decision 0025](0025-ratings-and-rejected-pho
 
 ### 4. Undo
 
-Undo of color labels and keywords of photos is built, also in the window ([#249](https://github.com/chidori-photo/chidori/issues/249)). So is undo of renaming and deleting keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)). Changes to smart collections and their folders are in the same history ([#1209](https://github.com/nledford/chidori/issues/1209)); [decision 0023](0023-smart-collections.md#5-undo) says what such a step holds and when it no longer fits. The label of a folder can't be undone yet. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
+Undo of color labels and keywords of photos is built, also in the window ([#249](https://github.com/chidori-photo/chidori/issues/249)). So is undo of renaming and deleting keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)). Changes to smart collections and their folders are in the same history ([#1209](https://github.com/nledford/chidori/issues/1209)); [decision 0023](0023-smart-collections.md#5-undo) says what such a step holds and when it no longer fits. So are the color labels of folders, since January 1, 2027. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
 
 - **For keywords on photos:** the ID, size and modification time of each photo that changed, and which keywords it got or lost. Photos on which the change did nothing aren't in it, so undoing "add Rome" doesn't take Rome from those that had it before.
 - **For labels:** the same, with the label before.
+- **For labels of folders:** the ID of each folder that changed, with the label before and after. Labeling several is one step.
 - **For a rename:** the old name. If another keyword has that name by now, the rename stays, and chidori says so.
 - **For a new keyword:** the keyword itself. Undo removes it unless something still uses it.
 - **For a moved keyword:** where it was. If it was moved for photos, it is part of the step that gave them keywords, with the new keywords it was moved into.
@@ -183,6 +184,13 @@ The catalog remembers in memory what matches brought (`MatchHistory`), and numbe
 
 **A moved keyword goes back to where it was,** with its photos and what is inside it: neither was touched. It stays where it is, and chidori says so, if another keyword has its name there by now, or if that place is gone or inside the keyword itself. What the step gave to photos is taken back all the same. Several moves are taken back in the opposite order.
 
+**A folder gets back the label that it had,** if it still has the one from the step. If it has another one by now, or is gone from the catalog, undo leaves it out, restores the others and says so, as for photos. `UndoRule` decides that too.
+
+- **Only the ID counts,** not the name or the place, so a folder that got another name outside chidori gets its label back ([#643](https://github.com/chidori-photo/chidori/issues/643)).
+- **A missing folder gets it back too.** It is still in the catalog, keeps its label, and has it when it is found again. So it is treated like a missing photo.
+- **If a folder can't get its label, those before it keep theirs,** and that is the step. So ⌘Z takes the label away from these, and doesn't count this as a change that failed.
+- **They wait for other changes now.** Until then, folders got their labels beside the changes to photos, and while one was saved, the menu was gray. In one history, the order has to be certain. So a label for a folder can wait for a large change to photos, and one that is chosen meanwhile comes after it.
+
 **A step that can't be done is used up,** so that those before it can still be undone. Undo leaves out what isn't possible with what is in the catalog by now, such as an old name or an old place that is taken. Only if the catalog can't be read or written does the step stay, to be tried again. A keyword that undo deletes because nothing uses it can still be named by newer steps, but not by older ones, and redo creates it again before it comes to those.
 
 **A change that changed nothing leaves no step** ([#538](https://github.com/chidori-photo/chidori/issues/538)), such as a label that all selected photos have already, or removing a keyword that none of them has. It doesn't end redo either. `UndoHistory` decides that for labels and keywords alike, and remembers that such a change came last, because the user may still mean that one with ⌘Z:
@@ -202,9 +210,9 @@ The catalog remembers in memory what matches brought (`MatchHistory`), and numbe
 
 **Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.
 
-**Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos, keywords and smart collections there (`AppModel.makeChange`). If the write fails, the history stays as it is.
+**Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos, keywords, labels of folders and smart collections there (`AppModel.makeChange`). If the write fails, the history stays as it is.
 
-**In the window,** changes, undo and redo run one after the other in the order in which the user asked for them, so ⌘Z also takes back a change that is still being written. Holding ⌘Z down undoes one change, because nobody could follow more. If the user labeled a folder after the change that undo would take back, the menu says "Undo Set Red Label on Photos", so that it doesn't seem to mean the folder.
+**In the window,** changes, undo and redo run one after the other in the order in which the user asked for them, so ⌘Z also takes back a change that is still being written. Holding ⌘Z down undoes one change, because nobody could follow more. The menu names folders, such as "Undo Set Red Label on Folder" or "on 3 Folders". So "Undo Set Red Label" is always about photos.
 
 **The last 100 changes can be undone,** and fewer if they are for more than 1,000,000 photos altogether, but always the last one. A photo takes 32 bytes. As arrays have room to grow, a step for 100,000 photos takes 3 to 6 MB, and the whole history about 60 MB at most. Photos with the same keywords share one list of them. If a deleted keyword had many nested ones, the lists can differ, which takes more.
 
