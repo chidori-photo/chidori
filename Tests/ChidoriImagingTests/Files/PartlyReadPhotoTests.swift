@@ -91,7 +91,7 @@ struct PartlyReadPhotoTests {
 
             try #require(truncate(file.path, off_t(PartlyReadPhoto.maxFileSize + 1)) == 0)
             #expect(throws: PartlyReadPhoto.Failure.tooLarge) { try PartlyReadPhoto(path: file.path) }
-            expectUnreadable(file.path)
+            expectUnreadable(file.path, asThumbnail: LargePhotoError.tooLarge)
         }
     }
 
@@ -129,7 +129,8 @@ struct PartlyReadPhotoTests {
 
     @Test func whatIsNoFileWithContentIsUnreadable() throws {
         try withFile(Data()) { file in
-            expectUnreadable(file.path)
+            // As in Loupe view.
+            expectUnreadable(file.path, asThumbnail: LargePhotoError.damaged)
             expectUnreadable(file.deletingLastPathComponent().path)
             expectUnreadable(file.path + ".gone")
             let link = file.path + ".link"
@@ -263,12 +264,16 @@ struct PartlyReadPhotoTests {
         properties(source)[kCGImagePropertyOrientation] as? Int
     }
 
-    private func expectUnreadable(_ path: String, sourceLocation: SourceLocation = #_sourceLocation) {
+    /// - Parameter error: Why there is no thumbnail, if that is known.
+    private func expectUnreadable<Failure: Error & Equatable>(
+        _ path: String, asThumbnail error: Failure = ImageDecodingError.unreadable,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
         let decoder = ChidoriImageDecoder()
         #expect(throws: ImageDecodingError.unreadable, sourceLocation: sourceLocation) {
             try decoder.photoMetadata(atPath: path)
         }
-        #expect(throws: ImageDecodingError.unreadable, sourceLocation: sourceLocation) {
+        #expect(throws: error, sourceLocation: sourceLocation) {
             try decoder.thumbnailJPEG(atPath: path, kind: .photo, spec: .current, cancellation: ReadCancellation())
         }
     }

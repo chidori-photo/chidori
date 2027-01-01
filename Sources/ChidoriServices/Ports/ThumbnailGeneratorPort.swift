@@ -10,6 +10,9 @@ public protocol ThumbnailGenerator: Sendable {
     ///
     /// Throws `CancellationError` without reading anything if `cancellation` was
     /// already canceled. Later, it ends work that can be ended.
+    ///
+    /// `LargePhotoError` says what is wrong with a photo that was read. If it couldn't be read, and for
+    /// videos, the error is an `ImageDecodingError`, and the reason can also be the NAS.
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,

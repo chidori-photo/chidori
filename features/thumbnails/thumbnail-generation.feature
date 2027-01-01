@@ -27,5 +27,6 @@ Feature: Thumbnail generation
     Given an unsupported media kind, a corrupt still and a missing path
     When I generate a thumbnail
     Then unsupported kinds fail as unsupported
-    And corrupt or missing files fail as unreadable
+    And a missing file fails as unreadable
+    And a corrupt one fails for the reason that Loupe view gives
     And a cancelled task fails as cancelled

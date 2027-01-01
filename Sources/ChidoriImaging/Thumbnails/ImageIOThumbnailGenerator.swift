@@ -15,7 +15,7 @@ struct ImageIOThumbnailGenerator: Sendable {
     /// Throws `CancellationError` once `cancellation` says so: before each part that is read, and
     /// before ImageIO starts anew. ImageIO itself can't be stopped.
     func thumbnailJPEG(atPath path: String, spec: ThumbnailSpec, cancellation: ReadCancellation) throws -> ReadPicture {
-        let result: Data?
+        let result: Result<Data, LargePhotoError>
         let file: PictureSource.SeenFile?
         do {
             let photo = try PartlyReadPhoto(path: path) { cancellation.isCanceled }
@@ -28,14 +28,17 @@ struct ImageIOThumbnailGenerator: Sendable {
             }
         } catch is CancellationError {
             throw CancellationError()
+        } catch PartlyReadPhoto.Failure.empty {
+            throw LargePhotoError.damaged
+        } catch PartlyReadPhoto.Failure.tooLarge {
+            throw LargePhotoError.tooLarge
+        } catch PartlyReadPhoto.Failure.noMemory {
+            throw LargePhotoError.noMemory
         } catch {
             // The caller finds out whether the NAS is gone.
             throw ImageDecodingError.unreadable
         }
-        guard let result else {
-            throw ImageDecodingError.unreadable
-        }
-        return ReadPicture(data: result, file: file)
+        return ReadPicture(data: try result.get(), file: file)
     }
 
     /// Whether it is worth trying the first part alone. A wrong answer only costs time: ImageIO
@@ -59,20 +62,24 @@ struct ImageIOThumbnailGenerator: Sendable {
         return !previews.isEmpty
     }
 
-    /// Returns nil if ImageIO can't make one.
-    private static func thumbnailJPEG(from source: CGImageSource?, spec: ThumbnailSpec) -> Data? {
+    /// Without one, it says why, in the same way as `ImageIOLargePhotoLoader` does for the same file.
+    private static func thumbnailJPEG(
+        from source: CGImageSource?, spec: ThumbnailSpec
+    ) -> Result<Data, LargePhotoError> {
         let thumbnailOptions: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: spec.maxPixelSize,
             kCGImageSourceShouldCacheImmediately: true,
         ]
-        guard let source, !isTooLargeTIFF(source), let image = CGImageSourceCreateThumbnailAtIndex(
-            source,
-            0,
-            thumbnailOptions as CFDictionary
-        ) else {
-            return nil
+        guard let source, CGImageSourceGetType(source) != nil else {
+            return .failure(.unsupported)
+        }
+        guard !isTooLargeTIFF(source) else {
+            return .failure(.tooLarge)
+        }
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) else {
+            return .failure(.damaged)
         }
 
         let data = NSMutableData()
@@ -82,17 +89,17 @@ struct ImageIOThumbnailGenerator: Sendable {
             1,
             nil
         ) else {
-            return nil
+            return .failure(.noMemory)
         }
         let destinationOptions: [CFString: Any] = [
             kCGImageDestinationLossyCompressionQuality: spec.jpegQuality,
         ]
         CGImageDestinationAddImage(destination, image, destinationOptions as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else {
-            return nil
+        guard CGImageDestinationFinalize(destination), isJPEG(data as Data) else {
+            // ImageIO decodes some photos only now, such as a HEIC that was cut off.
+            return .failure(.damaged)
         }
-        let result = data as Data
-        return isJPEG(result) ? result : nil
+        return .success(data as Data)
     }
 
     /// Whether the file is a TIFF that claims more pixels than Loupe view shows of any photo.
