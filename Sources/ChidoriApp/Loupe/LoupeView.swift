@@ -2,21 +2,44 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// Works out which photos the arrow keys go to from the one shown, and remembers them
-/// until the selection or the order changes.
+/// Works out where the photo shown is in the order, and which ones the arrow keys go to from there. It
+/// remembers that until the selection or the order changes.
 ///
-/// The view is built again for each new thumbnail, and with a few selected photos that are
-/// far apart, the search can go through millions of IDs.
+/// Loupe view and the toolbar below it are built again for each new thumbnail, and both ask the same one,
+/// which `FolderContentsView` has, so neither goes through millions of IDs for what the other has found.
 ///
 /// A class, so that it can note something while SwiftUI builds the view.
 @MainActor
 final class LoupeNeighborSearch {
-    /// How often it went through the order, for the tests.
+    /// How often it went through the order to find the photo shown, for the tests.
     private(set) var count = 0
-    private var found: (selectionRevision: Int, order: [Int64], next: Int64?, previous: Int64?)?
+    private var found: (selectionRevision: Int, order: [Int64], place: Place?)?
+
+    /// Positions in the order.
+    private struct Place {
+        let index: Int
+        let next: Int?
+        let previous: Int?
+    }
 
     /// - Parameter contents: The open folder, as the view shows it.
     func neighbors(in contents: OpenFolderContents, of model: AppModel) -> (next: Int64?, previous: Int64?) {
+        let order = contents.snapshot
+        let place = place(in: contents, of: model)
+        return (place?.next.map { order[$0] }, place?.previous.map { order[$0] })
+    }
+
+    /// Where the photo shown is, from 1. Nil if there is none, or if the view doesn't have it (anymore).
+    func position(in contents: OpenFolderContents, of model: AppModel) -> Int? {
+        place(in: contents, of: model).map { $0.index + 1 }
+    }
+
+    /// Lets go of the order, which can have millions of IDs.
+    func forget() {
+        found = nil
+    }
+
+    private func place(in contents: OpenFolderContents, of model: AppModel) -> Place? {
         // SwiftUI builds a view again when something changes that was read for it. It watches
         // `selection` but not `selectionRevision`, so this reads both every time.
         let selection = model.selection
@@ -29,14 +52,27 @@ final class LoupeNeighborSearch {
             // A refresh often brings the same order as a new array. Keeping that one makes the next
             // comparison quick again, and lets go of the old one.
             self.found?.order = order
-            return (found.next, found.previous)
+            return found.place
+        }
+        let place = selection.activeID.flatMap { index(of: $0, in: order) }.map { index in
+            let (next, previous) = selection.neighborIndices(
+                of: index, in: order, withinSelection: selection.count > 1)
+            return Place(index: index, next: next, previous: previous)
+        }
+        found = (selectionRevision, order, place)
+        return place
+    }
+
+    /// Looks first where an arrow key goes from the last photo, and where that one was. An ID is in the
+    /// order only once, so if it is there, that is its place.
+    private func index(of itemID: Int64, in order: [Int64]) -> Int? {
+        let last = found?.place
+        for case let index? in [last?.next, last?.previous, last?.index]
+        where order.indices.contains(index) && order[index] == itemID {
+            return index
         }
         count += 1
-        let (next, previous) = selection.neighbors(
-            in: order, withinSelection: selection.count > 1
-        )
-        found = (selectionRevision, order, next, previous)
-        return (next, previous)
+        return order.firstIndex(of: itemID)
     }
 }
 
@@ -181,6 +217,7 @@ struct LoupeView: View {
         if model.seenPhotos.large?.viewID == ownerID {
             model.seenPhotos.large = nil
         }
+        neighborSearch.forget()
         let photos = model.environment?.largePhotos
         Task { await photos?.freeMemory() }
     }

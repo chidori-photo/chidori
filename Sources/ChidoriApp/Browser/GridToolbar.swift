@@ -11,6 +11,8 @@ import ChidoriServices
 /// changes: only the text in the middle does, and it takes the space that is left.
 struct GridToolbar: View {
     let model: AppModel
+    /// Knows where the photo in Loupe view is. The window gives it the one that Loupe view has.
+    @State var neighborSearch = LoupeNeighborSearch()
 
     /// 1, or more with larger text.
     @ScaledMetric private var textScale: CGFloat = 1
@@ -47,25 +49,13 @@ struct GridToolbar: View {
                     .fixedSize()
             }
             Group {
-                if model.loupe != nil, model.selection.count > 1 {
-                    // A rating, a label or a keyword goes to all of them there too, and most can be out of
-                    // sight. So the number comes first, and the name goes before the number is all that is left.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: room.textGap) {
-                            place(of: item, room).frame(idealWidth: 60)
-                            selectionCount(showsTotal: true)
-                        }
-                        HStack(spacing: room.textGap) {
-                            place(of: item, room).frame(idealWidth: 60)
-                            selectionCount(showsTotal: false)
-                        }
-                        selectionCount(showsTotal: false)
-                        shortSelectionCount
-                    }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                if model.loupe != nil {
+                    loupeTexts(item, room)
                 } else {
                     HStack(spacing: room.textGap) {
-                        place(of: item, room)
+                        // In a stack, so that its place is there without a subfolder too.
+                        HStack { subfolderText(item, showsSymbol: room.showsSubfolderSymbol) }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         // Last, because its right end always stays, and only the empty middle is before it.
                         // So the subfolder stays in place when the number comes or goes.
                         if model.selection.count > 1 {
@@ -108,20 +98,100 @@ struct GridToolbar: View {
         .accessibilityLabel("Photo toolbar")
     }
 
-    /// The active photo's name in Loupe view, and where it is.
-    private func place(of item: MediaItem?, _ room: GridToolbarRoom) -> some View {
-        HStack(spacing: 12) {
-            if model.loupe != nil, let item {
-                Text(item.displayName)
-                    .font(.role(.explanation))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .layoutPriority(1)
-                    .help(item.displayName)
-            }
-            subfolderText(item, showsSymbol: room.showsSubfolderSymbol)
+    /// Which photo Loupe view shows, and how many are selected.
+    ///
+    /// Which of these has room depends only on the width and on how many photos there are, never on the
+    /// photo. So nothing moves on the way to the next one.
+    private func loupeTexts(_ item: MediaItem?, _ room: GridToolbarRoom) -> some View {
+        let position = model.shownContents.flatMap { neighborSearch.position(in: $0, of: model) }
+        let isOneOfSeveral = model.selection.count > 1
+        let tooltip = [item?.displayName, position.map { LoupeText.position($0, of: selectableCount) }]
+            .compactMap(\.self).joined(separator: ", ")
+        func name() -> some View {
+            nameAndSubfolder(item, room)
+                .help(tooltip)
+                .frame(idealWidth: 60, maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // A rating, a label or a keyword goes to all that are selected, and most can be out of sight. So
+        // their number stays longest, and the name is cut off or goes first.
+        return ViewThatFits(in: .horizontal) {
+            if let position {
+                let position = positionText(position).help(tooltip)
+                HStack(spacing: room.textGap) {
+                    position
+                    name()
+                    if isOneOfSeveral { selectionCount(showsTotal: true) }
+                }
+                if isOneOfSeveral {
+                    HStack(spacing: room.textGap) {
+                        position
+                        name()
+                        selectionCount(showsTotal: false)
+                    }
+                    HStack(spacing: room.textGap) {
+                        position.frame(maxWidth: .infinity, alignment: .leading)
+                        selectionCount(showsTotal: false)
+                    }
+                } else {
+                    position.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else if isOneOfSeveral {
+                HStack(spacing: room.textGap) {
+                    name()
+                    selectionCount(showsTotal: false)
+                }
+            }
+            if isOneOfSeveral {
+                selectionCount(showsTotal: false)
+                shortSelectionCount
+            } else {
+                // Without room for "1,234 of 12,345", some of the name says more than nothing.
+                name()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    /// The name of the photo in Loupe view, and where it is. The subfolder begins in the middle, so that it
+    /// doesn't move with each longer or shorter name.
+    @ViewBuilder
+    private func nameAndSubfolder(_ item: MediaItem?, _ room: GridToolbarRoom) -> some View {
+        // Empty while the details of the photo are loading, so that its place stays.
+        let name = Text(item?.displayName ?? "")
+            .font(.role(.explanation))
+            .lineLimit(1)
+            .truncationMode(.middle)
+        if let item, model.folderToName(for: item) != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    name
+                        .frame(idealWidth: 70, maxWidth: .infinity, alignment: .leading)
+                    subfolderText(item, showsSymbol: room.showsSubfolderSymbol)
+                        .frame(idealWidth: 70, maxWidth: .infinity, alignment: .leading)
+                }
+                name
+            }
+        } else {
+            name
+        }
+    }
+
+    /// Where the photo in Loupe view is, such as "3 of 240", with the room that the last one needs.
+    private func positionText(_ position: Int) -> some View {
+        let text = LoupeText.position(position, of: selectableCount)
+        return Self.text(text, asWideAs: LoupeText.position(selectableCount, of: selectableCount))
+            .font(.role(.explanation))
+            .monospacedDigit()
+            .lineLimit(1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// A text with the room that a longer one needs, at the right end of it. So neither what is beside it
+    /// moves when its number changes, nor the words after the number.
+    private static func text(_ text: String, asWideAs widest: String) -> some View {
+        Text(widest).hidden().overlay(alignment: .trailing) { Text(text).fixedSize() }
     }
 
     /// How many are selected, with the room that it needs once all are. So when more are, it doesn't change
@@ -131,11 +201,14 @@ struct GridToolbar: View {
         func text(_ count: Int) -> String {
             showsTotal ? SelectionText.count(count, of: total) : SelectionText.count(count)
         }
-        return selectionText(Text(text(total)).hidden().overlay(alignment: .trailing) { Text(text(count)).fixedSize() })
+        return selectionText(Self.text(text(count), asWideAs: text(total)))
     }
 
+    /// "✓ 12", because a number alone could be anything, such as a rating. In one text, so that the check
+    /// mark gets smaller too where millions have no room.
     private var shortSelectionCount: some View {
-        selectionText(Text(model.selection.count.formatted()).minimumScaleFactor(0.6))
+        selectionText(Text("\(Image(systemName: "checkmark")) \(model.selection.count.formatted())")
+            .minimumScaleFactor(0.6))
     }
 
     /// How many can be selected.
@@ -224,7 +297,9 @@ struct GridToolbar: View {
             ViewThatFits(in: .horizontal) {
                 Label(title, systemImage: symbol)
                 Text(title)
-                Text(short)
+                // "100%" alone would look like the zoom that the photo has now.
+                Label(short, systemImage: symbol)
+                    .labelStyle(TightLabelStyle())
             }
             .lineLimit(1)
         }
@@ -284,6 +359,16 @@ private struct RoomyIconLabelStyle: LabelStyle {
         configuration.icon
             .padding(Self.room)
             .contentShape(.rect)
+    }
+}
+
+/// The symbol close to the title, for the narrowest place.
+private struct TightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon
+            configuration.title
+        }
     }
 }
 

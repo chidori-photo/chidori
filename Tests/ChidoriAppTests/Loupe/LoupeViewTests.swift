@@ -372,7 +372,10 @@ extension WindowTests {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentView = NSHostingView(
-            rootView: LoupeView(model: model, contents: contents, neighborSearch: search))
+            rootView: VStack {
+                LoupeView(model: model, contents: contents, neighborSearch: search)
+                GridToolbar(model: model, neighborSearch: search)
+            })
         func shown() -> LoupePhotoView? {
             func find(_ view: NSView) -> LoupePhotoView? {
                 view as? LoupePhotoView ?? view.subviews.lazy.compactMap(find).first
@@ -396,7 +399,7 @@ extension WindowTests {
         }
         await model.chooseSelectedItemLabel(.purple)
         await waitUntil { shown()?.accessibilityLabel()?.hasSuffix("Purple label") == true }
-        #expect(search.count == 1)
+        #expect(search.count == 1, "the toolbar doesn't look for the photo either")
     }
 
     @Test func theNeighborsFollowTheOrderAndTheSelection() async throws {

@@ -169,7 +169,8 @@ extension WindowTests {
             let isShort = width == HostedApp.narrowestPhotos && order == .random && showsPanel
             let text = NSAttributedString(
                 string: isShort ? "17" : "17 selected", attributes: [.font: NSFont.role(.explanation)])
-            #expect(number.width >= text.size().width.rounded(.down), "\(number)")
+            // The number alone has a check mark before it.
+            #expect(number.width >= text.size().width.rounded(.down) + (isShort ? 10 : 0), "\(number)")
             #expect(texts[name].map { !isShort && $0.maxX <= number.minX } ?? (width < 1_140))
             if showsPanel { #expect(try controls() == before) }
         }

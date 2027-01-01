@@ -12,6 +12,8 @@ struct FolderContentsView: View {
     /// over the photos while scrolling (`overlay`). It follows System Settings
     /// and the connected mouse, so it can change while the window is open.
     @State private var scrollerStyle = NSScroller.preferredScrollerStyle
+    /// Loupe view and the toolbar share it, so that only one of them looks for the photo shown.
+    @State private var neighborSearch = LoupeNeighborSearch()
 
     var body: some View {
         // Measures the height for the messages and the photos together.
@@ -111,7 +113,7 @@ struct FolderContentsView: View {
                         // and be shown again later, when it doesn't take it.
                         .transition(.identity)
                         .frame(maxWidth: .infinity, maxHeight: .infinity),
-                    toolbar: GridToolbar(model: model),
+                    toolbar: GridToolbar(model: model, neighborSearch: neighborSearch),
                     windowToolbar: windowToolbar)
                     // Under the messages and the filter row, so that no photo moves for them, and
                     // under the window's toolbar, up to the window's edge.
@@ -167,7 +169,7 @@ struct FolderContentsView: View {
                 } else if contents.snapshot.isEmpty {
                     EmptyFolderText(model: model, contents: contents)
                 } else {
-                    LoupeView(model: model, contents: contents)
+                    LoupeView(model: model, contents: contents, neighborSearch: neighborSearch)
                 }
             }
             // Between the messages, or else the window's toolbar, and the grid's, so that nothing
