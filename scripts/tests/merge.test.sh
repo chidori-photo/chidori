@@ -913,6 +913,14 @@ called_twice() {
   said=$(bash "$scripts/merge.sh" 2 2>&1) || second=$?
   check "a second call at the same time refuses" test "$second" -eq 75
   check "it says who runs" grep -Eq "process $first.*#1" <<< "$said"
+  # slot.sh reads the process and the lock in the same file. All slots are free here.
+  env -u CHIDORI_SLOT -u GITHUB_ACTIONS CHIDORI_SLOT_DIR="$WORK/slots" \
+    bash "$scripts/slot.sh" --all 60 true 2> "$WORK/benchmark" &
+  benchmark=$!
+  for ((i = 0; i < 200; i++)); do if [[ -s "$WORK/benchmark" ]] || ! kill -0 "$benchmark" 2>/dev/null; then break; fi; /bin/sleep 0.1; done
+  kill "$benchmark" 2>/dev/null || true
+  wait "$benchmark" 2>/dev/null || true
+  check "a benchmark makes way for the first one" grep -q "lets others go first while a merge" "$WORK/benchmark"
   touch "$WORK/go"
   got=0
   wait "$first" || got=$?
