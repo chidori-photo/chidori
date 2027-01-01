@@ -84,6 +84,13 @@ Feature: My own names for the color labels
     Then I hear and read only once why
     And pressing Return again tries it again
 
+  @persistence @ui
+  Scenario: A name that couldn't be saved
+    Given I typed a name for a label, and my Mac's disk is full or the catalog is damaged
+    When I press Return
+    Then what I typed stays in the field, and pressing Return again saves it once the cause is gone
+    But if I typed something else meanwhile, that stays, and I only read that the catalog is damaged
+
   @ui
   Scenario: An open smart collection
     Given an open smart collection whose rules name a label

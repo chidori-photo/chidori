@@ -32,6 +32,7 @@ private let texts: [OwnChangeInTheApp: String] = {
         .moveCollectionFolder: "“Trips” wasn't moved. \(keyword)",
         .renameCollectionFolder: "Couldn't save the name. \(keyword)",
         .deleteCollectionFolder: "Couldn't delete the collection folder “Trips”. \(keyword)",
+        .labelName: "Couldn't save the name “To print” for the blue label. \(keyword)",
     ]
 }()
 

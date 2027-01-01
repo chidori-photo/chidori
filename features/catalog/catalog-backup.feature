@@ -308,6 +308,7 @@ Feature: Catalog backups
       | set the color label of a folder                                    |
       | save, change, duplicate, move, rename or delete a smart collection |
       | make, move, rename or delete a collection folder                   |
+      | give a color label a name of my own                                |
 
   @ui
   Scenario: A damaged catalog is urgent

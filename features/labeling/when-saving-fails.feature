@@ -12,14 +12,15 @@ Feature: When a label, rating or keyword can't be saved
     Then it is saved
 
     Examples:
-      | change                           |
-      | set the color label of photos    |
-      | rate photos                      |
-      | add a keyword to photos          |
-      | remove a keyword from photos     |
-      | rename, move or delete a keyword |
-      | undo or redo such a change       |
-      | set the color label of a folder  |
+      | change                              |
+      | set the color label of photos       |
+      | rate photos                         |
+      | add a keyword to photos             |
+      | remove a keyword from photos        |
+      | rename, move or delete a keyword    |
+      | undo or redo such a change          |
+      | set the color label of a folder     |
+      | give a color label a name of my own |
 
   @persistence
   Scenario: Something else is in the way
