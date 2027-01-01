@@ -661,3 +661,57 @@ func aPhotoThatChangesInTheCatalogWhileOthersAreReadKeepsTheOldName(losesFingerp
     trips.recordReads()
     try await trips.expectNoNewName()
 }
+
+/// A photo gets one more try, not one in each check that goes on.
+@Test func aPhotoThatFailedBeforeAnInterruptionIsReadOnlyOnceMore() async throws {
+    let trips = try await TripLibrary()
+    trips.nas.move(trip, to: rome)
+    let count = Counter()
+    trips.recordReads { path in
+        if path == rome + "/a.jpg" { throw ContentHashingError.ioFailure(5) }
+        if path == rome + "/Day/b.jpg", count.increment() == 1 { throw CancellationError() }
+    }
+    await #expect(throws: CancellationError.self) { try await trips.look() }
+    #expect(try await trips.look().names == [])
+    #expect(trips.reads.paths.count { $0 == rome + "/a.jpg" } == 2)
+}
+
+/// The first one failed once and then got a third name. Another folder with its second name must not pay for that.
+@Test func anotherFolderWithTheNameOfOneThatFailedGetsItsOwnSecondTry() async throws {
+    let trips = try await TripLibrary()
+    let (nas, count) = (trips.nas, Counter())
+    let oslo = "Library/Oslo"
+    nas.move(trip, to: rome)
+    nas.failListing(of: rome, .timedOut)
+    nas.setAfterListing { path in
+        guard path == rome, count.increment() == 1 else { return }
+        nas.failListing(of: rome, nil)
+        nas.move(rome, to: oslo)
+    }
+    #expect(try await trips.look().names == nil)
+    nas.setAfterListing(nil)
+    trips.recordReads { _ in throw CancellationError() }
+    await #expect(throws: CancellationError.self) { try await trips.look() }
+
+    trips.recordReads()
+    nas.move(oslo, to: rome)
+    nas.failListing(of: rome, .timedOut)
+    let again = Counter()
+    nas.setAfterListing { if $0 == rome, again.increment() == 1 { nas.failListing(of: rome, nil) } }
+    try await trips.expectNewNames([trip: rome])
+}
+
+/// The limits that `aFolderWithAnUnreadPhotoIsNotListedAtAll` goes past by one.
+@Test func asManyFoldersAsTheLimitAllowsAreCompared() async throws {
+    let trips = try await TripLibrary { nas in
+        for number in 1...99 { nas.addFolders("Library/Gone \(number)") }
+    }
+    for number in 1...99 {
+        trips.nas.remove("Library/Gone \(number)")
+        // Not empty, or nobody could tell it from one of those.
+        trips.nas.addFolders("Library/New \(number)")
+        trips.nas.addPhoto("Library/New \(number)/n.jpg", "n")
+    }
+    trips.nas.move(trip, to: rome)
+    try await trips.expectNewNames([trip: rome])
+}
