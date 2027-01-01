@@ -41,6 +41,7 @@ final class BrowserReadProbe: CatalogStore, MoveMatchingCatalog, @unchecked Send
     private var listReads = 0
     private var folderListHook: Hook?
     private var itemIDsHook: Hook?
+    private var itemIDsHookFolder: Int64?
     private var orderReads = 0
     private var folderHook: Hook?
     private var itemReads: [[Int64]] = []
@@ -109,8 +110,13 @@ final class BrowserReadProbe: CatalogStore, MoveMatchingCatalog, @unchecked Send
         lock.withLock { folderHook = hook }
     }
 
-    func afterNextItemIDsRead(_ hook: @escaping Hook) {
-        lock.withLock { itemIDsHook = hook }
+    /// With a folder, runs it only after a read of that one: a check that the window started by
+    /// itself can read the open folder at any time.
+    func afterNextItemIDsRead(ofFolder folderID: Int64? = nil, _ hook: @escaping Hook) {
+        lock.withLock {
+            itemIDsHook = hook
+            itemIDsHookFolder = folderID
+        }
     }
 
     /// How often all IDs of a folder were read.
@@ -175,7 +181,8 @@ final class BrowserReadProbe: CatalogStore, MoveMatchingCatalog, @unchecked Send
             throw CatalogError.storageFailure
         }
         let result = try base.mediaItemIDs(inFolder: folderID, sortedBy: order)
-        let hook = lock.withLock {
+        let hook: Hook? = lock.withLock {
+            if let only = itemIDsHookFolder, only != folderID { return nil }
             defer { itemIDsHook = nil }
             return itemIDsHook
         }
