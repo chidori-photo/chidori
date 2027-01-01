@@ -155,7 +155,7 @@ private func copyEnvironment(
         .itemMoved: "That photo or video has moved or changed. Check it and try again.",
         .itemMissing: "This media item is marked missing. Choose Check Folder for Changes to look for it again.",
         .unsupportedAction(.photo): "This action isn't available for this kind of item.",
-        .volumeUnavailable: "The volume isn't mounted. Mount it in Finder, then try again.",
+        .volumeUnavailable: "The volume isn't mounted. Connect it, then try again.",
         .fileNotFound: "This file isn't available at its cataloged location. Choose Check Folder for Changes, or check that the volume is mounted.",
         .folderNotFound: "This folder is no longer where it was. Choose Check for Changes, or check that the volume is mounted.",
         .playerUnavailable: "No video player is available. Install a video player or choose a default app for this file, then try again.",

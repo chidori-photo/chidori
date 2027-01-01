@@ -27,7 +27,7 @@ Neither gets wider than the other side at its smallest leaves room for, also whi
 - **Window toolbar:** the open folder's name as title, and as subtitle one short line about it ([#282](https://github.com/chidori-photo/chidori/issues/282)): how many photos it shows (“240 photos”, with a filter “12 of 240 photos”), before that its state unless it is indexed (“Partly indexed · 240 photos”), and after it “With subfolders” if theirs are among them.
   The number and its word are the same as in the filter bar.
   It counts all that can be selected, also videos, missing ones and unsupported files, unlike in the folder tree.
-  Only two things take the place of this line: that the volume is away, and an index job that the user started or paused, with how many folders are done.
+  Only two things take the place of this line: that the volume is away, and an index job that the user started or paused, with how many folders are done. While the volume is away, its button is Connect, here, in the message and in the Library menu. For a drive of this Mac, which macOS can't connect, it is Check Volume Again (decision [0035](../decisions/0035-connecting-the-volume.md)).
   Checks, reading photos, backups and index jobs that chidori starts by itself are only in the details.
   macOS draws title and subtitle and shortens them if they are too long; the tooltip then has the whole text.
   Both have the color of all text, unlike in other apps, where the subtitle is gray.

@@ -62,8 +62,10 @@ public struct AppShellView: View {
         .onNews(of: model.rootFolderError, in: model) { _, error in
             announce(error?.spokenMessage)
         }
-        .onNews(of: model.volumeNewsSequence, in: model) { _, _ in
-            announceVolume(model.volumeAvailability.map(LibrarySummaryText.volumeText))
+        .onNews(of: model.volume.newsSequence, in: model) { _, _ in
+            announceVolume(model.volume.availability.map {
+                    LibrarySummaryText.volumeText($0, of: model.currentSnapshot?.volumeStatus?.identity.kind ?? .network)
+                })
         }
         .onNews(of: model.indexingErrorSequence, in: model) { _, _ in
             let error = model.indexingError
@@ -516,12 +518,13 @@ enum LibrarySummaryText {
             + "Its other spelling is \(conflict.otherName)\(identicalLookText(conflict))."
     }
 
-    static func volumeText(_ availability: VolumeAvailability) -> String {
+    static func volumeText(_ availability: VolumeAvailability, of kind: VolumeIdentity.Kind = .network) -> String {
         switch availability {
         case .available:
             return "Volume available"
         case .unavailable:
-            return "Volume unavailable. Mount it in Finder, then choose Check Volume Again."
+            return kind == .local
+                ? "Volume unavailable. Connect the drive." : "Volume unavailable. Choose Connect to connect it."
         }
     }
 
@@ -644,7 +647,7 @@ private struct LibraryWorkspaceView: View {
                 .background(ReadableTitle())
                 .background(SideEdges(widths: model.sections.widths))
                 .toolbar {
-                    LibraryToolbar(model: model)
+                    LibraryToolbar(model: model, snapshot: snapshot)
                 }
         }
         .rightPanel(model: model, snapshot: snapshot)

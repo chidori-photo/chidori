@@ -194,7 +194,7 @@ struct LibraryMessages: View {
         // What to do about it. The toolbar only has room to say that it is missing.
         if volume == .unavailable, let status = model.libraryStatus {
             LibraryMessage(.volumeAway, status.text) {
-                LibraryStatusButton(model: model, control: .checkVolume)
+                LibraryStatusButton(model: model, control: model.volumeControl)
             }
         }
         if let error = model.indexingError,

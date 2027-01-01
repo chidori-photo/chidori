@@ -21,9 +21,9 @@ extension AppModel {
         var userMessage: String {
             switch reason {
             case .volumeUnavailable:
-                return "The volume isn't mounted. Mount it in Finder, then expand “\(folderName)” again."
+                return "The volume isn't mounted. Connect it, then expand “\(folderName)” again."
             case .volumeDisconnected:
-                return "The volume disconnected while opening “\(folderName)”. Reconnect it in Finder, then expand the folder again."
+                return "The volume disconnected while opening “\(folderName)”. Connect it again, then expand the folder again."
             case .permissionDenied:
                 return "No permission to open “\(folderName)”. Check it in Finder, then expand it again."
             case .timedOut:

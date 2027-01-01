@@ -264,7 +264,7 @@ extension WindowTests {
             (PreviewFixtures.makeModel(), "Choose Folders…", true),
             (PreviewFixtures.makeModel(includePartialFolders: false), nil, false),
             (PreviewFixtures.makeIndexingModel(), "Pause Indexing", false),
-            (PreviewFixtures.makeNotIndexedModel(volume: .unavailable), "Check Volume Again", false),
+            (PreviewFixtures.makeNotIndexedModel(volume: .unavailable), "Connect", false),
         ]
         for (model, button, isTinted) in cases {
             let app = await HostedApp(model)

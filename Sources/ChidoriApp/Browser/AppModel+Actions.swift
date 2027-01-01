@@ -24,7 +24,7 @@ extension AppModel {
         case .unsupportedAction:
             return "This action isn't available for this kind of item."
         case .volumeUnavailable:
-            return "The volume isn't mounted. Mount it in Finder, then try again."
+            return "The volume isn't mounted. Connect it, then try again."
         case .fileNotFound:
             return "This file isn't available at its cataloged location. Choose Check Folder for Changes, or check that the volume is mounted."
         case .folderNotFound:

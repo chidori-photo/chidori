@@ -12,6 +12,9 @@ import ChidoriServices
 /// glass behind the buttons and moves those that have no room into a menu.
 struct LibraryToolbar: ToolbarContent {
     let model: AppModel
+    /// Not read here. `model.libraryStatus` comes from a value that nobody observes, so only
+    /// this tells SwiftUI that the buttons may be others now, as it does for `RightPanelToolbar`.
+    let snapshot: LibrarySnapshot
 
     var body: some ToolbarContent {
         if let status = model.libraryStatus, let button = status.button {

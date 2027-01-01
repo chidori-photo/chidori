@@ -228,7 +228,7 @@ struct MoveReadinessView: View {
             .disabled(isAway || moment.turn != .none)
             // Beside the button, so that nothing jumps when it comes or goes.
             if isAway {
-                Text("Mount the volume first")
+                Text("Connect the volume first")
             } else if moment.turn == .next {
                 Text("Comes next")
             } else if moment.turn == .running, model.isIndexing {

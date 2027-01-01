@@ -208,7 +208,7 @@ func withoutTheVolumeTheButtonSaysWhatToDo() async throws {
     let details = OffscreenWindow(LibraryDetails(model: model, snapshot: try #require(model.currentSnapshot)) { _ in })
     defer { details.close() }
     await waitUntil { details.isButtonEnabled("Read Them Now") == false }
-    #expect(details.spokenNames(.staticText).contains("Mount the volume first"))
+    #expect(details.spokenNames(.staticText).contains("Connect the volume first"))
 }
 
 /// Counts until somebody cancels it, as in a very large library.

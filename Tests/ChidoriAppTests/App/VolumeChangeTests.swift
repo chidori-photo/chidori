@@ -75,11 +75,11 @@ struct VolumeChangeTests {
 
         try volume.change(to: nil)
         await waitUntil { volume.availability == .unavailable }
-        #expect(model.libraryStatus?.controls == [.checkVolume])
+        #expect(model.libraryStatus?.controls == [.connect])
 
         try volume.change(to: newPath)
         await waitUntil { volume.availability == .available }
-        #expect(model.libraryStatus?.controls.contains(.checkVolume) == false)
+        #expect(model.libraryStatus?.controls.contains(.connect) == false)
         #expect(model.selectedFolderID == photos.folder.id)
         #expect(model.folderContents?.folder?.id == photos.folder.id)
         await model.indexEverything()

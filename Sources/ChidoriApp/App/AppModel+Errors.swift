@@ -62,9 +62,9 @@ extension AppModel {
         var userMessage: String {
             switch self {
             case .volumeUnavailable:
-                return "The volume isn't mounted. Mount it in Finder, then try again."
+                return "The volume isn't mounted. Connect it, then try again."
             case .volumeDisconnected:
-                return "The volume disconnected while indexing. Reconnect it in Finder, then choose Resume Indexing."
+                return "The volume disconnected while indexing. Connect it again, then choose Resume Indexing."
             case .tooManyFolderFailures:
                 return "Indexing paused because several folders in a row couldn't be read or took too long. Check in Finder that the volume works, then choose Resume Indexing. It goes on with the other folders."
             case .folderLocation(.volumeNotMounted):
@@ -116,9 +116,9 @@ extension AppModel {
         var userMessage: String {
             switch self {
             case .volumeUnavailable:
-                return "The volume isn't mounted. Mount it in Finder, then choose Check for Changes."
+                return "The volume isn't mounted. Connect it, then choose Check for Changes."
             case .volumeDisconnected:
-                return "The volume disconnected during the check. Reconnect it in Finder, then choose Check for Changes."
+                return "The volume disconnected during the check. Connect it again, then choose Check for Changes."
             case .decoderUnavailable:
                 return "Some videos couldn't be read because ffprobe is missing. Install FFmpeg with Homebrew, then choose Check for Changes."
             case .failed:

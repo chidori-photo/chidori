@@ -287,13 +287,13 @@ import TestSupport
 
 @Test func volumeAndRootFolderTextSaysWhatToDo() {
     #expect(LibrarySummaryText.volumeText(.available) == "Volume available")
-    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Mount it in Finder"))
-    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Check Volume Again"))
+    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Choose Connect"))
+    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Volume unavailable"))
     #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
     #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))
-    #expect(AppModel.IndexingActionError.volumeDisconnected.userMessage.contains("Reconnect"))
-    #expect(AppModel.IndexingActionError.volumeUnavailable.userMessage.contains("Mount it"))
+    #expect(AppModel.IndexingActionError.volumeDisconnected.userMessage.contains("Connect it again"))
+    #expect(AppModel.IndexingActionError.volumeUnavailable.userMessage.contains("Connect it"))
     #expect(AppModel.IndexingActionError.folderLocation(.volumeNotMounted).userMessage.contains("Mount it"))
     for message in [
         AppModel.IndexingActionError.decoderUnavailable.userMessage,

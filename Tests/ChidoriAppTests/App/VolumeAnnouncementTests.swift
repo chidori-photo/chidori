@@ -58,12 +58,11 @@ private final class WatchedVolume {
         await announcements.said(in: app)
     }
 
-    /// Chooses Check Volume Again, and returns once the library was read again.
+    /// Has chidori check the volume, as after Connect, and returns once the library was read again.
     func check() async throws {
-        try #require(model.canPerform(.checkVolume))
-        // The action doesn't wait for the answer, but a refresh counts this up at its start.
+        // A refresh counts this up at its start.
         let before = model.mediaActionRevision
-        model.perform(.checkVolume)
+        await model.checkVolume()
         await waitUntil { [model] in
             model.mediaActionRevision > before && model.pendingRefresh.isEmpty
         }
@@ -143,7 +142,7 @@ extension WindowTests {
         }
         let said = await volume.said()
         #expect(said.count == 1)
-        #expect(said.joined().components(separatedBy: "Mount it in Finder").count == 2, "\(said)")
+        #expect(said.joined().components(separatedBy: "onnect it").count == 2, "\(said)")
     }
 
     @Test func voiceOverSaysOnlyHowTheVolumeIsAfterAQuickChange() async throws {

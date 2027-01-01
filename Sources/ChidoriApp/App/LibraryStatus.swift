@@ -12,6 +12,8 @@ enum LibraryStatusControl: Hashable {
     case stopReading
     case abandon
     case checkVolume
+    /// Lets macOS connect the share of a network volume that isn't mounted.
+    case connect
     case retryFailed
     case start(LibraryIndexAction)
 }
@@ -32,6 +34,42 @@ enum FolderCheck: Equatable {
         case .user, .automatic: .stopRescan
         case .folders: .stopFolderCheck
         case .onlyReadingPhotos: .stopReading
+        }
+    }
+}
+
+/// Why connecting the volume didn't work.
+enum ConnectFailure: Equatable {
+    case mount(VolumeMountFailure)
+    /// macOS says that the share is mounted, but the library's volume still isn't there.
+    case libraryNotFound
+}
+
+/// What came of choosing Connect, as long as the volume is away.
+enum VolumeConnecting: Equatable {
+    case idle
+    case connecting
+    case failed(ConnectFailure)
+}
+
+extension VolumeConnecting {
+    /// What the window says about it, or nil while there is nothing to say.
+    var text: String? {
+        switch self {
+        case .idle:
+            return nil
+        case .connecting:
+            return "Connecting to the volume. macOS may ask for your password."
+        case .failed(let failure):
+            let reason = switch failure {
+            case .mount(.noAnswer): "The server didn't answer."
+            case .mount(.serverNotReached): "The server can't be reached."
+            case .mount(.notAllowed): "The server didn't accept the user name or password."
+            case .mount(.shareNotFound): "The server has no such share."
+            case .mount(.other(let number)): "macOS gave error \(number)."
+            case .libraryNotFound: "macOS connected a share, but chidori can't find your library on it."
+            }
+            return "Couldn't connect. \(reason) Choose Connect to try again."
         }
     }
 }
@@ -95,9 +133,15 @@ struct LibraryStatus: Equatable {
         progress: IndexProgress? = nil,
         selection: LibraryIndexAction? = nil,
         check: FolderCheck? = nil,
-        rescannedFolder: String = "the open folder"
+        rescannedFolder: String = "the open folder",
+        volumeKind: VolumeIdentity.Kind = .network,
+        connecting: VolumeConnecting = .idle
     ) {
         let job = coverage.activeJob
+        // Only while the volume is away.
+        let connect = volume == .unavailable ? connecting.text : nil
+        let volumeButton: LibraryStatusControl = volumeKind == .local ? .checkVolume : .connect
+        let noun = volumeKind == .local ? "drive" : "volume"
         let stop = check.map { [$0.stop] } ?? []
         // Only one job can be active. An automatic one makes room for the user's.
         indexChance = if volume == .unavailable {
@@ -122,29 +166,30 @@ struct LibraryStatus: Equatable {
             case .folders(let name): "Checking \(name) for changes comes next"
             case .onlyReadingPhotos: "Reading photos continues afterwards"
             }
-            obstacle = volume == .unavailable ? LibrarySummaryText.volumeText(.unavailable) : nil
-            text = Self.joined(progress.map(LibrarySummaryText.progressText) ?? activity, next)
+            obstacle = volume == .unavailable ? connect ?? LibrarySummaryText.volumeText(volume, of: volumeKind) : nil
+            text = Self.joined(progress.map(LibrarySummaryText.progressText) ?? activity, next, connect)
             button = .pause
             others = stop
             more = []
         } else if volume == .unavailable {
             activity = nil
             next = nil
-            let obstacle = switch job?.status {
+            let away = switch job?.status {
             case .running:
-                "The last indexing run didn't finish. Mount the volume in Finder to resume it."
+                "The last indexing run didn't finish. Connect the \(noun) to resume it."
             case .interrupted:
-                "Indexing is paused. Mount the volume in Finder to resume it."
+                "Indexing is paused. Connect the \(noun) to resume it."
             case .queued:
-                "Indexing is queued. Mount the volume in Finder to start it."
+                "Indexing is queued. Connect the \(noun) to start it."
             case .completed, nil:
-                LibrarySummaryText.volumeText(.unavailable)
+                LibrarySummaryText.volumeText(volume, of: volumeKind)
             }
+            let obstacle = connect ?? away
             self.obstacle = obstacle
             text = obstacle
             // Abandoning works without the volume, because it only changes the
             // catalog.
-            button = .checkVolume
+            button = volumeButton
             others = job == nil ? [] : [.abandon]
             more = []
         } else {

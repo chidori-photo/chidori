@@ -150,3 +150,93 @@ Feature: Volume status
     Then VoiceOver says nothing about the volume, unless it is back
     When I choose Check Volume Again, and chidori reads the library anew before that check ends
     Then VoiceOver says nothing about the check
+
+  @ui
+  Scenario: I connect the volume
+    Given the volume isn't mounted
+    When I choose Connect
+    Then macOS connects the share that my library is on
+    And I see my library as before, with the same folder open
+
+  @ui
+  Scenario Outline: The volume goes away and comes back while the window is open
+    Given the window shows a library that is <indexed>
+    When the volume is unmounted and I do nothing
+    Then Connect is in the message, the toolbar and the Library menu
+    When the volume is mounted again and I do nothing
+    Then Connect is gone from the message and the toolbar, and gray in the Library menu
+
+    Examples:
+      | indexed            |
+      | not indexed yet    |
+      | completely indexed |
+
+  @ui
+  Scenario: Connecting ends while the NAS doesn't answer
+    Given macOS answered that the share is connected
+    When the NAS doesn't answer chidori's look for the volume
+    Then I don't read that chidori is connecting
+    And I can choose Connect again
+
+  @ui
+  Scenario: macOS answers after chidori couldn't read its catalog
+    Given chidori is connecting
+    And chidori couldn't read its catalog since
+    When macOS answers with an error
+    Then I see no error from connecting
+
+  @ui
+  Scenario: While chidori connects
+    Given the volume isn't mounted
+    When I choose Connect and macOS hasn't answered yet
+    Then I read that chidori is connecting
+    And I can't choose Connect again
+
+  @ui
+  Scenario Outline: Connecting doesn't work
+    Given the volume isn't mounted
+    When I choose Connect and <end>
+    Then I read <what>
+    And I can choose Connect again
+
+    Examples:
+      | end                                            | what                              |
+      | the server doesn't answer                      | that it didn't answer             |
+      | the server can't be reached                    | that it can't be reached          |
+      | the server doesn't accept the user or password | that they weren't accepted        |
+      | the server has no such share                   | that there is no such share       |
+      | macOS answers with another error               | the error number                  |
+      | macOS connects a share without my library      | that chidori can't find it there  |
+
+  @ui
+  Scenario: I cancel macOS's dialog
+    Given the volume isn't mounted
+    When I choose Connect and cancel macOS's dialog
+    Then I read that the volume is unavailable, and no error
+    And I can choose Connect again
+
+  @ui
+  Scenario: macOS answers after the volume is back
+    Given chidori is connecting
+    And the volume came back by itself
+    When macOS answers with an error
+    Then I see no error, also not when the volume goes away again
+
+  @ui
+  Scenario: macOS answers after I opened another folder
+    Given chidori is connecting
+    When I open another folder, and then macOS connects the share
+    Then that folder stays open
+
+  @ui
+  Scenario: The library is on a drive of this Mac
+    Given the library's volume is a local drive and isn't mounted
+    Then I don't see Connect
+    And I read to connect the drive
+    And I can choose Check Volume Again
+
+  @services
+  Scenario: A server that never answers
+    Given macOS never answers a request to connect
+    Then chidori gives the request up after a time limit
+    And I can choose Connect again
