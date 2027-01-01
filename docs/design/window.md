@@ -94,7 +94,7 @@ It is 44 points high and as wide as the photos, from the sidebar to the right pa
 Photos scroll beneath it, and macOS's own strong scroll edge effect blurs and dims them there, so that every text and symbol has a contrast of at least 4.5:1 over white, black and colorful photos ([#677](https://github.com/chidori-photo/chidori/issues/677)).
 No click on it reaches a photo.
 In random order, a menu named after the shuffle strategy in use and the button Reshuffle follow right after the sort order.
-The menu has the five strategies, each with its explanation from the shuffle settings as tooltip, then Balance by with what counts as a group, and Shuffle Settings….
+The menu has the five strategies, each with its explanation from the shuffle settings as tooltip, which says what one sees and names what is balanced, such as a folder or a year, then Balance by with what counts as a group, and Shuffle Settings….
 Balance by is gray for Uniform and Hierarchical, which leave no choice, and its tooltip says why.
 While Show Photos in Subfolders is off, a line in the menu says that balancing folders turns it on, because a tooltip comes too late for a quick click.
 It isn't there with Uniform, which has nothing to balance; the tooltips of the strategies that would turn it on say so too.

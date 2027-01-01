@@ -73,7 +73,7 @@ struct ShuffleMenuItems: View {
                     await model.chooseShuffleStrategy(strategy)
                 }
                 .help(ShuffleText.explanation(
-                    strategy,
+                    strategy, by: requested.options.grouping,
                     turnsOnSubfolders: model.turnsOnSubfolders(requested.options.settings(for: strategy))))
             }
             Divider()

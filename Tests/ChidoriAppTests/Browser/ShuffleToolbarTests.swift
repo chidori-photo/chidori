@@ -161,12 +161,14 @@ extension WindowTests {
         #expect(model.shuffleSettingsSheet?.draft.settings == model.shuffleSettings)
     }
 
-    @Test func eachStrategyInTheMenuSaysWhatItDoes() throws {
+    @Test(arguments: ShuffleGrouping.allCases)
+    func eachStrategyInTheMenuSaysWhatOneSees(grouping: ShuffleGrouping) throws {
         let model = PreviewFixtures.makeShuffledModel()
+        model.shuffleSettings = ShuffleSettings(configuration: .stratified(by: grouping))
         #expect(ShuffleStrategy.allCases.count == strategies.count)
         for strategy in ShuffleStrategy.allCases {
             let item = try shuffleItem(ShuffleText.name(strategy), model)
-            #expect(item.toolTip == ShuffleText.explanation(strategy))
+            #expect(item.toolTip == ShuffleText.explanation(strategy, by: grouping))
         }
     }
 
