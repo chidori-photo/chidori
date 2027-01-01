@@ -222,8 +222,9 @@ comments() {
 ready() {
   if ! attempt 3 look "$1"; then why="GitHub doesn't answer"; return 1; fi
   # "Local check" is what the required status was called before (#662).
+  # CodeRabbit can stay "queued" for good, and decides nothing. Its open comments count below.
   others=$(gh pr checks "$1" --repo "$repo" --json name,bucket --jq '
-    map(select(.name != "Merge check" and .name != "Local check"))
+    map(select(.name != "Merge check" and .name != "Local check" and .name != "CodeRabbit"))
     | (map(select(.bucket == "fail" or .bucket == "cancel").name) | join(", ")) as $red
     | if $red != "" then $red
       elif all(.[]; .bucket == "pass" or .bucket == "skipping")

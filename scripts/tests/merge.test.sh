@@ -476,6 +476,13 @@ left_out() {
     run 1
     expect "a title check that never comes: $checks" 1 "" "check ffmpeg 0 1" "its other checks aren't done"
   done
+  for bucket in pending fail; do
+    fresh
+    pull 1 Sources/1
+    echo '[{"name":"Pull request title","bucket":"pass"},{"name":"CodeRabbit","bucket":"'$bucket'"}]' > "$WORK/pulls/1/checks"
+    run 1
+    expect "a review by CodeRabbit that is stuck or failed holds up nothing: $bucket" 0 "1" "check ffmpeg 0 1"
+  done
   fresh
   pull 1 docs/1.md
   cp "$WORK/pulls/1/checks" "$WORK/green"
