@@ -48,6 +48,10 @@ extension PreviewFixtures {
             event(1_500, "chidori.opened", #"{"catalog":16,"updatedFrom":"0.2.2","version":"0.3.0"}"#),
             event(1_510, for: 95, "changes.labels", changed(#""label":"green","name":"set-label""#, 61, 61)),
             event(
+                1_512, for: 5, "backup.nas", #"{"bytes":1200000000,"parts":[{"name":"copying","seconds":20},{"name":"sending","seconds":150},{"name":"readingBack","seconds":148}],"seconds":318}"#),
+            event(1_517, "backup.icloud", #"{"bytes":1200000000,"parts":[{"name":"copying","seconds":20},{"name":"copyingToICloud","seconds":1}],"seconds":21}"#),
+            event(1_525, "backup.nas", #"{"cause":"notConnected","parts":[]}"#, .warning, .failed),
+            event(
                 1_530, for: 2, "check.index", #"{"automatic":false,"cause":"volumeDisconnected","done":5,"failed":0,\#(harbor),"folders":12,"photos":640,"resumed":true,"seconds":121}"#,
                 .warning, .failed),
             event(1_620, "chidori.entries-missing", #"{"count":3}"#, .warning),

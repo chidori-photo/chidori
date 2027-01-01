@@ -176,6 +176,9 @@ public actor CatalogBackups {
     private var meter = CatalogBackupMeter()
     /// The folder that is getting a backup now. Nil while none does.
     private var folderInWork: FolderLocation?
+    /// What the event log tells of the backup to the place whose turn it is. It only takes notes
+    /// (S10).
+    private var entry: BackupEntry?
     /// Whether the catalog didn't pass its last check, maybe before chidori was opened again.
     /// Apart from `failure`, which the next attempt replaces, for example because the
     /// volume isn't mounted. That doesn't repair the catalog.
@@ -293,6 +296,13 @@ public actor CatalogBackups {
 
     private func note(_ step: CatalogBackupStep) {
         meter.begin(step, at: clock.awakeTime())
+        entry?.begin(step, at: clock.awakeTime())
+    }
+
+    private func endEntry(_ state: EventState, took: TimeInterval? = nil, cause: LoggedBackupCause? = nil) {
+        entry?.end(
+            state, at: clock.awakeTime(), byteCount: (try? prepared?.get())?.byteCount, seconds: took, cause: cause)
+        entry = nil
     }
 
     /// Remembers that there is a library, so that chidori never takes a catalog that is gone
@@ -433,16 +443,23 @@ public actor CatalogBackups {
         let start = clock.awakeTime()
         folderInWork = folder
         defer { folderInWork = nil }
+        entry = eventLog.map { BackupEntry(in: $0, LoggedEvent.backupToNAS) }
         let result: Result<PreparedCopy, CatalogBackupError>
         do {
             result = .success(try await makeBackup(of: library, in: folder))
         } catch is CancellationError {
             // That says nothing about the NAS, so what is known about the attempt before stays.
+            endEntry(.stopped)
             meter.giveUpNAS()
             return false
         } catch {
             meter.giveUpNAS()
             result = .failure(error as? CatalogBackupError ?? .nasFailed)
+        }
+        // Whichever folder the user has chosen by now, this one was tried.
+        switch result {
+        case .success: endEntry(.done, took: seconds(since: start))
+        case .failure(let error): endEntry(.failed, cause: LoggedBackupCause(error))
         }
         // The user may have chosen another folder meanwhile. This says nothing
         // about that one.
@@ -868,18 +885,31 @@ public actor CatalogBackups {
         // The NAS may have needed the copy on the Mac first. That time counts here too, or the
         // two places couldn't be compared.
         let start = clock.awakeTime() - .seconds((try? prepared?.get())?.duration ?? 0)
+        entry = eventLog.map { BackupEntry(in: $0, LoggedEvent.backupToICloud) }
+        // Part of the time here too, as above.
+        if let duration = (try? prepared?.get())?.duration, duration > 0 {
+            entry?.had(.copying, seconds: duration)
+        }
         if prepared != nil {
             note(.copyingToICloud)
         }
+        var isCanceled = false
         let result: Result<PreparedCopy, ICloudCopyError>
         do {
             result = .success(try await makeICloudCopy())
         } catch let error as CatalogBackupError where error.isAboutCatalog {
             // `catalogFailure` has it.
+            endEntry(.failed, cause: LoggedBackupCause(error))
             iCloudFailure = nil
             return false
         } catch {
+            isCanceled = error is CancellationError
             result = .failure(error as? ICloudCopyError ?? (error as? CatalogBackupError == .macFull ? .macFull : .failed))
+        }
+        switch result {
+        case .success: endEntry(.done, took: seconds(since: start))
+        case .failure where isCanceled: endEntry(.stopped)
+        case .failure(let error): endEntry(.failed, cause: LoggedBackupCause(error))
         }
         // The user may have turned this off meanwhile. Then the copy is there all the same.
         var history = settings.loadICloudCopies()

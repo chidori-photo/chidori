@@ -25,16 +25,20 @@ public actor EventLog {
         /// The longest pause between two changes that are one entry, in milliseconds.
         public var pause: Int64
         public var waitingEvents: Int
+        /// How long after it last happened the same failure still counts up in its entry, in
+        /// milliseconds.
+        public var repeatWithin: Int64
 
         public init(
             age: Int64 = 180 * 24 * 60 * 60 * 1_000, entries: Int = 50_000, entriesAfterCleanUp: Int = 45_000,
-            pause: Int64 = 5 * 60 * 1_000, waitingEvents: Int = 1_000
+            pause: Int64 = 5 * 60 * 1_000, waitingEvents: Int = 1_000, repeatWithin: Int64 = 24 * 60 * 60 * 1_000
         ) {
             self.age = age
             self.entries = entries
             self.entriesAfterCleanUp = entriesAfterCleanUp
             self.pause = pause
             self.waitingEvents = waitingEvents
+            self.repeatWithin = repeatWithin
         }
     }
 
@@ -104,6 +108,11 @@ public actor EventLog {
         let work = LoggedWork(number: queue.nextWorkNumber(), startedAt: clock.nowMilliseconds())
         add(WaitingEvent(event: event, time: work.startedAt, work: WorkState(work: work, state: .running)))
         return work
+    }
+
+    /// Replaces the entry with what the work does now.
+    public nonisolated func update(_ work: LoggedWork, _ event: LoggedEvent) {
+        add(WaitingEvent(event: event, time: clock.nowMilliseconds(), work: WorkState(work: work, state: .running)))
     }
 
     /// Replaces the entry with how the work ended.
@@ -192,6 +201,8 @@ public actor EventLog {
         if lostEarlierEntries, let first = events.first {
             try batch.add(.entriesMissing(MissingEntries(count: nil)), at: first.time)
         }
+        // Entries of failures that are counted in an earlier one.
+        var counted: [Int64] = []
         for waiting in events {
             if case .opened(var start) = waiting.event {
                 if let last = try await lastStart(before: run, in: store) {
@@ -202,7 +213,13 @@ public actor EventLog {
                 }
                 try batch.add(.opened(start), at: waiting.time)
             } else if let work = waiting.work {
-                try batch.add(waiting.event, at: waiting.time, as: work)
+                if let earlier = try await sameFailure(as: waiting, of: work, in: batch, store) {
+                    if let id = try batch.count(waiting.event, at: waiting.time, as: work, in: earlier) {
+                        counted.append(id)
+                    }
+                } else {
+                    try batch.add(waiting.event, at: waiting.time, as: work)
+                }
             } else {
                 try batch.add(waiting.event, at: waiting.time, growing: waiting.growing)
             }
@@ -217,9 +234,40 @@ public actor EventLog {
         growing = batch.growing(savedAs: ids)
         works = batch.works(savedAs: ids)
         entryCount? += batch.newCount
-        if !listeners.isEmpty {
+        if !counted.isEmpty {
+            do {
+                try await store.remove(counted)
+                entryCount? -= counted.count
+            } catch {
+                // The rest is saved. The entry stays, and the next start says it was interrupted.
+                failed(error)
+            }
+            tell(.removed)
+        } else if !listeners.isEmpty {
             tell(.saved(zip(ids, batch.events).map { EventLogEntry(EventLogRow(id: $0, event: $1.event)) }))
         }
+    }
+
+    /// The newest entry of the same work, if that failed the same way a short while ago.
+    private func sameFailure(
+        as waiting: WaitingEvent, of work: WorkState, in batch: EventBatch, _ store: any EventLogStore
+    ) async throws -> EventBatch.Earlier? {
+        guard work.state == .failed, let cause = waiting.event.repeatedCause else { return nil }
+        let kind = waiting.event.kind
+        var newest = batch.newest(kind)
+        if newest == nil {
+            let query = EventQuery(categories: Set(EventCategory(rawValue: kind.category).map { [$0] } ?? []))
+            let own = batch.savedID(of: work.work)
+            newest = try await store.rows(matching: query, before: nil, limit: 20)
+                .first { $0.event.kind == kind.rawValue && $0.id != own }
+                .map { EventBatch.Earlier(id: $0.id, event: $0.event) }
+        }
+        guard let newest, newest.event.state == .failed,
+              (0...limits.repeatWithin).contains(waiting.time - newest.event.lastAt),
+              case .known(let event, _) = EventLogEntry.Contents(kind: kind.rawValue, json: newest.event.contents),
+              event.repeatedCause == cause
+        else { return nil }
+        return newest
     }
 
     private func currentRun(in store: any EventLogStore) async throws -> Int64 {

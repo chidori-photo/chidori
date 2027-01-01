@@ -53,6 +53,15 @@ public struct LoggedBackup: EventDetails {
         self.cause = cause
     }
 
+    /// A NAS that isn't there is normal, as is iCloud Drive that is off, so those are only warnings.
+    var severity: EventSeverity {
+        switch cause {
+        case nil: .routine
+        case LoggedBackupCause.notConnected.rawValue, LoggedBackupCause.unavailable.rawValue: .warning
+        default: .error
+        }
+    }
+
     enum CodingKeys: String, CodingKey, CaseIterable {
         case seconds, parts, part, cause
         case byteCount = "bytes"
