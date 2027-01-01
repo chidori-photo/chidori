@@ -1014,11 +1014,12 @@ called_twice() {
 hold() {
   local slot
   (
+    # Below 10, because macOS's bash 3.2 closes higher ones in what it starts.
     for slot in "${@:2}"; do
-      exec 16>>"$CHIDORI_SLOT_DIR/$slot"
-      if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 16; else flock -n 16; fi
+      exec 6>>"$CHIDORI_SLOT_DIR/$slot"
+      if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 6; else flock -n 6; fi
       # The next one needs a descriptor of its own.
-      case $slot in 1) exec 17>&16 ;; 2) exec 18>&16 ;; esac
+      case $slot in 1) exec 7>&6 ;; 2) exec 8>&6 ;; esac
     done
     touch "$WORK/holds.$1"
     exec /bin/sleep 600
