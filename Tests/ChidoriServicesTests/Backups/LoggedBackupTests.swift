@@ -183,6 +183,42 @@ struct LoggedBackupTests {
         #expect(logged.map(\.count) == [1, 1, 1, 1, 1])
     }
 
+    /// Each place counts its own, although both fail alike and take turns.
+    @Test func eachPlaceCountsItsOwnFailures() async throws {
+        let lab = try BackupLab()
+        lab.settings.saveICloudCopies(ICloudCopyHistory(turnedOn: lab.clock.now))
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.noPermission } }
+        lab.iCloud.setFailure(.noPermission)
+        let test = LogTest()
+        let backups = lab.makeBackups(eventLog: test.log)
+        for _ in 1...2 {
+            await backups.backUp()
+            await test.log.waitUntilSaved()
+        }
+
+        let logged = await entries(in: test)
+        #expect(logged.map(\.kind) == [.backupNAS, .backupICloud])
+        #expect(logged.map(\.count) == [2, 2])
+    }
+
+    @Test func aCanceledCopyToICloudWasStopped() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        lab.settings.saveICloudCopies(ICloudCopyHistory(turnedOn: lab.clock.now))
+        let test = LogTest()
+        let gate = StalledReads()
+        defer { gate.open() }
+        lab.iCloud.setBeforeListing { try gate.block() }
+        let backups = lab.makeBackups(eventLog: test.log)
+        let backup = Task { await backups.backUp() }
+        try await gate.waitForBlocked(1)
+        backup.cancel()
+        #expect(await !backup.value)
+
+        let logged = await entries(in: test)
+        #expect(logged.map(\.state) == [.stopped])
+        #expect(logged.map(\.details.cause) == [nil])
+    }
+
     @Test func aCanceledBackupWasStopped() async throws {
         let lab = try BackupLab()
         let test = LogTest()
