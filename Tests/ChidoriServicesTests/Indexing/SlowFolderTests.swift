@@ -77,6 +77,9 @@ private final class SlowNAS: FileSystem, @unchecked Sendable {
 
     func entryKind(atPath path: String) throws -> FileEntryKind? { try files.entryKind(atPath: path) }
     func entry(atPath path: String) throws -> FileEntry? { try files.entry(atPath: path) }
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try entry(atPath: path)
+    }
     func folderModificationTime(atPath path: String) throws -> Int64? { nil }
 }
 

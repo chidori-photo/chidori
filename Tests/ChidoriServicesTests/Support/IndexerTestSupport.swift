@@ -173,6 +173,10 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
         }
     }
 
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try entry(atPath: path)
+    }
+
     /// Never knows the time, so a check lists every folder. `FakeNAS` can know it.
     func folderModificationTime(atPath path: String) throws -> Int64? {
         try lock.withLock {

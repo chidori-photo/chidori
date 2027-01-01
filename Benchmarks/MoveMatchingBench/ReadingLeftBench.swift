@@ -93,6 +93,10 @@ private final class FullNAS: FileSystem, ImageDecoder, VolumeConnection, Content
         return photo.entry
     }
 
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try entry(atPath: path)
+    }
+
     func folderModificationTime(atPath path: String) throws -> Int64? { time }
     func photoMetadata(atPath path: String) throws -> PhotoMetadata { throw ImageDecodingError.unreadable }
     func videoMetadata(atPath path: String, cancellation: ReadCancellation) throws -> VideoMetadata { throw ImageDecodingError.unreadable }

@@ -59,8 +59,8 @@ public protocol FileSystem: Sendable {
     func entryKind(atPath path: String) throws -> FileEntryKind?
 
     /// Looks up one name with its size and modification time, or nil if
-    /// nothing is there. A symlink isn't followed. The default asks only for
-    /// the kind, which is enough for callers that don't compare file details.
+    /// nothing is there. A symlink isn't followed. Without these two, chidori would
+    /// keep no thumbnail of a file and never recognize one that was moved.
     func entry(atPath path: String) throws -> FileEntry?
 
     /// The same as `entry`, but asks the NAS by opening what is there. Nothing is read. The other looks can
@@ -73,7 +73,8 @@ public protocol FileSystem: Sendable {
     /// file nor a folder. It also throws if opening it and looking it up say different things, which is over
     /// after about 30 seconds.
     ///
-    /// The default is `entry`, for file systems that never give old answers.
+    /// A file system that never gives old answers can return `entry`. It has to say so itself: with a default,
+    /// an adapter that lacks this function would compile, and old answers would decide where labels go.
     /// - Parameter mountPath: Where the volume is mounted that has `path`.
     func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry?
 
@@ -84,17 +85,4 @@ public protocol FileSystem: Sendable {
     /// a file in it is overwritten. Asking for it is much cheaper than a listing, also many times at once.
     /// Throws if no folder is there.
     func folderModificationTime(atPath path: String) throws -> Int64?
-}
-
-public extension FileSystem {
-    func entry(atPath path: String) throws -> FileEntry? {
-        guard let kind = try entryKind(atPath: path) else {
-            return nil
-        }
-        return FileEntry(name: String(path.split(separator: "/").last ?? ""), kind: kind)
-    }
-
-    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
-        try entry(atPath: path)
-    }
 }

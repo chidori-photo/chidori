@@ -147,6 +147,12 @@ final class FingerprintNAS: FileSystem, ImageDecoder, VolumeConnection, ContentH
         return path.hasSuffix("/library") ? [FileEntry(name: "album", kind: .directory)] : lock.withLock { files }
     }
     func entryKind(atPath path: String) throws -> FileEntryKind? { .regularFile }
+    func entry(atPath path: String) throws -> FileEntry? {
+        FileEntry(name: String(path.split(separator: "/").last ?? ""), kind: .regularFile)
+    }
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try entry(atPath: path)
+    }
     func folderModificationTime(atPath path: String) throws -> Int64? { nil }
     func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         line.read()
