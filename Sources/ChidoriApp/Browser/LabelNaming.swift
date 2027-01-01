@@ -16,14 +16,16 @@ final class LabelNaming {
         /// The choice without a label is called that.
         case meansNone
         case tooLong
-        case failed
+        /// The catalog couldn't be changed. The last sentences of the message say why.
+        case failed(why: String)
 
-        init(_ error: any Error) {
+        /// - Parameter why: From `AppModel.whyNotChanged(_:)`.
+        init(_ error: any Error, why: String) {
             switch error {
             case CatalogError.labelNameTaken(let other): self = .taken(by: other)
             case CatalogError.labelNameMeansNone: self = .meansNone
             case CatalogError.labelNameTooLong: self = .tooLong
-            default: self = .failed
+            default: self = .failed(why: why)
             }
         }
     }
@@ -74,8 +76,8 @@ final class LabelNaming {
             "The \(color) label can't be called “\(name)”, because that means having no label."
         case .tooLong:
             "The name for the \(color) label is too long. It can have at most \(LabelName.maxLength) characters."
-        case .failed:
-            "Couldn't save the name “\(name)” for the \(color) label. Try again."
+        case .failed(let why):
+            "Couldn't save the name “\(name)” for the \(color) label. \(why)"
         case nil: nil
         }
     }
@@ -120,11 +122,13 @@ extension AppModel {
                     naming.forgetRefused(label)
                 }
             } catch {
+                // Shows damage, which is news whatever is in the field by now.
+                let why = await model.whyNotChanged(error)
                 // The user can have typed something else meanwhile.
                 guard naming.typed[label] == typed else {
                     return
                 }
-                naming.refusals[label] = LabelNaming.Refusal(error)
+                naming.refusals[label] = LabelNaming.Refusal(error, why: why)
                 model.quitting?.hasOtherFailure = true
                 if let problem = naming.problem(with: label) {
                     model.sayProblem(problem, about: .labelNames)
