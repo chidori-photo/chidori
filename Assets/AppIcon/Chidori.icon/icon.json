@@ -42,7 +42,7 @@
     {
       "layers" : [
         {
-          "image-name" : "5-plover.svg",
+          "image-name" : "plover.svg",
           "name" : "plover"
         }
       ],
@@ -67,7 +67,7 @@
               }
             }
           ],
-          "image-name" : "3-waves-front.svg",
+          "image-name" : "waves-front.svg",
           "name" : "front waves"
         },
         {
@@ -79,7 +79,7 @@
               }
             }
           ],
-          "image-name" : "2-waves-back.svg",
+          "image-name" : "waves-back.svg",
           "name" : "back waves"
         }
       ],
@@ -105,7 +105,7 @@
               }
             }
           ],
-          "image-name" : "4-sun.svg",
+          "image-name" : "sun.svg",
           "name" : "sun"
         }
       ],
