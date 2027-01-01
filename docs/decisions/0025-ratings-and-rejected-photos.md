@@ -39,7 +39,7 @@ ALTER TABLE media_items ADD COLUMN rating INTEGER NOT NULL DEFAULT 0
 
 ### 4. A rated photo is annotated
 
-Everything that protects labels and keywords protects ratings too ([decision 0017, section 8](0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo)), and rejected counts like stars:
+Everything that protects labels and keywords protects ratings too ([decision 0017, section 8](0017/twins.md#8-an-item-stands-for-one-photo)), and rejected counts like stars:
 
 - `MediaItem.isAnnotated`, and `CatalogDatabase.isAnnotatedSQL` with the same rule in SQL. So the item stands for one photo for good, its fingerprint is read soon, and it is never deleted for another photo.
 - **A match keeps the rating of either item.** Two different ratings are never merged, as with labels, and rejected and stars are different: both items then stay.

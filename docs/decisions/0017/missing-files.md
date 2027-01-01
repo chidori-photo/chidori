@@ -1,0 +1,29 @@
+# Missing files, and names that differ only by case
+
+Part of [decision 0017](../0017-folder-states-and-missing-files.md#decision), sections 3 and 5.
+
+## 3. Missing files and folders
+
+A folder's contents are compared with the catalog in the same way by index jobs and rescans.
+
+- An absent file or folder is marked missing only after its own lookup, as decision 0016 requires. "Not found" counts, and so does finding something of another kind under that name, such as a file where a folder was.
+- **A file whose size or modification time the NAS doesn't say** counts as one that couldn't be read, never as missing or as another file. Its item stays as it is. A new one gets no item until a listing says both, and other files go on without it. If the connection check fails, it is an outage.
+- **A folder is found missing** when its parent is listed, or when listing the folder itself finds nothing there. If decision 0016 can't confirm it, because nothing has been indexed yet, it is recorded as failed (`unreadable`) instead.
+- **A missing folder** takes everything inside it along, folders and items. No further lookups are needed below it. An `indexed` folder becomes `stale`; one that was `indexing` follows the stop rule.
+- <a id="missing-in-steps"></a>**A large one goes missing in steps** ([#903](https://github.com/nledford/chidori/issues/903), 2026-12-31), of 500 folders and items each. Before, it was one transaction, and a label waited until all of them were marked ([missing-folders.md](../../benchmarks/missing-folders.md)). A label, a folder that the user opens or a pause can come in between, and chidori can quit there.
+  - **From the inside out:** the folders in it first, then its items, and the folder itself last. So nothing is ever present inside a missing folder, and what is saved at any moment is what a check could also have found: some photos are gone from a folder, or some folders are gone.
+  - **Nothing remembers where it was.** The folder still counts as present, so the next check or job finds out again that it is gone, and marks what is left.
+  - **A folder of which only some items are missing becomes `stale` at once.** If it is back before the rest was marked, it can have the same modification time as before, and a check would leave it out ([changed folders](changed-folders.md#changed-folders)).
+  - **All folders inside are read and checked before the first step,** so damaged data still stops it before anything is changed.
+- Nothing is deleted: items, labels and IDs stay.
+- **Coming back.** Every scheduled rescan looks up each missing folder whose parent isn't missing. If it is there again, it is no longer missing, it is rescanned if it was completely indexed before, and the missing folders inside it are looked up in the same way. Listing the parent brings it back too.
+- **Nothing is there inside a missing folder.** The catalog refuses to save a folder or photo as present in one, new or known, also one that was moved there ([#509](https://github.com/chidori-photo/chidori/issues/509)). It would look present, but nothing would ever check it again. So a folder is always found again before what is inside it. If a folder goes missing after it was expanded, its listing isn't followed up on.
+- **A missing item comes back** only if a file at its path has the same size and, to the second, the same modification time. If another item took its place meanwhile, that one follows [section 8](twins.md#8-an-item-stands-for-one-photo), without a lookup, because its file was replaced. Any other file there becomes a new item next to the missing one, and matching ([section 4](matching.md#4-recognizing-moved-and-renamed-files)) decides whether it is the same photo. Camera file names repeat, so a new `IMG_0001.JPG` must not get the label of an earlier one.
+- **The tree** shows a missing folder only if it, or something inside it, has a color label or items. Otherwise it is hidden.
+- The root folder is never marked missing. If it can't be found, that is reported as a volume problem.
+
+## 5. Names that differ only by case or Unicode form
+
+- **Two such names in one listing:** use one, and store the other spelling with it so the user can see the pair. Keep the spelling the catalog has, or else take the first in byte order. The job continues. The stored spelling is cleared once a listing no longer shows both.
+- **Only one name, but spelled differently than in the catalog:** it is the same path, because the share ignores case. Update the spelling, and treat the file or folder like one whose name didn't change. For a folder, also update the spelling of everything below it.
+- A rename keeps IDs, labels and dates added.

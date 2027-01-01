@@ -223,8 +223,8 @@ private enum Unseen: CaseIterable {
 }
 
 /// A copy comes to another folder right before or after a check asks that one for its time. The check hasn't seen it
-/// in either case, and if the folder is moved now, the copy can get the label (decision 0017, "What it can't know").
-/// That must be over with the next check.
+/// in either case, and if the folder is moved now, the copy can get the label ("What it can't know" in
+/// docs/decisions/0017/safe-to-move.md). That must be over with the next check.
 @Test(arguments: Unseen.allCases)
 private func aCopyThatACheckDidNotSeeIsKnownAfterTheNextOne(_ reason: Unseen) async throws {
     let library = try await makeTrip()
