@@ -218,6 +218,8 @@ private func matchRandomLibrary(
     var numbers = RandomRound.Numbers()
     for _ in 0..<3 {
         var rescan = ScheduledRescan()
+        // As if the check had tried it already, or no label would move while that is still to come.
+        rescan.checkedFolderIDs.insert(try library.folder("Library/Failed").id)
         for item in try present() where item.contentFingerprint == nil {
             switch Int.random(in: 0..<6, using: &random) {
             case 0...2:

@@ -146,6 +146,69 @@ Feature: Labels and keywords follow photos that I move soon
       | I open a folder or stop the check    |
 
   @services
+  Scenario: A folder can be read again that couldn't be read before
+    Given a folder that couldn't be read in the last check
+    And a labeled photo that I moved there, and a copy of it in another folder
+    When a check of all folders runs, and it can read the folder again
+    Then the label goes to neither of the two, because nobody can tell which one was moved
+
+  @services
+  Scenario Outline: The photo may be in a folder that couldn't be read
+    Given a folder that couldn't be read in the last check
+    And a labeled photo that I moved there, and a copy of it in another folder
+    When <what finds the copy>, before a check of all folders has tried the first one again
+    Then the copy doesn't get the label, because nobody knows what is in that folder
+    When the next check of all folders <result>
+    Then the label <place>
+
+    Examples:
+      | what finds the copy                  | result               | place                      |
+      | I open the other folder              | can read the folder  | goes to neither of the two |
+      | I check the other folder for changes | can read the folder  | goes to neither of the two |
+      | chidori indexes the other folder     | can read the folder  | goes to neither of the two |
+      | I open the other folder              | can't read it either | goes to the copy           |
+
+  @services
+  Scenario Outline: However much chidori checks before that, the label waits
+    Given a labeled photo waits for its label because a folder couldn't be read, and a copy of it is in another folder
+    When I check other folders for changes and open some, again and again
+    Then the copy still doesn't get the label
+    When <what happens to the folder>
+    Then the label <place>
+
+    Examples:
+      | what happens to the folder                          | place                                |
+      | the next check of all folders finds the photo in it | goes to neither of the two           |
+      | the next check of all folders can't read it either  | goes to the copy                     |
+      | I open it, and the photo isn't there                | goes to the copy within minutes      |
+      | it is gone, and chidori notices                     | goes to the copy with the next check |
+
+  @services
+  Scenario Outline: The label still waits after I stop a check or quit
+    Given a labeled photo waits for its label because a folder couldn't be read
+    When <what happens>
+    And I check another folder for changes
+    Then the label still waits, until a check of all folders has tried that folder
+
+    Examples:
+      | what happens                                                  |
+      | I stop a check of all folders before it has tried that folder |
+      | I quit chidori and open it again                              |
+
+  @services
+  Scenario: A folder that can never be read doesn't hold up labels again and again
+    Given a label waits because a folder couldn't be read
+    When I move another labeled photo, and open its new folder
+    Then that one has its label there within minutes
+    But if the folder could be read in between and fails again, the next label waits once more
+
+  @services
+  Scenario: I solve the problem of a folder that couldn't be read
+    Given a labeled photo that I moved, and its label waits because a folder couldn't be read
+    When the folder can be read again, and I open it or check it for changes
+    Then the photo has its label in its new place within minutes
+
+  @services
   Scenario: Another photo in the old place doesn't keep the label from following
     Given a labeled photo that I moved to another folder
     And another photo in its old place, also one with the same size and time

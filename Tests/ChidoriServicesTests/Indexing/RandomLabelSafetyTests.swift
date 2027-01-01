@@ -1,6 +1,6 @@
 // Covers "Labels, ratings and keywords never move to a photo I didn't give them to" in
-// features/indexing/folder-rescan.feature, twins in features/labeling/labels-and-moves.feature,
-// features/labeling/undo.feature, features/labeling/edit-keywords.feature
+// features/indexing/folder-rescan.feature, twins and folders that couldn't be read in
+// features/labeling/labels-and-moves.feature, features/labeling/undo.feature, features/labeling/edit-keywords.feature
 // "A rating stays with its photo" in features/labeling/ratings.feature, and "A folder's time never costs a label"
 // in features/app/changed-folders.feature.
 import Foundation
@@ -39,6 +39,9 @@ import TestSupport
 ///
 /// Sometimes the Mac still says what was in a place right before a photo or folder was back: nothing, or the size
 /// and time of another photo (`rememberLookup`). And sometimes what is back can't be opened yet.
+///
+/// Sometimes the NAS refuses to list a folder, and a photo with a label, rating or keywords is moved there while a
+/// copy of it appears elsewhere (`moveToUnreadFolder`).
 ///
 /// What the user gives to a twin is for the photo that they see in its place, whatever the
 /// catalog has there. Until its file was read, nobody knows which one that is (`Pending`). Then the
@@ -258,12 +261,16 @@ private final class RandomLibrary: @unchecked Sendable {
     private var missingRandom: SplitMix64
     /// How often something ended between two of these steps.
     private(set) var endingsWhileMissing = 0
+    /// The same for folders that can't be read.
+    private var unreadRandom: SplitMix64
     /// The folder or photo that the Mac still takes for gone.
     private var placeTakenForGone: String?
     /// For how long the Mac gives the old answer about a place, in milliseconds.
     private var oldLookupLength: Int64 = 0
     /// What is back, but can't be opened yet.
     private var placeNotOpened: String?
+    /// The folder that the NAS refuses to list.
+    private var folderNotListed: String?
     /// Whether the NAS says them.
     private let tellsFolderTimes: Bool
     /// Whether their times and listings come late from the Mac's cache.
@@ -503,6 +510,13 @@ private final class RandomLibrary: @unchecked Sendable {
     private(set) var undecidedMovesToUnknownPlaces = 0
     /// For how many of those the next check found the photo there, and the label still stayed.
     private(set) var undecidedMovesFoundLater = 0
+    /// How many labeled photos were moved to a folder that couldn't be read while a copy of them appeared elsewhere,
+    /// and were in neither place after a check.
+    private(set) var undecidedMovesToUnreadFolders = 0
+    /// For how many of those that was still so after another check that didn't try the folder either.
+    private(set) var undecidedAfterSecondLook = 0
+    /// How many were in the place of the copy after a check of all folders that couldn't read the folder either.
+    private(set) var movesDespiteUnreadFolders = 0
     /// How many photos with a label, rating or keywords were deleted or overwritten after their folder was asked,
     /// and followed to a copy that no check had compared yet.
     private(set) var followedToCopies = 0
@@ -541,6 +555,7 @@ private final class RandomLibrary: @unchecked Sendable {
         originalRandom = SplitMix64(seed: seed &+ 18_000_000)
         saveRandom = SplitMix64(seed: seed &+ 17_000_000)
         missingRandom = SplitMix64(seed: seed &+ 19_000_000)
+        unreadRandom = SplitMix64(seed: seed &+ 20_000_000)
         tellsFolderTimes = seed / 4 % 4 != 0
         // Not in all of them, because a folder that goes and comes back meanwhile is never noticed. Then
         // many of the cases that this test is about wouldn't happen.
@@ -582,6 +597,7 @@ private final class RandomLibrary: @unchecked Sendable {
             if Int.random(in: 0..<25, using: &levelRandom) == 0 { changeFolder() }
             if Int.random(in: 0..<20, using: &copyRandom) == 0 { try await changeBesideWaitingCopies() }
             if Int.random(in: 0..<25, using: &originalRandom) == 0 { try await loseOriginalOfCopy() }
+            if Int.random(in: 0..<20, using: &unreadRandom) == 0 { try await moveToUnreadFolder() }
             if Int.random(in: 0..<6, using: &undoRandom) == 0 { undoAndRedo() }
             if Int.random(in: 0..<25, using: &undoRandom) == 0 { try quit() }
             if Int.random(in: 0..<3, using: &random) == 0 { window = known }
@@ -851,6 +867,95 @@ private final class RandomLibrary: @unchecked Sendable {
         } else if let ordinary = foundCopy(), !ordinary.isProvisional {
             problem = "item \(item.id) is still at \(original), but its photo is only at \(copy), an ordinary one now"
         }
+    }
+
+    /// The NAS refuses to list a folder, and chidori finds that out. Then a photo with a label, rating or keywords is
+    /// moved there, and a copy of it appears elsewhere. Whatever looks at the copy first, and however often, the photo
+    /// can be in that folder, until a check of all folders has tried it again. If that can read it, it can be either.
+    /// Steps in random order rarely do that.
+    private func moveToUnreadFolder() async throws {
+        // An index job that isn't done would have to read the folder, and no check may.
+        guard check == nil, try library.catalog.database.activeIndexJob() == nil else { return }
+        look()
+        let unread = folders.sorted().randomElement(using: &unreadRandom)!
+        let marked = known.values.filter { item in
+            isMarked(item) && !item.isMissing && !isTwin(item) && item.contentFingerprint != nil
+                && folder(of: place(item)) != unread && isSame(files[place(item)], version(of: item))
+        }.sorted { $0.id < $1.id }.randomElement(using: &unreadRandom)
+        // Not one that has held up a label before and wasn't read since. That doesn't do it again.
+        guard problem == nil, let marked, let file = files[place(marked)], file.isReadable,
+              try library.catalog.database.folders().contains(where: {
+                  $0.path.displayPath.lowercased() == unread && $0.indexState == .indexed
+              }) else { return }
+        let name = spelled(unread)
+        steps.append("\(unread) can't be read")
+        library.nas.failListing(of: name, .permissionDenied)
+        folderNotListed = unread
+        func canBeRead() {
+            steps.append("  \(unread) can be read again")
+            library.nas.failListing(of: name, nil)
+            folderNotListed = nil
+        }
+        defer { canBeRead() }
+        try await rescanFolder(.folderOpen, unread)
+        let present = try library.catalog.database.folders().filter { !$0.isMissing }
+        guard let other = folders.filter({ $0 != unread }).sorted().randomElement(using: &unreadRandom),
+              let copyFolder = present.first(where: { $0.path.displayPath.lowercased() == other }),
+              present.contains(where: { $0.path.displayPath.lowercased() == unread && $0.indexState == .stale }),
+              problem == nil else { return }
+        let time = newTime()
+        let newPlaces = ["\(unread)/moved\(time).jpg", "\(other)/copy\(time).jpg"]
+        steps.append("  \(place(marked)) moves to \(newPlaces[0]), and a copy of it appears at \(newPlaces[1])")
+        delete(place(marked))
+        for place in newPlaces { put(file, place) }
+        // Or the Mac could still have the old listing of a folder.
+        library.clock.advance(by: 60_000)
+        /// A check of all folders can't read the folder either. Then the label can go to the copy, or it would wait
+        /// for good. It doesn't always, such as if there are more copies.
+        func expectDecided() async throws {
+            try await rescan(limit: 50_000, interrupted: false)
+            look()
+            guard problem == nil, let item = known[marked.id], !item.isMissing, place(item) == newPlaces[1] else { return }
+            movesDespiteUnreadFolders += 1
+        }
+        let way = Int.random(in: 0..<3, using: &unreadRandom)
+        if Bool.random(using: &unreadRandom) {
+            canBeRead()
+        } else if way == 2 {
+            return try await expectDecided()
+        }
+        /// Neither of the first two ways tries the folder that couldn't be read.
+        func lookAtCopy(_ way: Int) async throws -> Bool {
+            switch way {
+            case 0:
+                steps.append("  check \(other)")
+                await watch(interrupted: false) { [library] in
+                    var check = ScheduledRescan(ofFolders: [copyFolder.id])
+                    try await library.indexer.rescanScheduledFolders(&check)
+                }
+            case 1:
+                try await rescanFolder(.folderOpen, other)
+                steps.append("  read what is left")
+                await watch(interrupted: false) { [library] in try await library.indexer.fingerprintWhatIsLeft() }
+            default:
+                try await rescan(limit: 50_000, interrupted: false)
+            }
+            look()
+            library.clock.advance(by: 60_000)
+            return isOver && check == nil && expectUndecided(marked, among: newPlaces)
+        }
+        guard try await lookAtCopy(way) else { return }
+        undecidedMovesToUnreadFolders += 1
+        if way < 2, Bool.random(using: &unreadRandom) {
+            guard try await lookAtCopy(Int.random(in: 0..<2, using: &unreadRandom)) else { return }
+            undecidedAfterSecondLook += 1
+        }
+        if Int.random(in: 0..<3, using: &unreadRandom) == 0 { return try await expectDecided() }
+        canBeRead()
+        try await rescan(limit: 50_000, interrupted: false)
+        look()
+        guard check == nil else { return }
+        _ = expectUndecided(marked, among: newPlaces)
     }
 
     /// A labeled photo is in both of these places now. If a check has found the last one, nobody can tell which of
@@ -1372,6 +1477,7 @@ private final class RandomLibrary: @unchecked Sendable {
                cachesFolders || foldersWithWrongTimes.contains(where: { place(item).hasPrefix($0 + "/") }) { continue }
             // This check couldn't list its folder. The next one has to notice it (`goAndComeBack`).
             if let gone = placeTakenForGone, isInside(folder(of: place(item)), gone) { continue }
+            if folder(of: place(item)) == folderNotListed { continue }
             // Nor could it read this one.
             if let placeNotOpened, place(item) == placeNotOpened { continue }
             twinsInPlace += 1
@@ -3032,6 +3138,10 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.undecidedMovesOverMarkedPhotos)) of them in the place of a photo that had some itself,",
           "\(total(\.undecidedMovesToUnknownPlaces)) of them in a place that the NAS refused to look up,",
           "\(total(\.undecidedMovesFoundLater)) also after a second check that could.",
+          "\(total(\.undecidedMovesToUnreadFolders)) photos that had a copy moved to a folder that couldn't be read,",
+          "so their labels, ratings and keywords stayed, \(total(\.undecidedAfterSecondLook)) of them also after a second",
+          "check that didn't try the folder, and \(total(\.movesDespiteUnreadFolders)) followed to the copy once a",
+          "check of all folders couldn't read it either.",
           "\(total(\.followedToCopies)) photos were deleted or overwritten and followed to a new copy.",
           "\(total(\.endingsWhileMissing)) times something ended while only a part of a folder was missing.")
     let goneOn = results.reduce(into: [:]) { $0.merge($1.checksGoneOn, uniquingKeysWith: +) }
@@ -3106,6 +3216,9 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.followedToCopies) > 10)
     #expect(total(\.undecidedMovesToUnknownPlaces) > 0)
     #expect(total(\.undecidedMovesFoundLater) > 0)
+    #expect(total(\.undecidedMovesToUnreadFolders) > 50)
+    #expect(total(\.undecidedAfterSecondLook) > 20)
+    #expect(total(\.movesDespiteUnreadFolders) > 5)
     #expect(total(\.endingsWhileMissing) > 20)
     for level in 1...3 {
         #expect(byLevel["renamed at level \(level)", default: 0] > 30, "\(level)")
