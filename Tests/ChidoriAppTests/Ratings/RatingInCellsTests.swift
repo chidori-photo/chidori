@@ -21,6 +21,12 @@ func eachCellShowsItsRatingAtTheLeftAndItsLabelAtTheRight(place: CellPlace) thro
     func text(_ rating: Rating, label: ChidoriDomain.Label? = nil, kind: MediaKind = .photo, isMissing: Bool = false) throws -> String {
         shown.show(
             try cellItem(kind: kind, isMissing: isMissing, label: label, rating: rating), try loadedThumbnail(.square))
+        // Both are as wide as the cell, so only this puts them at its two ends.
+        for (field, side) in zip(shown.cell.texts.dropFirst(), [NSTextAlignment.left, .right])
+        where !field.stringValue.isEmpty {
+            let style = field.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
+            #expect((style as? NSParagraphStyle)?.alignment == side, "\(field.stringValue)")
+        }
         return shown.cell.texts.dropFirst().map(\.stringValue).filter { !$0.isEmpty }.joined(separator: " | ")
     }
     #expect(try text(.unrated) == "")

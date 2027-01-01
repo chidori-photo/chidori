@@ -162,7 +162,15 @@ func aNameOfALabelTakesNothingFromAState(place: CellPlace) throws {
                 #expect(!isCutOff, "\(state), \(text)")
                 #expect(text.hasPrefix("● \(name.prefix(1))"), "\(text)")
                 let isShortest = place == .filmstrip && rating != .unrated && text == "● \(name.prefix(1))…"
-                #expect(state.hasSuffix("Missing") || isShortest, "\(state), \(text)")
+                if isShortest, !state.hasSuffix("Missing") {
+                    // The rating, and as much of the state as there is room for. A picture in a text is U+FFFC.
+                    let start = (rating == .rejected ? "\u{FFFC}" : "★5") + " · "
+                    let word = state.dropFirst(start.count)
+                    #expect(state.hasPrefix(start) && word.hasSuffix("…"), "\(state), \(text)")
+                    #expect(word.count > 1 && "Missing".hasPrefix(word.dropLast()), "\(state), \(text)")
+                } else {
+                    #expect(state.hasSuffix("Missing"), "\(state), \(text)")
+                }
             }
         }
     }
