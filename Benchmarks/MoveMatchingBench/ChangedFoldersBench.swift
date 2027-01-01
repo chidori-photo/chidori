@@ -65,6 +65,14 @@ private final class FolderNAS: FileSystem, ImageDecoder, VolumeConnection, Conte
         subfolders[name(path)] == nil ? nil : .directory
     }
 
+    func entry(atPath path: String) throws -> FileEntry? {
+        try entryKind(atPath: path).map { FileEntry(name: String(path.split(separator: "/").last ?? ""), kind: $0) }
+    }
+
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try entry(atPath: path)
+    }
+
     func folderModificationTime(atPath path: String) throws -> Int64? {
         let name = name(path)
         guard subfolders[name] != nil else { throw FileSystemError.notFound }

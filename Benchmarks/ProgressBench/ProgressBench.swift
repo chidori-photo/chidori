@@ -116,6 +116,10 @@ final class SyntheticFileSystem: FileSystem, @unchecked Sendable {
         lock.withLock { listings[path] == nil ? nil : .directory }
     }
 
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try entry(atPath: path)
+    }
+
     func folderModificationTime(atPath path: String) throws -> Int64? { nil }
 }
 

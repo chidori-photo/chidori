@@ -97,6 +97,10 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
         }
     }
 
+    func openedEntry(atPath path: String, onVolumeAt mountPath: String) throws -> FileEntry? {
+        try entry(atPath: path)
+    }
+
     /// Nil unless the test says one (`setFolderTime`). Without it, a check lists the folder.
     func folderModificationTime(atPath path: String) throws -> Int64? {
         lock.withLock { folderTimes[path] }
