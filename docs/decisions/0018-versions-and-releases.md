@@ -27,7 +27,7 @@ Three numbers as in Semantic Versioning, but measured by the roadmap, because th
 - `just release` takes the next number, or the one it is given, writes the version into the app, and the Git tag `v<version>` records it. It must be newer than the latest tag. A build made any other way calls itself a development build.
 - A pushed version tag is never moved or deleted. A bad release is replaced by the next number. The GitHub ruleset "Protect version tags" blocks both for `v*`, without exceptions.
 - `v<version>` is the only kind of version tag, and only `just release` creates it. Milestones have none of their own (the MVP is `v0.1.0`), and there is no `latest`, `stable` or beta tag: GitHub marks the latest release, and there is nobody to test a beta.
-- **The catalog has its own number:** its newest migration. The app shows both, such as "0.1.3, catalog v8". A catalog change doesn't decide the app version.
+- **The catalog has its own number:** its newest migration. The About window shows both. A catalog change doesn't decide the app version.
 
 ### Catalogs
 

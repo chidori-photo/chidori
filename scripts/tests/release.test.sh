@@ -311,6 +311,19 @@ has_icon() {
     cmp -s "$root/Assets/AppIcon/Chidori.icns" "$app/Contents/Resources/$name.icns"
 }
 check "the app has its icon" has_icon
+# The commit is years older, and the Mac isn't in the time zone of the date.
+land_long_ago() { GIT_AUTHOR_DATE="2001-02-03T04:05:06Z" GIT_COMMITTER_DATE="2001-02-03T04:05:06Z" land; }
+says_when_it_was_made() {
+  local made
+  made=$(plutil -extract ChidoriReleaseDate raw -o - "$app/Contents/Info.plist") &&
+    [[ "$made" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] &&
+    [[ ! "$made" < "$earliest" && ! "$made" > "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ]]
+}
+start
+land_long_ago
+earliest=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+TZ=UTC-14 run 0.0.1
+check "the app says when it was made, in UTC" says_when_it_was_made
 only_a_release_builds_it() {
   ! bash scripts/build-app.sh 0.0.2 HEAD "$identity" "$work/other.app" 2>/dev/null && [[ ! -e "$work/other.app" ]]
 }

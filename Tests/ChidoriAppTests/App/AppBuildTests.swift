@@ -259,15 +259,6 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     #expect(AppBuild.development.windowTitle == "chidori – Development build")
 }
 
-@Test func theVersionTextNamesTheVersionAndTheCatalog() {
-    #expect(AppBuild.release.versionText(version: "0.1.3", catalogNumber: 8) == "0.1.3, catalog v8")
-    #expect(AppBuild.development.versionText(version: nil, catalogNumber: 9)
-        == "Development build, catalog v9")
-    // Only a release has a version, whatever an Info.plist says.
-    #expect(AppBuild.development.versionText(version: "0.1.3", catalogNumber: 9)
-        == "Development build, catalog v9")
-}
-
 @MainActor
 @Test func aCatalogWithUnknownChangesIsExplainedAndLeftAlone() async throws {
     let library = try makeTemporaryDirectory()

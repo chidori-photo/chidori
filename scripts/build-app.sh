@@ -45,8 +45,10 @@ cp "$products/Chidori" "$app/Contents/MacOS/Chidori"
 cp -R "$dsym" "$app.dSYM"
 # Before signing, because the signature covers it.
 cp Assets/AppIcon/Chidori.icns "$app/Contents/Resources/Chidori.icns"
+# The time of this build, not of the commit, which can be older. The Z at the end is UTC.
+release_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 sed -e "s/@VERSION@/$version/" -e "s/@COMMIT@/$commit/" -e "s/@CATALOG_NUMBER@/$number/" \
-  "$template" > "$app/Contents/Info.plist"
+  -e "s/@RELEASE_DATE@/$release_date/" "$template" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
 # Remember that a later Swift Build may change the linker flags again (#616).

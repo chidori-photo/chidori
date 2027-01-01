@@ -33,6 +33,8 @@ This takes the next number: 0.0.1 the first time, and 0.0.10 after 0.0.9. For a 
 
 It runs `just check`, unless `just merge` noted that it passed for the same files and tools, which can be days ago (see [below](#when-the-check-is-left-out)), builds and signs the app, asks you to quit chidori if it is open, also without its window, backs up the catalog, installs the app in Applications, and creates the tag and the GitHub release.
 
+Afterwards, chidori > About chidori says which version is installed, when it was made and its catalog number, and has a link to what is new in it, the page of its GitHub release. The time is when the app was built, not when its commit was made. A development build says "Development build" and its catalog number.
+
 Its backup of the catalog is one of its own, on the Mac in the folder of the version that is replaced (see [below](#go-back)). It doesn't use the backup folder on the NAS or iCloud Drive, so it is made whatever is switched on in chidori's Settings, also with both off.
 
 - **It stops before "Installed chidori":** nothing has changed. Fix what it names and run it again.
@@ -62,7 +64,7 @@ Open chidori. If it shows your library, you are done, and no labels are lost.
 
 If it says that the catalog has changes it doesn't know, it needs a backup too. Labels added since that backup are then only in the folder set aside here, so if it isn't urgent, fixing the problem in a new release is better.
 
-1. Choose the newest backup with a catalog number this version knows. The number is the `v1` in its name. The About window shows the version's own number, and so does this command:
+1. Choose the newest backup with a catalog number this version knows. The number is the `v1` in its name. The About window shows the version's own number, as in "Catalog v1, as in the names of backups", and so does this command:
 
    ```sh
    plutil -extract ChidoriCatalogNumber raw /Applications/Chidori.app/Contents/Info.plist
