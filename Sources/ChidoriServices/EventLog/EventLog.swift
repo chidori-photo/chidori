@@ -11,7 +11,7 @@ public actor EventLog {
     public enum News: Equatable, Sendable {
         /// New entries, and new versions of some that were there.
         case saved([EventLogEntry])
-        /// Old entries went, or a new file began.
+        /// Old entries went, entries changed that aren't told one by one, or a new file began.
         case removed
     }
 
@@ -60,6 +60,8 @@ public actor EventLog {
     /// Nil until the first clean-up.
     private var entryCount: Int?
     private var growing = GrowingEntries()
+    /// The IDs of the entries of work that runs, by the number of the work. Only in memory.
+    private var works: [Int: Int64] = [:]
     private var dailyCleanUp: Task<Void, Never>?
     private var listeners: [Int: AsyncStream<News>.Continuation] = [:]
     private var listenerCount = 0
@@ -86,7 +88,11 @@ public actor EventLog {
     ///
     /// - Parameter growing: If the event can be one entry with those before it.
     public nonisolated func record(_ event: LoggedEvent, growing: GrowingChange? = nil) {
-        if queue.add(WaitingEvent(event: event, time: clock.nowMilliseconds(), growing: growing)) {
+        add(WaitingEvent(event: event, time: clock.nowMilliseconds(), growing: growing))
+    }
+
+    private nonisolated func add(_ event: WaitingEvent) {
+        if queue.add(event) {
             // Not a low priority: quitting waits for it, and it takes milliseconds.
             Task(priority: .medium) { await saveWaiting() }
         }
@@ -95,11 +101,15 @@ public actor EventLog {
     /// Notes that work began. Its entry says that it runs until `end`, or, if chidori ends before
     /// that, until the next start, which makes it say that it was interrupted.
     public nonisolated func begin(_ event: LoggedEvent) -> LoggedWork {
-        LoggedWork(number: 0, startedAt: clock.nowMilliseconds())
+        let work = LoggedWork(number: queue.nextWorkNumber(), startedAt: clock.nowMilliseconds())
+        add(WaitingEvent(event: event, time: work.startedAt, work: WorkState(work: work, state: .running)))
+        return work
     }
 
     /// Replaces the entry with how the work ended.
-    public nonisolated func end(_ work: LoggedWork, _ state: EventState, _ event: LoggedEvent) {}
+    public nonisolated func end(_ work: LoggedWork, _ state: EventState, _ event: LoggedEvent) {
+        add(WaitingEvent(event: event, time: clock.nowMilliseconds(), work: WorkState(work: work, state: state)))
+    }
 
     /// Notes that chidori quits, and holds up this thread until everything is saved, but no longer
     /// than `limit`.
@@ -178,7 +188,7 @@ public actor EventLog {
     private func save(_ events: [WaitingEvent], missing: Int, in store: any EventLogStore) async throws {
         let run = try await currentRun(in: store)
         let file = damagedFiles
-        var batch = EventBatch(run: run, growing: growing, pause: limits.pause)
+        var batch = EventBatch(run: run, growing: growing, works: works, pause: limits.pause)
         if lostEarlierEntries, let first = events.first {
             try batch.add(.entriesMissing(MissingEntries(count: nil)), at: first.time)
         }
@@ -191,6 +201,8 @@ public actor EventLog {
                     if last.version != start.version { start.updatedFrom = last.version }
                 }
                 try batch.add(.opened(start), at: waiting.time)
+            } else if let work = waiting.work {
+                try batch.add(waiting.event, at: waiting.time, as: work)
             } else {
                 try batch.add(waiting.event, at: waiting.time, growing: waiting.growing)
             }
@@ -203,6 +215,7 @@ public actor EventLog {
         guard file == damagedFiles else { return }
         lostEarlierEntries = false
         growing = batch.growing(savedAs: ids)
+        works = batch.works(savedAs: ids)
         entryCount? += batch.newCount
         if !listeners.isEmpty {
             tell(.saved(zip(ids, batch.events).map { EventLogEntry(EventLogRow(id: $0, event: $1.event)) }))
@@ -214,6 +227,8 @@ public actor EventLog {
         let newest = try await store.rows(matching: EventQuery(), before: nil, limit: 1).first
         // Nothing else asks for it meanwhile: only one batch is saved at a time.
         let next = (newest?.event.run ?? 0) + 1
+        // Whatever still says that it runs: chidori ended before it was done.
+        if try await store.interruptRunning(before: next) > 0 { tell(.removed) }
         run = next
         return next
     }
@@ -289,6 +304,7 @@ public actor EventLog {
                 }
                 lostEarlierEntries = true
                 growing = GrowingEntries()
+                works = [:]
                 tell(.removed)
             }
             return try await body(try await openedStore())

@@ -56,7 +56,7 @@ struct EventLogTable: NSViewRepresentable {
             self.view = view
             super.init()
             for (column, title, width) in [
-                (Column.time, "Time", 80.0), (.kind, "Category", 100), (.text, "Event", 400), (.folder, "Folder", 220),
+                (Column.time, "Time", 80.0), (.kind, "Category", 140), (.text, "Event", 400), (.folder, "Folder", 220),
             ] {
                 let new = NSTableColumn(identifier: .init(column.rawValue))
                 new.title = title

@@ -23,6 +23,8 @@ public struct IndexJobWork: Sendable {
     /// worklist is empty, and are in the same order as that one.
     private var slowFolders: [[Folder]] = []
     private var folderTriedAgainID: Int64?
+    /// How many folders this run couldn't read and left out.
+    public private(set) var failedFolderCount = 0
     /// Folders that are gone or couldn't be read, and everything inside them.
     private var skippedFolderIDs: Set<Int64> = []
     /// A slow folder can fail twice, but is only one folder.
@@ -118,6 +120,12 @@ public struct IndexJobWork: Sendable {
     public mutating func skipNext(with folderIDs: Set<Int64> = []) {
         skippedFolderIDs.formUnion(folderIDs)
         endNext()
+    }
+
+    /// The next folder couldn't be read for good: it is left out, and counted as failed.
+    public mutating func leaveOutFailed(with folderIDs: Set<Int64>) {
+        failedFolderCount += 1
+        skipNext(with: folderIDs)
     }
 
     /// The next folder couldn't be read, although the NAS answers.

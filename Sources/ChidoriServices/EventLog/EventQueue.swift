@@ -24,7 +24,15 @@ public struct GrowingChange: Equatable, Sendable {
 struct WaitingEvent: Sendable {
     let event: LoggedEvent
     let time: Int64
-    let growing: GrowingChange?
+    var growing: GrowingChange? = nil
+    /// Set if the entry is about work that has one from its start to its end.
+    var work: WorkState? = nil
+}
+
+/// Which work an event is about, and how far that is with it.
+struct WorkState: Sendable {
+    let work: LoggedWork
+    let state: EventState
 }
 
 /// The events that wait to be saved. Never more than `limit`, however long the log hangs.
@@ -35,6 +43,7 @@ final class EventQueue: Sendable {
     private struct State {
         var waiting: [WaitingEvent] = []
         var missing = 0
+        var lastWorkNumber = 0
         var isSaving = false
         var whenSaved: [@Sendable () -> Void] = []
     }
@@ -44,10 +53,23 @@ final class EventQueue: Sendable {
 
     init(limit: Int) { self.limit = limit }
 
+    func nextWorkNumber() -> Int {
+        state.withLock { state in
+            state.lastWorkNumber += 1
+            return state.lastWorkNumber
+        }
+    }
+
+    /// A newer event of the same work takes the place of one that still waits: both are about
+    /// the same row.
+    ///
     /// - Returns: Whether the caller has to start saving, because nobody does.
     func add(_ event: WaitingEvent) -> Bool {
         state.withLock { state in
-            if state.waiting.count < limit {
+            if let number = event.work?.work.number,
+               let place = state.waiting.firstIndex(where: { $0.work?.work.number == number }) {
+                state.waiting[place] = event
+            } else if state.waiting.count < limit {
                 state.waiting.append(event)
             } else {
                 state.missing += 1

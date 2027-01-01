@@ -27,7 +27,7 @@ public enum LoggedEvent: Equatable, Sendable {
     public var severity: EventSeverity {
         switch self {
         case .notQuit, .entriesMissing: .warning
-        case .indexJob: .routine
+        case .indexJob(let job): job.severity
         case .opened, .quit, .labels, .ratings, .keywords, .folderLabels, .collections, .undo, .redo: .routine
         }
     }

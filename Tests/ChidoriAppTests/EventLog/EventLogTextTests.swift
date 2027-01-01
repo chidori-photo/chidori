@@ -135,8 +135,8 @@ private func undone(folders count: Int, of all: Int, leftOut: Int = 0) -> TakenB
         (LoggedIndexJob(folderCount: 2, finishedCount: 1, photoCount: 1, cause: "volumeDisconnected"), 0, .failed,
          "Indexed 1 of 2 folders with 1 photo. Failed: the volume disconnected."),
         (LoggedIndexJob(
-            folderCount: 6, finishedCount: 6, photoCount: 0, failedCount: 5, cause: "tooManyFailures"), 0, .failed,
-         "Indexed 6 of 6 folders with 0 photos. 5 folders couldn't be read. "
+            folderCount: 13, finishedCount: 6, photoCount: 0, failedCount: 5, cause: "tooManyFailures"), 0, .failed,
+         "Indexed 6 of 13 folders with 0 photos. 5 folders couldn't be read. "
             + "Failed: several folders in a row couldn't be read."),
         (LoggedIndexJob(folderCount: 1, cause: "other", error: "invalidStoredData"), 0, .failed,
          "Indexed 0 of 1 folder with 0 photos. Failed: invalidStoredData."),

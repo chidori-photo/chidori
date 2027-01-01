@@ -1,6 +1,6 @@
 import ChidoriDomain
 
-/// One piece of work that has an entry from its start to its end (decision 0030, "Work").
+/// One piece of work that has an entry from its start to its end (decision 0030, section 7).
 ///
 /// `EventLog.begin` makes it. Whoever does the work hands it back with each change, and so the log
 /// replaces the same row. It is only a number and a time, so nothing of the work depends on whether
@@ -52,6 +52,15 @@ public struct LoggedIndexJob: EventDetails {
         self.folder = folder
         self.cause = cause
         self.error = error
+    }
+
+    /// A NAS that went away is normal, so that is only a warning, as are folders that failed.
+    var severity: EventSeverity {
+        switch cause {
+        case nil: failedCount > 0 ? .warning : .routine
+        case IndexJobCause.volumeUnavailable.rawValue, IndexJobCause.volumeDisconnected.rawValue: .warning
+        default: .error
+        }
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {

@@ -453,8 +453,11 @@ public actor CatalogIndexer {
         let slowFolderIDs = rememberedSlowFolderIDs(of: job, isResumed: isResumed)
         var processedFolders = 0
         var mediaCount = 0
+        var entry = eventLog.map { IndexJobEntry(in: $0, of: job, isResumed: isResumed, folders: store.folders) }
         do {
             var work = try IndexJobWork(of: job, folders: store.folders(), slowFolderIDs: slowFolderIDs)
+            // Also when an error ends the run. This runs before the `catch` below.
+            defer { entry?.count(work, photoCount: (currentRun == run ? progress?.mediaCount : nil) ?? mediaCount) }
             while let next = work.next() {
                 try Task.checkCancellation()
                 reportFolders(of: work, reading: next, isResumed: isResumed, run: run)
@@ -473,6 +476,8 @@ public actor CatalogIndexer {
             guard let completed = try currentWriter(for: run).completeActiveIndexJob() else {
                 throw CatalogError.storageFailure
             }
+            entry?.count(work, photoCount: progress?.mediaCount ?? mediaCount)
+            entry?.end(.done)
             return IndexingReport(
                 jobID: completed.id,
                 processedFolderCount: processedFolders,
@@ -485,6 +490,8 @@ public actor CatalogIndexer {
                 }
             )
         } catch {
+            // Before anything here can throw another error.
+            entry?.end(after: currentRun == run ? error : CancellationError())
             // After losing its token, this run's error no longer matters, and
             // the running job is no longer its own to interrupt.
             let writer = try currentWriter(for: run)
@@ -564,7 +571,7 @@ public actor CatalogIndexer {
             // which would then bring it back. A time without its failure, also if
             // saving that fails, says nothing: the folder is still `indexing`.
             failureTimeStore.note(folderID: folder.id, at: clock.nowMilliseconds())
-            work.skipNext(
+            work.leaveOutFailed(
                 with: try writer.recordFolderFailure(
                     folderID: folder.id,
                     failure: failure

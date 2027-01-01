@@ -30,10 +30,15 @@ struct EventBatch {
     private let run: Int64
     private let pause: Int64
     private var growing: GrowingEntries
+    /// The IDs of the entries of work that ran before this batch.
+    private var works: [Int: Int64]
+    /// Where work that still runs after this batch is in it.
+    private var workPlaces: [Int: Int] = [:]
 
-    init(run: Int64, growing: GrowingEntries, pause: Int64) {
+    init(run: Int64, growing: GrowingEntries, works: [Int: Int64], pause: Int64) {
         self.run = run
         self.growing = growing
+        self.works = works
         self.pause = pause
     }
 
@@ -52,6 +57,23 @@ struct EventBatch {
         case .opened, .notQuit, .quit, .entriesMissing, .folderLabels, .collections, .indexJob:
             try append(event, from: time, to: time)
         }
+    }
+
+    /// The one entry of some work: new with its start, or if that couldn't be saved, and replaced
+    /// after that.
+    mutating func add(_ event: LoggedEvent, at time: Int64, as state: WorkState) throws {
+        let number = state.work.number
+        var stored = try stored(event, from: state.work.startedAt, to: time)
+        stored.state = state.state
+        let id = works[number]
+        if state.state == .running {
+            stored.endedAt = nil
+            workPlaces[number] = events.count
+        } else {
+            works[number] = nil
+        }
+        events.append(EventToSave(id: id, stored))
+        if id == nil { newCount += 1 }
     }
 
     private mutating func add(
@@ -101,6 +123,13 @@ struct EventBatch {
         StoredEvent(
             startedAt: start, endedAt: end, lastAt: end, severity: event.severity, run: run,
             kind: event.kind.rawValue, contents: try event.json())
+    }
+
+    /// The entries of work that still runs.
+    ///
+    /// - Parameter ids: The IDs of `events`.
+    func works(savedAs ids: [Int64]) -> [Int: Int64] {
+        works.merging(workPlaces.mapValues { ids[$0] }) { _, new in new }
     }
 
     /// What can grow in the next batch.
