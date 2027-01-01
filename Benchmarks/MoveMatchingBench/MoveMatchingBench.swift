@@ -307,7 +307,8 @@ struct MoveMatchingBench {
             return try await measureBlockedSizes(count, in: directory)
         }
         if ProcessInfo.processInfo.environment["CHIDORI_MISSING_FOLDERS"] != nil {
-            return try await measureMissingFolders(in: directory)
+            try await measureMissingFolders(in: directory)
+            return try await measureRenamedFolders(in: directory)
         }
         if ProcessInfo.processInfo.environment["CHIDORI_READING_LEFT"] != nil {
             return try await measureReadingLeft(in: directory)

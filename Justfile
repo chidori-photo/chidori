@@ -237,7 +237,7 @@ bench-blocked-sizes count="300000":
 bench-reading-left:
     @CHIDORI_READING_LEFT=1 {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench
 
-# Time how long a label waits while a folder with 270,000 photos, or thousands of folders, goes missing (release; synthetic).
+# Time how long a label waits while a folder with 270,000 photos, or thousands of folders, goes missing or gets another name (release; synthetic).
 [group('Benchmarks')]
 bench-missing-folders:
     @CHIDORI_MISSING_FOLDERS=1 {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench

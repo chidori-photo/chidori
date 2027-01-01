@@ -108,6 +108,20 @@ public struct Folder: Hashable, Sendable {
         self.otherName = otherName
     }
 
+    /// Takes over the name that the folder got outside chidori, within the folder it is in.
+    ///
+    /// A name that differs only by case or Unicode form isn't a new one (`updateNames`). The next check has
+    /// to list the folder once, whatever its time says: what was missing in it may be there.
+    /// - Throws: `CatalogError.invalidFolder` for the root folder, the same name and another place.
+    public mutating func takeNewName(_ path: RelativePath) throws {
+        guard !isRoot, path.canonicalKey != self.path.canonicalKey, path.isInSameFolder(as: self.path) else {
+            throw CatalogError.invalidFolder
+        }
+        self.path = path
+        otherName = nil
+        listedModifiedAt = nil
+    }
+
     /// The folder name shown in the UI: the last component of its path.
     public var displayName: String {
         path.lastComponent

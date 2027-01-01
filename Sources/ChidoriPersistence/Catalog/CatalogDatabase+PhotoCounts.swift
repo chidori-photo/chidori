@@ -29,8 +29,8 @@ extension CatalogDatabase: PhotoCountCatalog {
     /// and the kind of each item. Grouping all items first takes longer
     /// (docs/benchmarks/photo-counts.md).
     ///
-    /// A folder gets its ID after the one it is in and never moves to another, so this order
-    /// has every folder after its parent.
+    /// A folder gets its ID after the one it is in and never moves to another, also when it gets
+    /// another name (`renameFolder`), so this order has every folder after its parent.
     static let photoCountsSQL = """
         SELECT id, parent_id, index_state,
             (SELECT COUNT(*) FROM media_items
