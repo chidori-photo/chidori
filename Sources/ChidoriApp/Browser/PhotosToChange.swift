@@ -339,8 +339,8 @@ extension AppModel {
     func readRefusedItems(
         _ refused: PhotosToChange, known: [MediaItem], using environment: AppEnvironment
     ) async {
-        refusedReadCount += 1
-        defer { refusedReadCount -= 1 }
+        refusedChanges.readCount += 1
+        defer { refusedChanges.readCount -= 1 }
         for folderID in seenPhotos.folderIDs(ofOthersAmong: refused.itemIDs) {
             checkFolderOfPhoto(folderID)
         }

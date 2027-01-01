@@ -33,6 +33,15 @@ struct SeenPhotos {
     /// Those of `others` that `AppModel.decideAboutOtherFiles` is about to decide about.
     var beingDecided: Set<Int64> = []
 
+    /// What the user has in front of him. It stays the same while chidori changes what is selected or there,
+    /// and while he only looks at another one of the selected photos.
+    struct Moment: Equatable, Sendable {
+        /// How often he has gone on.
+        let goneOn: Int
+        /// How often he chose another filter (`FilterState`).
+        let filters: Int
+    }
+
     private struct OtherFile {
         let item: MediaItem
         let source: PictureSource

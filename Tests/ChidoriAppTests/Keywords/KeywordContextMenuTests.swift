@@ -261,7 +261,7 @@ extension WindowTests {
         case .stillChanging:
             await waitUntil { model.keywordList.marks != nil }
             // The photos of a refused change are being read again.
-            model.refusedReadCount = 1
+            model.refusedChanges.readCount = 1
             reason = "An earlier change to the photos isn't finished yet."
         }
         await app.settle()

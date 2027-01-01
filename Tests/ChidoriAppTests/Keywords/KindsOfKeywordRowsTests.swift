@@ -212,7 +212,7 @@ extension WindowTests {
         }
         let usable = try await contrasts()
         #expect(usable.allSatisfy { $0 >= 4.5 }, "\(usable)")
-        model.refusedReadCount = 1
+        model.refusedChanges.readCount = 1
         try #require(!model.canChangePhotos)
         for (row, (before, now)) in zip(rows, zip(usable, try await contrasts())) {
             #expect(now < 0.6 * before, "\(row): \(now)")

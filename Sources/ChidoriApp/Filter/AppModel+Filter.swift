@@ -225,7 +225,7 @@ extension AppModel {
         !hasLeftFolder && !isChangeLocked
     }
 
-    private var isChangeLocked: Bool { refusedReadCount > 0 }
+    private var isChangeLocked: Bool { refusedChanges.readCount > 0 }
 
     /// Every change to labels, ratings or keywords of photos ends with this, inside
     /// `afterEarlierChanges`. No photo comes or goes, but others may fit the filter now, so they

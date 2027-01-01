@@ -50,7 +50,7 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     await model.addKeywords("Italy > Food, France > Food")
     await model.addKeywords("Food")
     let question = try #require(model.keywordQuestions?.current)
-    model.refusedReadCount = 1
+    model.refusedChanges.readCount = 1
     model.pickKeyword(question.options[0], for: question.id)
     #expect(model.keywordQuestions?.current?.id == question.id, "I can pick it again")
     #expect(model.keywordError == .notAdded(["Food"], .stillChanging))
@@ -59,7 +59,7 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
         edit: .remove(try model.keywordID("Italy > Food")), names: ["Food"], photos: model.photosToChange, text: .init())
     model.confirmKeywords(confirmed)
     #expect(model.keywordError == .notRemoved(["Food"], .stillChanging))
-    model.refusedReadCount = 0
+    model.refusedChanges.readCount = 0
     // The message is over once the answer counts.
     try #require(model.keywordError != nil)
     model.pickKeyword(question.options[0], for: question.id)
@@ -134,10 +134,10 @@ func aPhotoThatLosesTheKeywordOfTheFilterStaysUntilUpdate(with: String) async th
     await model.readKeywords(of: model.itemsForKeywords)
     try #require(model.moveInKeywordOptions(forward: true))
     try #require(model.highlightedKeyword?.path == "Boats")
-    model.refusedReadCount = 1
+    model.refusedChanges.readCount = 1
     #expect(!model.removeHighlightedKeyword())
     #expect(model.keywordError == .stillChanging)
-    model.refusedReadCount = 0
+    model.refusedChanges.readCount = 0
     #expect(try model.savedKeywords(ofItem: photos[0]) == ["Boats", "Rome"])
     #expect(model.removeHighlightedKeyword())
     await model.newestChange?.value
@@ -182,11 +182,11 @@ extension WindowTests {
         model.goToKeywordField()
         try #require(model.showsRightPanel)
         await waitUntil { app.isInKeywordField }
-        model.refusedReadCount = 1
+        model.refusedChanges.readCount = 1
         for letter in "Sea\rBoats" { try app.pressAnywhere(String(letter)) }
         #expect(model.keywordEntry.text == "Boats")
         #expect(model.keywordError == .notAdded(["Sea"], .stillChanging))
-        model.refusedReadCount = 0
+        model.refusedChanges.readCount = 0
         try app.pressAnywhere("\r")
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["beach.jpg"]) == [["Boats", "Family", "Italy > Rome"]])

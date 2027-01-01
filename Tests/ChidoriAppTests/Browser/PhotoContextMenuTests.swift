@@ -272,12 +272,12 @@ extension WindowTests {
         #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid))
             == ["Reveal in Finder": "chidori is still busy with another file or folder.", ofActivePhoto: onlyOne])
         app.model.isPerformingMediaItemAction = false
-        app.model.refusedReadCount = 1
+        app.model.refusedChanges.readCount = 1
         #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid))
             == Dictionary(uniqueKeysWithValues: ["Color Label", "Rating", ofActivePhoto].map {
                 ($0, "An earlier change to the photos isn't finished yet.")
             }))
-        app.model.refusedReadCount = 0
+        app.model.refusedChanges.readCount = 0
         #expect(grayItems(try await app.menu(of: "beach.jpg", in: .grid)) == [ofActivePhoto: onlyOne])
     }
 

@@ -1,7 +1,7 @@
 // Covers system invariant S9 in docs/ARCHITECTURE.md: a change reaches only the photos that the user
 // chose. Scenarios: features/labeling/color-labels.feature, features/labeling/ratings.feature,
 // features/labeling/edit-keywords.feature, features/labeling/undo.feature,
-// features/labeling/repeat-last-change.feature
+// features/labeling/repeat-last-change.feature, features/labeling/change-the-others.feature
 // just quick always runs this file.
 #if DEBUG
 import AppKit
@@ -60,6 +60,8 @@ private final class Scene {
     let browser: ShuffledBrowser
     let chosen: [Int64]
     let clicked: Int64
+    /// Has nothing, and is replaced before the button for the others is there.
+    private let spare: Int64
     let rome: Int64
     private let all: [Int64]
     var model: AppModel { browser.model }
@@ -71,7 +73,7 @@ private final class Scene {
         let (browser, model) = (browser, browser.model)
         let trip = browser.shown
         all = trip + (try browser.ids(in: browser.other)) + (try browser.ids(in: browser.day))
-        (chosen, clicked) = (Array(trip[3...5]), trip[8])
+        (chosen, clicked, spare) = (Array(trip[3...5]), trip[8], trip[11])
         // The size of a file is the number of its photo, and each has another one.
         for (number, id) in all.enumerated() { try browser.saveAnotherFile(1_000 + Int64(number), inPlaceOf: id) }
 
@@ -82,7 +84,7 @@ private final class Scene {
         rome = try model.keywordID("Rome")
         let owners = switch command.given {
         case .nothing: [Int64]()
-        case .allHaveIt: trip
+        case .allHaveIt: trip.filter { [spare] in $0 != spare }
         case .activeHasIt: [chosen[0]]
         }
         let items = try owners.map(browser.item)
@@ -127,6 +129,21 @@ private final class Scene {
     private func readKeywords() async {
         await model.readKeywordTree()
         await model.readKeywords(of: model.itemsForKeywords)
+    }
+
+    /// Selects another photo as well, which is replaced, and makes a change. That is refused, and then the three
+    /// chosen ones are selected again. Returns what the button in the message is about.
+    func refuse(_ change: @MainActor (Scene) async throws -> Void) async throws -> RefusedChange {
+        model.toggleItem(spare)
+        _ = await model.photosToChange.details().items
+        try browser.saveAnotherFile(76, inPlaceOf: spare)
+        try await change(self)
+        await finish()
+        try #require(refusal == .moved && model.selection.itemIDs == Set(chosen))
+        await readKeywords()
+        let refused = try #require(model.refusedLabel ?? model.refusedRating ?? model.refusedChanges.keywords)
+        try #require(model.offers(refused))
+        return refused
     }
 
     func replacedPhoto(_ target: Target) -> Int64 { target == .clicked ? clicked : chosen[1] }
@@ -242,6 +259,8 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
     let ifOthersAreSelected: Refusal
     /// Whether Loupe view is open. A command is for all selected photos there too.
     private(set) var isInLoupe = false
+    /// Whether it is the button for the photos that a refused change left. It is gone after a new order.
+    private(set) var isForOthers = false
     /// What the user gave to another photo before he chose these, for Repeat.
     private(set) var earlier: (@MainActor @Sendable (Scene) async throws -> Void)?
     /// What the user does before the event. Returns what he does after it.
@@ -264,9 +283,9 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
         self.init(name, .selected, given: given) { scene in { try await press(scene) } }
     }
 
-    static let all = labels + ratings + keywords + repeating + undo + inLoupe
+    static let all = labels + ratings + keywords + repeating + forOthers + undo + inLoupe
 
-    static let inLoupe = (labels + ratings + keywords + repeating)
+    static let inLoupe = (labels + ratings + keywords + repeating + forOthers)
         .map { command in
             var command = command
             command.testDescription += ", in Loupe view"
@@ -460,6 +479,40 @@ private struct PhotoCommand: CustomTestStringConvertible, Sendable {
         }.after { try $0.press(.x) },
     ]
 
+    private static let refusable: [(
+        name: String, given: Given, refusal: Refusal, change: @MainActor @Sendable (Scene) async throws -> Void
+    )] = [
+        ("a label", .nothing, .moved, { try $0.press(.six) }),
+        ("no label", .allHaveIt, .moved, { try $0.press(.u) }),
+        ("stars", .nothing, .moved, { try $0.press(.three) }),
+        ("rejecting", .nothing, .moved, { try $0.press(.x) }),
+        ("no rating", .allHaveIt, .moved, { try $0.press(.zero) }),
+        ("typed keywords", .nothing, .selectionChanged, {
+            $0.model.keywordEntry.text = "Rome, Boats"
+            $0.model.takeKeywordText()
+        }),
+        ("a removed keyword", .allHaveIt, .selectionChanged, {
+            $0.model.changeSelectedKeyword(.remove($0.rome))
+        }),
+    ]
+
+    /// The button in the message about a refused change, which is for the photos that stayed selected. Also
+    /// with photos that nobody scrolled to, where a question comes before the change, and again after the click.
+    static let forOthers = refusable.flatMap { name, given, refusal, change in
+        [false, true].map { asks in
+            var command = PhotoCommand(
+                "button for the others after \(name)\(asks ? ", of photos not in view" : "")", .named, given: given,
+                asks: asks, ifOthersAreSelected: refusal
+            ) { scene in
+                let refused = try await scene.refuse(change)
+                let photos = scene.model.photosNow
+                return { scene.model.changeOthers(refused, for: photos) }
+            }
+            command.isForOthers = true
+            return command
+        }
+    }
+
     private func after(_ earlier: @escaping @MainActor @Sendable (Scene) async throws -> Void) -> PhotoCommand {
         var command = self
         command.earlier = earlier
@@ -519,9 +572,10 @@ private func expectedChanges(_ command: PhotoCommand, _ event: Event) -> Set<Int
     // A photo that has something keeps its item, which is missing now. The other file gets its own.
     let keepsItem = command.target == .undone || command.given == .allHaveIt && command.target != .gotBack
     let reached: Set<Int64> = switch (event, command.target) {
-    case (.newOrder, _): targets
+    case (.newOrder, _): command.isForOthers ? [] : targets
     // Undo is about what the earlier photo got, and an answer about the photos as they were when asked.
     case (.newPicture, .undone), (.newPicture, .gotBack): targets
+    case (.newPicture, _) where command.isForOthers: []
     case (.newPicture, _): command.asks || command.testDescription.contains("after a question") ? targets : []
     case (.fileReplaced, _) where keepsItem, (.refresh, _) where keepsItem: targets
     case (.fileReplaced, .gotBack), (.refresh, .gotBack), (.refresh, .selected): targets.subtracting([1_004])
@@ -573,7 +627,7 @@ private let knownCalls = [
     "takeKeywordText": 1, "addKeywordText": 1, "pickKeyword": 1, "removeHighlightedKeyword": 1,
     "changeKeyword": 3, "confirmKeywords": 1, "addRecentKeyword": 2, "startPress": 2,
     "toggleChosenKeyword": 2, "addKeywordsOfActivePhoto": 1, "takeBack": 1, "undoKeywords": 1,
-    "repeatLastChange": 1,
+    "repeatLastChange": 1, "changeOthers": 1,
 ]
 
 /// Where the code says that a change is for what is selected now. That is only right where something begins:

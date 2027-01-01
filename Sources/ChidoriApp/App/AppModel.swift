@@ -268,8 +268,8 @@ public final class AppModel {
     var folderLabelErrorSequence = 0
     /// Whether a label for folders is being saved.
     var isUpdatingLabel = false
-    /// How many refused changes the window is reading the photos again for (`readRefusedItems`).
-    var refusedReadCount = 0
+    /// What became of the photos of refused changes, for the messages about those.
+    let refusedChanges = RefusedChanges()
     /// The label for many photos that the user is asked about.
     var labelToConfirm: LabelToConfirm?
     var ratingError: RatingActionError? {
