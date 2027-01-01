@@ -59,9 +59,22 @@ fake xcodebuild <<'SH'
 #!/usr/bin/env bash
 printf 'Xcode 27.3\nBuild version %s\n' "${XCODE:-27X1}"
 SH
+# `xcrun actool FILE.icon --compile FOLDER --app-icon NAME …` compiles the icon. Like the
+# real one, it can't be relied on to find a relative path, and succeeds without writing an
+# icon if the file has another name. With $NO_ICON that happens always.
 fake xcrun <<'SH'
 #!/usr/bin/env bash
-printf '%s\n' "${SDK_VERSION:-27.3}"
+if [[ $1 != actool ]]; then printf '%s\n' "${SDK_VERSION:-27.3}"; exit; fi
+icon=$2
+shift 2
+while (($# > 1)); do
+  case $1 in --compile) folder=$2 ;; --app-icon) name=$2 ;; esac
+  shift
+done
+if [[ "$icon" != /* || "$folder" != /* || ! -d "$icon" || ! -d "$folder" ]]; then echo "no such file" >&2; exit 1; fi
+if [[ -n "${NO_ICON:-}" || "${icon##*/}" != "$name.icon" ]]; then exit; fi
+echo "compiled from $(cd "$icon" && find . -type f -exec cksum {} + | sort)" > "$folder/Assets.car"
+touch "$folder/$name.icns"
 SH
 # What `vtool -show-build` says about the executable. The checks look at its
 # platform, minimum macOS and SDK; the environment can make it say something else.
@@ -84,8 +97,10 @@ for name in ffmpeg ffprobe; do
 printf '$name version %s\nbuilt with clang\n' "\${${name}_version:-9.1}"
 SH
 done
+# The signature covers the files that are in the app by then.
 fake codesign <<'SH'
 #!/usr/bin/env bash
+if [[ $1 == --force ]]; then ls "${@: -1}/Contents/Resources" > "$WORK/signed"; fi
 SH
 # The last command before the check. It runs $WORK/before-check.
 fake security <<'SH'
@@ -183,7 +198,7 @@ cp "$root/scripts/release.sh" "$root/scripts/build-app.sh" "$root/scripts/checks
 cp "$root/.gitignore" .
 cp "$root/scripts/Info.plist" scripts/ 2>/dev/null || true
 mkdir -p Assets/AppIcon
-cp "$root/Assets/AppIcon/Chidori.icns" Assets/AppIcon/
+cp -R "$root/Assets/AppIcon/Chidori.icon" Assets/AppIcon/
 cp "$root/Sources/ChidoriApp/App/AppBuild.swift" Sources/ChidoriApp/App/
 git add .
 git commit --quiet -m base
@@ -306,11 +321,17 @@ app_is_built() {
 }
 check "the app says what it was built from, records its SDK and is signed" app_is_built
 has_icon() {
-  local name
-  name=$(plutil -extract CFBundleIconFile raw -o - "$app/Contents/Info.plist") &&
-    cmp -s "$root/Assets/AppIcon/Chidori.icns" "$app/Contents/Resources/$name.icns"
+  local compiled
+  compiled="compiled from $(cd "$root/Assets/AppIcon/Chidori.icon" && find . -type f -exec cksum {} + | sort)"
+  # Without the name, macOS ignores the compiled icon.
+  [[ "$(plutil -extract CFBundleIconName raw -o - "$app/Contents/Info.plist")" == Chidori &&
+    "$(cat "$app/Contents/Resources/Assets.car")" == "$compiled" ]] &&
+    called "--platform macosx" &&
+    called "--minimum-deployment-target $(plutil -extract LSMinimumSystemVersion raw -o - "$app/Contents/Info.plist")"
 }
-check "the app has its icon" has_icon
+check "the app has its icon, compiled for its oldest macOS" has_icon
+icon_is_signed() { [[ "$(cat "$work/signed")" == Assets.car ]]; }
+check "the signature covers the icon, and nothing else is in the app's resources" icon_is_signed
 # The commit is years older, and the Mac isn't in the time zone of the date.
 land_long_ago() { GIT_AUTHOR_DATE="2001-02-03T04:05:06Z" GIT_COMMITTER_DATE="2001-02-03T04:05:06Z" land; }
 says_when_it_was_made() {
@@ -503,6 +524,8 @@ fails "the fetch fails" "git fetch*" "git failed"
 fails "the check fails" "just check*" "just failed"
 fails "the build fails" "just build-release*" "just failed"
 NO_DSYM=yes refuses "a build without crash symbols" "made no Chidori.dSYM" 0.0.5
+fails "compiling the icon fails" "xcrun actool*" "xcrun failed"
+NO_ICON=yes refuses "actool succeeds without making an icon" "made no Assets.car" 0.0.5
 VTOOL_FAIL=yes refuses "vtool fails" "vtool failed" 0.0.5
 VTOOL_SDK=27.2 refuses "the binary records another SDK" "SDK 27.2" 0.0.5
 VTOOL_MINOS=26.1 refuses "the binary records another minimum macOS" "minimum macOS 26.1" 0.0.5

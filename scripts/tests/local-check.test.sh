@@ -231,8 +231,8 @@ expect 0 "scripts tested and linted" "$check;$tests;$lint" "a changed script, st
 cd ..
 commit main Justfile
 expect 0 "scripts tested and linted" "$check;$tests;$lint" "a changed Justfile"
-# The release scripts read these two, and the script tests use the real ones.
-for file in Sources/ChidoriApp/App/AppBuild.swift Assets/AppIcon/Chidori.icns .shellcheckrc; do
+# The release scripts read the first ones, and the script tests use the real ones.
+for file in Sources/ChidoriApp/App/AppBuild.swift Assets/AppIcon/Chidori.icon/icon.json Assets/AppIcon/Chidori.icon/Assets/new.svg .shellcheckrc; do
   commit main "$file"
   expect 0 "scripts tested and linted" "$check;$tests;$lint" "a changed $file"
 done

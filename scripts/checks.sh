@@ -75,7 +75,7 @@ docs_only() {
 # tests and ShellCheck read, compared with $1, and also when git can't tell.
 scripts_changed() {
   ! git diff --quiet "$1...$2" -- :/scripts :/Justfile :/.shellcheckrc \
-    :/Sources/ChidoriApp/App/AppBuild.swift :/Assets/AppIcon/Chidori.icns
+    :/Sources/ChidoriApp/App/AppBuild.swift :/Assets/AppIcon/Chidori.icon
 }
 
 # app_tests COMMIT FOLDER — how many of the app's tests are there.

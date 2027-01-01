@@ -43,8 +43,23 @@ fi
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$products/Chidori" "$app/Contents/MacOS/Chidori"
 cp -R "$dsym" "$app.dSYM"
-# Before signing, because the signature covers it.
-cp Assets/AppIcon/Chidori.icns "$app/Contents/Resources/Chidori.icns"
+# The icon, in all styles that macOS has. Before signing, because the signature covers it.
+# actool hands the work to a helper, ibtoold, which goes on running:
+# - It may have started in another folder, so the paths have to be absolute.
+# - It keeps open what it got from its first caller. So never call actool in a build slot:
+#   the slot would stay taken.
+minimum=$(plutil -extract LSMinimumSystemVersion raw -o - "$template")
+icon="$app.icon"
+mkdir "$icon"
+xcrun actool "$PWD/Assets/AppIcon/Chidori.icon" --compile "$icon" --app-icon Chidori \
+  --platform macosx --target-device mac --minimum-deployment-target "$minimum" \
+  --output-partial-info-plist "$icon/partial.plist" --errors --warnings --output-format human-readable-text
+# It also succeeds without making one, for example if it doesn't know the name.
+if [[ ! -s "$icon/Assets.car" ]]; then
+  echo "actool made no Assets.car from Assets/AppIcon/Chidori.icon." >&2
+  exit 1
+fi
+cp "$icon/Assets.car" "$app/Contents/Resources/Assets.car"
 # The time of this build, not of the commit, which can be older. The Z at the end is UTC.
 release_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 sed -e "s/@VERSION@/$version/" -e "s/@COMMIT@/$commit/" -e "s/@CATALOG_NUMBER@/$number/" \
