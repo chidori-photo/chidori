@@ -120,7 +120,7 @@ struct LoadThumbnailsIntoMemoryTests {
         thumbnails.request(try cellItem(isMissing: true))
         await waitUntil { thumbnails[1] == .unavailable }
         #expect(pretend.locatedCount == 0)
-        #expect(thumbnails.failures[1] as? LargePhotoError == .missing)
+        #expect(thumbnails.failures[1] == .photo(.missing))
     }
 
     @Test func anUnsupportedFileNeverHasOne() throws {
@@ -190,7 +190,7 @@ struct LoadThumbnailsIntoMemoryTests {
         let photo = try cellItem()
         thumbnails.request(photo)
         await waitUntil { thumbnails[1] == .unavailable }
-        #expect(thumbnails.failures[1] as? ThumbnailServiceError == .volumeUnavailable)
+        #expect(thumbnails.failures[1] == .photo(.disconnected))
         #expect(ended.errors.first as? ThumbnailServiceError == .volumeUnavailable)
         #expect(thumbnails.requests.running.isEmpty)
 

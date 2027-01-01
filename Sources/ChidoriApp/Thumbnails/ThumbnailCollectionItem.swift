@@ -406,6 +406,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private let stateLabel = NSTextField(labelWithString: "")
     private var configuredItem: MediaItem?
     private var configuredState: ThumbnailState?
+    private var configuredFailure: ThumbnailFailure?
     /// Where the cell is. A new one has the lines of the grid.
     private var configuredLayout = ThumbnailGridViewLayout.grid
     private var nameHeightConstraint: NSLayoutConstraint?
@@ -444,7 +445,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     var onAccessibilityClick: ((Int64, NSEvent.ModifierFlags) -> Void)?
     /// Makes the item's context menu for VoiceOver, like a right-click.
     var onAccessibilityMenu: ((Int64) -> NSMenu?)?
-    /// Knows the names of the item's keywords and why its thumbnail failed, for the tooltips.
+    /// Knows the names of the item's keywords, for the tooltip of their badge.
     weak var model: AppModel?
 
     enum SelectionState {
@@ -644,7 +645,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             return ThumbnailTooltip.detailsUnavailable
         }
         let problem = configuredItem.flatMap {
-            ThumbnailTooltip.problem(with: $0, configuredState, failure: model?.thumbnails.failures[$0.id])
+            ThumbnailTooltip.problem(with: $0, configuredState, failure: configuredFailure)
         }
         return problem ?? (showsLoadingSymbol ? ThumbnailTooltip.stillLoading(configuredItem?.kind) : nil)
     }
@@ -780,19 +781,22 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailView.showMissingBadge(false)
         thumbnailView.showKeywordBadge(of: nil, namesFrom: nil)
         thumbnailView.hideVideoPill()
-        nameLabel.stringValue = "Unavailable"
-        setCaption(detail: showsName ? "" : "Unavailable", label: nil)
+        nameLabel.stringValue = LoupeText.unavailable
+        setCaption(detail: showsName ? "" : LoupeText.unavailable, label: nil)
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.group)
         updateSelectionAppearance()
         view.setAccessibilityLabel("Unavailable media item")
     }
 
-    /// - Parameter fadesIn: Whether the photo may fade in, if this cell showed that it was loading. Not
-    ///   while the user scrolls, nor in a cell that the collection view has just handed out.
+    /// - Parameters:
+    ///   - failure: Why the thumbnail couldn't be loaded. Nil if it could, or if nobody knows.
+    ///   - fadesIn: Whether the photo may fade in, if this cell showed that it was loading. Not
+    ///     while the user scrolls, nor in a cell that the collection view has just handed out.
     func configure(
         item: MediaItem,
         state: ThumbnailState?,
+        failure: ThumbnailFailure? = nil,
         labels: ColorLabelText,
         layout: ThumbnailGridViewLayout = .grid,
         fadesIn: Bool = false
@@ -800,6 +804,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         if configuredItem == item,
            configuredLabels == labels,
            configuredState == state,
+           configuredFailure == failure,
            configuredPlaceholderID == nil,
            configuredUnavailableID == nil,
            configuredLayout == layout {
@@ -809,6 +814,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredItem = item
         configuredLabels = labels
         configuredState = state
+        configuredFailure = failure
         configuredPlaceholderID = nil
         configuredUnavailableID = nil
         use(layout)
@@ -826,11 +832,11 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
 
         // Nothing about loading, which would come and go below every photo.
         let detail = if item.isMissing {
-            "Missing"
+            LoupeText.state(for: .photo(.missing))
         } else if item.kind == .unsupported {
-            "Unsupported"
+            LoupeText.state(for: .photo(.unsupported))
         } else if state == .unavailable {
-            "Unavailable"
+            failure.map(LoupeText.state) ?? LoupeText.unavailable
         } else {
             ""
         }

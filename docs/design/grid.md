@@ -118,7 +118,10 @@ Loupe view shows the rating in the menu of its toolbar and never dims the large 
 
 Where the line below a photo in the grid has no room for everything, this gives way, in this order, until it fits: several stars become a star with their number, and “Rejected” its symbol alone; the spaces between the parts get narrower; the name of the label gets shorter with an ellipsis, down to its first letter; and only then is the state cut off.
 “Missing” is whole at every size with every rating and label.
-“Unsupported” and “Unavailable” are whole wherever the first three steps leave enough room ([#799](https://github.com/chidori-photo/chidori/issues/799)).
+Every other state is whole wherever the first three steps leave enough room ([#799](https://github.com/chidori-photo/chidori/issues/799)).
+A photo or video that couldn't be loaded says why in a word or two ([#1087](https://github.com/chidori-photo/chidori/issues/1087)): Damaged, Too slow, Too large, Unreadable, NAS away, No memory, Unsupported, or No FFmpeg for a video.
+“Unavailable” is only there if nobody knows why, as when the details couldn't be read.
+None of these words is wider than “Unsupported”, which just fits below the smallest photo of the filmstrip; “FFmpeg missing” doesn't.
 The line never says that a photo is loading, so it is the same before and after (The Calm Loading Rule).
 
 ## The Missing Photo Rule

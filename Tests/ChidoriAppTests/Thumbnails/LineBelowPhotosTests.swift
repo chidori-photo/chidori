@@ -2,6 +2,7 @@
 import AppKit
 import Testing
 import ChidoriDomain
+import ChidoriServices
 @testable import ChidoriApp
 
 /// Whether AppKit cuts off the text of a field: then it offers a larger frame.
@@ -188,6 +189,23 @@ private func narrowestSpace(in text: NSAttributedString) -> CGFloat {
         }
     }
     return narrowest
+}
+
+/// At the smallest and the largest size, in the grid and in the filmstrip.
+@MainActor
+@Test(arguments: CellPlace.allCases)
+func whyAPhotoFailedCanBeReadInFull(place: CellPlace) throws {
+    let shown = CellOnScreen(place)
+    defer { shown.close() }
+    let reasons: [LargePhotoError] = [.missing, .disconnected, .tooSlow, .unreadable, .damaged, .unsupported, .tooLarge, .noMemory]
+    for failure in reasons.map(ThumbnailFailure.photo) + [.noFFmpeg] {
+        shown.cell.configure(
+            item: try cellItem(kind: failure == .noFFmpeg ? .video : .photo), state: .unavailable, failure: failure,
+            labels: .colors, layout: place.layout)
+        let (text, isCutOff) = try line(of: shown)
+        #expect(text.string == LoupeText.state(for: failure))
+        #expect(!isCutOff, "\(text.string)")
+    }
 }
 
 @MainActor

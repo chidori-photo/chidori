@@ -20,7 +20,7 @@ enum ThumbnailTooltip {
     /// Why there is no thumbnail, or why it is pale, and what helps. Nil if nothing is wrong.
     ///
     /// - Parameter failure: Why the thumbnail couldn't be loaded, if it is unavailable.
-    static func problem(with item: MediaItem, _ state: ThumbnailState?, failure: (any Error)?) -> String? {
+    static func problem(with item: MediaItem, _ state: ThumbnailState?, failure: ThumbnailFailure?) -> String? {
         if item.isMissing {
             return LoupeText.message(for: .missing)
         }
@@ -30,10 +30,7 @@ enum ThumbnailTooltip {
         guard state == .unavailable else {
             return nil
         }
-        if failure as? ImageDecodingError == .toolUnavailable {
-            return "FFmpeg, which chidori needs for videos, is missing. Install it with Homebrew, then choose Check for Changes."
-        }
-        return LoupeText.message(for: failure.map(reason) ?? .unreadable)
+        return LoupeText.message(for: failure ?? .photo(.unreadable))
     }
 
     /// For a photo or video that the user has waited for long.
@@ -45,15 +42,24 @@ enum ThumbnailTooltip {
 
     /// For a photo whose name and kind aren't known.
     static let detailsUnavailable = "chidori couldn't read the details of this photo or video."
+}
 
-    private static func reason(for failure: any Error) -> LargePhotoError {
-        switch failure {
-        case let reason as LargePhotoError: reason
-        case ThumbnailServiceError.volumeUnavailable: .disconnected
-        case NASReadError.timedOut, ImageDecodingError.timedOut: .tooSlow
-        case ImageDecodingError.unsupported: .unsupported
+/// Why a thumbnail couldn't be loaded. `LoupeText` has the words for each.
+enum ThumbnailFailure: Hashable {
+    /// As for the large photo.
+    case photo(LargePhotoError)
+    /// A video without the tool that makes its thumbnail.
+    case noFFmpeg
+
+    init(_ error: any Error) {
+        self = switch error {
+        case ImageDecodingError.toolUnavailable: .noFFmpeg
+        case let reason as LargePhotoError: .photo(reason)
+        case ThumbnailServiceError.volumeUnavailable: .photo(.disconnected)
+        case NASReadError.timedOut, ImageDecodingError.timedOut: .photo(.tooSlow)
+        case ImageDecodingError.unsupported: .photo(.unsupported)
         // As in Loupe view, also for an error of the catalog.
-        default: .unreadable
+        default: .photo(.unreadable)
         }
     }
 }

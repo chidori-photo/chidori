@@ -326,7 +326,7 @@ struct DecodedThumbnailTests {
         grid.update()
         #expect(generator.callCount == 2)
         let cell = try #require(grid.collectionView.item(at: IndexPath(item: 0, section: 0)))
-        #expect(cell.view.accessibilityLabel() == (isDamagedAgain ? "a.jpg, Photo, Unavailable" : "a.jpg, Photo"))
+        #expect(cell.view.accessibilityLabel() == (isDamagedAgain ? "a.jpg, Photo, Damaged" : "a.jpg, Photo"))
         let cached = try? Data(contentsOf: file)
         #expect(cached == (isDamagedAgain ? nil : PreviewFixtures.thumbnailData(seed: 1)))
     }
