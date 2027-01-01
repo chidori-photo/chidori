@@ -68,6 +68,7 @@ Feature: Undoing changes to smart collections and their folders
         | made a smart collection      | another one uses it                              |
         | made a smart collection      | it got other rules                               |
         | made a collection folder     | something was put into it                        |
+        | renamed Italy to Rome        | it got other rules                               |
         | renamed Italy to Rome        | another one got the name Italy                   |
         | moved Italy out of Trips     | Trips was deleted                                |
         | changed the rules of Italy   | the smart collection that they named was deleted |

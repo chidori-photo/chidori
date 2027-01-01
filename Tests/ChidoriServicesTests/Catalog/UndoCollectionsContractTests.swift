@@ -118,7 +118,7 @@ func whatThisVersionCannotReadComesBackAsItWas(change: String) async throws {
 
 private enum Since: CaseIterable {
     case newIsUsed, newHasOtherRules, newIsGone, newFolderHasSomething, newFolderHasOtherName
-    case oldNameIsTaken, oldPlaceIsGone, oldPlaceIsInside, usedIsGone, loop
+    case renamedHasOtherRules, oldNameIsTaken, oldPlaceIsGone, oldPlaceIsInside, usedIsGone, loop
     case deletedNameIsTaken, deletedPlaceIsGone, deletedUsedIsGone, deletedFolderNameIsTaken
 
     /// Makes a change, and then another one that the history doesn't know. Returns why undo refuses.
@@ -148,10 +148,13 @@ private enum Since: CaseIterable {
             }
             return .collectionFolderChanged(
                 .init(folderIDs: [id], collectionIDs: [try world.collection("Inside", in: id)]))
-        case .oldNameIsTaken:
-            let id = try world.collection("Italy")
-            let italy = try world.entry(id)
+        case .renamedHasOtherRules, .oldNameIsTaken:
+            let italy = try world.entry(world.collection("Italy"))
             try await world.change(.rename) { try $0.rename(italy, to: rome) }
+            if self == .renamedHasOtherRules {
+                try catalog.setRules(RuleTree(.noKeyword), ofSmartCollection: italy.id)
+                return .collectionEntryChanged(try world.entry(italy.id))
+            }
             return .collectionNameTaken(by: try world.entry(world.folder("ITALY"), isFolder: true))
         case .oldPlaceIsGone:
             let trips = try world.folder("Trips")
