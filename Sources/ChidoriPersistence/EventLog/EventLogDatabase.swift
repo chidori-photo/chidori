@@ -93,6 +93,8 @@ public final class EventLogDatabase: EventLogStore {
         }
     }
 
+    public func remove(_ ids: [Int64]) async throws {}
+
     public func rows(matching query: EventQuery, before id: Int64?, limit: Int) async throws -> [EventLogRow] {
         // Without a filter there is a condition too, so that `WHERE` is never empty.
         var conditions: [SQL] = ["TRUE"]

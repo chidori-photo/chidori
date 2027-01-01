@@ -58,6 +58,12 @@ private let stored: [(LoggedEvent, kind: String, json: String)] = [
         folder: harbor, cause: "volumeDisconnected", error: "volumeDisconnected(folderID: 3)", seconds: 61.5)),
      "check.index", #"{"automatic":false,"cause":"volumeDisconnected","done":5,"error":"volumeDisconnected(folderID: 3)","#
         + #""failed":1,"folder":{"id":7,"path":"Library/Harbor"},"folders":12,"photos":900,"resumed":true,"seconds":61.5}"#),
+    (.backupToNAS(LoggedBackup(
+        byteCount: 4_096, seconds: 50, parts: [.init(.copying, seconds: 20), .init(.sending, seconds: 30)])),
+     "backup.nas", #"{"bytes":4096,"parts":[{"name":"copying","seconds":20},{"name":"sending","seconds":30}],"#
+        + #""seconds":50}"#),
+    (.backupToICloud(LoggedBackup(part: "copyingToICloud", cause: "unavailable")),
+     "backup.icloud", #"{"cause":"unavailable","part":"copyingToICloud","parts":[]}"#),
 ]
 
 @Suite struct LoggedEventCodingTests {

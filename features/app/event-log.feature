@@ -115,6 +115,43 @@ Feature: The event log
       | hangs             |
 
   @services
+  Scenario: A backup is in the log
+    Given backups go to the NAS and to iCloud Drive
+    When chidori backs up the catalog
+    Then each place has an entry with the size, how long it took and how long its parts took
+    And while it runs, the entry says so and what it does
+
+  @services
+  Scenario Outline: A backup that doesn't work
+    Given <problem>
+    When chidori backs up the catalog
+    Then the entry of that place says that it failed and why, as <level>
+
+    Examples:
+      | problem                          | level   |
+      | the NAS isn't connected          | warning |
+      | iCloud Drive is off              | warning |
+      | the NAS is full                  | error   |
+
+  @services
+  Scenario: The same backup failure again and again
+    Given the last backup to a place failed
+    When the next one fails the same way within a day
+    Then the entry that is there counts one more, with the time of the last one
+    But another failure, a backup that worked or more than a day in between begin a new entry
+
+  @services
+  Scenario: A backup that is canceled
+    When a backup is canceled while it is sent
+    Then its entry says that it was stopped
+
+  @services
+  Scenario: A backup while the log doesn't work
+    Given the log can't be opened or written, is damaged or hangs
+    When chidori backs up the catalog
+    Then the backups and what the window says about them are the same as without a log
+
+  @services
   Scenario: More happens than the log can save
     Given the log hangs for a while
     When more happens than it can remember until then

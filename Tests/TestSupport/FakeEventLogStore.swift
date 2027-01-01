@@ -79,6 +79,8 @@ public final class FakeEventLogStore: EventLogStore {
         }
     }
 
+    public func remove(_ ids: [Int64]) async throws {}
+
     public func rows(matching query: EventQuery, before id: Int64?, limit: Int) async throws -> [EventLogRow] {
         try await arrive()
         return state.withLock { state in

@@ -419,12 +419,12 @@ final class BackupLab: Sendable {
     func makeBackups(
         store: (any CatalogLookup & ConnectionCheckCatalog)? = nil,
         reader: NASReader = NASReader(maxReads: 1, maxThreads: 4), partSize: Int = 16 * 1_024,
-        randomSeed: UInt64 = 1
+        randomSeed: UInt64 = 1, eventLog: EventLog? = nil
     ) -> CatalogBackups {
         CatalogBackups(
             store: store ?? catalog, copier: copier, files: files, iCloud: iCloud, connection: connection,
             settings: settings, clock: clock, calendar: Self.calendar, reader: reader, partSize: partSize,
-            randomSeed: randomSeed
+            eventLog: eventLog, randomSeed: randomSeed
         )
     }
 

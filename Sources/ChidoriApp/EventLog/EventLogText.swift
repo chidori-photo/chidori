@@ -67,6 +67,7 @@ struct EventLogText: Equatable, Sendable {
         case .redo(let change): takenBack(change, .redo)
         // It needs the state too, so `text(for:)` makes it.
         case .indexJob: ""
+        case .backupToNAS, .backupToICloud: ""
         }
     }
 
@@ -283,6 +284,7 @@ struct EventLogText: Equatable, Sendable {
     static func name(of category: EventCategory) -> String {
         switch category {
         case .check: "Checks and Indexing"
+        case .backup: ""
         case .changes: "My Changes"
         case .chidori: "chidori"
         }

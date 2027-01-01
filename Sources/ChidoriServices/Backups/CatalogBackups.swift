@@ -154,6 +154,7 @@ public actor CatalogBackups {
     private let connection: any VolumeConnection
     private let connectionChecker: ConnectionChecker
     private let settings: any CatalogBackupSettingsStore
+    private let eventLog: EventLog?
     private let clock: any CatalogClock
     private let calendar: Calendar
     private let reader: NASReader
@@ -224,6 +225,7 @@ public actor CatalogBackups {
         isCatalogDamaged: Bool = false,
         reader: NASReader = CatalogBackups.makeReader(),
         partSize: Int = 8 * 1_048_576,
+        eventLog: EventLog? = nil,
         randomSeed: UInt64
     ) {
         self.store = store
@@ -237,6 +239,7 @@ public actor CatalogBackups {
         self.calendar = calendar
         self.reader = reader
         self.partSize = partSize
+        self.eventLog = eventLog
         let fileID = copier?.catalogFileID
         catalogFileID = fileID
         // A restored backup is another file, so what was found before isn't about that one.

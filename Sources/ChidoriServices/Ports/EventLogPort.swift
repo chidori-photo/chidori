@@ -98,6 +98,9 @@ public protocol EventLogStore: Sendable {
     /// - Returns: How many it marked.
     func interruptRunning(before run: Int64) async throws -> Int
 
+    /// Removes these entries, if they are there.
+    func remove(_ ids: [Int64]) async throws
+
     /// Lets go of the file, before a new one takes its place. Every later call fails.
     func close() async
 }
