@@ -157,7 +157,9 @@ Feature: Loupe view
       Given a photo that <problem>
       When I show it in Loupe view
       Then I keep seeing its thumbnail
-      And I read why below it, and VoiceOver says it
+      And I read why below it, with what helps if something does, and VoiceOver says it
+      And the tooltip of its thumbnail says the same, and names a command where I have a button here
+      And nothing of that is cut off in the smallest window
       And the next photo is shown
 
       Examples:
@@ -180,6 +182,20 @@ Feature: Loupe view
     Scenario: Trying again
       Given a photo took too long, or there wasn't enough memory for it
       When I choose Try Again
+      Then I see it sharp
+
+    @ui
+    Scenario: After an outage
+      Given the photo in Loupe view couldn't be loaded, or not with every pixel, because the NAS was away
+      When the connection check passes again and I do nothing
+      Then I see the photo sharp
+      But if it fails again, it isn't read once more before the next outage
+      And a photo that I left meanwhile isn't read
+
+    @ui
+    Scenario: Checking for changes tries the photo again
+      Given a photo in Loupe view is missing or couldn't be read, and then I put that right
+      When I choose Check for Changes
       Then I see it sharp
 
     @ui

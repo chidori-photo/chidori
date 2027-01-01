@@ -253,7 +253,7 @@ struct ThumbnailsAfterOutageTests {
         await folder.waitUntilShownSettled()
         await folder.waitUntilRecovered()
         let slow = try #require(folder.grid.shownItemIDs.first)
-        try #require(folder.model.outage.triedAgain == [slow])
+        try #require(folder.model.outage.triedAgain == [.thumbnail(slow)])
 
         folder.nas.fail("000.jpg", with: nil)
         folder.model.clearUnavailableThumbnailStates()

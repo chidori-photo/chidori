@@ -10,6 +10,8 @@ struct LoupeState: Equatable {
     var level = ZoomLevel.fit
     /// The photo that couldn't be loaded last, so that only its thumbnail is there.
     var failedItem: MediaItem?
+    /// Goes up when a photo that couldn't be loaded should be tried again. `LoupeView` does that.
+    var retryCount = 0
 }
 
 /// Loupe view: the active photo, large, in place of the grid.
@@ -59,6 +61,11 @@ extension AppModel {
             scrollRestoreToken += 1
             gridScrollRestore = BrowserScrollRestore(anchor: anchor, token: scrollRestoreToken, cause: .loupe)
         }
+    }
+
+    /// Tries the photo shown again if it couldn't be loaded. Otherwise, and in the grid, this does nothing.
+    func loadLoupePhotoAgain() {
+        loupe?.retryCount += 1
     }
 
     /// Only photos have more pixels to show, and only once they could be loaded. A video

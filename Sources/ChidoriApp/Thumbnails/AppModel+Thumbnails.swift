@@ -13,7 +13,7 @@ extension AppModel {
             if let error {
                 self?.noteFailedThumbnail(itemID, error)
             } else {
-                self?.outage.triedAgain.remove(itemID)
+                self?.outage.triedAgain.remove(.thumbnail(itemID))
             }
         }
     }
@@ -59,7 +59,7 @@ extension AppModel {
     /// Releases the decoded thumbnails and stops loading more.
     func releaseThumbnails() {
         thumbnails.removeAll()
-        outage.forgetThumbnails()
+        outage.forgetPictures()
     }
 
     /// Makes failed thumbnails retryable after an explicit refresh or remount

@@ -1,18 +1,30 @@
+import Foundation
 import ChidoriDomain
 import ChidoriServices
 
 /// What an outage kept from loading, and what is known about why.
 struct OutageLosses {
-    /// Thumbnails that failed since the last connection check began, so nobody knows yet
+    /// A picture that couldn't be loaded, by the ID of its item.
+    enum Picture: Hashable {
+        case thumbnail(Int64)
+        /// The large photo in Loupe view.
+        case largePhoto(Int64)
+    }
+
+    /// Pictures that failed since the last connection check began, so nobody knows yet
     /// whether it was the NAS or the photo. True if the error says nothing about the photo.
-    var unexplained: [Int64: Bool] = [:]
+    var unexplained: [Picture: Bool] = [:]
     /// Whether the last connection check failed.
     var isAway = false
-    /// Thumbnails that failed during an outage.
-    var thumbnails: Set<Int64> = []
-    /// Thumbnails that were given the benefit of the doubt. A photo that always takes too
+    /// How many outages have ended, so that a slow read can tell whether one did meanwhile.
+    var endedCount = 0
+    /// Pictures that failed during an outage.
+    var pictures: Set<Picture> = []
+    /// Pictures that were given the benefit of the doubt. A photo that always takes too
     /// long would otherwise be asked for again without end.
-    var triedAgain: Set<Int64> = []
+    var triedAgain: Set<Picture> = []
+    /// Names the load of the photo in Loupe view that runs now. Nil if none does.
+    var largePhotoLoad: UUID?
     /// The folder that couldn't be checked when it was opened.
     var folderID: Int64?
     /// The folder that was checked again although the last connection check hadn't failed. If
@@ -23,12 +35,12 @@ struct OutageLosses {
     /// The wait for the next connection check. Canceling it makes that one start now.
     var pause: Task<Void, Never>?
 
-    var isEmpty: Bool { unexplained.isEmpty && thumbnails.isEmpty && folderID == nil }
+    var isEmpty: Bool { unexplained.isEmpty && pictures.isEmpty && folderID == nil }
 
-    /// The thumbnails belong to the open folder, so another one starts anew.
-    mutating func forgetThumbnails() {
+    /// The pictures belong to the open folder, so another one starts anew.
+    mutating func forgetPictures() {
         unexplained.removeAll()
-        thumbnails.removeAll()
+        pictures.removeAll()
         triedAgain.removeAll()
     }
 }
@@ -45,13 +57,33 @@ extension AppModel {
         switch error {
         case ThumbnailServiceError.volumeUnavailable, NASReadError.timedOut, ImageDecodingError.timedOut:
             // The NAS may be back by the time of the check, so that can pass.
-            outage.unexplained[itemID] = true
+            outage.unexplained[.thumbnail(itemID)] = true
         case ImageDecodingError.unreadable:
-            outage.unexplained[itemID] = false
+            outage.unexplained[.thumbnail(itemID)] = false
         default:
             return
         }
         recover()
+    }
+
+    /// Remembers that the photo in Loupe view failed, if the NAS can be the reason.
+    ///
+    /// - Parameter endedOutages: `OutageLosses.endedCount` from when it began to load.
+    func noteFailedLargePhoto(_ itemID: Int64, _ error: LargePhotoError, endedOutages: Int) {
+        switch error {
+        case .disconnected, .tooSlow, .unreadable:
+            // Unlike thumbnails, `LargePhotos` ran a connection check, so the last two are about the
+            // photo. But one that hung during an outage can fail only after the NAS is back.
+            outage.unexplained[.largePhoto(itemID)] = error == .disconnected || endedOutages != outage.endedCount
+            recover()
+            if error == .disconnected {
+                // So that the window says so at once, also while the next connection check waits. Nothing
+                // waits for this, because it can take as long as the NAS doesn't answer.
+                Task { [weak self] in await self?.lookAtVolume() }
+            }
+        case .missing, .damaged, .unsupported, .tooLarge, .noMemory, .showThumbnail:
+            break
+        }
     }
 
     /// Remembers that the folder the user opened couldn't be checked, because the NAS was away.
@@ -101,7 +133,7 @@ extension AppModel {
         }
         // While a refresh runs, the window can still show the volume as gone. Its end is news.
         guard nasAnswers, volumeAvailability != .unavailable else {
-            outage.thumbnails.formUnion(failed.keys)
+            outage.pictures.formUnion(failed.keys)
             outage.triedAgain.subtract(failed.keys)
             outage.isAway = true
             // macOS may not have reported it. Nothing waits for this, because it can take as
@@ -112,22 +144,33 @@ extension AppModel {
         }
         if outage.isAway {
             // All that failed since the last check did so during the outage, or as it ended.
-            outage.thumbnails.formUnion(failed.keys)
-            outage.thumbnails.formUnion(outage.unexplained.keys)
+            outage.pictures.formUnion(failed.keys)
+            outage.pictures.formUnion(outage.unexplained.keys)
             failed = [:]
             outage.unexplained = [:]
             outage.folderTriedAgain = nil
             outage.isAway = false
+            outage.endedCount += 1
         }
         let doubtful = Set(failed.filter(\.value).keys)
-        let again = outage.thumbnails.union(doubtful.subtracting(outage.triedAgain))
-        outage.thumbnails = []
+        let again = outage.pictures.union(doubtful.subtracting(outage.triedAgain))
+        outage.pictures = []
         outage.triedAgain.formUnion(doubtful)
         // Only a view that shows such a photo asks for it again, now or once it is scrolled there.
-        for itemID in again {
-            thumbnails.forgetFailure(of: itemID)
+        for picture in again {
+            switch picture {
+            case .thumbnail(let itemID):
+                thumbnails.forgetFailure(of: itemID)
+            case .largePhoto(let itemID):
+                // One that is being loaded again already says itself if that fails.
+                if itemID == selectedItemID, outage.largePhotoLoad == nil {
+                    // The file is large, so it is read only once for each outage.
+                    outage.triedAgain.insert(picture)
+                    loadLoupePhotoAgain()
+                }
+            }
         }
-        // After the thumbnails, because the check can take a while.
+        // After the pictures, because the check can take a while.
         if let folderID = outage.folderID {
             outage.folderID = nil
             // Does nothing if the user has left it.

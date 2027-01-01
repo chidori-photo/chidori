@@ -22,10 +22,10 @@ enum ThumbnailTooltip {
     /// - Parameter failure: Why the thumbnail couldn't be loaded, if it is unavailable.
     static func problem(with item: MediaItem, _ state: ThumbnailState?, failure: (any Error)?) -> String? {
         if item.isMissing {
-            return text(for: .missing)
+            return LoupeText.message(for: .missing)
         }
         if item.kind == .unsupported {
-            return text(for: .unsupported)
+            return LoupeText.message(for: .unsupported)
         }
         guard state == .unavailable else {
             return nil
@@ -33,7 +33,7 @@ enum ThumbnailTooltip {
         if failure as? ImageDecodingError == .toolUnavailable {
             return "FFmpeg, which chidori needs for videos, is missing. Install it with Homebrew, then choose Check for Changes."
         }
-        return text(for: failure.map(reason) ?? .unreadable)
+        return LoupeText.message(for: failure.map(reason) ?? .unreadable)
     }
 
     /// For a photo or video that the user has waited for long.
@@ -46,11 +46,6 @@ enum ThumbnailTooltip {
     /// For a photo whose name and kind aren't known.
     static let detailsUnavailable = "chidori couldn't read the details of this photo or video."
 
-    /// The reason in the words of Loupe view, and what helps.
-    private static func text(for reason: LargePhotoError) -> String? {
-        [LoupeText.message(for: reason), help(for: reason)].compactMap(\.self).joined(separator: " ")
-    }
-
     private static func reason(for failure: any Error) -> LargePhotoError {
         switch failure {
         case let reason as LargePhotoError: reason
@@ -59,16 +54,6 @@ enum ThumbnailTooltip {
         case ImageDecodingError.unsupported: .unsupported
         // As in Loupe view, also for an error of the catalog.
         default: .unreadable
-        }
-    }
-
-    private static func help(for reason: LargePhotoError) -> String? {
-        switch reason {
-        case .missing: "Put it back, then choose Check for Changes."
-        // `AppModel.recover` sees to that.
-        case .disconnected: "chidori tries again by itself."
-        case .tooSlow, .unreadable, .noMemory: "Choose Check for Changes to try again."
-        case .damaged, .unsupported, .tooLarge, .showThumbnail: nil
         }
     }
 }

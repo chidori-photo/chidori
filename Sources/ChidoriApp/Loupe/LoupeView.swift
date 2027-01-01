@@ -182,6 +182,12 @@ struct LoupeView: View {
         .onChange(of: [neighborIDs.next, neighborIDs.previous].compactMap { $0 }, initial: true) { _, ids in
             model.loadItemsIfNeeded(ids: ids)
         }
+        .onChange(of: model.loupe?.retryCount) {
+            // The line below the photo stays until it is there, so nothing moves if it fails again.
+            if item.flatMap(problem) != nil, model.outage.largePhotoLoad == nil {
+                attempt += 1
+            }
+        }
         .onChange(of: thumbnailRequest(item), initial: true) { old, new in
             if old.itemID != new.itemID, let itemID = old.itemID {
                 model.thumbnails.cancelRequest(for: itemID, owner: ownerID)
@@ -321,8 +327,8 @@ struct LoupeView: View {
     private func messageLine(_ message: String) -> some View {
         HStack(spacing: 12) {
             Text(message)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                // In the smallest window with both sides, the longer ones need two.
+                .lineLimit(2)
             if let problem, LoupeText.canTryAgain(after: problem.error) {
                 Button("Try Again") {
                     self.problem = nil
@@ -338,7 +344,7 @@ struct LoupeView: View {
     }
 
     private func message(for item: MediaItem?) -> String? {
-        item.flatMap(problem).flatMap { LoupeText.message(for: $0.error) }
+        item.flatMap(problem).flatMap { LoupeText.messageBelowPhoto(for: $0.error) }
     }
 
     /// Why this photo can't be shown large, unless that was another file.
@@ -400,6 +406,15 @@ struct LoupeView: View {
               let photos = model.environment?.largePhotos else {
             return
         }
+        let endedOutages = model.outage.endedCount
+        let id = UUID()
+        model.outage.largePhotoLoad = id
+        defer {
+            // Another request may have taken its place.
+            if model.outage.largePhotoLoad == id {
+                model.outage.largePhotoLoad = nil
+            }
+        }
         do {
             // Also when zoomed, because this one is there sooner. It loads the neighbors
             // ahead too.
@@ -412,6 +427,10 @@ struct LoupeView: View {
             if request.needsEveryPixel, !fitting.isFullSize {
                 show(try await photos.fullSize(of: item), of: item)
             }
+            // Only now, because the whole photo can be in memory while its pixels fail each time.
+            if !Task.isCancelled {
+                model.outage.triedAgain.remove(.largePhoto(item.id))
+            }
         } catch is CancellationError {
             // Another photo is shown by now.
         } catch {
@@ -419,14 +438,14 @@ struct LoupeView: View {
                 return
             }
             // Anything else is an error of the catalog.
-            problem = Problem(item: item, error: error as? LargePhotoError ?? .unreadable)
+            let reason = error as? LargePhotoError ?? .unreadable
+            problem = Problem(item: item, error: reason)
             // If only the photo with all its pixels failed, the user can still go back to the whole photo.
             if loadedPhoto(of: item) == nil {
                 model.loupe?.failedItem = item
             }
-            if problem?.error == .disconnected {
-                await model.lookAtVolume()
-            } else if problem?.error == .missing, !item.isMissing {
+            model.noteFailedLargePhoto(item.id, reason, endedOutages: endedOutages)
+            if reason == .missing, !item.isMissing {
                 // The NAS answers, so the catalog should know that the file is gone.
                 model.checkFolderOfPhoto(item.folderID)
             }

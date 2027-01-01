@@ -647,7 +647,7 @@ extension WindowTests {
         defer { app.close() }
         app.model.thumbnails[10_002] = PreviewFixtures.loadedThumbnail(seed: 2)
         try await app.openLoupe(at: 2)
-        let message = try #require(LoupeText.message(for: error))
+        let message = try #require(LoupeText.messageBelowPhoto(for: error))
         func isBelowThePhoto() throws -> Bool {
             let text = try app.controls(["AXStaticText"], named: {
                 $0.value(forKey: "accessibilityValue") as? String ?? ""
@@ -658,6 +658,34 @@ extension WindowTests {
         try await app.press(.right)
         await waitUntil { app.sharpNumber == 3 }
         #expect(try !app.texts().contains(message))
+    }
+
+    /// In the smallest window, between the widest sidebar there and the right panel.
+    @Test(arguments: [LargePhotoError.missing, .disconnected, .tooSlow, .unreadable, .damaged, .tooLarge, .noMemory])
+    func theLineBelowThePhotoIsNotCutOff(error: LargePhotoError) async throws {
+        let loader = NumberedPhotoLoader()
+        loader.fail("photo-2.jpg", with: error)
+        let app = try await openApp(loader, size: HostedApp.smallest)
+        defer { app.close() }
+        try await app.resizePhotos(to: HostedApp.narrowestPhotos, height: HostedApp.smallest.height)
+        try await app.openLoupe(at: 2)
+        let message = try #require(LoupeText.messageBelowPhoto(for: error))
+        await waitUntil { (try? app.texts().contains(message)) == true }
+        await app.settle()
+        let text = app.window.convertFromScreen(try #require(try app.textFrames()[message]))
+        let needed = NSAttributedString(
+            string: message, attributes: [.font: NSFont.preferredFont(forTextStyle: .callout)]
+        ).boundingRect(with: NSSize(width: text.width + 1, height: .infinity), options: .usesLineFragmentOrigin)
+        #expect(text.height >= needed.height.rounded(.down), "\(text.size) for \(needed.size)")
+        let column = try app.photoColumn()
+        #expect(text.minX >= column.start + 16)
+        let button = try app.buttons()["Try Again"].map(app.window.convertFromScreen)
+        #expect((button != nil) == LoupeText.canTryAgain(after: error))
+        #expect((button ?? text).maxX <= column.end - 16)
+        #expect(button.map { $0.minX > text.maxX } ?? true)
+        // Between the photo and the toolbar.
+        #expect(try text.maxY <= app.largePhotoFrame().minY + 1)
+        #expect(try text.minY >= app.photoToolbar().values.map(\.maxY).max() ?? 0)
     }
 
     @Test func withoutPhotoAndThumbnailTheSymbolSaysThatItFailed() async throws {
