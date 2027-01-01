@@ -55,7 +55,7 @@ private func addRoot(
     }
 }
 
-private final class MissingVolumeStore: CatalogStore, @unchecked Sendable {
+private final class MissingVolumeStore: CatalogLookup, @unchecked Sendable {
     private let lock = NSLock()
     private var requestedVolumeIDs: [Int64] = []
 
@@ -68,7 +68,6 @@ private final class MissingVolumeStore: CatalogStore, @unchecked Sendable {
         )
     }
 
-
     func volume(id: Int64) throws -> Volume? {
         lock.lock()
         requestedVolumeIDs.append(id)
@@ -77,26 +76,6 @@ private final class MissingVolumeStore: CatalogStore, @unchecked Sendable {
     }
 
     func folder(id: Int64) throws -> Folder? {
-        nil
-    }
-
-    func folders() throws -> [Folder] {
-        []
-    }
-
-    func folderIndexStateCounts() throws -> [IndexState: Int] {
-        [:]
-    }
-
-    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
-        [:]
-    }
-
-    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
-        []
-    }
-
-    func activeIndexJob() throws -> IndexJob? {
         nil
     }
 

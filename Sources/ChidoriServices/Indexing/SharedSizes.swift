@@ -47,7 +47,7 @@ public struct ItemOfSharedSize: Equatable, Sendable {
     }
 }
 
-/// What `CatalogStore.itemsOfSharedSizes` found in one step.
+/// What `MoveMatchingCatalog.itemsOfSharedSizes` found in one step.
 public struct SharedSizesStep: Equatable, Sendable {
     public let items: [ItemOfSharedSize]
     /// Where the next step goes on, or nil if this was the last one.

@@ -2,17 +2,14 @@ import ChidoriDomain
 
 /// Read port for the catalog. Adapters implement this behind the service layer;
 /// GRDB and other foreign types stay inside `ChidoriPersistence`.
-public protocol CatalogStore: Sendable {
-    /// Returns the catalog's single root folder, or nil before one is added.
-    func rootFolder() throws -> RootFolder?
-    /// Returns the volume with this catalog ID, if present.
-    func volume(id: Int64) throws -> Volume?
-    /// Returns the folder with this catalog ID, if present.
-    func folder(id: Int64) throws -> Folder?
+///
+/// The port includes the smaller read roles `CatalogLookup` and
+/// `ConnectionCheckCatalog`. Moved-file matching has its own port,
+/// `MoveMatchingCatalog`, which only the indexer and the app's check of seen
+/// photos depend on.
+public protocol CatalogStore: CatalogLookup, ConnectionCheckCatalog, Sendable {
     /// Returns every known folder, including the root, ordered by ID.
     func folders() throws -> [Folder]
-    /// Returns direct child folders of a parent ordered by ID.
-    func childFolders(parentID: Int64) throws -> [Folder]
     /// Returns how much of the library is indexed, or nil without a root folder.
     /// All of it is from one moment, also while an index job writes.
     func indexCoverage() throws -> IndexCoverage?
@@ -48,17 +45,6 @@ public protocol CatalogStore: Sendable {
     /// Returns the different ratings of these items. Unknown IDs are left out, and so are items
     /// that can't get a rating and have none (`MediaItem.countsForRatings`).
     func ratings(ofItems itemIDs: Set<Int64>) throws -> Set<Rating>
-    /// Returns the path of a random photo or video that isn't missing and whose
-    /// file isn't empty, or nil if there is none.
-    ///
-    /// Items anywhere below the folders `folderIDs`, or directly in the folder
-    /// `folderID`, are never returned. `inout` lets this function advance the
-    /// caller's random numbers.
-    func randomPresentItemPath(
-        using random: inout SplitMix64,
-        outside folderIDs: [Int64],
-        notDirectlyIn folderID: Int64?
-    ) throws -> RelativePath?
     /// Returns all folders inside a folder, at any depth, also missing ones. Throws
     /// `CatalogError.invalidStoredData` if one of them is damaged, or if the folder is inside itself.
     func foldersInside(folderID: Int64) throws -> [Folder]
@@ -77,83 +63,6 @@ public protocol CatalogStore: Sendable {
     /// Returns when the last scheduled rescan ended that was complete (`recordScheduledRescan`), or nil if
     /// none did yet. It is a time by the catalog's own clock.
     func lastCompleteRescanAt(volumeID: Int64) throws -> Int64?
-    /// Returns the IDs of the items directly in these folders that aren't missing and have no
-    /// fingerprint.
-    func itemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
-    /// The same for the items of the whole library that have one of these sizes.
-    func itemIDsWithoutFingerprint(fileSizes: [Int64]) throws -> [Int64]
-    /// Returns those of these sizes that at most `limit` items directly in these folders have,
-    /// counting only items that aren't missing and have no fingerprint. Also sizes that none has.
-    func fileSizes(
-        among sizes: [Int64], ofAtMost limit: Int, withoutFingerprintInFolders folderIDs: [Int64]
-    ) throws -> Set<Int64>
-    /// Looks through the items of the whole library in the order of their size, and then of their ID,
-    /// starting after `last`, or with the first one if it is nil. Returns those that share their size
-    /// with another item and aren't missing. Empty files are left out.
-    ///
-    /// `limit` is how many items it looks at, not how many it returns, so that no step takes long.
-    func itemsOfSharedSizes(after last: SizePosition?, limit: Int) throws -> SharedSizesStep
-    /// Returns the file sizes of the missing items directly in these folders that a new item can
-    /// be matched with. They have a fingerprint, and were compared before or are annotated.
-    func missingFileSizesToMatch(inFolders folderIDs: [Int64]) throws -> Set<Int64>
-    /// Returns up to `limit` media items of a file size across the whole library, in
-    /// ID order, starting after the ID `afterID`. For move matching (#109, #128).
-    func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem]
-    /// Returns up to `limit` items of a file size that aren't missing and have one of these
-    /// fingerprints, in ID order, starting after the ID `afterID`.
-    func presentItems(
-        fileSize: Int64, fingerprints: [ContentFingerprint], afterID: Int64, limit: Int
-    ) throws -> [MediaItem]
-    /// Returns the next larger file size of which there is an item to match: one that
-    /// is provisional, isn't missing and has a fingerprint. Nil if there is none.
-    func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64?
-    /// Returns the next larger file sizes of which there is an item to match, in order: none above `end`,
-    /// at most `limit`, and none after the first one that doesn't have to wait (`SizeToMatch`). It ends
-    /// sooner once the sizes it returns have `itemLimit` items of any kind together. Empty if there is none.
-    func nextFileSizesToMatch(
-        after fileSize: Int64, through end: Int64, limit: Int, itemLimit: Int
-    ) throws -> [SizeToMatch]
-    /// Returns up to `limit` items to match of a file size, sorted by fingerprint and
-    /// then ID, starting after the item `last`, or with the first one if it is nil.
-    /// So items with the same fingerprint follow each other.
-    func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem]
-    /// Returns how many items to match have each of the fingerprints. Those that none
-    /// has are left out.
-    func countsOfItemsToMatch(_ fingerprints: [ContentFingerprint]) throws -> [ContentFingerprint: Int]
-    /// Returns how many items to match have a file size.
-    func countOfItemsToMatch(fileSize: Int64) throws -> Int
-    /// Returns the IDs of the items with a label, a rating or keywords directly in these folders
-    /// that aren't missing and have no fingerprint. Until they have one, their labels,
-    /// ratings and keywords can't follow a move.
-    func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
-    /// Returns those of the items that are present and whose files have to be read once more, because
-    /// the user gave them something, and they had nothing before and have nothing older by now
-    /// (`DueReads`). This is remembered only while chidori runs.
-    ///
-    /// Until `CatalogWriter.endDueReads`, such an item takes another photo that
-    /// `CatalogWriter.upsertMediaItems` finds in its place, with the same size and time.
-    func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64>
-    /// Returns the IDs of the items with a label, a rating or keywords and a fingerprint directly in
-    /// these folders that aren't missing.
-    func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
-    /// Returns the IDs of the missing items with a label, a rating or keywords and a fingerprint directly
-    /// in these folders, whose photos may be in the places of twins: those that went missing
-    /// after the last complete scheduled rescan ended (`recordScheduledRescan`).
-    ///
-    /// Items that went missing before the catalog saved when are left out.
-    func missingItemIDsToFollow(inFolders folderIDs: [Int64]) throws -> [Int64]
-    /// Returns when an item went missing, by the catalog's clock, or nil if it isn't missing. It has another time
-    /// each time it goes missing, unless the clock is behind the last complete check, and 0 if that was before the
-    /// catalog saved when.
-    func missingSince(itemID: Int64) throws -> Int64?
-    /// Returns which of these items have a twin: another item, missing or not, with the same
-    /// size and, to the second, the same modification time. An item with the same fingerprint
-    /// counts only if `includingCopies` is true.
-    func itemIDsWithTwins(among itemIDs: [Int64], includingCopies: Bool) throws -> Set<Int64>
-    /// Returns up to `limit` twins, in ID order, of those of the given items that are missing.
-    /// The twins themselves aren't missing, so one of the photos may be in the place of one.
-    /// Copies are left out.
-    func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64]
 }
 
 /// Only questions that combine others. A requirement gets no answer here: if the real catalog's
@@ -167,25 +76,6 @@ public extension CatalogStore {
     /// some time after the library, and after each change.
     func photosInSubfolders(ofEmpty folder: Folder) throws -> Bool? {
         folder.wasNeverFinished ? nil : try hasPhotosInSubfolders(of: folder.id)
-    }
-
-    /// Returns the item that is there now in the place of `other`, if its file has this size. It can be
-    /// `other` itself.
-    ///
-    /// Without the size it would have to read the whole folder. Few files have exactly the same one.
-    func presentItem(inPlaceOf other: MediaItem, fileSize: Int64) throws -> MediaItem? {
-        let limit = 500
-        var last: Int64 = 0
-        while true {
-            let items = try mediaItems(fileSize: fileSize, afterID: last, limit: limit)
-            if let found = items.first(where: { !$0.isMissing && $0.isInSamePlace(as: other) }) {
-                return found
-            }
-            guard items.count == limit, let next = items.last?.id else {
-                return nil
-            }
-            last = next
-        }
     }
 
     /// Returns the folders that the active index job will index when it starts or is
@@ -307,7 +197,7 @@ public protocol CatalogWriter: Sendable {
     /// Saves when the last scheduled rescan finished or reached its hashing limit.
     ///
     /// `isComplete` says that it read everything it wanted to. Then nobody has to look for the
-    /// items that are missing by now anymore (`missingItemIDsToFollow`).
+    /// items that are missing by now anymore (`MoveMatchingCatalog.missingItemIDsToFollow`).
     func recordScheduledRescan(volumeID: Int64, at time: Int64, isComplete: Bool) throws
     /// Records why an `indexing` folder couldn't be read, and applies the stop
     /// rule to it and to every folder inside it that is still `indexing`.
@@ -495,7 +385,7 @@ public protocol CatalogWriter: Sendable {
     /// stays provisional, because it wasn't compared with the others.
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool
     /// The files of these items were read once more, or can't be. From now on, all that is on them
-    /// belongs to the photos that the catalog knows (`CatalogStore.itemIDsWithDueRead`).
+    /// belongs to the photos that the catalog knows (`MoveMatchingCatalog.itemIDsWithDueRead`).
     func endDueReads(of itemIDs: Set<Int64>)
     /// Saves a new smart collection in a collection folder, or at the top level. Its rules can
     /// only name keywords, folders and smart collections that exist (`keywordNotFound`,

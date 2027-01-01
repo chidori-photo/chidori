@@ -81,7 +81,8 @@ func makeLoupeModel(
 ) throws -> AppModel {
     var environment = try PreviewFixtures.makeEnvironment()
     environment.largePhotos = LargePhotos(
-        store: environment.catalogStore, connection: ConnectedVolume(), loader: loader,
+        store: environment.catalogStore, connectionCheckCatalog: environment.catalogStore,
+        connection: ConnectedVolume(), loader: loader,
         reader: NASReader(maxReads: 1), randomSeed: 1
     )
     environment.mediaItemActionPerformer = performer

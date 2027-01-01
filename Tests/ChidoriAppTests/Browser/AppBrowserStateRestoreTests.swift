@@ -448,7 +448,7 @@ private final class StateSaveRecorder: @unchecked Sendable {
     #expect(model.browserError == nil)
 }
 
-private final class FailingRootStore: CatalogStore, @unchecked Sendable {
+private final class FailingRootStore: CatalogStore, MoveMatchingCatalog, @unchecked Sendable {
     let base: any CatalogStore
 
     init(base: any CatalogStore) {
@@ -527,7 +527,7 @@ private final class FailFirstMediaItemsStore: CatalogStore, @unchecked Sendable 
 
 private func copyStateEnvironment(
     _ environment: AppEnvironment,
-    catalogStore: (any CatalogStore)? = nil,
+    catalogStore: (any CatalogStore & MoveMatchingCatalog)? = nil,
     getLibrarySnapshot: GetLibrarySnapshot? = nil,
     getLibraryFolders: GetLibraryFolders? = nil,
     getFolderContentsPage: GetFolderContentsPage? = nil,

@@ -11,14 +11,14 @@ public struct ThumbnailRequestBuilder: Sendable {
     /// Part of the cache key, and always 0 until non-destructive edits land in 0.7.
     static let editVersion: Int64 = 0
 
-    private let store: any CatalogStore
+    private let store: any CatalogLookup
     private let mountResolver: any VolumeMountResolver
     /// Shared by all requests. Every photo is on the root's volume, so while a
     /// lookup is slow, the last known path is right for all of them.
     private let lookup: MountPathLookup
 
     public init(
-        store: any CatalogStore,
+        store: any CatalogLookup,
         mountResolver: any VolumeMountResolver
     ) {
         self.init(store: store, mountResolver: mountResolver, lookup: Self.makeLookup())
@@ -34,7 +34,7 @@ public struct ThumbnailRequestBuilder: Sendable {
     }
 
     init(
-        store: any CatalogStore,
+        store: any CatalogLookup,
         mountResolver: any VolumeMountResolver,
         lookup: MountPathLookup
     ) {

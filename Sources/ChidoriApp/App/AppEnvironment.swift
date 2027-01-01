@@ -124,7 +124,7 @@ enum AppCacheLocation {
 /// opens on the Mac's local SSD, and all catalog mutations go through the same
 /// `CatalogDatabase` instance as both store and writer.
 struct AppEnvironment: Sendable {
-    var catalogStore: any CatalogStore
+    var catalogStore: any CatalogStore & MoveMatchingCatalog
     /// Tells this catalog's file from another one that takes its place, such as a restored backup:
     /// each new file has a number of its own (`CatalogCopier.catalogFileID`). Nil in previews.
     var catalogFileID: UInt64?
@@ -287,6 +287,7 @@ struct AppEnvironment: Sendable {
         )
         let largePhotos = LargePhotos(
             store: database,
+            connectionCheckCatalog: database,
             connection: connection,
             loader: largePhotoLoader,
             fileSystem: fileSystem,

@@ -86,7 +86,10 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 |---|---|---|
 | `FileSystem` | Directory walking, stat, hashing, rename/move; fakeable for crash tests | `FileManager` and `rename()` |
 | `FolderLocationResolver` | Maps a selected folder path to a volume identity and volume-relative path | `SystemFolderLocationResolver` |
-| `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
+| `CatalogStore` | Named catalog reads for browsing, indexing, annotations and coverage; includes `CatalogLookup` and `ConnectionCheckCatalog`. No SQL leaks to the core | GRDB + SQLite (WAL) |
+| `CatalogLookup` | Looks up the root folder, one folder or one volume by ID, for volume status, large photos, thumbnail requests and catalog backups | GRDB + SQLite (WAL) |
+| `ConnectionCheckCatalog` | Finds the root folder, direct subfolders and a random present photo path for the connection check (decision [0016](decisions/0016-nas-connection-checks.md)) | GRDB + SQLite (WAL) |
+| `MoveMatchingCatalog` | Reads fingerprints, items of a size, twins and when items went missing, for matching moved files. Only the indexer and the app's check of seen photos use it | GRDB + SQLite (WAL) |
 | `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each and how many files can't get any, and how many keywords and photos deleting or moving one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
 | `PhotoCountCatalog` | Counts the photos and videos directly in each folder, for all folders at once, those of all keywords, those that the rules of a smart collection find, and those of the photos that are shown of one | GRDB + SQLite (WAL) |
@@ -116,7 +119,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Adapter | Implements |
 |---|---|
-| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `PhotoCountCatalog`, `MoveReadinessCatalog`, `SmartCollectionCatalog`, `StatisticsCatalog`, `LabelNameCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
+| GRDB + SQLite (WAL) | `CatalogStore`, `CatalogLookup`, `ConnectionCheckCatalog`, `MoveMatchingCatalog`, `KeywordCatalog`, `FilterCatalog`, `PhotoCountCatalog`, `MoveReadinessCatalog`, `SmartCollectionCatalog`, `StatisticsCatalog`, `LabelNameCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
 | `EventLogDatabase` | `EventLogStore`; the only database besides the thumbnail index that is replaced when it is damaged |
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
@@ -178,7 +181,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 - Tests of services use `ChidoriPersistence` for the catalog, opened in memory, instead of a second catalog that would repeat every feature. A test that needs an error or a moment on purpose puts a small wrapper around it ([#945](https://github.com/chidori-photo/chidori/issues/945)).
 - Foreign models (GRDB rows, `CGImage`, `NSImage`, Core Image types, AppKit/SwiftUI views) stay behind the adapter that owns them. Parse NAS paths, filenames, EXIF, video metadata and file sizes into domain types once, where they enter.
 - The core returns typed errors and codes, never user-facing sentences. Copy is produced at the presentation layer.
-- `CatalogWriter` is the only write path into the catalog. Writes are serialized; reads use named queries through `CatalogStore` and never reach around the port.
+- `CatalogWriter` is the only write path into the catalog. Writes are serialized; reads use named queries through `CatalogStore`, its smaller role ports (`CatalogLookup`, `ConnectionCheckCatalog`), or the sibling `MoveMatchingCatalog`, and never reach around the port. There is still one writer and one database (S4).
 
 ## Concurrency and threading
 

@@ -183,16 +183,16 @@ actor MountPathLookup {
 /// Use case: report whether the catalog's root volume currently resolves to
 /// an absolute mount path.
 public struct GetVolumeStatus: Sendable {
-    private let store: any CatalogStore
+    private let store: any CatalogLookup
     private let mountResolver: any VolumeMountResolver
     private let lookup: MountPathLookup
 
-    public init(store: any CatalogStore, mountResolver: any VolumeMountResolver) {
+    public init(store: any CatalogLookup, mountResolver: any VolumeMountResolver) {
         self.init(store: store, mountResolver: mountResolver, lookup: MountPathLookup())
     }
 
     init(
-        store: any CatalogStore,
+        store: any CatalogLookup,
         mountResolver: any VolumeMountResolver,
         lookup: MountPathLookup
     ) {

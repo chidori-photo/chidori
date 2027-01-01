@@ -7,7 +7,7 @@ struct UnknownPlaces: Sendable {
     /// The items whose places these are.
     var itemIDs: Set<Int64> = []
     /// The missing items that waited, and since when each was missing. One that was found and went missing again has
-    /// another time, however it was found (`CatalogStore.missingSince`).
+    /// another time, however it was found (`MoveMatchingCatalog.missingSince`).
     var waitingSince: [Int64: Int64] = [:]
 
     /// Whether this missing item has waited for them already and still does.

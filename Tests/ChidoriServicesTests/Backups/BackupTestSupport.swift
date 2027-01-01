@@ -417,7 +417,7 @@ final class BackupLab: Sendable {
 
     /// A new one stands for chidori after it was opened again.
     func makeBackups(
-        store: (any CatalogStore)? = nil,
+        store: (any CatalogLookup & ConnectionCheckCatalog)? = nil,
         reader: NASReader = NASReader(maxReads: 1, maxThreads: 4), partSize: Int = 16 * 1_024,
         randomSeed: UInt64 = 1
     ) -> CatalogBackups {

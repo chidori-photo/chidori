@@ -36,6 +36,7 @@ struct LargePhotosTests {
     ) -> LargePhotos {
         LargePhotos(
             store: catalog.database,
+            connectionCheckCatalog: catalog.database,
             connection: connection,
             loader: loader,
             fileSystem: fileSystem,
@@ -628,6 +629,7 @@ struct LargePhotosTests {
         loader.setBeforeDecode { [stall] in try stall.block() }
         let photos = LargePhotos(
             store: catalog.database,
+            connectionCheckCatalog: catalog.database,
             connection: connection,
             loader: loader,
             reader: makeReader(maxThreads: 4),

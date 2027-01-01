@@ -84,7 +84,7 @@ public actor CatalogIndexer {
 
     // Internal so the focused extension files can share actor state; the
     // actor itself still serializes all access.
-    let store: any CatalogStore
+    let store: any CatalogStore & MoveMatchingCatalog
     // Private so the extension files must go through `currentWriter(for:)`.
     private let writer: any CatalogWriter
     let fileSystem: any FileSystem
@@ -181,7 +181,7 @@ public actor CatalogIndexer {
     /// is clamped to at least 1.
     /// Tests that depend on the order of reads pass a reader with `maxReads: 1`.
     public init(
-        store: any CatalogStore,
+        store: any CatalogStore & MoveMatchingCatalog,
         writer: any CatalogWriter,
         fileSystem: any FileSystem,
         decoder: any ImageDecoder,

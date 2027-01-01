@@ -531,7 +531,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     func endDueReads(of itemIDs: Set<Int64>) { base.endDueReads(of: itemIDs) }
 }
 
-final class CountingStore: CatalogStore, @unchecked Sendable {
+final class CountingStore: CatalogStore, MoveMatchingCatalog, @unchecked Sendable {
     private let base: CatalogDatabase
     private let lock = NSLock()
     private var foldersCalls = 0
@@ -818,7 +818,7 @@ func makeIndexer(
     clock: any CatalogClock = FakeClock(),
     reader: NASReader? = nil,
     slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
-    store: (any CatalogStore)? = nil,
+    store: (any CatalogStore & MoveMatchingCatalog)? = nil,
     forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? FakeMountResolver(
