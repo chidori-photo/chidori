@@ -84,6 +84,39 @@ struct LateIndexRunTests {
         #expect(try jobStatus(catalog.database, id: job.id) == "completed")
     }
 
+    /// The event log says that the older run stopped, not that it failed with
+    /// whatever its last read said.
+    @Test(arguments: LateRead.allCases)
+    func theLogSaysThatALateRunStopped(lateRead: LateRead) async throws {
+        let test = LogTest()
+        let indexer = CatalogIndexer(
+            store: catalog.database,
+            writer: catalog.writer,
+            fileSystem: fileSystem,
+            decoder: photos.decoder,
+            connection: FakeVolumeConnection(mountResolver: mountResolver),
+            contentHasher: hasher,
+            clock: FakeClock(),
+            randomSeed: 7,
+            batchSize: 1,
+            eventLog: test.log
+        )
+        fileSystem.set(absolute("Library"), [file("old.jpg")])
+        _ = try queueEverything(catalog)
+        let first = Task { try await indexer.runNextJob() }
+        try await photos.waitForRead(1)
+        let resumed = Task { try await indexer.runNextJob() }
+        try await photos.waitForRead(2)
+
+        photos.release(1, throwing: lateRead.error)
+        await #expect(throws: CancellationError.self) { try await first.value }
+        photos.open()
+        _ = try await resumed.value
+        await test.log.waitUntilSaved()
+
+        #expect(test.store.events.map(\.state) == [.stopped, .done])
+    }
+
     @Test(arguments: LateRead.allCases)
     func lateRunLeavesADifferentJobAlone(lateRead: LateRead) async throws {
         let folder = try addFolder("A", state: .notIndexed)
