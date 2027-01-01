@@ -12,47 +12,77 @@ extension CatalogDatabase {
 
     public func createCollectionFolder(
         named name: CollectionName, inFolder parentID: Int64?
-    ) throws -> CollectionFolder {
+    ) throws -> CollectionChange {
         try writeSmartCollections { db in
             try Self.fetchCollectionTree(db).checkNew(name, inFolder: parentID)
             try db.execute(
                 sql: "INSERT INTO collection_folders (parent_id, name, canonical_name) VALUES (?, ?, ?)",
                 arguments: [parentID, name.text, name.canonicalText])
-            return CollectionFolder(id: db.lastInsertedRowID, parentID: parentID, name: name)
+            return .added(try Self.fetchFolderRecord(db, id: db.lastInsertedRowID))
         }
     }
 
-    public func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws {
+    @discardableResult
+    public func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws -> CollectionChange {
         try writeSmartCollections { db in
             let tree = try Self.fetchCollectionTree(db)
-            try tree.checkRename(of: .folder(tree.folder(id: id)), to: name)
+            let before = try Self.fetchFolderRecord(db, id: id)
+            try tree.checkRename(of: before.entry, to: name)
             try db.execute(
                 sql: "UPDATE collection_folders SET name = ?, canonical_name = ? WHERE id = ?",
                 arguments: [name.text, name.canonicalText, id])
+            return .changed(from: before, to: try Self.fetchFolderRecord(db, id: id))
         }
     }
 
-    public func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws {
+    @discardableResult
+    public func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws -> CollectionChange {
         try writeSmartCollections { db in
             let tree = try Self.fetchCollectionTree(db)
-            try tree.checkMove(of: .folder(tree.folder(id: id)), toFolder: parentID)
+            let before = try Self.fetchFolderRecord(db, id: id)
+            try tree.checkMove(of: before.entry, toFolder: parentID)
             try db.execute(sql: "UPDATE collection_folders SET parent_id = ? WHERE id = ?", arguments: [parentID, id])
+            return .changed(from: before, to: try Self.fetchFolderRecord(db, id: id))
         }
     }
 
-    public func deleteCollectionFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws {
+    @discardableResult
+    public func deleteCollectionFolder(
+        _ id: Int64, expecting contents: CollectionFolderContents
+    ) throws -> CollectionChange {
         try writeSmartCollections { db in
             let order = try Self.fetchCollectionTree(db)
                 .deletionOrder(of: id, expecting: contents, uses: Self.fetchUses(db))
-            // One after the other: SQLite refuses to delete what something left still needs,
-            // also within one statement.
-            for id in order.collectionIDs {
-                try db.execute(sql: "DELETE FROM smart_collections WHERE id = ?", arguments: [id])
-            }
-            for id in order.folderIDs {
-                try db.execute(sql: "DELETE FROM collection_folders WHERE id = ?", arguments: [id])
-            }
+            // The folder itself is the last one to go.
+            let inside = try order.folderIDs.dropLast().reversed().map { try Self.fetchFolderRecord(db, id: $0) }
+                + order.collectionIDs.reversed().map { try Self.fetchCollectionRecord(db, id: $0) }
+            let folder = try Self.fetchFolderRecord(db, id: id)
+            try Self.delete(db, [folder] + inside)
+            return .deleted(folder, inside: inside)
         }
+    }
+
+    /// Deletes these from the last one to the first.
+    ///
+    /// One after the other: SQLite refuses to delete what something left still needs, also within
+    /// one statement.
+    static func delete(_ db: Database, _ records: [CollectionRecord]) throws {
+        for entry in records.reversed().map(\.entry) {
+            try db.execute(
+                sql: "DELETE FROM \(entry.isFolder ? "collection_folders" : "smart_collections") WHERE id = ?",
+                arguments: [entry.id])
+        }
+    }
+
+    /// - Throws: `CatalogError.collectionFolderNotFound`.
+    static func fetchFolderRecord(_ db: Database, id: Int64) throws -> CollectionRecord {
+        guard let row = try Row.fetchOne(
+            db, sql: "SELECT id, parent_id, CAST(name AS BLOB), canonical_name FROM collection_folders WHERE id = ?",
+            arguments: [id]
+        ) else { throw CatalogError.collectionFolderNotFound(id) }
+        return CollectionRecord(
+            .folder(CollectionFolder(id: id, parentID: row[1], name: decodeCollectionName(row[2]))),
+            storedName: row[2], comparedName: row[3])
     }
 
     static func fetchCollectionTree(_ db: Database) throws -> CollectionTree {

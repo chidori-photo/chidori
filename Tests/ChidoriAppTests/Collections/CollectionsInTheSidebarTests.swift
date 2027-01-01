@@ -65,7 +65,7 @@ private extension AppModel {
 
     /// Saves one that the sidebar doesn't know yet.
     @discardableResult
-    func create(_ name: String, _ rule: CollectionRule = .label(.red), in folder: CollectionFolder? = nil) throws -> Int64 {
+    func create(_ name: String, _ rule: CollectionRule = .label(.red), in folder: CollectionChange? = nil) throws -> Int64 {
         try catalog.createSmartCollection(
             named: CollectionName(name), rules: RuleTree(rule), inFolder: folder?.id).id
     }

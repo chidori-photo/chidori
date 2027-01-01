@@ -240,7 +240,7 @@ extension AppModel {
                 model.expandsCollections = true
                 if edited == nil {
                     model.collections.showNew(.collection(saved.id))
-                    model.say(CollectionText.saved(name.text, inFolder: saved.folderID, in: model.collections.tree))
+                    model.say(CollectionText.saved(name.text, inFolder: saved.entry.folderID, in: model.collections.tree))
                 } else {
                     model.collections.show(.collection(saved.id))
                     model.say(CollectionText.saved(name.text))

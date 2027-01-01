@@ -447,20 +447,25 @@ public protocol CatalogWriter: Sendable {
     /// name, and `collectionFolderNotFound`. Then nothing changes. Like deleting a folder, they
     /// also throw `invalidCollectionTree` if folders contain each other, which only a damaged
     /// catalog can have.
+    ///
+    /// Each of them says what it changed, with the ID of what is new, read in the same transaction.
     func createSmartCollection(
         named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
-    ) throws -> SmartCollection
+    ) throws -> CollectionChange
     /// Gives a smart collection another name. Others that use it go on using it. Another
     /// spelling of its own name is fine, as for a folder.
-    func renameSmartCollection(_ id: Int64, to name: CollectionName) throws
+    @discardableResult
+    func renameSmartCollection(_ id: Int64, to name: CollectionName) throws -> CollectionChange
     /// Puts a smart collection into a collection folder, or at the top level for nil. Its rules
     /// and those that use it don't change.
-    func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws
+    @discardableResult
+    func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws -> CollectionChange
     /// Replaces the rules of a smart collection, compared in the same way.
     ///
     /// If it would use itself, directly or through others, nothing changes, and this throws
     /// `CatalogError.smartCollectionLoop`. It checks and writes in one transaction.
-    func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws
+    @discardableResult
+    func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws -> CollectionChange
     /// Gives a smart collection a name, a place and rules in one transaction, with the checks and
     /// errors of all three. If one of them is refused, nothing changes. The name only has to be free in
     /// the new place.
@@ -468,18 +473,21 @@ public protocol CatalogWriter: Sendable {
     /// - Parameter destination: Nil if it stays where it is by then.
     func changeSmartCollection(
         _ id: Int64, to name: CollectionName, movingTo destination: CollectionDestination?, rules: RuleTree
-    ) throws -> SmartCollection
+    ) throws -> CollectionChange
     /// Deletes a smart collection, but none of its photos. If others use it, nothing
     /// changes, and this throws `CatalogError.smartCollectionInUse`: "is not in" a deleted
     /// collection would suddenly find everything.
-    func deleteSmartCollection(_ id: Int64) throws
+    @discardableResult
+    func deleteSmartCollection(_ id: Int64) throws -> CollectionChange
     /// Makes an empty collection folder in another one, or at the top level for nil.
-    func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionFolder
-    func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws
+    func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionChange
+    @discardableResult
+    func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws -> CollectionChange
     /// Puts a collection folder with everything in it into another one, or at the top level for
     /// nil. It can't go into itself or a folder inside it
     /// (`CatalogError.collectionFolderInsideItself`).
-    func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws
+    @discardableResult
+    func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws -> CollectionChange
     /// Deletes a collection folder with all folders and collections in it, but none of their
     /// photos, in one transaction.
     ///
@@ -490,7 +498,8 @@ public protocol CatalogWriter: Sendable {
     /// - Parameter contents: What the user agreed to, from `CollectionTree.contents(of:)`. If
     ///   it would delete anything else by now, nothing changes, and this throws
     ///   `CatalogError.collectionFolderChanged` with what is in it now.
-    func deleteCollectionFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws
+    @discardableResult
+    func deleteCollectionFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws -> CollectionChange
 }
 
 public extension CatalogWriter {
@@ -499,7 +508,7 @@ public extension CatalogWriter {
     }
 
     /// Saves a new smart collection at the top level.
-    func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+    func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> CollectionChange {
         try createSmartCollection(named: name, rules: rules, inFolder: nil)
     }
 

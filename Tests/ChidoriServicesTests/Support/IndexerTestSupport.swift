@@ -427,45 +427,45 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
 
     func createSmartCollection(
         named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
-    ) throws -> SmartCollection {
+    ) throws -> CollectionChange {
         try base.createSmartCollection(named: name, rules: rules, inFolder: folderID)
     }
 
-    func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws {
+    func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws -> CollectionChange {
         try base.moveSmartCollection(id, toFolder: folderID)
     }
 
-    func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionFolder {
+    func createCollectionFolder(named name: CollectionName, inFolder parentID: Int64?) throws -> CollectionChange {
         try base.createCollectionFolder(named: name, inFolder: parentID)
     }
 
-    func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws {
+    func renameCollectionFolder(_ id: Int64, to name: CollectionName) throws -> CollectionChange {
         try base.renameCollectionFolder(id, to: name)
     }
 
-    func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws {
+    func moveCollectionFolder(_ id: Int64, toFolder parentID: Int64?) throws -> CollectionChange {
         try base.moveCollectionFolder(id, toFolder: parentID)
     }
 
-    func deleteCollectionFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws {
+    func deleteCollectionFolder(_ id: Int64, expecting contents: CollectionFolderContents) throws -> CollectionChange {
         try base.deleteCollectionFolder(id, expecting: contents)
     }
 
-    func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
+    func renameSmartCollection(_ id: Int64, to name: CollectionName) throws -> CollectionChange {
         try base.renameSmartCollection(id, to: name)
     }
 
-    func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws {
+    func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws -> CollectionChange {
         try base.setRules(rules, ofSmartCollection: id)
     }
 
     func changeSmartCollection(
         _ id: Int64, to name: CollectionName, movingTo destination: CollectionDestination?, rules: RuleTree
-    ) throws -> SmartCollection {
+    ) throws -> CollectionChange {
         try base.changeSmartCollection(id, to: name, movingTo: destination, rules: rules)
     }
 
-    func deleteSmartCollection(_ id: Int64) throws {
+    func deleteSmartCollection(_ id: Int64) throws -> CollectionChange {
         try base.deleteSmartCollection(id)
     }
 

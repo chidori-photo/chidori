@@ -13,8 +13,6 @@ enum CollectionRowID: Hashable, Codable, Sendable {
 }
 
 extension CollectionEntry {
-    var isFolder: Bool { if case .folder = self { true } else { false } }
-
     var row: CollectionRowID {
         switch self {
         case .folder(let folder): .folder(folder.id)

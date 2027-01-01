@@ -76,7 +76,8 @@ private struct Library {
     /// Without a name, it gets one that no other has.
     func create(_ rule: CollectionRule, _ name: String? = nil) throws -> SmartCollection {
         let name = try name ?? "Some \(catalog.smartCollections().count)"
-        return try catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule))
+        return try catalog.smartCollection(
+            id: catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule)).id)
     }
 
     /// The names of the items in alphabetical order.
@@ -450,7 +451,7 @@ private struct RandomLibrary {
     @discardableResult
     mutating func create(_ name: String, _ rules: RuleTree) throws -> Int64 {
         let name = try CollectionName(name)
-        let created = try catalog.createSmartCollection(named: name, rules: rules)
+        let created = try catalog.smartCollection(id: catalog.createSmartCollection(named: name, rules: rules).id)
         #expect(created == SmartCollection(id: created.id, folderID: nil, name: name, rules: rules))
         #expect(collections.updateValue(created, forKey: created.id) == nil)
         return created.id
@@ -712,8 +713,9 @@ func aSavedFilterFindsWhatTheFilterShows(includesSubfolders: Bool) async throws 
         (MediaFilter(keywordIDs: [ids[0]], labels: [nil]), includesSubfolders ? "abf" : "ab"),
     ]
     for (number, (filter, expected)) in cases.enumerated() {
-        let saved = try SmartCollections(catalog: catalog, writer: catalog)
-            .save(RuleTree(filter, in: population), as: CollectionName("Filter \(number)"))
+        let service = SmartCollections(catalog: catalog, writer: catalog)
+        let saved = try service.collection(
+            service.save(RuleTree(filter, in: population), as: CollectionName("Filter \(number)")).id)
         #expect(try await library.items(saved) == expected, "\(filter)")
         #expect(try await catalog.itemIDs(matching: filter, in: population)
             == Set(catalog.itemIDs(inSmartCollection: saved.id)), "\(filter)")
