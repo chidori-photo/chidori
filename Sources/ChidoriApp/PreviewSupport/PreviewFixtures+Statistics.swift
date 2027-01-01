@@ -8,18 +8,21 @@ extension PreviewFixtures {
     static func statisticsReport() -> StatisticsReport {
         let folders = statisticsFolders()
         let videos = 18_000
-        let fileSizes = statisticsFileSizes(fileCount: folders.totalCount)
+        let photoSizes = statisticsFileSizes(
+            fileCount: folders.totalCount - videos, median: 400_000, spread: (0.5, 0.6))
+        let videoSizes = statisticsFileSizes(fileCount: videos, median: 45_000_000, spread: (0.6, 0.6))
         return StatisticsReport(
             totals: LibraryTotals(
                 photos: folders.totalCount - videos,
                 videos: videos,
-                sizeInBytes: Int64(fileSizes.totalBytes),
+                sizeInBytes: Int64(photoSizes.totalBytes + videoSizes.totalBytes),
                 folders: 48_000,
                 annotated: 310_000
             ),
             keywords: statisticsKeywords(),
             folders: folders,
-            fileSizes: FileSizeStatistics(fileSizes)
+            photoSizes: FileSizeStatistics(photoSizes),
+            videoSizes: FileSizeStatistics(videoSizes)
         )
     }
 
@@ -54,14 +57,18 @@ extension PreviewFixtures {
         })
     }
 
-    /// From some KB to some GB, with a median of 0.4 MB. The larger half is spread wider.
-    private static func statisticsFileSizes(fileCount: Int) -> FileSizeTally {
+    /// Sizes around a median, over several powers of 10.
+    ///
+    /// - Parameter spread: How far the smaller and the larger half are spread.
+    private static func statisticsFileSizes(
+        fileCount: Int, median: Double, spread: (smaller: Double, larger: Double)
+    ) -> FileSizeTally {
         var tally = FileSizeTally(fileCount: fileCount)
         let steps = 4_000
         for step in 0..<steps {
             let part = (Double(step) + 0.5) / Double(steps)
             let odds = part / (1 - part)
-            let size = Int64(400_000 * pow(odds, part < 0.5 ? 0.5 : 0.95))
+            let size = Int64(median * pow(odds, part < 0.5 ? spread.smaller : spread.larger))
             tally.add(size, count: fileCount * (step + 1) / steps - fileCount * step / steps)
         }
         return tally

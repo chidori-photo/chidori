@@ -36,20 +36,24 @@ public struct CatalogStatistics: Equatable, Sendable {
     public let folders: [FolderPhotoStatistic]
     /// All keywords, including those that no photo has.
     public let keywords: [KeywordPhotoStatistic]
-    /// Of all photos and videos that count. Worked out while reading, so that nobody ever holds
-    /// a list of millions of sizes.
-    public let fileSizes: FileSizeStatistics
+    /// Of all photos that count. Worked out while reading, so that nobody ever holds a list of
+    /// millions of sizes.
+    public let photoSizes: FileSizeStatistics
+    /// Of all videos that count.
+    public let videoSizes: FileSizeStatistics
 
     public init(
         totals: LibraryTotals,
         folders: [FolderPhotoStatistic],
         keywords: [KeywordPhotoStatistic],
-        fileSizes: FileSizeStatistics
+        photoSizes: FileSizeStatistics,
+        videoSizes: FileSizeStatistics
     ) {
         self.totals = totals
         self.folders = folders
         self.keywords = keywords
-        self.fileSizes = fileSizes
+        self.photoSizes = photoSizes
+        self.videoSizes = videoSizes
     }
 }
 

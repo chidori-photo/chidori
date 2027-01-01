@@ -40,7 +40,7 @@ private func draft(
 
     try catalog.upsertMediaItems([
         draft("a.jpg", .photo, in: trips, size: 1_000),
-        draft("b.mkv", .video, in: trips, size: 2_000),
+        draft("b.mkv", .video, in: trips, size: 3_000),
         draft("c.raw", .unsupported, in: trips, size: 9_999),
         draft("d.jpg", .photo, in: rome, size: 3_000),
         draft("e.jpg", .photo, in: rome, size: 4_000),
@@ -73,7 +73,7 @@ private func draft(
     let raw = try await catalog.statistics()
     #expect(raw.totals.photos == 3)
     #expect(raw.totals.videos == 1)
-    #expect(raw.totals.sizeInBytes == 10_000)
+    #expect(raw.totals.sizeInBytes == 11_000)
     #expect(raw.totals.folders == 5)
     #expect(raw.totals.annotated == 4)
     #expect(raw.folders.map(\.path) == ["Library/Trips", "Library/Trips/Rome"])
@@ -90,12 +90,15 @@ private func draft(
     #expect(report.folders.bars.map(\.label) == ["Library/Trips", "Library/Trips/Rome"])
     #expect(report.folders.bars.map(\.count) == [2, 2])
     #expect(report.folders.totalCount == 4)
-    #expect(report.fileSizes.count == 4)
-    #expect(report.fileSizes.meanBytes == 2_500)
-    #expect(report.fileSizes.medianBytes == 2_500)
-    #expect(abs(report.fileSizes.standardDeviationBytes - 1_118.033_988_749_895) < 0.000_001)
-    #expect(report.fileSizes.bins.map(\.lowerBound) == [256, 1_024])
-    #expect(report.fileSizes.bins.map(\.count) == [1, 3])
+    // Photos and videos apart, also the two of the same size.
+    #expect(report.photoSizes.count == 3)
+    #expect(report.photoSizes.medianBytes == 3_000)
+    #expect(report.photoSizes.ninetyPercentBytes == 4_000)
+    #expect(report.photoSizes.bins.map(\.lowerBound) == [1_000, 3_000])
+    #expect(report.photoSizes.bins.map(\.count) == [1, 2])
+    #expect(report.videoSizes.count == 1)
+    #expect(report.videoSizes.medianBytes == 3_000)
+    #expect(report.videoSizes.bins.map(\.count) == [1])
 }
 
 @Test func statisticsWithoutPhotosHaveNoCharts() async throws {
@@ -109,7 +112,8 @@ private func draft(
         photos: 0, videos: 0, sizeInBytes: 0, folders: 1, annotated: 0))
     #expect(report.keywords.bars.isEmpty)
     #expect(report.folders.bars.isEmpty)
-    #expect(report.fileSizes.count == 0)
+    #expect(report.photoSizes.count == 0)
+    #expect(report.videoSizes.count == 0)
 }
 
 /// The window closes after the catalog was read, while the rest is worked out.
@@ -119,7 +123,9 @@ private func draft(
             withUnsafeCurrentTask { $0?.cancel() }
             return CatalogStatistics(
                 totals: LibraryTotals(photos: 0, videos: 0, sizeInBytes: 0, folders: 0, annotated: 0),
-                folders: [], keywords: [], fileSizes: FileSizeStatistics(FileSizeTally(fileCount: 0)))
+                folders: [], keywords: [],
+                photoSizes: FileSizeStatistics(FileSizeTally(fileCount: 0)),
+                videoSizes: FileSizeStatistics(FileSizeTally(fileCount: 0)))
         }
     }
     let task = Task { try await GetStatistics(catalog: CancelingCatalog()).execute() }

@@ -2,8 +2,8 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// The window of the statistics: totals, keyword and folder Pareto charts, and a file-size
-/// histogram. It only reads the catalog, calculates while it is open, and stops when it closes.
+/// The window of the statistics: totals, keyword and folder Pareto charts, and file-size
+/// histograms. It only reads the catalog, calculates while it is open, and stops when it closes.
 public struct StatisticsView: View {
     /// What `openWindow` finds the window by.
     public static let windowID = "statistics"
@@ -135,7 +135,9 @@ struct StatisticsContentView: View {
                     Divider()
                     FolderSection(series: report.folders, columns: columns, open: openFolder)
                     Divider()
-                    FileSizeSection(statistics: report.fileSizes)
+                    FileSizeSection(kind: .photos, statistics: report.photoSizes)
+                    Divider()
+                    FileSizeSection(kind: .videos, statistics: report.videoSizes)
                 }
                 .frame(width: columns.width, alignment: .leading)
                 .padding(Self.margin)

@@ -66,7 +66,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `MatchHistory` | Which labels, ratings and keywords came to a photo through a match, so that undo leaves them | Keywords |
 | `UndoRule` | What an undo or redo gives back, and which photos it leaves out and why, for labels, ratings and keywords. The catalog reads, asks it and writes, all in one transaction | Keywords |
 | `RuleTree`, `CollectionUses` | The rules of a smart collection, checked, and which collections use which others without loops; persistence stores them (decision [0023](decisions/0023-smart-collections.md)) | 0.2 |
-| `ParetoSeries`, `FileSizeTally`, `FileSizeStatistics` | Shares, how many categories reach 80%, and the curve over all of them, for the statistics window; file sizes counted one after the other, and their log-scale histogram, mean, median and standard deviation | Later |
+| `ParetoSeries`, `FileSizeTally`, `FileSizeStatistics` | Shares, how many categories reach 80%, and the curve over all of them, for the statistics window; file sizes counted one after the other, and their log-scale histogram, median, 90% and 99% | Later |
 | `CollectionTree` | Which collection folders and smart collections are inside which folder, which names are taken there, and what deleting a folder deletes (decision [0023](decisions/0023-smart-collections.md#7-folders)) | 0.2 |
 | `CommonFolder` | The folder that all of some photos are in, or in folders below it | 0.3 |
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | 0.5 |

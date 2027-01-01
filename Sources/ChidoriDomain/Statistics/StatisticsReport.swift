@@ -22,17 +22,20 @@ public struct StatisticsReport: Equatable, Sendable {
     public let totals: LibraryTotals
     public let keywords: ParetoSeries
     public let folders: ParetoSeries
-    public let fileSizes: FileSizeStatistics
+    public let photoSizes: FileSizeStatistics
+    public let videoSizes: FileSizeStatistics
 
     public init(
         totals: LibraryTotals,
         keywords: ParetoSeries,
         folders: ParetoSeries,
-        fileSizes: FileSizeStatistics
+        photoSizes: FileSizeStatistics,
+        videoSizes: FileSizeStatistics
     ) {
         self.totals = totals
         self.keywords = keywords
         self.folders = folders
-        self.fileSizes = fileSizes
+        self.photoSizes = photoSizes
+        self.videoSizes = videoSizes
     }
 }
