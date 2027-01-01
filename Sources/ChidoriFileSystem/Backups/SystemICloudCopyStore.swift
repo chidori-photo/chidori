@@ -14,12 +14,12 @@ public struct SystemICloudCopyStore: ICloudCopyStore {
     private var folder: URL { drive.appendingPathComponent(Self.folderName, isDirectory: true) }
 
     /// - Parameters:
-    ///   - drive: The top of iCloud Drive.
+    ///   - drive: The top of iCloud Drive. The caller has to say which: chidori deletes old copies there, and
+    ///     with a default, a test that forgets to would work on the real ones.
     ///   - isSignedIn: Whether iCloud Drive is on. Its folder can still be there
     ///     after signing out, and nothing in it would ever be uploaded.
     public init(
-        drive: URL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true),
+        drive: URL,
         isSignedIn: @escaping @Sendable () -> Bool = { FileManager.default.ubiquityIdentityToken != nil }
     ) {
         self.drive = drive

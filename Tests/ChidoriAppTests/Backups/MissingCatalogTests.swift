@@ -78,7 +78,9 @@ private struct ReleaseApp {
 
     func remove() { try? FileManager.default.removeItem(at: directory) }
 
-    nonisolated static func open(_ catalog: URL, _ settings: EphemeralCatalogBackupSettingsStore) throws -> AppEnvironment {
+    nonisolated static func open(
+        _ catalog: URL, _ settings: EphemeralCatalogBackupSettingsStore
+    ) throws -> AppEnvironment {
         let location = FolderLocation(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             relativePath: try RelativePath("Library"))
@@ -91,7 +93,7 @@ private struct ReleaseApp {
             folderLocationResolver: FakeFolderLocationResolver(outcomes: ["/nas/Library": .success(location)]),
             thumbnailCacheDirectoryURL: nil,
             observeMemoryPressure: { _ in 0 },
-            backsUpCatalog: true,
+            backupStores: .inside(catalog.deletingLastPathComponent().deletingLastPathComponent()),
             catalogBackupSettings: settings)
     }
 

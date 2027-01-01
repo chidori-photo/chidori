@@ -665,6 +665,9 @@ public final class AppModel {
             loupeDefaults: .standard,
             browserStateStore: BrowserStateStore(),
             catalogBackupSettings: UserDefaultsCatalogBackupSettingsStore(),
+            // Nor this one, which is the only place that names the real iCloud Drive. Without it, the
+            // release doesn't start.
+            backupStores: .ofThisMac,
             eventLog: eventLog
         )
     }
@@ -677,6 +680,8 @@ public final class AppModel {
     /// Settings are kept in memory unless a store is passed. All test runs on
     /// this Mac share one `UserDefaults.standard`, so a test that saved a
     /// setting there would change the outcome of others.
+    ///
+    /// Only the release uses `backupStores`, and needs them.
     init(
         openEnvironment: (@Sendable () throws -> AppEnvironment)? = nil,
         pauseBeforeOpeningText: @escaping @Sendable () async -> Void = {
@@ -712,6 +717,7 @@ public final class AppModel {
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
+        backupStores: CatalogBackupStores? = nil,
         makeBackupsWithoutCatalog: (@Sendable (_ isCatalogDamaged: Bool) -> CatalogBackups?)? = nil,
         makeNewCatalog: (@Sendable () throws -> Void)? = nil,
         catalogBackupLaunchDelay: Duration = .seconds(60),
@@ -734,6 +740,7 @@ public final class AppModel {
                     thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
                     slowFolderStore: slowFolderStore,
                     catalogBackupSettings: catalogBackupSettings,
+                    backupStores: backupStores,
                     eventLog: eventLog?.log,
                     fileManager: makeFileManager(),
                     willUpgradeCatalog: willUpgradeCatalog
@@ -753,9 +760,9 @@ public final class AppModel {
         self.collections = CollectionListState(defaults: loupeDefaults, pauseBetweenCounts: pauseBetweenPhotoCounts)
         self.pauseBetweenConnectionChecks = pauseBetweenConnectionChecks
         self.makeBackupsWithoutCatalog = makeBackupsWithoutCatalog ?? { isDamaged in
-            AppBuild.current.backsUpCatalog
-                ? AppEnvironment.makeCatalogBackups(of: nil, isDamaged: isDamaged, settings: catalogBackupSettings)
-                : nil
+            guard AppBuild.current.backsUpCatalog, let backupStores else { return nil }
+            return AppEnvironment.makeCatalogBackups(
+                of: nil, in: backupStores, isDamaged: isDamaged, settings: catalogBackupSettings)
         }
         self.makeNewCatalog = makeNewCatalog ?? {
             try AppEnvironment.startAnew(

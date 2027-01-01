@@ -1,9 +1,13 @@
 // No feature file: this is about the tests themselves (docs/CI.md, "A home folder
 // for each run").
+//
+// A change to where the app keeps something has to run this.
+// just quick always runs this file.
 
 import Foundation
 import TestHome
 import Testing
+@testable import ChidoriApp
 
 /// The folders that code under test finds must not be the maintainer's. These
 /// tests open none of them, and their messages name no path.
@@ -13,10 +17,10 @@ struct TestHomeTests {
         URL(fileURLWithPath: String(cString: user.pointee.pw_dir)).resolvingSymlinksInPath().path
     }
 
-    /// Where Foundation looks for a folder. An enum, so that a failed test names
-    /// the folder and not its path.
+    /// Where Foundation looks for a folder, and where the app itself would find iCloud Drive. An
+    /// enum, so that a failed test names the folder and not its path.
     enum Folder: String, CaseIterable {
-        case home, tilde, applicationSupport, caches, preferences
+        case home, tilde, applicationSupport, caches, preferences, iCloudDrive
 
         var url: URL? {
             let files = FileManager.default
@@ -29,6 +33,9 @@ struct TestHomeTests {
             case .preferences:
                 return files.urls(for: .libraryDirectory, in: .userDomainMask).first?
                     .appendingPathComponent("Preferences", isDirectory: true)
+            case .iCloudDrive:
+                // `path(of:)` looks at nothing.
+                return URL(fileURLWithPath: CatalogBackupStores.ofThisMac.iCloud.path(of: "a backup"))
             }
         }
 

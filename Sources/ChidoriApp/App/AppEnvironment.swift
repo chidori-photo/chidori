@@ -117,6 +117,26 @@ enum AppCacheLocation {
     }
 }
 
+/// The places on this Mac that backups of the catalog use. Both are deleted from: what a backup left
+/// behind in the folder for temporary files, and old copies in iCloud Drive.
+///
+/// So whoever opens a catalog with backups has to name them, as for the cache. They come as a pair,
+/// because then there can't be backups of which one place is the real one by mistake.
+struct CatalogBackupStores: Sendable {
+    let files: any BackupFileStore
+    let iCloud: any ICloudCopyStore
+
+    /// The real ones. Only the start of the app names them (`AppModel.init(eventLog:)`).
+    static var ofThisMac: CatalogBackupStores {
+        CatalogBackupStores(
+            files: SystemBackupFileStore(),
+            // Found like this, a test gets one in its temporary home (docs/CI.md, "A home folder for each run").
+            iCloud: SystemICloudCopyStore(
+                drive: FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)))
+    }
+}
+
 /// Composition root: the only place that wires concrete adapters to ports.
 ///
 /// Views and view models call the use cases and actor services exposed here;
@@ -201,8 +221,8 @@ struct AppEnvironment: Sendable {
     /// Work in the background makes way for what the user waits for, so `indexingReader` needs
     /// the same `userWaits`.
     ///
-    /// With `backsUpCatalog` it never makes a new catalog where there was one. Only
-    /// `startAnew` does.
+    /// Without `backupStores`, the catalog isn't backed up. With them, this never makes a new catalog
+    /// where there was one. Only `startAnew` does.
     static func open(
         databaseURL: URL,
         fileSystem: any FileSystem = LocalFileSystem(),
@@ -236,14 +256,14 @@ struct AppEnvironment: Sendable {
         folderPageSize: Int = 512,
         mediaItemFileProbe: any MediaItemFileProbing = LocalMediaItemFileProbe(),
         mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
-        backsUpCatalog: Bool = false,
+        backupStores: CatalogBackupStores? = nil,
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         eventLog: EventLog? = nil,
         fileManager: FileManager = .default,
         willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
         // First, because this must not leave anything behind.
-        if backsUpCatalog {
+        if backupStores != nil {
             try refuseLostCatalog(at: databaseURL, wasThere: catalogBackupSettings.rememberCatalog)
         }
         let directory = databaseURL.deletingLastPathComponent()
@@ -377,11 +397,11 @@ struct AppEnvironment: Sendable {
             observeMemoryPressure: observeMemoryPressure,
             volumeMonitor: volumeMonitor,
             workActivity: workActivity,
-            catalogBackups: backsUpCatalog
-                ? makeCatalogBackups(
-                    of: database, connection: connection, settings: catalogBackupSettings, clock: clock,
+            catalogBackups: backupStores.map {
+                makeCatalogBackups(
+                    of: database, in: $0, connection: connection, settings: catalogBackupSettings, clock: clock,
                     userWaits: userWaits, randomSeed: randomSeed)
-                : nil
+            }
         )
     }
 
@@ -426,6 +446,7 @@ struct AppEnvironment: Sendable {
     ///   - userWaits: What the backups make way for, or nil without a catalog.
     static func makeCatalogBackups(
         of catalog: CatalogDatabase?,
+        in stores: CatalogBackupStores,
         isDamaged: Bool = false,
         connection: any VolumeConnection = SystemVolumeConnection(mountResolver: SystemVolumeMountResolver()),
         settings: any CatalogBackupSettingsStore,
@@ -436,8 +457,8 @@ struct AppEnvironment: Sendable {
         CatalogBackups(
             store: catalog,
             copier: catalog,
-            files: SystemBackupFileStore(),
-            iCloud: SystemICloudCopyStore(),
+            files: stores.files,
+            iCloud: stores.iCloud,
             connection: connection,
             settings: settings,
             clock: clock,
@@ -480,17 +501,22 @@ struct AppEnvironment: Sendable {
     static var catalogNumber: Int { CatalogDatabase.catalogNumber }
 
     /// Opens the catalog and thumbnail cache that belong to this kind of build.
-    /// Only the release backs up its catalog.
+    /// Only the release backs up its catalog, and never opens without `backupStores`: it would say
+    /// nothing, and the user would count on backups that aren't made.
     static func openDefault(
         build: AppBuild = .current,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
+        backupStores: CatalogBackupStores?,
         eventLog: EventLog? = nil,
         fileManager: FileManager,
         willUpgradeCatalog: () -> Void = {}
     ) throws -> AppEnvironment {
-        try open(
+        if build.backsUpCatalog, backupStores == nil {
+            throw AppStartupError.unexpected
+        }
+        return try open(
             databaseURL: AppCatalogLocation.defaultDatabaseURL(build: build, fileManager: fileManager),
             slowFolderStore: slowFolderStore,
             thumbnailCacheDirectoryURL: AppCacheLocation.defaultCacheDirectoryURL(
@@ -498,7 +524,7 @@ struct AppEnvironment: Sendable {
                 fileManager: fileManager
             ),
             thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
-            backsUpCatalog: build.backsUpCatalog,
+            backupStores: build.backsUpCatalog ? backupStores : nil,
             catalogBackupSettings: catalogBackupSettings,
             eventLog: eventLog,
             fileManager: fileManager,
