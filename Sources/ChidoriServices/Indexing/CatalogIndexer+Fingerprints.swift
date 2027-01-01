@@ -314,12 +314,13 @@ extension CatalogIndexer {
         return sizes
     }
 
-    /// Whether reading what is left would find something to do after `previous`: new photos of an
-    /// opened folder, which may have a fingerprint already, or others without one. Reads
+    /// Whether reading what is left would find something to do after `previous`: folders that may have got another
+    /// name, which it looks at first (`compareRenamedFolders`), new photos of an opened folder, which may have a
+    /// fingerprint already, or others without one. Reads
     /// only the catalog, and stops at the first photo. If there is none, that takes about a second
     /// with 3,500,000 photos, in short steps (docs/benchmarks/move-matching.md).
     func hasLeftToFingerprint(after previous: ScheduledRescan?) async throws -> Bool {
-        if !openedFileSizes.isEmpty || previous?.twins?.toRead.isEmpty == false {
+        if !foldersToCompare.isEmpty || !openedFileSizes.isEmpty || previous?.twins?.toRead.isEmpty == false {
             return true
         }
         let folderIDs = try foldersToRead(among: store.folders()).map(\.id)

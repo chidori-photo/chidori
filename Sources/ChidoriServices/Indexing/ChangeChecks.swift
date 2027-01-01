@@ -440,8 +440,8 @@ public actor ChangeChecks {
     /// Runs `rescan`, or what is left of it, in a task that `begin` can cancel. That
     /// first tells `event`, so work that starts meanwhile finds the check running.
     ///
-    /// What matching finds at its start is told at once, and so is what the folders that seem changed
-    /// show: until it is shown, a label for a moved photo is refused, and the rest can take hours.
+    /// What matching finds at its start is told at once, and so are new names of folders and what the folders that
+    /// seem changed show: until it is shown, a label for a moved photo is refused, and the rest can take hours.
     private func runPart(of rescan: inout ScheduledRescan, telling event: Event) async throws {
         // A task can't change a local variable of its creator, so it works on a
         // copy and returns it.
@@ -450,6 +450,8 @@ public actor ChangeChecks {
             var failure: (any Error)?
             await report(event)
             do {
+                try await indexer.compareRenamedFolders(&rescan)
+                tell(rescan.takeChanges())
                 try await indexer.matchLeftovers(&rescan)
                 tell(rescan.takeChanges())
                 try await indexer.checkChangedFolders(&rescan)

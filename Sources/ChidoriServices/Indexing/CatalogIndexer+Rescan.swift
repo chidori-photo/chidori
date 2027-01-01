@@ -65,7 +65,7 @@ extension CatalogIndexer {
                 rescan: &rescan
             )
             try checkCanContinue(run)
-            if policy == .scheduled, !result.isMissing {
+            if policy == .scheduled, result.state == .listed {
                 _ = try await fingerprint(
                     store.itemIDsWithoutFingerprint(inFolders: [folder.id]),
                     in: [folder.id], connection: connection, run: run, rescan: &rescan
@@ -74,9 +74,11 @@ extension CatalogIndexer {
             // A check of all folders may leave this one out only as long as nothing is left to do in it. If
             // opening it found a change, one more may be there that only such a check sees.
             let isSettled = result.isSettled && (policy == .scheduled || !result.report.itemsChanged)
-            let isLeftOut = isSettled ? folder.listedModifiedAt : nil
-            if policy == .scheduled || folder.indexState == .stale || isLeftOut != folder.listedModifiedAt,
-               !result.isMissing {
+            // As it is now: with a new name, it has to be listed once more.
+            let knownTime = result.folder.listedModifiedAt
+            let isLeftOut = isSettled ? knownTime : nil
+            if policy == .scheduled || folder.indexState == .stale || isLeftOut != knownTime,
+               result.state == .listed {
                 _ = try currentWriter(for: run).recordFolderCheck(
                     folderID: folder.id,
                     // Opening a folder doesn't count as a complete check.
@@ -96,7 +98,7 @@ extension CatalogIndexer {
             }
             throw error
         }
-        noteRead(folder, rescan: &rescan)
+        if result.state != .waiting { noteRead(folder, rescan: &rescan) }
         // This folder is done, so a failure in one below doesn't concern it.
         try await bringUpToDate(
             result.returnedFolders,
@@ -109,7 +111,7 @@ extension CatalogIndexer {
             result.leaveOut(try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan))
         }
         var report = result.report
-        report.becameIndexed = folder.indexState == .stale && !result.isMissing
+        report.becameIndexed = folder.indexState == .stale && result.state == .listed
         try requireFFprobe(for: rescan)
         return report
     }
@@ -157,11 +159,13 @@ extension CatalogIndexer {
 
     private func rescanAllFolders(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
-        let folders = try store.folders()
         let run = try beginRescan()
         defer { endRun(run) }
-        rescan.findFolders(among: folders)
         let connection = try await connectToRoot()
+        // Before the folders are read, because it changes their paths.
+        try await compareRenamedFolders(connection: connection, run: run, rescan: &rescan)
+        let folders = try store.folders()
+        rescan.findFolders(among: folders)
         try await matchLeftovers(among: folders, connection: connection, run: run, rescan: &rescan)
         if rescan.folderIDs != nil {
             try await checkChosenFolders(
@@ -519,7 +523,7 @@ extension CatalogIndexer {
     }
 
     /// Starts a rescan, unless an index job is running.
-    private func beginRescan() throws -> RunToken {
+    func beginRescan() throws -> RunToken {
         if currentRun?.kind == .indexJob,
            try store.activeIndexJob()?.status == .running {
             throw CatalogError.indexJobAlreadyActive
@@ -552,10 +556,12 @@ extension CatalogIndexer {
     /// - Parameter finishedBefore: How many folders the check was done with before these. Nil if
     ///   they aren't what the check is about, so that nothing is reported.
     /// - Parameter laterCount: How many the check will list after these.
+    /// - Parameter countsAsCheck: Whether the folders are up to date then as after any scheduled rescan.
     func bringUpToDate(
         _ folders: [Folder],
         finishedBefore: Int? = nil,
         laterCount: Int = 0,
+        countsAsCheck: Bool = true,
         connection: RunConnection,
         policy: RescanPolicy,
         run: RunToken,
@@ -596,8 +602,8 @@ extension CatalogIndexer {
             let returned: [Folder]
             if let lastCheckedAt = folder.lastCheckedAt, !waiting.contains(folder.id) {
                 returned = try await bringUpToDate(
-                    folder, lastCheckedAt: lastCheckedAt, connection: connection, policy: policy, run: run,
-                    rescan: &rescan
+                    folder, lastCheckedAt: lastCheckedAt, countsAsCheck: countsAsCheck, connection: connection,
+                    policy: policy, run: run, rescan: &rescan
                 )
             } else {
                 // Only an index job may index it, but folders inside it may have
@@ -620,21 +626,27 @@ extension CatalogIndexer {
 
     /// Rescans one of these folders, and returns those inside it that came back.
     private func bringUpToDate(
-        _ folder: Folder, lastCheckedAt: Int64, connection: RunConnection, policy: RescanPolicy, run: RunToken,
-        rescan: inout ScheduledRescan
+        _ folder: Folder, lastCheckedAt: Int64, countsAsCheck: Bool, connection: RunConnection, policy: RescanPolicy,
+        run: RunToken, rescan: inout ScheduledRescan
     ) async throws -> [Folder] {
         do {
             let result = try await rescanFolderContents(
                 folder: folder, connection: connection, policy: policy, run: run, rescan: &rescan
             )
             try checkCanContinue(run)
-            if !result.isMissing {
+            guard result.state != .waiting else {
+                // Nothing is known about it. Not even that it can't be read, which the catalog would keep.
+                rescan.checkedFolderIDs.insert(folder.id)
+                rescan.record(.unreadableFolder(folder.id), in: folder.id)
+                return []
+            }
+            if result.state == .listed {
                 // Opening a folder doesn't count as a complete check. Nor does it if twins
                 // are left, so the next check begins with them, also after quitting.
-                let isComplete = policy == .scheduled && !result.hasUnreadTwins
+                let isComplete = countsAsCheck && policy == .scheduled && !result.hasUnreadTwins
                 // A check of chosen folders asks for no times, but the known one stays good.
                 let modifiedAt = rescan.folderIDs == nil
-                    ? rescan.folderLook.timeToKeep(folder.id) : folder.listedModifiedAt
+                    ? rescan.folderLook.timeToKeep(folder.id) : result.folder.listedModifiedAt
                 _ = try currentWriter(for: run).recordFolderCheck(
                     folderID: folder.id,
                     checkedAt: isComplete ? clock.nowMilliseconds() : lastCheckedAt,
@@ -694,9 +706,19 @@ extension CatalogIndexer {
 
     /// What a rescan of one folder found.
     private struct FolderRescan {
-        let folderID: Int64
-        /// Whether the folder itself is gone. Then nothing else was found.
-        var isMissing = false
+        enum State {
+            case listed
+            /// The folder itself is gone. Then nothing else was found.
+            case missing
+            /// The same, but it may only have another name.
+            case waiting
+        }
+
+        /// As it was when it was listed.
+        let folder: Folder
+        var state = State.listed
+        /// Whether folders in it may only have got another name, which a check has to find out first.
+        var hasFoldersThatWait = false
         /// Subfolders that were missing and are listed again.
         var returnedFolders: [Folder] = []
         var addedSubfolderCount = 0
@@ -716,8 +738,8 @@ extension CatalogIndexer {
         var isSettled = true
 
         var report: RescanReport {
-            RescanReport(
-                folderID: folderID,
+            var report = RescanReport(
+                folderID: folder.id,
                 addedItemCount: addedKeys.count,
                 updatedItemCount: updatedKeys.count,
                 newlyMissingItemCount: newlyMissingIDs.count,
@@ -725,8 +747,10 @@ extension CatalogIndexer {
                 addedSubfolderCount: addedSubfolderCount,
                 updatedSubfolderCount: updatedSubfolderCount,
                 missingSubfolderCount: missingSubfolderCount,
-                isFolderMissing: isMissing
+                isFolderMissing: state == .missing
             )
+            report.waitsForNewName = state == .waiting || hasFoldersThatWait
+            return report
         }
 
         mutating func add(_ outcome: FileDecision.Outcome, at key: String) {
@@ -743,11 +767,11 @@ extension CatalogIndexer {
         /// Leaves out the items whose photos whole-library matching recognized right after the scan.
         mutating func leaveOut(_ matches: MoveMatchSummary) {
             // Matching can find the folder again. The report still says that it was gone.
-            guard !isMissing else { return }
-            let adoptedKeys = matches.destinationFolderByProvisionalKey.filter { $0.value == folderID }.keys
+            guard state == .listed else { return }
+            let adoptedKeys = matches.destinationFolderByProvisionalKey.filter { $0.value == folder.id }.keys
             addedKeys.subtract(adoptedKeys)
             updatedKeys.subtract(adoptedKeys)
-            newlyMissingIDs.subtract(matches.originalFolderByItemID.filter { $0.value == folderID }.keys)
+            newlyMissingIDs.subtract(matches.originalFolderByItemID.filter { $0.value == folder.id }.keys)
             adoptedCount = adoptedKeys.count
         }
     }
@@ -786,11 +810,12 @@ extension CatalogIndexer {
     ) async throws -> FolderRescan {
         // Its new photos wait for their fingerprints, as if the user had opened it.
         let policy = rescan.onlyLists(folder.id) ? .folderOpen : policy
-        var result = FolderRescan(folderID: folder.id)
+        rescan.undecidedFolderIDs.remove(folder.id)
+        var result = FolderRescan(folder: folder)
         let comparison: Comparison
         do {
             comparison = try await listAndCompare(
-                folder, looksForNewNames: false, connection: connection, run: run)
+                folder, looksForNewNames: true, connection: connection, run: run)
         } catch where FolderFailure(indexingError: error) != nil {
             guard try await isGone(
                 folder,
@@ -800,12 +825,11 @@ extension CatalogIndexer {
             ) else {
                 throw error
             }
-            _ = try await markMissing(folder, run: run)
-            rescan.changes.hasFolderChanges = true
-            rescan.record(.missingFolder(folder.id), in: folder.id)
-            result.isMissing = true
-            return result
+            return try await rescanGoneFolder(
+                folder, connection: connection, policy: policy, run: run, rescan: &rescan)
         }
+        let newNames = comparison.possibleNewNames
+        if newNames != nil { startWaiting(for: folder.id) }
         if !comparison.unreadableFiles.isEmpty {
             try await requireConnection(connection, after: folder)
         }
@@ -814,28 +838,20 @@ extension CatalogIndexer {
         // stay honestly unindexed until a job covers them: the user's, or an
         // automatic one if this folder is chosen. Known ones keep their state.
         let forgottenNames = try saveSubfolders(in: comparison, of: folder, run: run) { listed, known in
-            known?.isMissing == false && known?.isListed(as: listed.path, otherName: listed.otherName) == true
+            guard newNames?.includesNew(listed) != true else { return nil }
+            return known?.isMissing == false && known?.isListed(as: listed.path, otherName: listed.otherName) == true
                 ? nil : .other
-        } use: { subfolder, known in
-            rescan.changes.hasFolderChanges = true
-            if known == nil {
-                result.addedSubfolderCount += 1
-                rescan.record(.newFolder(subfolder.id), in: folder.id)
-            } else {
-                result.updatedSubfolderCount += 1
-            }
-            if known?.isMissing == true {
-                result.returnedFolders.append(subfolder)
-                rescan.record(.returnedFolder(subfolder.id), in: folder.id)
-            }
-        }
+        } use: { noteSaved($0, knownAs: $1, rescan: &rescan, result: &result) }
         if forgottenNames > 0 {
             rescan.changes.hasFolderChanges = true
             result.updatedSubfolderCount += forgottenNames
         }
 
+        var absence = comparison.absence
+        // Those that may have another name are looked up once everything else in the folder is saved.
+        if newNames != nil { absence.folders = [] }
         let gone = try await confirm(
-            comparison.absence,
+            absence,
             in: folder,
             connection: connection,
             run: run,
@@ -847,17 +863,12 @@ extension CatalogIndexer {
                 rescan.record(.missing(itemID: item.id, place: item.path.canonicalKey), in: folder.id)
             }
         }
-        for subfolder in gone.folders {
-            _ = try await markMissing(subfolder, run: run)
-            rescan.changes.hasFolderChanges = true
-            rescan.record(.missingFolder(subfolder.id), in: folder.id)
-        }
+        try await markMissing(gone.folders, run: run, rescan: &rescan, result: &result)
         if gone.isUndecided || !comparison.unreadableFiles.isEmpty { result.isSettled = false }
         let now = clock.nowMilliseconds()
         if comparison.listedFiles.contains(where: { FolderLook.mayStillChange(fileModifiedAt: $0.modifiedAt, at: now) }) {
             result.isSettled = false
         }
-        result.missingSubfolderCount = gone.folders.count
         result.newlyMissingIDs = Set(gone.items.map(\.id))
 
         // Move matching is not done inside one folder. The caller runs it for
@@ -879,6 +890,78 @@ extension CatalogIndexer {
         result.hasUnreadTwins = comparison.items.contains {
             !$0.isMissing && !result.newlyMissingIDs.contains($0.id) && rescan.twins?.toRead.contains($0.id) == true
         }
+        if let newNames {
+            let renamedIDs = policy == .scheduled ? try await takeNewNames(
+                newNames, in: folder, connection: connection, run: run, rescan: &rescan) : nil
+            guard let renamedIDs else {
+                rescan.undecidedFolderIDs.insert(folder.id)
+                result.hasFoldersThatWait = true
+                result.isSettled = false
+                return result
+            }
+            let children = try store.childFolders(parentID: folder.id)
+            let usedKeys = Set(children.filter { renamedIDs.contains($0.id) }.map(\.path.canonicalKey))
+            result.updatedSubfolderCount += usedKeys.count
+            try save(
+                newNames.new.filter { !usedKeys.contains($0.path.canonicalKey) }, in: comparison, of: folder, run: run,
+                foundBy: { _, _ in .other }, use: { noteSaved($0, knownAs: $1, rescan: &rescan, result: &result) })
+            try await markMissing(
+                newNames.gone.filter { !renamedIDs.contains($0.id) }, run: run, rescan: &rescan, result: &result)
+        }
+        stopWaiting(for: folder.id)
+        return result
+    }
+
+    /// Notes a folder that the listing shows and that was just saved.
+    /// - Parameter known: The same folder before that, if the catalog had it.
+    private func noteSaved(
+        _ subfolder: Folder, knownAs known: Folder?, rescan: inout ScheduledRescan, result: inout FolderRescan
+    ) {
+        rescan.changes.hasFolderChanges = true
+        if known == nil {
+            result.addedSubfolderCount += 1
+            rescan.record(.newFolder(subfolder.id), in: result.folder.id)
+        } else {
+            result.updatedSubfolderCount += 1
+        }
+        if known?.isMissing == true {
+            result.returnedFolders.append(subfolder)
+            rescan.record(.returnedFolder(subfolder.id), in: result.folder.id)
+        }
+    }
+
+    /// Marks folders missing that the listing doesn't show and that are really gone.
+    private func markMissing(
+        _ subfolders: [Folder], run: RunToken, rescan: inout ScheduledRescan, result: inout FolderRescan
+    ) async throws {
+        for subfolder in subfolders {
+            _ = try await markMissing(subfolder, run: run)
+            rescan.changes.hasFolderChanges = true
+            rescan.record(.missingFolder(subfolder.id), in: result.folder.id)
+        }
+        result.missingSubfolderCount += subfolders.count
+    }
+
+    /// What becomes of a folder that can't be listed because it is gone.
+    private func rescanGoneFolder(
+        _ folder: Folder, connection: RunConnection, policy: RescanPolicy, run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws -> FolderRescan {
+        var result = FolderRescan(folder: folder)
+        switch try await findNewName(of: folder, connection: connection, policy: policy, run: run, rescan: &rescan) {
+        case .given(let renamed):
+            return try await rescanFolderContents(
+                folder: renamed, connection: connection, policy: policy, run: run, rescan: &rescan)
+        case .mayHaveOne:
+            result.state = .waiting
+            return result
+        case .none:
+            break
+        }
+        if try store.folder(id: folder.id)?.isMissing == false { _ = try await markMissing(folder, run: run) }
+        rescan.changes.hasFolderChanges = true
+        rescan.record(.missingFolder(folder.id), in: folder.id)
+        result.state = .missing
         return result
     }
 

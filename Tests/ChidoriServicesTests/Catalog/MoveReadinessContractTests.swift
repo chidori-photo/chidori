@@ -87,6 +87,37 @@ import ChidoriServices
     #expect(try await readiness(other.id).photos == [.missingCopy: 1])
 }
 
+@Test func aCatalogFindsLabeledFoldersWithNothingToCompare() async throws {
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
+    let root = try catalog.addRootFolder(AddRootFolderCommand(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+        rootPath: try RelativePath("Library")
+    ))
+    let trip = try catalog.seedFolder(parentID: root.id, path: "Library/Trip", indexState: .indexed)
+    let rome = try catalog.seedFolder(parentID: trip.id, path: "Library/Trip/Rome", indexState: .indexed)
+    for folder in [trip, rome] {
+        _ = try catalog.recordFolderCheck(folderID: folder.id, checkedAt: 5_000, listedModifiedAt: nil)
+    }
+    _ = try catalog.setFolderColorLabel(folderID: trip.id, label: .red)
+    func add(_ name: String, size: Int64) throws -> Int64 {
+        let path = try RelativePath("Library/Trip/Rome/" + name)
+        try catalog.upsertMediaItems([MediaItemDraft(
+            volumeID: rome.volumeID, folderID: rome.id, kind: .photo, path: path, metadata: .photo(try PhotoMetadata()),
+            fileSize: size, modifiedAt: 1_000, dateAdded: 1)])
+        return try #require(try catalog.mediaItems(inFolder: rome.id).first { $0.path == path }).id
+    }
+    func unrecognized() async throws -> Int {
+        try await catalog.moveReadiness(ofFolder: trip.id, at: 6_000, failures: ReadFailures()).unrecognizedFolderCount
+    }
+    #expect(try await unrecognized() == 1)
+    _ = try add("empty.jpg", size: 0)
+    #expect(try await unrecognized() == 1)
+    let photo = try add("a.jpg", size: 10)
+    #expect(try await unrecognized() == 0)
+    try catalog.markMediaItemsMissing(ids: [photo])
+    #expect(try await unrecognized() == 1)
+}
+
 @Test func aCatalogFindsTheSmartCollectionsThatAMoveConcerns() async throws {
     let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try catalog.addRootFolder(AddRootFolderCommand(

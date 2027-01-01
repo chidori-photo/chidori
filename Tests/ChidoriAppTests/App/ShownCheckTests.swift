@@ -17,6 +17,7 @@ private func withSpaces(_ text: String) -> String { text.replacing("_", with: "\
     ([\.newCount: 1, \.movedCount: 2, \.changedCount: 3, \.missingCount: 4, \.returnedCount: 5],
      "Checked “Italy”: 1_new_photo, 2_moved, 3_changed, 4_missing, 5_found_again.", .done),
     ([\.returnedCount: 2], "Checked “Italy”: 2_photos_found_again.", .done),
+    ([\.renamedFolderCount: 1], "Checked “Italy”: 1_renamed_folder.", .done),
     ([\.missingFolderCount: 1], "Checked “Italy”: 1_missing_folder.", .done),
     ([\.missingCount: 1, \.newFolderCount: 1, \.missingFolderCount: 2, \.returnedFolderCount: 1],
      "Checked “Italy”: 1_missing_photo, 1_new_folder, 2_missing_folders, 1_folder_found_again.", .done),

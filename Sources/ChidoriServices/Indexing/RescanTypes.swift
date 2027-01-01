@@ -140,6 +140,14 @@ public struct ScheduledRescan: Sendable {
     var checkedFolderIDs: Set<Int64> = []
     /// `folderIDs` and all known folders inside them. Empty for a check of the whole library.
     private(set) var scope: Set<Int64> = []
+    /// The folders of which it found out that nobody can tell yet whether they, or those in them, only got another
+    /// name. They wait, and so does everything inside them.
+    var undecidedFolderIDs: Set<Int64> = []
+    /// How often it has begun to compare the folders in one since it last decided about them, by the ID of that one.
+    private var comparisonCounts: [Int64: Int] = [:]
+    /// How often it may do that. An interruption costs everything that was read, so a large folder could hold up the
+    /// rest of the check for a whole day if the user keeps opening others. After this, it waits for the next check.
+    static let mostComparisons = 3
     /// Which place the folders have that a check begins with. All others have none.
     private(set) var ranks: [Int64: Int] = [:]
     /// The sizes of the files that were new or changed in the folders that a check of chosen ones
@@ -235,6 +243,15 @@ public struct ScheduledRescan: Sendable {
         if let twins = previous?.twins, !twins.toRead.isEmpty { self.twins = twins }
         hasMatchedLeftovers = true
     }
+
+    /// Counts it too. So call it right before the folders in this one are compared.
+    mutating func mayCompare(in folderID: Int64) -> Bool {
+        comparisonCounts[folderID, default: 0] += 1
+        return comparisonCounts[folderID, default: 0] <= Self.mostComparisons
+    }
+
+    /// The folders in this one were compared to the end. So if another one in it is renamed later, that is a new case.
+    mutating func noteCompared(in folderID: Int64) { comparisonCounts[folderID] = nil }
 
     /// Whether it lists all folders that may have changed. Other checks leave out most of the library.
     var isOfAllFolders: Bool { looksForChanges && folderIDs == nil }
@@ -366,6 +383,13 @@ public struct ScheduledRescan: Sendable {
         }
     }
 
+    /// Remembers that a folder got another name outside chidori.
+    /// - Parameter renamedIDs: All folders that have another path now.
+    mutating func recordNewName(of folderID: Int64, renamedIDs: Set<Int64>) {
+        // The one with the new name can be above the chosen ones.
+        if !scope.isDisjoint(with: renamedIDs) { findings.add(.renamedFolder(folderID)) }
+    }
+
     /// Remembers that a new item turned out to be a photo that was in another place before.
     mutating func recordMove(of itemID: Int64, from oldFolderID: Int64, to newItem: MediaItem) {
         if scope.contains(oldFolderID) || scope.contains(newItem.folderID) {
@@ -438,6 +462,9 @@ public struct RescanReport: Equatable, Sendable {
     public let isFolderMissing: Bool
     /// Whether the folder itself was `stale` and is `indexed` again.
     public internal(set) var becameIndexed = false
+    /// Whether the folder, or some in it, may only have got another name. Then nothing was decided about those, and
+    /// a check has to find it out (`CatalogIndexer.compareRenamedFolders`).
+    public internal(set) var waitsForNewName = false
 
     /// Whether the rescan changed anything the folder's contents show.
     public var itemsChanged: Bool {
@@ -488,6 +515,8 @@ public struct FolderCheckReport: Equatable, Sendable {
     public var returnedFolderCount = 0
     /// Folders inside the chosen ones that are gone since the check began. What was in them isn't counted.
     public var missingFolderCount = 0
+    /// Folders that got another name, without what is in them. They can be above the chosen ones.
+    public var renamedFolderCount = 0
     /// Those of the chosen folders that are gone themselves, whenever that happened.
     public var missingFolders: [Folder] = []
     /// Whether photos are missing after the check that may be in a folder that it didn't look at: those
@@ -515,6 +544,7 @@ struct FolderCheckFindings: Sendable {
         case newFolder(Int64)
         case returnedFolder(Int64)
         case missingFolder(Int64)
+        case renamedFolder(Int64)
         case unreadableFolder(Int64)
     }
 
@@ -526,6 +556,7 @@ struct FolderCheckFindings: Sendable {
     private var newFolderIDs: Set<Int64> = []
     private var returnedFolderIDs: Set<Int64> = []
     private(set) var missingFolderIDs: Set<Int64> = []
+    private var renamedFolderIDs: Set<Int64> = []
     private var unreadableFolderIDs: Set<Int64> = []
     var waitingFolderIDs: Set<Int64> = []
     /// These four are only known at the end (`ScheduledRescan.recordMissing`). The first has the
@@ -568,6 +599,8 @@ struct FolderCheckFindings: Sendable {
             if missingFolderIDs.remove(id) == nil { returnedFolderIDs.insert(id) }
         case .missingFolder(let id):
             if newFolderIDs.remove(id) == nil, returnedFolderIDs.remove(id) == nil { missingFolderIDs.insert(id) }
+        case .renamedFolder(let id):
+            renamedFolderIDs.insert(id)
         case .unreadableFolder(let id):
             unreadableFolderIDs.insert(id)
         }
@@ -591,6 +624,7 @@ struct FolderCheckFindings: Sendable {
         report.missingCount = missingIDs.count
         report.newFolderCount = newFolderIDs.count
         report.returnedFolderCount = returnedFolderIDs.count
+        report.renamedFolderCount = renamedFolderIDs.count
         report.missingFolders = missingChosenFolders
         // One inside another is only noticed on its own if it was looked at first.
         report.missingFolderCount = missingFolderIDs

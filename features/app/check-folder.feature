@@ -187,6 +187,7 @@ Feature: Check folders for changes
       | nothing                                         | Checked “Italy”: no changes.                                                                          |
       | the folder itself is gone, with photos in it    | “Italy” is missing. If photos were moved to another folder, check that one too.                       |
       | the folder itself is gone, and it was empty     | “Italy” is missing.                                                                                   |
+      | a folder in it has another name                 | Checked “Italy”: 1 renamed folder.                                                                    |
       | a folder that can't be read                     | “Italy” couldn't be read.                                                                             |
       | a subfolder “Rome” that can't be read           | Checked “Italy”: no changes. “Rome” couldn't be read.                                                 |
 

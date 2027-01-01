@@ -20,7 +20,7 @@ private func lines(_ readiness: MoveReadiness, isRoot: Bool = false) -> [String]
         "Safe to move or rename within the library: chidori recognizes all 212 labeled photos again", checked])
     #expect(lines(PreviewFixtures.moveReadiness(safe: 1, checked: now, hasFolderLabel: true, isEverythingIndexed: false)) == [
         "Safe to move or rename within the indexed folders: chidori recognizes the labeled photo again",
-        "The color label of 1 folder doesn't move along", checked])
+        "If you move it to another folder, the color label of 1 folder doesn't move along", checked])
     // The root folder itself has to stay where it is.
     #expect(lines(PreviewFixtures.moveReadiness(safe: 2), isRoot: true).first
         == "Its folders are safe to move or rename within the library, with all 2 labeled photos")
@@ -38,7 +38,7 @@ private func lines(_ readiness: MoveReadiness, isRoot: Bool = false) -> [String]
     #expect(staying(PreviewFixtures.moveReadiness(safe: 1, collections: ["Italy"]))
         == ["The smart collection “Italy” keeps its rule about the old place or name"])
     #expect(staying(PreviewFixtures.moveReadiness(safe: 1, hasFolderLabel: true, collections: ["A", "B", "C"])) == [
-        "The color label of 1 folder doesn't move along",
+        "If you move it to another folder, the color label of 1 folder doesn't move along",
         "3 smart collections keep their rules about the old place or name: “A”, “B”, and “C”"])
     #expect(staying(PreviewFixtures.moveReadiness(safe: 1, collections: ["A", "B", "C", "D", "E"]))
         == ["5 smart collections keep their rules about the old place or name: “A”, “B”, “C”, and 2 more"])
@@ -47,12 +47,18 @@ private func lines(_ readiness: MoveReadiness, isRoot: Bool = false) -> [String]
 /// No photo in it has anything, but something is lost all the same.
 @Test func aFolderWithoutLabeledPhotosSaysOnlyWhatStaysBehind() {
     let both = PreviewFixtures.moveReadiness(hasFolderLabel: true, collections: ["Italy"])
-    #expect(lines(both) == ["If you move or rename it, the color label of 1 folder doesn't move along",
+    #expect(lines(both) == ["If you move it to another folder, the color label of 1 folder doesn't move along",
                             "The smart collection “Italy” keeps its rule about the old place or name"])
     #expect(lines(PreviewFixtures.moveReadiness(collections: ["Italy"]), isRoot: true)
         == ["If you move or rename its folders, the smart collection “Italy” keeps its rule about the old place or name"])
     #expect(MoveReadinessText.buttonTitle(PreviewFixtures.moveReadiness(
         checked: .now.addingTimeInterval(-3 * 86_400), hasFolderLabel: true)) == nil)
+}
+
+/// Nothing in it shows that it is the same folder after a rename.
+@Test func anEmptyFolderLosesItsLabelAlsoWhenRenamed() {
+    let empty = PreviewFixtures.moveReadiness(hasFolderLabel: true, isEmpty: true)
+    #expect(lines(empty) == ["If you move or rename it, the color label of 1 folder doesn't move along"])
 }
 
 /// If something lasts, nothing says "yet", and the rest doesn't matter.

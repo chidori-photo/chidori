@@ -1,6 +1,6 @@
 // Covers how chidori finds out that a folder that is gone only got another name outside chidori, and gives it that
-// name (#643). Nothing calls this yet, so these tests call it themselves, as a check will once it has listed the
-// folder above. Its feature file comes with that.
+// name (#643), for the rules about it in features/indexing/missing-files-and-folders.feature. These tests call that
+// themselves, as a check does once it has listed the folder above. Whole checks are in `RenamedFolderCheckTests`.
 import GRDB
 import Testing
 import ChidoriDomain
@@ -77,7 +77,7 @@ private struct TripLibrary {
         }
     }
 
-    /// Looks at the folder above as a check will. Returns what became of it, and the changes for the window.
+    /// Looks at the folder above as a check does. Returns what became of it, and the changes for the window.
     func look() async throws -> (names: Set<Int64>?, changes: FoundChanges) {
         // What is left of the limit of a check holds up nothing.
         var rescan = ScheduledRescan(hashingLimit: 1)
@@ -123,7 +123,6 @@ private struct TripLibrary {
         #expect(changes.hasFolderChanges && changes.itemFolderIDs == changedIDs, sourceLocation: sourceLocation)
         #expect(try self.places { $0 } == places, sourceLocation: sourceLocation)
         try expectMarksOnTheirPhotos(in: Array(names.values), sourceLocation: sourceLocation)
-        #expect(await library.indexer.comparedFolders.isEmpty, sourceLocation: sourceLocation)
     }
 
     /// Each item, and whether it is missing, by its ID.
@@ -141,8 +140,6 @@ private struct TripLibrary {
         #expect(found == (hasToWait ? nil : []), sourceLocation: sourceLocation)
         #expect(changes.isEmpty, sourceLocation: sourceLocation)
         #expect(try rows() == before, sourceLocation: sourceLocation)
-        // What was compared is only kept for another look.
-        if !hasToWait { #expect(await library.indexer.comparedFolders.isEmpty, sourceLocation: sourceLocation) }
     }
 
     /// - Parameter folders: Where all photos have to be that aren't missing. The others can be gone.
@@ -158,7 +155,7 @@ private struct TripLibrary {
 }
 
 private extension CatalogIndexer {
-    /// What a check will do once it has listed a folder.
+    /// What a check does once it has listed a folder. Without folders to compare, it goes the long way.
     func takeNewNames(in parentID: Int64, rescan: inout ScheduledRescan) async throws -> Set<Int64>? {
         let run = beginRun(.rescan)
         defer { endRun(run) }
@@ -166,9 +163,8 @@ private extension CatalogIndexer {
         let parent = try #require(try store.folder(id: parentID))
         let comparison = try await listAndCompare(
             parent, looksForNewNames: true, connection: connection, run: run)
-        let gone = try await confirm(comparison.absence, in: parent, connection: connection, run: run).folders
-        return try await takeNewNames(
-            of: gone, in: parent, among: comparison.unknownFolders, connection: connection, run: run, rescan: &rescan)
+        guard let names = comparison.possibleNewNames else { return [] }
+        return try await takeNewNames(names, in: parent, connection: connection, run: run, rescan: &rescan)
     }
 }
 
@@ -499,7 +495,7 @@ func onePhotoThatFailsOnceIsReadAgain(failures: Int) async throws {
     #expect(trips.reads.paths.count { $0 == rome + "/a.jpg" } == 1)
 }
 
-/// It goes on where it was once the NAS is back.
+/// It begins anew once the NAS is back, because anything can have changed meanwhile.
 @Test(arguments: [true, false])
 func anOutageWhileComparingChangesNothing(whileListing: Bool) async throws {
     let trips = try await TripLibrary()
@@ -518,7 +514,7 @@ func anOutageWhileComparingChangesNothing(whileListing: Bool) async throws {
     nas.setConnected(true)
     let listings = nas.listings.count
     try await trips.expectNewNames([trip: rome])
-    #expect(Array(nas.listings[listings...]) == ["Library"] + (whileListing ? [rome + "/Day/Night"] : []))
+    #expect(Array(nas.listings[listings...]) == ["Library", rome, rome + "/Day", rome + "/Day/Night"])
 }
 
 // MARK: - Changes while it is compared
@@ -611,36 +607,22 @@ func aPhotoThatChangesInTheCatalogWhileOthersAreReadKeepsTheOldName(losesFingerp
     #expect(trips.reads.paths.count == (losesFingerprint ? 3 : 4))
 }
 
-// MARK: - What is remembered
+// MARK: - Nothing is remembered
 
-@Test func interruptionsEveryTwentyReadsReadNoPhotoTwice() async throws {
-    let many = (1...70).map { "Library/Many/\($0 % 2 == 0 ? "Even" : "Odd")/\($0).jpg" }
-    var trips = try await TripLibrary { nas in
-        nas.addFolders("Library/Many", "Library/Many/Even", "Library/Many/Odd")
-        for (number, path) in many.enumerated() { nas.addFile(path, size: 1_000 + Int64(number)) }
-    }
-    for path in many { try trips.label(path) }
-    trips.nas.move("Library/Many", to: "Library/Lots")
-    let (reads, count) = (trips.reads, Counter())
-    trips.nas.setBeforeHash { path in
-        // Opening a folder ends a check in the same way.
-        if count.increment().isMultiple(of: 21) { throw CancellationError() }
-        reads.add(path)
-    }
+/// What was read before an interruption says nothing about what is there after it, also if nothing has changed.
+@Test func anInterruptedComparisonBeginsAnew() async throws {
+    let trips = try await TripLibrary()
+    let count = Counter()
+    trips.nas.move(trip, to: rome)
+    trips.recordReads { _ in if count.increment() == 3 { throw CancellationError() } }
+    await #expect(throws: CancellationError.self) { try await trips.look() }
+    #expect(trips.reads.takeAll().count == 3)
     let listings = trips.nas.listings.count
-    var interruptions = 0
-    while interruptions < 10 {
-        do {
-            try await trips.expectNewNames(["Library/Many": "Library/Lots"])
-            break
-        } catch is CancellationError {
-            interruptions += 1
-        }
-    }
-    #expect(interruptions == 3)
-    #expect(reads.paths.count == 70 && Set(reads.paths).count == 70)
+    trips.recordReads()
+    try await trips.expectNewNames([trip: rome])
+    #expect(trips.reads.paths.sorted() == ["/Day/Night/c.jpg", "/Day/b.jpg", "/a.jpg"].map { rome + $0 })
     #expect(trips.nas.listings[listings...].filter { $0 != "Library" }.sorted()
-        == ["Library/Lots", "Library/Lots/Even", "Library/Lots/Odd"])
+        == [rome, rome + "/Day", rome + "/Day/Night"])
 }
 
 /// What was compared belongs to the folder that was there, not to its name. No check gets to its end meanwhile.
@@ -657,45 +639,6 @@ func aPhotoThatChangesInTheCatalogWhileOthersAreReadKeepsTheOldName(losesFingerp
     for path in ["/a.jpg", "/Day/b.jpg"] { nas.replace(rome + path, with: "f") }
     trips.recordReads()
     try await trips.expectNoNewName()
-}
-
-/// A photo gets one more try, not one in each check that goes on.
-@Test func aPhotoThatFailedBeforeAnInterruptionIsReadOnlyOnceMore() async throws {
-    let trips = try await TripLibrary()
-    trips.nas.move(trip, to: rome)
-    let count = Counter()
-    trips.recordReads { path in
-        if path == rome + "/a.jpg" { throw ContentHashingError.ioFailure(5) }
-        if path == rome + "/Day/b.jpg", count.increment() == 1 { throw CancellationError() }
-    }
-    await #expect(throws: CancellationError.self) { try await trips.look() }
-    #expect(try await trips.look().names == [])
-    #expect(trips.reads.paths.count { $0 == rome + "/a.jpg" } == 2)
-}
-
-/// The first one failed once and then got a third name. Another folder with its second name must not pay for that.
-@Test func anotherFolderWithTheNameOfOneThatFailedGetsItsOwnSecondTry() async throws {
-    let trips = try await TripLibrary()
-    let (nas, count) = (trips.nas, Counter())
-    let oslo = "Library/Oslo"
-    nas.move(trip, to: rome)
-    nas.failListing(of: rome, .timedOut)
-    nas.setAfterListing { path in
-        guard path == rome, count.increment() == 1 else { return }
-        nas.failListing(of: rome, nil)
-        nas.move(rome, to: oslo)
-    }
-    #expect(try await trips.look().names == nil)
-    nas.setAfterListing(nil)
-    trips.recordReads { _ in throw CancellationError() }
-    await #expect(throws: CancellationError.self) { try await trips.look() }
-
-    trips.recordReads()
-    nas.move(oslo, to: rome)
-    nas.failListing(of: rome, .timedOut)
-    let again = Counter()
-    nas.setAfterListing { if $0 == rome, again.increment() == 1 { nas.failListing(of: rome, nil) } }
-    try await trips.expectNewNames([trip: rome])
 }
 
 /// The limits that `aFolderWithAnUnreadPhotoIsNotListedAtAll` goes past by one.

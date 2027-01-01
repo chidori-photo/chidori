@@ -771,6 +771,7 @@ func makeIndexer(
     clock: any CatalogClock = FakeClock(),
     reader: NASReader? = nil,
     slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
+    waitingFolderStore: any WaitingFolderStore = EphemeralWaitingFolderStore(),
     store: (any CatalogStore & MoveMatchingCatalog)? = nil,
     forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
 ) -> CatalogIndexer {
@@ -789,6 +790,7 @@ func makeIndexer(
         batchSize: batchSize,
         reader: reader ?? NASReader(maxReads: maxReads),
         slowFolderStore: slowFolderStore,
+        waitingFolderStore: waitingFolderStore,
         forgetPictures: forgetPictures
     )
 }

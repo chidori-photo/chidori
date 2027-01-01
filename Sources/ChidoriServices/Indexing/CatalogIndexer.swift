@@ -100,6 +100,7 @@ public actor CatalogIndexer {
     let batchSize: Int
     let connectionChecker: ConnectionChecker
     private let slowFolderStore: any SlowFolderStore
+    private let waitingFolderStore: any WaitingFolderStore
     /// The sizes of new and changed files that opening a folder saved and no check has compared
     /// yet. One of them may be a moved photo that waits for its label. The next check begins with
     /// them (`matchLeftovers`).
@@ -125,9 +126,17 @@ public actor CatalogIndexer {
     /// ID (`isSurelyAnother`). If the photo is found and goes missing again, or another file is there, it begins anew.
     /// After quitting, it does too.
     var firstLooksWithoutOpening: [Int64: (missingSince: Int64, time: Duration, entry: FileEntry)] = [:]
-    /// What was compared to find out which folders only got another name, by the ID of the folder that they are in
-    /// (`takeNewNames`).
-    var comparedFolders: [Int64: ComparedFolders] = [:]
+    /// How many folders were listed because the user expanded them in the tree. That can happen while a check
+    /// compares folders, which then ends (`takeNewNames`).
+    var treeListings: UInt64 = 0
+    /// The folders that have to be looked at again soon, because they, or some in them, may only have got another
+    /// name (`compareRenamedFolders`). After quitting, all that waited (`waitingSince`).
+    var foldersToCompare: Set<Int64>
+    /// Since when a folder waits for that, by its ID, also before quitting.
+    var waitingSince: [Int64: Int64] {
+        // Written only if it changed: nearly every listing of a folder says that nothing in it waits.
+        didSet { if waitingSince != oldValue { waitingFolderStore.save(waitingSince) } }
+    }
     /// IDs of items whose fingerprints wait to be read, and those being read.
     var itemsToFingerprint: Set<Int64> = []
     /// Reads them one after another. Nil if none wait.
@@ -203,6 +212,7 @@ public actor CatalogIndexer {
         reader: NASReader = NASReader(),
         repeatedCheckReader: NASReader = NASReader(maxReads: 1, maxThreads: 1),
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
+        waitingFolderStore: any WaitingFolderStore = EphemeralWaitingFolderStore(),
         forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
     ) {
         self.store = store
@@ -216,6 +226,9 @@ public actor CatalogIndexer {
         self.reader = reader
         self.repeatedCheckReader = repeatedCheckReader
         self.slowFolderStore = slowFolderStore
+        self.waitingFolderStore = waitingFolderStore
+        waitingSince = waitingFolderStore.load()
+        foldersToCompare = Set(waitingSince.keys)
         self.batchSize = max(1, batchSize)
         connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
         self.forgetPictures = forgetPictures

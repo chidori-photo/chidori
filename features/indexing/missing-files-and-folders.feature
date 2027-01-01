@@ -89,9 +89,57 @@ Feature: Missing files and folders
     And I see no error
 
   @services
-  Scenario: A renamed folder leaves the old one behind
-    Given an indexed folder with color labels
-    When it is renamed on the NAS and the folder above it is rescanned
+  Scenario Outline: A folder that I renamed outside chidori keeps its label and photos
+    Given an indexed folder with a color label, labeled photos and folders inside
+    When it gets another name on the NAS, and <what happens>
+    Then soon it has the new name, and still its label and its photos
+    And nothing was shown as missing, and no photo's details were read again
+
+    Examples:
+      | what happens                               |
+      | chidori checks for changes                 |
+      | I check the folder for changes             |
+      | I open the folder above it                 |
+      | I open it, where it still has the old name |
+      | I open a folder inside it                  |
+
+  @services
+  Scenario: Copies in a renamed folder keep their own labels
+    Given a folder with two exact copies, one labeled red and one labeled green
+    When the folder gets another name outside chidori, and chidori checks it
+    Then each copy still has its own label
+
+  @services
+  Scenario: Another folder with the same names gets no labels
+    Given a folder with labeled photos was deleted
+    And a new folder next to it has files with the same names, sizes and times, but other photos
+    When chidori checks the folder above
+    Then none of the new photos has a label, and the labels are still with the missing ones
+
+  @services
+  Scenario: A copy elsewhere takes no label from a renamed folder
+    Given a folder with a labeled photo got another name outside chidori
+    And there is a new copy of that photo in another folder
+    When chidori checks only that other folder
+    Then the photo in the renamed folder keeps its label, and the copy has none
+
+  @services
+  Scenario: A large renamed folder holds up no check although I keep opening folders
+    Given a renamed folder with many labeled photos
+    When I open other folders again and again while chidori compares it
+    Then chidori checks the other folders, and no label is missing meanwhile
+    And the folder gets its new name once chidori has the time to compare it
+
+  @services
+  Scenario: A renamed folder doesn't wait forever
+    Given a renamed folder that chidori hasn't got done comparing for a day
+    When chidori checks the folder above it again
+    Then the old name is missing with its labels, and the new name is shown as not indexed
+
+  @services
+  Scenario: A renamed folder with a labeled photo that was never read leaves the old one behind
+    Given an indexed folder with a labeled photo that was never read for recognizing it
+    When it is renamed on the NAS and chidori checks for changes
     Then the old name is missing and keeps its color labels
     And the new name is shown as not indexed
 
@@ -275,6 +323,6 @@ Feature: Missing files and folders
   Scenario: Renaming an indexed and hashed folder keeps the identity of photos inside
     Given an indexed folder with a labeled and fingerprinted photo
     When the folder is renamed on the NAS
-    And the folder list is rescanned, the new folder is indexed and rescanned for scheduled work
+    And chidori checks for changes, or indexes the folder above and then checks
     Then the photo keeps its ID, color label and date added
     And no missing item for it remains

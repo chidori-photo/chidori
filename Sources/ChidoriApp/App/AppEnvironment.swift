@@ -234,6 +234,7 @@ struct AppEnvironment: Sendable {
         userWaits: UserWaits = UserWaits(),
         indexingReader: NASReader? = nil,
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
+        waitingFolderStore: any WaitingFolderStore = EphemeralWaitingFolderStore(),
         folderTreeReader: NASReader = AppEnvironment.makeFolderTreeReader(),
         clock: any CatalogClock = SystemCatalogClock(),
         folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
@@ -325,6 +326,7 @@ struct AppEnvironment: Sendable {
             randomSeed: randomSeed,
             reader: indexingReader ?? makeIndexingReader(makingWayFor: userWaits),
             slowFolderStore: slowFolderStore,
+            waitingFolderStore: waitingFolderStore,
             forgetPictures: { item in
                 await thumbnailService.forgetThumbnail(of: item)
                 await largePhotos.forget(item)
@@ -506,6 +508,7 @@ struct AppEnvironment: Sendable {
         build: AppBuild = .current,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
+        waitingFolderStore: any WaitingFolderStore = EphemeralWaitingFolderStore(),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         backupStores: CatalogBackupStores?,
         eventLog: EventLog? = nil,
@@ -518,6 +521,7 @@ struct AppEnvironment: Sendable {
         return try open(
             databaseURL: AppCatalogLocation.defaultDatabaseURL(build: build, fileManager: fileManager),
             slowFolderStore: slowFolderStore,
+            waitingFolderStore: waitingFolderStore,
             thumbnailCacheDirectoryURL: AppCacheLocation.defaultCacheDirectoryURL(
                 build: build,
                 fileManager: fileManager

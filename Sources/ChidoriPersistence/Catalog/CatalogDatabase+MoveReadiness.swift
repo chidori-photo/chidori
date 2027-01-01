@@ -22,6 +22,10 @@ extension CatalogDatabase: MoveReadinessCatalog {
             let folderIDs = count.folderIDs.sorted()
             count.addFilesInTwoSpellings(try Int.fetchOne(
                 db, sql: Self.filesInTwoSpellingsSQL, arguments: [Self.json(folderIDs)]) ?? 0)
+            if !count.foldersToFindContentIn.isEmpty {
+                count.addFoldersWithContent(try Int64.fetchAll(
+                    db, sql: Self.foldersWithContentSQL, arguments: [Self.json(count.foldersToFindContentIn)]))
+            }
             try Self.addCollections(db, movingFolder: folderID, to: &count)
             // Those that the user has just labeled, which the read can see already.
             let due = Set(dueBefore).union(dueReads.withLock { $0.itemIDs })
@@ -76,6 +80,14 @@ extension CatalogDatabase: MoveReadinessCatalog {
     static let filesInTwoSpellingsSQL = """
         SELECT count(*) FROM media_items INDEXED BY idx_media_items_other_name
         WHERE other_name IS NOT NULL AND is_missing = 0 AND folder_id IN (SELECT value FROM json_each(?))
+        """
+
+    /// Ends with the first such file in each folder, which nearly always is the first one at all.
+    static let foldersWithContentSQL = """
+        SELECT value FROM json_each(?) WHERE EXISTS (
+            SELECT 1 FROM media_items INDEXED BY idx_media_items_shuffle
+            WHERE folder_id = value AND is_missing = 0 AND file_size > 0
+        )
         """
 
     /// The labeled photos in some folders, and whether another photo has the same size.

@@ -673,6 +673,7 @@ public final class AppModel {
             sortPreferenceStore: FolderSortPreferenceStore(),
             shuffleSettingsStore: ShuffleSettingsStore(defaults: .standard),
             slowFolderStore: UserDefaultsSlowFolderStore(defaults: .standard),
+            waitingFolderStore: UserDefaultsWaitingFolderStore(defaults: .standard),
             loupeDefaults: .standard,
             browserStateStore: BrowserStateStore(),
             catalogBackupSettings: UserDefaultsCatalogBackupSettingsStore(),
@@ -723,6 +724,7 @@ public final class AppModel {
         sortPreferenceStore: FolderSortPreferenceStore = .ephemeral(),
         shuffleSettingsStore: ShuffleSettingsStore = .ephemeral(),
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
+        waitingFolderStore: any WaitingFolderStore = EphemeralWaitingFolderStore(),
         orderProgressDelay: Duration = .milliseconds(500),
         loupeDefaults: UserDefaults? = nil,
         browserStateStore: BrowserStateStore? = nil,
@@ -750,6 +752,7 @@ public final class AppModel {
                 try AppEnvironment.openDefault(
                     thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
                     slowFolderStore: slowFolderStore,
+                    waitingFolderStore: waitingFolderStore,
                     catalogBackupSettings: catalogBackupSettings,
                     backupStores: backupStores,
                     eventLog: eventLog?.log,

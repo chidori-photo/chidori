@@ -193,7 +193,9 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     #expect(try library.items("Library/Photos/IMG_0001.JPG").map(\.colorLabel) == [nil])
 }
 
-@Test func folderRenameKeepsIdentityAfterIndexingAndRescanning() async throws {
+/// A check recognizes the folder itself. An index job doesn't look for that, and then matching finds each photo.
+@Test(arguments: [true, false])
+func folderRenameKeepsIdentityAfterIndexingAndRescanning(isIndexedFirst: Bool) async throws {
     let library = try MoveLibrary()
     let nas = library.nas
     nas.addFolders("Library/Photos")
@@ -205,11 +207,10 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     library.clock.advance(by: 1_000)
 
     nas.move("Library/Photos", to: "Library/Renamed")
-    try await library.rescanAll()
-    #expect(try library.folder("Library/Photos").isMissing)
-    #expect(try library.folder("Library/Renamed").indexState == .notIndexed)
-
-    try await library.indexEverything()
+    if isIndexedFirst {
+        try await library.indexEverything()
+        #expect(try library.folder("Library/Photos").isMissing)
+    }
     try await library.rescanAll()
 
     let renamed = try library.item("Library/Renamed/IMG_0001.JPG")

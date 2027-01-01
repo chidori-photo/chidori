@@ -28,9 +28,6 @@ func movedOrRenamedPhotoKeepsItsKeywords(target: String) async throws {
     let old = try library.item(inbox)
     library.nas.move("Library/Inbox", to: "Library/Summer")
     try await library.rescanAll()
-    #expect(try library.names(inbox) == [["Rome"]])
-    try await library.indexEverything()
-    try await library.rescanAll()
 
     #expect(try library.item("Library/Summer/IMG_0001.JPG").id == old.id)
     #expect(try library.names("Library/Summer/IMG_0001.JPG") == [["Rome"]])
