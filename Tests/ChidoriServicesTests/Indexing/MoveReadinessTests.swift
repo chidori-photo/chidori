@@ -202,15 +202,15 @@ private func aCopyThatChidoriCannotSeeYetTakesTheLabel(_ hidden: Hidden) async t
 
     let id = try library.item("Library/Trip/a.jpg").id
     if hidden == .folderOfAnIndexJob { #expect(try await library.indexer.queueAutomaticJob() != nil) }
-    nas.move("Library/Trip", to: "Library/Trip to Italy")
+    nas.move("Library/Trip", to: "Library/Other/Trip")
     nas.failListing(of: "Library/Archive", nil)
     nas.setBeforeHash(nil)
     _ = try await library.indexer.runNextJob()
     try await library.settle()
     #expect(try library.item(copy).id == id)
-    #expect(try library.item("Library/Trip to Italy/a.jpg").colorLabel == nil)
+    #expect(try library.item("Library/Other/Trip/a.jpg").colorLabel == nil)
     // The other photos have no copy.
-    #expect(try library.item("Library/Trip to Italy/Rome/c.jpg").colorLabel == .green)
+    #expect(try library.item("Library/Other/Trip/Rome/c.jpg").colorLabel == .green)
 }
 
 /// What was in it yesterday is known. So a label only waits until the folder can be read again.
@@ -228,8 +228,8 @@ private func aCopyThatChidoriCannotSeeYetTakesTheLabel(_ hidden: Hidden) async t
     #expect(try await library.readiness("Library/Trip").isSafe)
 
     let id = try library.item("Library/Trip/a.jpg").id
-    let moved = "Library/Trip to Italy/a.jpg"
-    nas.move("Library/Trip", to: "Library/Trip to Italy")
+    let moved = "Library/Other/Trip/a.jpg"
+    nas.move("Library/Trip", to: "Library/Other/Trip")
     try await library.settle()
     #expect(try library.labels(moved) == [nil] && library.labels("Library/Trip/a.jpg") == [.red])
     #expect(try library.labels(copy) == [nil])

@@ -117,8 +117,8 @@ Feature: Labels and keywords follow photos that I move soon
     Then the photo has its label there soon
 
   @services
-  Scenario: Labels follow a renamed folder with many photos without looking for each of them
-    Given a folder with many photos that I renamed
+  Scenario: Labels follow a folder with many photos into another one without looking for each of them
+    Given a folder with many photos that I moved into another folder
     When chidori recognizes them
     Then it looks for the old folder only a few times, and never for its photos
 

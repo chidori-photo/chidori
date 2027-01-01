@@ -483,7 +483,7 @@ func anotherSpellingIsTheSamePlace(isWholeFolder: Bool) async throws {
 }
 
 /// One answer about the missing folder is enough for all photos of a step.
-@Test func aRenamedFolderWithManyPhotosIsLookedUpOnlyAFewTimes() async throws {
+@Test func aMovedFolderWithManyPhotosIsLookedUpOnlyAFewTimes() async throws {
     let library = try MoveLibrary()
     library.nas.addFolders("Library/Old", "Library/Old/Inside")
     for number in 0..<30 {
@@ -496,7 +496,7 @@ func anotherSpellingIsTheSamePlace(isWholeFolder: Bool) async throws {
         try library.label("Library/Old/\(number).jpg")
         try library.label("Library/Old/Inside/\(number).jpg")
     }
-    library.nas.move("Library/Old", to: "Library/Renamed")
+    library.nas.move("Library/Old", to: "Library/Other/Old")
     try await library.rescanAll()
     try await library.indexEverything()
     let before = library.nas.lookups.count
@@ -504,7 +504,7 @@ func anotherSpellingIsTheSamePlace(isWholeFolder: Bool) async throws {
     try await library.indexer.fingerprintWhatIsLeft()
 
     #expect(try library.missingPaths().isEmpty)
-    #expect(try library.labels("Library/Renamed/7.jpg") == [.red])
+    #expect(try library.labels("Library/Other/Old/7.jpg") == [.red])
     let names = library.nas.lookups.dropFirst(before).filter { $0.hasPrefix("Library/Old") }
     #expect(Set(names) == ["Library/Old"])
     #expect(names.count <= 3, "\(names.count)")
