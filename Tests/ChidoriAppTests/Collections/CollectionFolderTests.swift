@@ -291,13 +291,13 @@ func quittingWaitsForANewFolder(isRefused: Bool) async throws {
     let asked = try #require(model.collections.folderToDelete)
     #expect(asked.folder.id == trips)
     #expect(CollectionText.folderQuestionDetails(asked)
-        == "This also deletes 1 collection folder and 2 smart collections in it. No photo is deleted. You can't undo it.")
+        == "This also deletes 1 collection folder and 2 smart collections in it. No photo is deleted. You can undo it until you quit chidori.")
     #expect(model.collectionRows == ["Empty", "Trips(Europe(Printed), Italy)", "Best"])
     model.collections.folderToDelete = nil
 
     try model.collectionMenu(for: [.folder(empty)]).choose("Delete…")
     #expect(CollectionText.folderQuestionDetails(try #require(model.collections.folderToDelete))
-        == "It is empty. No photo is deleted. You can't undo it.")
+        == "It is empty. No photo is deleted. You can undo it until you quit chidori.")
     model.collections.folderToDelete = nil
 
     try await model.deleteFolder(trips)
@@ -356,7 +356,7 @@ func theQuestionComesAgainIfSomethingElseIsInTheFolder(change: String) async thr
     #expect(again.contents.collectionIDs == (change == "another one" ? [france] : [italy, france]))
     #expect(CollectionText.folderQuestionDetails(again) == "Something in it has changed meanwhile. This also deletes "
         + "\(change == "another one" ? "1 smart collection" : "2 smart collections") in it. "
-        + "No photo is deleted. You can't undo it.")
+        + "No photo is deleted. You can undo it until you quit chidori.")
     model.collections.folderToDelete = nil
     model.delete(again)
     await model.newestChange?.value

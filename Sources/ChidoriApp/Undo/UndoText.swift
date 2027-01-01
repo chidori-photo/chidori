@@ -48,6 +48,19 @@ enum UndoText {
             "Rename Keyword"
         case .deleteKeyword:
             "Delete Keyword"
+        case .collections(let action, let isFolder):
+            "\(verb(action)) \(isFolder ? "Collection Folder" : "Smart Collection")"
+        }
+    }
+
+    private static func verb(_ action: UndoHistory.CollectionAction) -> String {
+        switch action {
+        case .create: "New"
+        case .duplicate: "Duplicate"
+        case .rename: "Rename"
+        case .move: "Move"
+        case .edit: "Edit"
+        case .delete: "Delete"
         }
     }
 
@@ -61,6 +74,9 @@ enum UndoText {
         _ result: UndoHistory.Result, _ direction: UndoDirection, labels: ColorLabelText
     ) -> String {
         let name = quoted(result.action, labels)
+        if case .collections(let change) = result.undone.change {
+            return report(change, refusal: result.undone.refusal, name, direction)
+        }
         let count = result.undone.change.photoCount
         let leftOut = result.undone.leftOutCount
         if let taken = result.undone.takenName {
@@ -99,6 +115,9 @@ enum UndoText {
         default: "\(failure). Try again."
         }
     }
+
+    /// For the questions before something is deleted or replaced.
+    static let canUndo = "You can undo it until you quit chidori."
 
     /// When the change before it failed.
     static func nothingDone(_ direction: UndoDirection) -> String {

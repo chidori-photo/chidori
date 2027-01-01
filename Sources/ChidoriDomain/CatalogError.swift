@@ -98,6 +98,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     /// Something changed in the collection folder since the user was asked about deleting it.
     /// This is what it would delete now.
     case collectionFolderChanged(CollectionFolderContents)
+    /// This collection or collection folder isn't as the change left it that was to be undone.
+    case collectionEntryChanged(CollectionEntry)
     /// Collection folders contain each other, share an ID or are inside one that isn't there.
     case invalidCollectionTree
     /// This version can't read the rules or the name of a smart collection: a newer one

@@ -101,6 +101,32 @@ private let threeStars = Rating.stars(.three)
         ])
     }
 
+    /// features/collections/undo-collections.feature
+    @Test func changesOfSmartCollectionsAreEntriesWithTheirNames() async throws {
+        let test = try ChangesTest()
+        let catalog = test.photos.catalog
+        let id = try catalog.createSmartCollection(named: CollectionName("Italy"), rules: RuleTree(.label(.red))).id
+        let rome = try CollectionName("Rome")
+        _ = try await test.changes.changeCollections(.rename) { try catalog.renameSmartCollection(id, to: rome) }
+        _ = try await test.changes.changeCollections(.delete) { try catalog.deleteSmartCollection(id) }
+        _ = try await test.changes.undo()
+        _ = try await test.changes.undo()
+        _ = try catalog.createSmartCollection(named: rome, rules: RuleTree(.noKeyword))
+        _ = try await test.changes.redo()
+        func taken(_ action: UndoHistory.CollectionAction, _ name: String, _ change: Int, fits: Bool = true) -> TakenBackChange {
+            TakenBackChange(
+                action: LoggedAction(.collections(action, isFolder: false)), photoCount: 0, leftOutCount: 0,
+                changedNothing: !fits, folder: nil, change: change, collection: name)
+        }
+        #expect(await test.log.events() == [
+            .collections(ChangedCollection(
+                action: .init(.collections(.rename, isFolder: false)), name: "Italy", newName: "Rome", change: 1)),
+            .collections(ChangedCollection(action: .init(.collections(.delete, isFolder: false)), name: "Rome", change: 2)),
+            .undo(taken(.delete, "Rome", 2)), .undo(taken(.rename, "Italy", 1)),
+            .redo(taken(.rename, "Italy", 1, fits: false)),
+        ])
+    }
+
     @Test func changesOfKeywordsAreEntriesWithTheirNames() async throws {
         let test = try ChangesTest()
         let lake = try #require(try await test.photos.add("Lake", to: 1, 2).newKeywords.first)

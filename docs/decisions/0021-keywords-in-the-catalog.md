@@ -154,7 +154,7 @@ Built since, with rejected photos: [decision 0025](0025-ratings-and-rejected-pho
 
 ### 4. Undo
 
-Undo of color labels and keywords of photos is built, also in the window ([#249](https://github.com/chidori-photo/chidori/issues/249)). So is undo of renaming and deleting keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)). The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
+Undo of color labels and keywords of photos is built, also in the window ([#249](https://github.com/chidori-photo/chidori/issues/249)). So is undo of renaming and deleting keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)). Changes to smart collections and their folders are in the same history ([#1209](https://github.com/nledford/chidori/issues/1209)); [decision 0023](0023-smart-collections.md#5-undo) says what such a step holds and when it no longer fits. The label of a folder can't be undone yet. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
 
 - **For keywords on photos:** the ID, size and modification time of each photo that changed, and which keywords it got or lost. Photos on which the change did nothing aren't in it, so undoing "add Rome" doesn't take Rome from those that had it before.
 - **For labels:** the same, with the label before.
@@ -202,7 +202,7 @@ The catalog remembers in memory what matches brought (`MatchHistory`), and numbe
 
 **Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.
 
-**Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos there (`AppModel.makeChange`). If the write fails, the history stays as it is.
+**Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos, keywords and smart collections there (`AppModel.makeChange`). If the write fails, the history stays as it is.
 
 **In the window,** changes, undo and redo run one after the other in the order in which the user asked for them, so ⌘Z also takes back a change that is still being written. Holding ⌘Z down undoes one change, because nobody could follow more. If the user labeled a folder after the change that undo would take back, the menu says "Undo Set Red Label on Photos", so that it doesn't seem to mean the folder.
 

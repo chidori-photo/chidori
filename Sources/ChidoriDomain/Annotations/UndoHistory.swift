@@ -1,5 +1,7 @@
 /// The changes that can be undone and redone, the newest last (decision 0021, section 4).
 ///
+/// There is one for all kinds of changes, so undo always takes back what the user did last.
+///
 /// It exists only in memory. Undoing a change makes a new one, which redo takes back in
 /// the same way. So redo restores exactly what undo changed, and never touches a photo
 /// that undo left out.
@@ -17,6 +19,15 @@ public struct UndoHistory: Sendable {
         case removeKeyword
         case renameKeyword
         case deleteKeyword
+        /// With a smart collection or a collection folder.
+        case collections(CollectionAction, isFolder: Bool)
+    }
+
+    public enum CollectionAction: Hashable, CaseIterable, Sendable {
+        case create, duplicate, rename, move
+        /// Saving what the editor has: the rules, and with them perhaps a name and a place.
+        case edit
+        case delete
     }
 
     /// What undo and redo would take back or do again, or nil if there is nothing.

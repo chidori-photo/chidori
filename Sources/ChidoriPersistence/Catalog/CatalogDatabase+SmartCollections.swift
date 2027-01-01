@@ -112,12 +112,14 @@ extension CatalogDatabase: SmartCollectionCatalog {
 
     /// - Throws: `CatalogError.smartCollectionNotFound`.
     static func fetchCollectionRecord(_ db: Database, id: Int64) throws -> CollectionRecord {
-        guard let row = try Row.fetchOne(
-            db, sql: "SELECT \(referenceColumns), canonical_name, CAST(rules AS BLOB) FROM smart_collections WHERE id = ?",
-            arguments: [id]
+        // The rules whatever their length, so that undo can put them back (decision 0023, section 5).
+        guard let row = try Row.fetchOne(db, sql: """
+            SELECT \(referenceColumns), CAST(canonical_name AS BLOB), CAST(rules AS BLOB)
+            FROM smart_collections WHERE id = ?
+            """, arguments: [id]
         ) else { throw CatalogError.smartCollectionNotFound(id) }
         return CollectionRecord(
-            .collection(decodeReference(row)), storedName: row[2], comparedName: row[3], storedRules: row[4],
+            .collection(decodeReference(row)), storedName: row[2], storedComparedName: row[3], storedRules: row[4],
             usedIDs: try fetchUsedIDs(db, of: id))
     }
 

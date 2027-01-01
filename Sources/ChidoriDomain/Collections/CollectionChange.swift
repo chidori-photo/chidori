@@ -9,23 +9,26 @@ public struct CollectionRecord: Hashable, Sendable {
     public let entry: CollectionEntry
     /// Bytes, because they needn't be valid UTF-8.
     public let storedName: Data
-    /// The name as it is compared (`CollectionTree`), or nil if it takes none.
-    public let comparedName: String?
+    /// The name as it is compared, or nil if it takes none. Bytes too.
+    public let storedComparedName: Data?
     /// Nil for a collection folder, which has no rules.
     public let storedRules: Data?
     /// The smart collections that its rules name.
     public let usedIDs: Set<Int64>
 
     public init(
-        _ entry: CollectionEntry, storedName: Data, comparedName: String?, storedRules: Data? = nil,
+        _ entry: CollectionEntry, storedName: Data, storedComparedName: Data?, storedRules: Data? = nil,
         usedIDs: Set<Int64> = []
     ) {
         self.entry = entry
         self.storedName = storedName
-        self.comparedName = comparedName
+        self.storedComparedName = storedComparedName
         self.storedRules = storedRules
         self.usedIDs = usedIDs
     }
+
+    /// As `CollectionTree` compares it.
+    var comparedName: String? { storedComparedName.map { String(decoding: $0, as: UTF8.self) } }
 }
 
 /// What one change to smart collections and their folders really did.
@@ -47,4 +50,25 @@ public enum CollectionChange: Equatable, Sendable {
 
     public var entry: CollectionEntry { record.entry }
     public var id: Int64 { entry.id }
+
+    /// All that is there now because of it, or was before it was deleted, in the order in which it can
+    /// be put back.
+    public var records: [CollectionRecord] {
+        switch self {
+        case .added(let record, let inside), .deleted(let record, let inside): [record] + inside
+        case .changed(_, let record): [record]
+        }
+    }
+
+    /// Whether nothing was changed, such as by an undo that no longer fit.
+    public var isEmpty: Bool { if case .changed(let before, let after) = self { before == after } else { false } }
+
+    /// What undoing it does.
+    public var inverse: CollectionChange {
+        switch self {
+        case .added(let record, let inside): .deleted(record, inside: inside)
+        case .changed(let before, let after): .changed(from: after, to: before)
+        case .deleted(let record, let inside): .added(record, inside: inside)
+        }
+    }
 }

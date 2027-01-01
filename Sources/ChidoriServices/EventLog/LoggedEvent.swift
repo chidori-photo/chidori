@@ -18,13 +18,14 @@ public enum LoggedEvent: Equatable, Sendable {
     case labels(ChangedPhotos)
     case ratings(ChangedPhotos)
     case keywords(ChangedPhotos)
+    case collections(ChangedCollection)
     case undo(TakenBackChange)
     case redo(TakenBackChange)
 
     public var severity: EventSeverity {
         switch self {
         case .notQuit, .entriesMissing: .warning
-        case .opened, .quit, .labels, .ratings, .keywords, .undo, .redo: .routine
+        case .opened, .quit, .labels, .ratings, .keywords, .collections, .undo, .redo: .routine
         }
     }
 
@@ -33,7 +34,7 @@ public enum LoggedEvent: Equatable, Sendable {
         switch self {
         case .labels(let changed), .ratings(let changed), .keywords(let changed): changed.folder
         case .undo(let change), .redo(let change): change.folder
-        case .opened, .notQuit, .quit, .entriesMissing: nil
+        case .opened, .notQuit, .quit, .entriesMissing, .collections: nil
         }
     }
 }
@@ -47,6 +48,7 @@ public enum EventKind: String, CaseIterable, Sendable {
     case labels = "changes.labels"
     case ratings = "changes.ratings"
     case keywords = "changes.keywords"
+    case collections = "changes.collections"
     case undo = "changes.undo"
     case redo = "changes.redo"
 }
@@ -147,6 +149,26 @@ public struct ChangedPhotos: EventDetails {
     }
 }
 
+/// One change to a smart collection or a collection folder.
+public struct ChangedCollection: EventDetails {
+    public var action: LoggedAction
+    /// Nil if it can't be read.
+    public var name: String?
+    /// If it was renamed, also in the editor.
+    public var newName: String?
+    /// The ID of the change, as for photos.
+    public var change: Int
+
+    public init(action: LoggedAction, name: String?, newName: String? = nil, change: Int) {
+        self.action = action
+        self.name = name
+        self.newName = newName
+        self.change = change
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case action, name, newName, change }
+}
+
 /// An undo or a redo.
 public struct TakenBackChange: EventDetails {
     /// What was undone or done again.
@@ -161,10 +183,12 @@ public struct TakenBackChange: EventDetails {
     public var change: Int
     /// The names of a renamed or deleted keyword as they are now.
     public var keyword: String?
+    /// The same for a smart collection or a collection folder.
+    public var collection: String?
 
     public init(
         action: LoggedAction, photoCount: Int, leftOutCount: Int, changedNothing: Bool, folder: LoggedFolder?,
-        change: Int, keyword: String? = nil
+        change: Int, keyword: String? = nil, collection: String? = nil
     ) {
         self.action = action
         self.photoCount = photoCount
@@ -173,10 +197,11 @@ public struct TakenBackChange: EventDetails {
         self.folder = folder
         self.change = change
         self.keyword = keyword
+        self.collection = collection
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case action, changedNothing, folder, change, keyword
+        case action, changedNothing, folder, change, keyword, collection
         case photoCount = "photos"
         case leftOutCount = "leftOut"
     }

@@ -46,7 +46,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
 | `ChangeChecks` | Runs one check for changes at a time. One of chosen folders goes before all others, and each makes way for opened folders and index jobs and goes on afterwards. Remembers how the last one ended and what it has left, decides which check is due, and starts it (decision [0017](decisions/0017/checks.md#when-checks-start-by-themselves)) | M1 |
 | `OrderingSessions` | The order of the open view if it is shuffled (decision [0019](decisions/0019-shuffle-strategies.md)) or sorted together with subfolders (decision [0022](decisions/0022-photos-in-subfolders.md)) or as a smart collection (decision [0023](decisions/0023-smart-collections.md)): starting, reshuffling, refreshing and canceling | M3 |
-| `UndoableChanges` | Changes the labels, ratings and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
+| `UndoableChanges` | Changes the labels, ratings and keywords of photos, and smart collections with their folders, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `EventLog` | Remembers what chidori did and what the user changed, for 180 days. `record` returns at once and can't fail, and the actor saves in batches (decision [0030](decisions/0030-event-log.md)) | 0.3 |
 | `GetStatistics` | Works out what the charts of the statistics window show from one catalog read | Later |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
@@ -64,12 +64,12 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `PhotoCount` | Whether anything is known about what a folder holds, and the photo counts of all folders, added up over their subfolders | 0.2 |
 | `KeywordPhotoCount` | How many photos have each keyword or one inside it, each photo once | 0.2 |
 | `CollectionCountBasis`, `ChangedAnnotations` | Whether a change of labels, ratings or keywords can change how many photos a smart collection has (decision [0023](decisions/0023-smart-collections.md#11-the-numbers-in-the-list)) | 0.4 |
-| `UndoHistory` | Which changes to labels, ratings and keywords can be undone and redone, in memory only | Keywords |
+| `UndoHistory` | Which changes to labels, ratings, keywords and smart collections can be undone and redone, in the order in which they were made, in memory only | Keywords |
 | `MatchHistory` | Which labels, ratings and keywords came to a photo through a match, so that undo leaves them | Keywords |
 | `UndoRule` | What an undo or redo gives back, and which photos it leaves out and why, for labels, ratings and keywords. The catalog reads, asks it and writes, all in one transaction | Keywords |
 | `RuleTree`, `CollectionUses` | The rules of a smart collection, checked, and which collections use which others without loops; persistence stores them (decision [0023](decisions/0023-smart-collections.md)) | 0.2 |
 | `ParetoSeries`, `FileSizeTally`, `FileSizeStatistics` | Shares, how many categories reach 80%, and the curve over all of them, for the statistics window; file sizes counted one after the other, and their log-scale histogram, median, 90% and 99% | Later |
-| `CollectionTree` | Which collection folders and smart collections are inside which folder, which names are taken there, and what deleting a folder deletes (decision [0023](decisions/0023-smart-collections.md#7-folders)) | 0.2 |
+| `CollectionTree` | Which collection folders and smart collections are inside which folder, which names are taken there, what deleting a folder deletes, and whether a change to them still can be undone (decision [0023](decisions/0023-smart-collections.md#7-folders)) | 0.2 |
 | `CommonFolder` | The folder that all of some photos are in, or in folders below it | 0.3 |
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | 0.5 |
 | Journal state machine | Legal states and transitions for crash-safe execution and undo | 0.5 |

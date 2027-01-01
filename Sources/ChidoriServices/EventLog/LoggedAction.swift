@@ -1,6 +1,6 @@
 import ChidoriDomain
 
-/// What the user did with photos or keywords, in a form that can be in the file.
+/// What the user did with photos, keywords or smart collections, in a form that can be in the file.
 ///
 /// `UndoHistory.Action` can change with the menus. The names here can't.
 public struct LoggedAction: Hashable, Sendable {
@@ -21,6 +21,16 @@ extension LoggedAction: Codable {
         case removeKeyword = "remove-keyword"
         case renameKeyword = "rename-keyword"
         case deleteKeyword = "delete-keyword"
+        case createCollection = "create-collection"
+        case duplicateCollection = "duplicate-collection"
+        case renameCollection = "rename-collection"
+        case moveCollection = "move-collection"
+        case editCollection = "edit-collection"
+        case deleteCollection = "delete-collection"
+        case createCollectionFolder = "create-collection-folder"
+        case renameCollectionFolder = "rename-collection-folder"
+        case moveCollectionFolder = "move-collection-folder"
+        case deleteCollectionFolder = "delete-collection-folder"
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -43,6 +53,7 @@ extension LoggedAction: Codable {
         case .removeKeyword: try write(.removeKeyword)
         case .renameKeyword: try write(.renameKeyword)
         case .deleteKeyword: try write(.deleteKeyword)
+        case .collections(let action, let isFolder): try write(Self.name(of: action, isFolder: isFolder))
         }
     }
 
@@ -57,6 +68,28 @@ extension LoggedAction: Codable {
         case .removeKeyword: .removeKeyword
         case .renameKeyword: .renameKeyword
         case .deleteKeyword: .deleteKeyword
+        case .createCollection: .collections(.create, isFolder: false)
+        case .duplicateCollection: .collections(.duplicate, isFolder: false)
+        case .renameCollection: .collections(.rename, isFolder: false)
+        case .moveCollection: .collections(.move, isFolder: false)
+        case .editCollection: .collections(.edit, isFolder: false)
+        case .deleteCollection: .collections(.delete, isFolder: false)
+        case .createCollectionFolder: .collections(.create, isFolder: true)
+        case .renameCollectionFolder: .collections(.rename, isFolder: true)
+        case .moveCollectionFolder: .collections(.move, isFolder: true)
+        case .deleteCollectionFolder: .collections(.delete, isFolder: true)
+        }
+    }
+
+    private static func name(of action: UndoHistory.CollectionAction, isFolder: Bool) -> Name {
+        switch action {
+        case .create: isFolder ? .createCollectionFolder : .createCollection
+        case .rename: isFolder ? .renameCollectionFolder : .renameCollection
+        case .move: isFolder ? .moveCollectionFolder : .moveCollection
+        case .delete: isFolder ? .deleteCollectionFolder : .deleteCollection
+        // Folders can't be duplicated and have no rules.
+        case .duplicate: .duplicateCollection
+        case .edit: .editCollection
         }
     }
 

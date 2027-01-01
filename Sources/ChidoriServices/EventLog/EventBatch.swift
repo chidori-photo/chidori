@@ -49,7 +49,7 @@ struct EventBatch {
             // What comes after it is something new, or the undo would seem to be about that too.
             growing.entries = [:]
             try append(event, from: time, to: time)
-        case .opened, .notQuit, .quit, .entriesMissing:
+        case .opened, .notQuit, .quit, .entriesMissing, .collections:
             try append(event, from: time, to: time)
         }
     }

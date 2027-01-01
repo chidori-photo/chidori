@@ -2,7 +2,7 @@ import GRDB
 import ChidoriDomain
 import ChidoriServices
 
-/// Undoing changes to labels, ratings and keywords (decision 0021, section 4).
+/// Undoing what the user changed, and above all labels, ratings and keywords (decision 0021, section 4).
 extension CatalogDatabase {
     public func undo(_ change: UndoableChange) throws -> UndoneChange {
         try writeCatalog { db in
@@ -11,6 +11,7 @@ extension CatalogDatabase {
             case .ratings(let change): try undo(db, change)
             case .keywords(let change): try undo(db, change)
             case .rename(let rename): try Self.undo(db, rename)
+            case .collections(let change): try Self.undo(db, change)
             }
             noteWork(db, undone.change.workCount)
             return undone

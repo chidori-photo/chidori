@@ -1,7 +1,7 @@
 import ChidoriDomain
 
-/// Changes the labels, ratings and keywords of photos and the keywords themselves, and undoes and redoes that
-/// (decision 0021, section 4).
+/// Changes the labels, ratings and keywords of photos, the keywords themselves, and smart collections with their
+/// folders, and undoes and redoes that (decision 0021, section 4).
 ///
 /// The window makes every such change here, because only these can be undone. An actor
 /// does one thing at a time, away from the main thread. Writing a change to the catalog
@@ -121,6 +121,17 @@ public actor UndoableChanges {
     public func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange {
         let change = try keywords.delete(keywordID)
         record(.deleteKeyword, .keywords(change))
+        return change
+    }
+
+    /// Changes smart collections or their folders.
+    ///
+    /// - Parameter change: One change of `SmartCollections`.
+    public func changeCollections(
+        _ action: UndoHistory.CollectionAction, _ change: () throws -> CollectionChange
+    ) rethrows -> CollectionChange {
+        let change = try change()
+        record(.collections(action, isFolder: change.entry.isFolder), .collections(change))
         return change
     }
 

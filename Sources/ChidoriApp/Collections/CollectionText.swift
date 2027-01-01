@@ -73,7 +73,7 @@ enum CollectionText {
 
     static func replaceQuestion(_ name: String) -> String { "Replace the rules of “\(name)”?" }
     static let replaceDetails =
-        "This version of chidori can't read them. They stay until you save new ones, which you can't undo."
+        "This version of chidori can't read them. They stay until you save new ones. \(UndoText.canUndo)"
 
     static let deleteFolder = "Delete Collection Folder…"
     static func folderCreated(_ name: String, inFolder folderID: Int64?, in tree: CollectionTree?) -> String {
@@ -137,7 +137,7 @@ enum CollectionText {
     /// How much is deleted with the folder, and the button that does it.
     static func folderQuestionDetails(_ deletion: CollectionFolderDeletion) -> String {
         (deletion.isAskedAgain ? "Something in it has changed meanwhile. " : "")
-            + "\(inFolder(deletion.contents)) No photo is deleted. You can't undo it."
+            + "\(inFolder(deletion.contents)) No photo is deleted. \(UndoText.canUndo)"
     }
 
     private static func inFolder(_ contents: CollectionFolderContents) -> String {
@@ -153,7 +153,7 @@ enum CollectionText {
     }
 
     static func question(_ name: String) -> String { "Delete the smart collection “\(name)”?" }
-    static let questionDetails = "This deletes only its rules, and no photo. You can't undo it."
+    static let questionDetails = "This deletes only its rules, and no photo. \(UndoText.canUndo)"
 
     static func nameTaken(by other: CollectionEntry) -> String {
         switch other {

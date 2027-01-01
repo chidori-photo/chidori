@@ -11,6 +11,7 @@ extension LoggedEvent {
         case .labels: .labels
         case .ratings: .ratings
         case .keywords: .keywords
+        case .collections: .collections
         case .undo: .undo
         case .redo: .redo
         }
@@ -23,6 +24,7 @@ extension LoggedEvent {
         case .quit: "{}"
         case .entriesMissing(let details): try Self.json(of: details)
         case .labels(let details), .ratings(let details), .keywords(let details): try Self.json(of: details)
+        case .collections(let details): try Self.json(of: details)
         case .undo(let details), .redo(let details): try Self.json(of: details)
         }
     }
@@ -50,6 +52,7 @@ extension EventLogEntry.Contents {
             case .labels: try Self.read(json, LoggedEvent.labels)
             case .ratings: try Self.read(json, LoggedEvent.ratings)
             case .keywords: try Self.read(json, LoggedEvent.keywords)
+            case .collections: try Self.read(json, LoggedEvent.collections)
             case .undo: try Self.read(json, LoggedEvent.undo)
             case .redo: try Self.read(json, LoggedEvent.redo)
             }

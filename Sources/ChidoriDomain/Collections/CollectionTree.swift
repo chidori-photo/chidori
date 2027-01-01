@@ -193,7 +193,7 @@ public struct CollectionTree: Equatable, Sendable {
         try checkFree(name.canonicalText, inFolder: folderID, for: entry)
     }
 
-    private func checkPlace(of entry: CollectionEntry, inFolder folderID: Int64?) throws {
+    func checkPlace(of entry: CollectionEntry, inFolder folderID: Int64?) throws {
         guard let folderID else { return }
         _ = try folder(id: folderID)
         if case .folder(let moved) = entry, try branch(of: moved.id).contains(folderID) {
@@ -223,7 +223,7 @@ public struct CollectionTree: Equatable, Sendable {
 
     /// The one rule about names: everything directly in one folder has different ones, folders
     /// and collections together. The same goes for the top level.
-    private func checkFree(_ comparedName: String, inFolder folderID: Int64?, for changed: CollectionEntry?) throws {
+    func checkFree(_ comparedName: String, inFolder folderID: Int64?, for changed: CollectionEntry?) throws {
         let entries = folders.lazy.map(CollectionEntry.folder) + collections.lazy.map(CollectionEntry.collection)
         let other = entries.first {
             $0.folderID == folderID && comparedNames[$0] == comparedName && $0 != changed

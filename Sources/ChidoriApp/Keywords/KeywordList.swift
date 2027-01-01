@@ -127,7 +127,7 @@ struct KeywordDeletion: Equatable {
         let photos = size.photoCount == 0
             ? "This deletes \(isOne ? keywords : String(keywords.dropLast())). No photo or video has \(isOne ? "it" : "them")."
             : "This deletes \(keywords) and takes \(isOne ? "it" : "them") away from \(KeywordText.photos(size.photoCount))."
-        return "\(photos) You can undo it until you quit chidori."
+        return "\(photos) \(UndoText.canUndo)"
     }
 }
 

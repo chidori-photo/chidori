@@ -126,6 +126,8 @@ private extension CatalogWriter {
     }
     #expect(counted == ["Red", "Not Red"])
     #expect(new.numbers == ["Red": 0, "Blue": 0, "Not Red": 4, "Photos": 4])
+    #expect(try await new.counted { await model.takeBack(.undo).value } == ["Red", "Not Red"])
+    #expect(new.numbers == ["Red": 3, "Blue": 0, "Not Red": 1, "Photos": 4])
 }
 
 /// The open folder is another one, so the window reads no photos again for either.
