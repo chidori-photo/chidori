@@ -116,7 +116,7 @@ VoiceOver reads the line, with the percentage, when its user goes there, and nev
 
 After the problems, the details say what chidori is doing, each kind of work in a part of its own, a backup first ([#1047](https://github.com/chidori-photo/chidori/issues/1047)).
 Work on the library has one line for each of these, in this order: what it is and, if that isn't clear, what it is good for; how far it is; the folder it is in.
-Then come the button that stops it and how much is indexed, and always last when the catalog was last backed up, unless a problem above says so.
+Then come how much is indexed and the buttons for what can be done, also the one that stops the work ([window.md](window.md#the-windows-toolbar)), and always last when the catalog was last backed up, unless a problem above says so.
 
 - **Only numbers that chidori knows:** folders for an index job or a check, and photos while it reads those, without a total.
   A count that is 0 isn't there, nor is a volume that is mounted.

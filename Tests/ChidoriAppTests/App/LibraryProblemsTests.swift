@@ -163,7 +163,7 @@ extension WindowTests {
         let status = try #require(model.libraryStatus).text
         #expect(try detailsValue() == status)
         // Only a symbol, so it is as wide as the other one, with nothing beside it.
-        #expect(frames["Index Details"]?.size == frames["More Index Actions"]?.size)
+        #expect(frames["Index Details"]?.size == frames["Show Right Panel"]?.size)
         #expect(badge() == "")
         for count in [1, 9, 10, 300, 1_234, 1, 0] {
             let failed = PreviewFixtures.makeFailedFoldersModel(folderCount: count)
@@ -176,7 +176,7 @@ extension WindowTests {
             let details = try #require(try app.buttons()["Index Details"])
             #expect(details == frames["Index Details"], "\(count)")
             #expect(badge() == [0: "", 1_234: "999+"][count, default: "\(count)"])
-            #expect(try app.buttons()["More Index Actions"]?.maxX == frames["More Index Actions"]?.maxX, "\(count)")
+            #expect(try app.buttons()["Show Filter Bar"] == frames["Show Filter Bar"], "\(count)")
             let words = count == 0 ? nil : LibrarySummaryText.failedFoldersText(count: count)
             #expect(try detailsValue() == [words, model.libraryStatus?.text].compactMap(\.self).joined(separator: ". "))
         }

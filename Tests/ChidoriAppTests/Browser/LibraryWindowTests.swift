@@ -307,10 +307,10 @@ extension WindowTests {
             let app = await HostedApp(model)
             defer { app.close() }
             let frames = try app.buttons()
-            let more = try #require(frames["More Index Actions"], "\(name)")
+            let filter = try #require(frames["Show Filter Bar"], "\(name)")
             let button = try #require(frames["Index Details"], "\(name)")
             details.insert(button.minX - app.window.frame.minX)
-            #expect(more.maxX <= button.minX, "\(name)")
+            #expect(filter.maxX <= button.minX, "\(name)")
             #expect(button.maxX <= app.window.frame.maxX, "\(name)")
             // Nothing moved to the menu that macOS makes for what has no room.
             let items = try #require(app.window.toolbar).items

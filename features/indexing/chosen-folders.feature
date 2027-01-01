@@ -108,7 +108,7 @@ Feature: New folders inside chosen folders
   @ui
   Scenario: Automatic indexing that waits offers everything else too
     Given chidori's own indexing of new folders is queued or paused
-    When I look at the toolbar
+    When I look at the toolbar and the details
     Then I can resume or abandon it
     And I can choose other folders to index, check for changes or retry failed folders
     And the photos keep their place

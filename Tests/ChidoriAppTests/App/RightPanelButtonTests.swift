@@ -154,14 +154,14 @@ extension WindowTests {
             try #require(try app.folderPaneWidth() == 300)
             let hidden = try app.framesInToolbar()
             // With the two halves of the switch.
-            #expect(hidden.count == (model.libraryStatus?.button == nil ? 6 : 7), "\(name): \(hidden.keys)")
+            #expect(hidden.count == (model.libraryStatus?.button == nil ? 5 : 6), "\(name): \(hidden.keys)")
             let button = try #require(hidden["Right Panel"], "\(name)")
             #expect(button.maxX == HostedApp.smallest.width - 8, "\(name)")
             let details = try #require(hidden["Index Details"], "\(name)")
             #expect(details.maxX < button.minX && details.size == button.size, "\(name)")
             // On a piece of glass of its own, as the details are.
-            let more = try #require(hidden["More Index Actions"], "\(name)")
-            #expect(button.minX - details.maxX == details.minX - more.maxX, "\(name)")
+            let loupe = try #require(hidden["Loupe"], "\(name)")
+            #expect(button.minX - details.maxX == details.minX - loupe.maxX, "\(name)")
             model.toggleRightPanel()
             await app.settle()
             #expect(try app.framesInToolbar() == hidden, "\(name): the panel moves nothing")

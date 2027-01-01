@@ -360,7 +360,7 @@ func iCanStopACheckThatWaitsToGoOn() async throws {
 
 @MainActor
 @Test(.timeLimit(.minutes(5)), arguments: [true, false])
-func theToolbarsMenuOffersToStopEveryCheck(isAutomatic: Bool) async throws {
+func theDetailsOfferToStopEveryCheck(isAutomatic: Bool) async throws {
     let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
     let library = try await makeThreeFolders(hasher)
     defer {

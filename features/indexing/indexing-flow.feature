@@ -110,13 +110,13 @@ Feature: Start and control indexing
     Given I selected folders in the folder tree
     When something in them isn't indexed yet or may have changed
     Then the toolbar suggests to index them
-    And choosing folders in a file dialog is in its menu
+    And choosing folders in a file dialog is in the details
     When everything in them is indexed, but other folders aren't
     Then the toolbar suggests to choose folders
-    And checking for changes is in its menu
+    And checking for changes is in the details
     When the whole library is indexed, except what is directly in the root folder or couldn't be read
     Then the toolbar has no button for the index
-    And checking for changes is in its menu
+    And checking for changes is in the details
 
   @ui
   Scenario Outline: Only starting or resuming indexing stands out
@@ -138,7 +138,7 @@ Feature: Start and control indexing
   Scenario: The whole library is never suggested
     Given I just added the root folder, so it is open and selected
     Then the toolbar suggests to choose folders
-    And indexing everything is in its menu
+    And indexing everything is in the details
 
   @ui
   Scenario: A choice that came too late
@@ -170,6 +170,27 @@ Feature: Start and control indexing
     And nothing is indexed until I confirm
 
   @ui
+  Scenario Outline: The details offer what the toolbar has no button for
+    When <moment>
+    Then the details have <actions> right below the status, each once
+
+    Examples:
+      | moment                                    | actions                                                                     |
+      | nothing is indexed yet                    | Index Everything…                                                           |
+      | indexing runs                             | nothing, or Stop Checking if a check waits                                  |
+      | indexing that I started is paused         | Abandon Indexing…                                                           |
+      | chidori checks for changes                | the ways to start indexing, Check for Changes in gray, and Stop Checking    |
+      | chidori reads photos                      | the ways to start indexing, Check for Changes, and Stop Reading Photos      |
+      | the whole library is indexed              | Choose Folders…, Check for Changes and Reindex Everything…                  |
+      | the volume isn't there                    | nothing, or Abandon Indexing… if indexing is paused                         |
+
+  @ui
+  Scenario: A question takes the place of the details
+    Given the details are open
+    When I choose Abandon Indexing… or Reindex Everything… there
+    Then the details close, and the question stays until I answer it
+
+  @ui
   Scenario: Remaining folders can be indexed without redoing indexed folders
     Given some folders are already indexed and others are not indexed or stale
     When the user chooses Index Remaining
@@ -182,7 +203,7 @@ Feature: Start and control indexing
     Given an index job is running
     When the user pauses indexing
     Then indexing stops, and folders it never reached are shown as not indexed
-    And the toolbar offers Resume Indexing and Abandon Indexing
+    And the toolbar offers Resume Indexing, and the details Abandon Indexing
 
   @ui
   Scenario Outline: A folder that couldn't be read says why

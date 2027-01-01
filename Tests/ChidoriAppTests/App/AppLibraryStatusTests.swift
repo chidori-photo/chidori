@@ -257,7 +257,7 @@ private func statusDuringACheck(
     )
 }
 
-/// Whoever started it: what ends a check is in the menu.
+/// Whoever started it: what ends a check is in the details.
 @Test func aCheckLeavesTheButtonAlone() throws {
     let cases: [(IndexCoverage, LibraryIndexAction?, LibraryStatusControl?)] = [
         (try coverage(), selection, .start(selection)),
@@ -305,21 +305,6 @@ private func statusDuringACheck(
     #expect(statusDuringACheck(nil, try coverage(notIndexed: 1, failedFolders: [failed])).button == nil)
     #expect(statusDuringACheck(nil, try coverage(notIndexed: 2, failedFolders: [failed])).controls
         == [.start(.chooseFolders)])
-}
-
-@MainActor
-@Test func theDetailsCanStopACheck() throws {
-    let model = PreviewFixtures.makeModel()
-    func buttons() throws -> [String] {
-        let details = OffscreenWindow(LibraryDetails(model: model, snapshot: try #require(model.currentSnapshot)) { _ in })
-        defer { details.close() }
-        return details.spokenNames(.button)
-    }
-    #expect(try buttons() == ["Show Event Log"])
-    model.libraryWork.updateCheck(.waiting)
-    #expect(try buttons() == ["Stop Checking", "Show Event Log"])
-    model.shownCheck.isLookingForChanges = false
-    #expect(try buttons() == ["Stop Reading Photos", "Show Event Log"])
 }
 
 @Test func statusWithoutTheVolumeOffersToCheckAgain() throws {

@@ -103,7 +103,7 @@ Feature: The library window
     Scenario: The details say everything
       When I open the details with their button or in the Library menu
       Then I read first what is wrong with the library
-      And then what chidori is doing, how much is indexed and when the catalog was last backed up
+      And then what chidori is doing, how much is indexed, what else I can do about it and when the catalog was last backed up
       And the paths, states and labels of the open folder and the selected photo
 
     @ui
