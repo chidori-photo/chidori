@@ -929,8 +929,10 @@ private final class RandomLibrary: @unchecked Sendable {
               problem == nil else { return }
         let time = newTime()
         let newPlaces = ["\(unread)/moved\(time).jpg", "\(other)/copy\(time).jpg"]
-        // Otherwise it would still be in its old place.
-        guard !newPlaces.contains(place(marked)) else { return }
+        // Otherwise it would still be in its old place. And one of the two names can be that of an earlier copy, which
+        // chidori already knows. Then only one new photo appears, which is the moved one.
+        guard newPlaces.allSatisfy({ new in files[new] == nil && !known.values.contains { place($0) == new } })
+        else { return }
         steps.append("  \(place(marked)) moves to \(newPlaces[0]), and a copy of it appears at \(newPlaces[1])")
         delete(place(marked))
         for place in newPlaces { put(file, place) }
