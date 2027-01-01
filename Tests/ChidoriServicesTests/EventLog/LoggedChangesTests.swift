@@ -27,12 +27,12 @@ private struct ChangesTest {
 
     func rate(_ rating: Rating, in view: PhotoSource? = .folder(1), _ ids: Int64...) async throws {
         let shown = try photos.catalog.mediaItems(ids: ids)
-        _ = try await changes.make(after: 0, in: view) { try $0.setRatings(shown, rating: rating) }
+        _ = try await changes.make(in: view) { try $0.setRatings(shown, rating: rating) }
     }
 
     func label(_ label: Label?, in view: PhotoSource? = .folder(1), _ ids: Int64...) async throws {
         let shown = try photos.catalog.mediaItems(ids: ids)
-        _ = try await changes.make(after: 0, in: view) { try $0.setColorLabels(shown, label: label) }
+        _ = try await changes.make(in: view) { try $0.setColorLabels(shown, label: label) }
     }
 }
 
@@ -125,6 +125,46 @@ private let threeStars = Rating.stars(.three)
             .undo(taken(.delete, "Rome", 2)), .undo(taken(.rename, "Italy", 1)),
             .redo(taken(.rename, "Italy", 1, fits: false)),
         ])
+    }
+
+    /// features/labeling/undo-folder-labels.feature
+    @Test func labelsOfFoldersAreEntriesWithTheirFolder() async throws {
+        let test = try ChangesTest()
+        let (library, harbor) = (test.photos.root.id, LoggedFolder(path: "Library/Harbor", id: 2))
+        let (one, both) = (LoggedAction(.labelFolders(.red, count: 1)), LoggedAction(.labelFolders(nil, count: 2)))
+        _ = try await test.changes.setFolderLabels([2], label: .red)
+        _ = try test.photos.catalog.setFolderColorLabel(folderID: library, label: .blue)
+        _ = try await test.changes.setFolderLabels([2, library], label: nil)
+        // One that has no label already, and one that is gone.
+        _ = try await test.changes.setFolderLabels([2], label: nil)
+        await #expect(throws: CatalogError.folderNotFound(99)) {
+            _ = try await test.changes.setFolderLabels([99], label: .red)
+        }
+        _ = try test.photos.catalog.setFolderColorLabel(folderID: library, label: .green)
+        _ = try await test.changes.undo()
+        _ = try await test.changes.undo()
+        #expect(await test.log.events() == [
+            .folderLabels(ChangedFolders(action: one, folder: harbor, change: 1)),
+            .folderLabels(ChangedFolders(action: both, folder: test.library, change: 2)),
+            .undo(TakenBackChange(
+                action: both, photoCount: 0, folderCount: 1, leftOutCount: 1, changedNothing: false,
+                folder: test.library, change: 2)),
+            .undo(TakenBackChange(
+                action: one, photoCount: 0, folderCount: 1, leftOutCount: 0, changedNothing: false,
+                folder: harbor, change: 1)),
+        ])
+    }
+
+    /// The folder that all of them share, in whatever order they come.
+    @Test func labelsOfFoldersLeadToTheFolderAroundThem() async throws {
+        let test = try ChangesTest()
+        let library = test.photos.root.id
+        _ = try await test.changes.setFolderLabels([2, library], label: .red)
+        _ = try await test.changes.setFolderLabels([library, 2], label: .blue)
+        let folders = await test.log.events().map { event -> LoggedFolder? in
+            if case .folderLabels(let change) = event { change.folder } else { nil }
+        }
+        #expect(folders == [test.library, test.library])
     }
 
     @Test func changesOfKeywordsAreEntriesWithTheirNames() async throws {

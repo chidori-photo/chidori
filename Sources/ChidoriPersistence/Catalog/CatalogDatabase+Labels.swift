@@ -21,8 +21,8 @@ extension CatalogDatabase {
         })
     }
 
-    /// Sets or clears a folder's color label, returning the updated folder.
-    public func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder {
+    /// Sets or clears a folder's color label, returning the updated folder and the label from before.
+    public func setFolderColorLabel(folderID: Int64, label: Label?) throws -> (folder: Folder, before: Label?) {
         try writeCatalog { db in
             guard let row = try Row.fetchOne(
                 db,
@@ -35,6 +35,7 @@ extension CatalogDatabase {
                 throw CatalogError.folderNotFound(folderID)
             }
             var folder = try Self.decodeFolder(row)
+            let before = folder.colorLabel
             folder.setColorLabel(label)
             // Also if it had that label. One too many does no harm.
             noteWork(db)
@@ -42,7 +43,7 @@ extension CatalogDatabase {
                 sql: "UPDATE folders SET color_label = ? WHERE id = ?",
                 arguments: [label?.rawValue, folder.id]
             )
-            return folder
+            return (folder, before)
         }
     }
 

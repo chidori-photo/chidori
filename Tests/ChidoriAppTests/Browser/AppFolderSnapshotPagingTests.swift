@@ -127,7 +127,6 @@ private func withFailingMediaLookups(
         listSubfolders: environment.listSubfolders,
         getFolderContentsPage: environment.getFolderContentsPage,
         getMediaItems: GetMediaItems(store: store),
-        setFolderColorLabel: environment.setFolderColorLabel,
         undoableChanges: environment.undoableChanges,
         photoKeywords: environment.photoKeywords,
         filterMediaItems: environment.filterMediaItems,

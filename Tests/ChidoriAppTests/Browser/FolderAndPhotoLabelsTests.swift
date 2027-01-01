@@ -18,10 +18,11 @@ private extension ShuffledBrowser {
     }
 }
 
-/// That of a folder that is gone can't be set.
+/// That of a folder that is gone can't be set. Only the message about a change before ends, and not
+/// the one about a photo that was refused.
 @MainActor
 @Test(arguments: [false, true])
-func aFoldersLabelLeavesTheMessagesAboutPhotos(isGone: Bool) async throws {
+func aFoldersLabelLeavesTheMessageAboutARefusedPhoto(isGone: Bool) async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let model = browser.model
@@ -31,12 +32,12 @@ func aFoldersLabelLeavesTheMessagesAboutPhotos(isGone: Bool) async throws {
     model.selectItem(browser.shown[1])
     await model.setSelectedItemLabel(.red)
     await model.takeBack(.undo).value
-    let report = try #require(model.undoReport)
-    let notice = KeywordNotice(kind: .done, text: "1 photo or video got “Rome”.")
-    model.keywordNotice = notice
+    try #require(model.undoReport != nil)
+    // Its button would undo the change before, which isn't the last one anymore.
+    model.keywordNotice = KeywordNotice(kind: .done, text: "1 photo or video got “Rome”.")
     await model.setFolderLabel(.red, for: folders)
-    #expect(model.undoReport == report)
-    #expect(model.keywordNotice == notice)
+    #expect(model.undoReport == nil)
+    #expect(model.keywordNotice == nil)
     #expect(model.folderLabelError == error)
 
     let photo = try await browser.selectMovedPhoto()
@@ -68,7 +69,7 @@ func aFoldersLabelLeavesTheMessagesAboutPhotos(isGone: Bool) async throws {
     #expect(model.folderLabelError == nil)
 }
 
-/// Neither waits for the other.
+/// They come after the folder, but the user needn't wait for that.
 @MainActor
 @Test(arguments: [false, true])
 func theKeysForPhotosWorkWhileAFolderGetsItsLabel(isFiltering: Bool) async throws {
@@ -83,7 +84,7 @@ func theKeysForPhotosWorkWhileAFolderGetsItsLabel(isFiltering: Bool) async throw
     model.selectItem(photo)
     // No other task has a turn before the key, so the folder doesn't have its label yet.
     let folder = Task.immediate { await model.setFolderLabel(.red, for: [browser.other.id]) }
-    try #require(model.isUpdatingLabel)
+    try #require(model.runningChangeCount == 1)
     #expect(model.whyLabelingIsOff == nil && model.enablesPhotoChanges)
     #expect(model.performPhotoKey(try TypedKey.eight.event()))
     await model.newestChange?.value
@@ -92,7 +93,7 @@ func theKeysForPhotosWorkWhileAFolderGetsItsLabel(isFiltering: Bool) async throw
     #expect(try browser.item(photo).colorLabel == .green)
 
     let next = Task.immediate { await model.setFolderLabel(.blue, for: [browser.other.id]) }
-    try #require(model.isUpdatingLabel)
+    try #require(model.runningChangeCount == 1)
     #expect(model.performPhotoKey(try TypedKey.three.event()))
     #expect(model.ratingError == nil)
     await model.newestChange?.value

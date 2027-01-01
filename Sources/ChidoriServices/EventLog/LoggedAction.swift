@@ -21,6 +21,8 @@ extension LoggedAction: Codable {
         case removeKeyword = "remove-keyword"
         case renameKeyword = "rename-keyword"
         case deleteKeyword = "delete-keyword"
+        case setFolderLabel = "set-folder-label"
+        case removeFolderLabel = "remove-folder-label"
         case createCollection = "create-collection"
         case duplicateCollection = "duplicate-collection"
         case renameCollection = "rename-collection"
@@ -53,6 +55,10 @@ extension LoggedAction: Codable {
         case .removeKeyword: try write(.removeKeyword)
         case .renameKeyword: try write(.renameKeyword)
         case .deleteKeyword: try write(.deleteKeyword)
+        case .labelFolders(let label, let count):
+            try write(label == nil ? .removeFolderLabel : .setFolderLabel)
+            try values.encodeIfPresent(label?.rawValue, forKey: .label)
+            try values.encode(count, forKey: .count)
         case .collections(let action, let isFolder): try write(Self.name(of: action, isFolder: isFolder))
         }
     }
@@ -68,6 +74,11 @@ extension LoggedAction: Codable {
         case .removeKeyword: .removeKeyword
         case .renameKeyword: .renameKeyword
         case .deleteKeyword: .deleteKeyword
+        case .setFolderLabel:
+            .labelFolders(
+                try Self.label(try values.decode(String.self, forKey: .label), in: decoder),
+                count: try values.decode(Int.self, forKey: .count))
+        case .removeFolderLabel: .labelFolders(nil, count: try values.decode(Int.self, forKey: .count))
         case .createCollection: .collections(.create, isFolder: false)
         case .duplicateCollection: .collections(.duplicate, isFolder: false)
         case .renameCollection: .collections(.rename, isFolder: false)

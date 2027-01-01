@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Makes the Edit menu's own Undo and Redo work for photos, keywords and smart collections.
+/// Makes the Edit menu's own Undo and Redo work for photos, the labels of folders, keywords and smart collections.
 ///
 /// These two items ask the window that has the keyboard, and the window asks its
 /// `UndoManager`: whether there is something to undo, what it is called, and then to do

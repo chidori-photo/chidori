@@ -97,6 +97,8 @@ private final class CountedCatalog {
     _ = try catalog.moveKeyword(ids[0], into: ids[1])
     #expect(counted.take() == [], "it is there already")
     try expectOne({ _ = try catalog.setFolderColorLabel(folderID: 1, label: .red) }, "folder labeled")
+    let labeled = UndoableChange.folderLabels(FolderLabelChange(folders: [.init(folderID: 1, before: nil, after: .red)]))
+    try expectOne({ _ = try catalog.undo(labeled) }, "that undone")
     try expectOne({ _ = try catalog.setLabelName(LabelName("Print"), for: .red) }, "label named")
 
     let red = try RuleTree(.label(.red))

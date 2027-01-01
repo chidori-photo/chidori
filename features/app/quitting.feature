@@ -68,7 +68,7 @@ Feature: Quit chidori
     Given I gave a folder a label that is still being saved
     When I quit chidori
     Then it quits once the folder has the label
-    But if the label can't be saved, chidori stays open and says so
+    But if the label can't be saved, also only for some of several folders, chidori stays open and says so
     And it quits at once when I quit it again
 
   @ui

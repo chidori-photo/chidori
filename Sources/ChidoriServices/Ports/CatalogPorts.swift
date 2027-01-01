@@ -335,8 +335,9 @@ public protocol CatalogWriter: Sendable {
     ) throws -> [MediaItem]
     /// Transitions a folder to `stale` through the legal state table.
     func markFolderStale(folderID: Int64) throws -> Folder
-    /// Sets or clears a folder's color label.
-    func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder
+    /// Sets or clears a folder's color label, also of a missing one. Returns the label from before too.
+    /// Throws `CatalogError.folderNotFound` if it is gone.
+    func setFolderColorLabel(folderID: Int64, label: Label?) throws -> (folder: Folder, before: Label?)
     /// Gives a color label a name of the user's own, or takes it away for nil, and returns the
     /// names of all of them (`LabelNames.naming`). It checks and writes in one transaction, and
     /// removes names that were damaged.
@@ -415,6 +416,9 @@ public protocol CatalogWriter: Sendable {
     /// Keywords that were created for the change are deleted again, unless a photo or
     /// another keyword still uses them, and deleted ones come back with their old IDs.
     /// Moved keywords go back to where they were, or stay if they can't (`notMoved`).
+    ///
+    /// A folder gets back the label that it had, also if it is missing or has another name by now. One that
+    /// is gone from the catalog, or has another label than the one from the change, is left out and counted.
     ///
     /// If another keyword in the same place has the name of a deleted one by now, that one
     /// comes back with a number, such as "Rome 2" (`newNames`). If another one has the old

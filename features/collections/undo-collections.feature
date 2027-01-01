@@ -35,7 +35,7 @@ Feature: Undoing changes to smart collections and their folders
 
     @services
     Scenario: Changes of all kinds in any order
-      Given many changes to photos, keywords, smart collections and their folders, one after the other
+      Given many changes to photos, keywords, labels of folders, smart collections and their folders, one after the other
       When I undo and redo some of them, again and again
       Then each time everything is exactly as it was at that point
 

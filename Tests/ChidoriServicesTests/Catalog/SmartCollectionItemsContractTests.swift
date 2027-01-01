@@ -817,7 +817,7 @@ private struct RandomAnnotations {
             .randomElement(using: &random) ?? .unrated
         let new = KeywordPath(try KeywordName("\(Int.random(in: 1...6, using: &random))"))
         // Some are refused, such as a keyword inside itself.
-        _ = try? await undoable.make(after: 0) { changes in
+        _ = try? await undoable.make { changes in
             switch kind {
             case 0: _ = try changes.setColorLabels(shown, label: label)
             case 1: _ = try changes.setRatings(shown, rating: rating)

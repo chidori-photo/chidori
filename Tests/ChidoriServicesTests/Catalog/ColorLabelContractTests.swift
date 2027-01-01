@@ -31,7 +31,7 @@ private func makeDraft(
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/Sub", indexState: .indexed)
     #expect(child.colorLabel == nil)
     let labeledChild = try catalog.setFolderColorLabel(folderID: child.id, label: .green)
-    #expect(labeledChild.colorLabel == .green)
+    #expect(labeledChild.folder.colorLabel == .green)
     #expect(try catalog.folder(id: child.id)?.colorLabel == .green)
     #expect(try catalog.childFolders(parentID: root.id).first?.colorLabel == .green)
 
@@ -46,7 +46,7 @@ private func makeDraft(
     #expect(again.indexState == .indexed)
 
     let clearedChild = try catalog.setFolderColorLabel(folderID: child.id, label: nil)
-    #expect(clearedChild.colorLabel == nil)
+    #expect(clearedChild.folder.colorLabel == nil)
     #expect(throws: CatalogError.folderNotFound(99_999)) {
         _ = try catalog.setFolderColorLabel(folderID: 99_999, label: .red)
     }

@@ -26,7 +26,7 @@ private struct UndoCollections {
         _ action: UndoHistory.CollectionAction, _ change: @escaping @Sendable (SmartCollections) throws -> CollectionChange
     ) async throws -> Int64 {
         let service = service
-        return try await changes.make(after: 0) { try $0.changeCollections(action) { try change(service) } }.id
+        return try await changes.make { try $0.changeCollections(action) { try change(service) } }.id
     }
 
     func collection(_ name: String, _ rule: CollectionRule? = nil, in folderID: Int64? = nil) throws -> Int64 {
@@ -272,10 +272,22 @@ private func undoThatNoLongerFitsChangesNothing(since: Since) async throws {
 /// Makes random changes. Few names, so that many are taken.
 private struct RandomChanges {
     let world: UndoCollections
+    /// Library, Trip and Day in it, and Gone, which is missing.
+    let folderIDs: [Int64]
     var random: SplitMix64
 
     init(seed: UInt64) throws {
         world = try UndoCollections()
+        let (catalog, root) = (world.catalog, world.test.root)
+        func folder(_ path: String, in parentID: Int64) throws -> Int64 {
+            try catalog.upsertFolder(
+                volumeID: root.volumeID, parentID: parentID, path: RelativePath(path), foundBy: .indexJob).id
+        }
+        let trip = try folder("Library/Trip", in: root.id)
+        let gone = try folder("Library/Gone", in: root.id)
+        folderIDs = [root.id, trip, try folder("Library/Trip/Day", in: trip), gone]
+        _ = try catalog.setFolderColorLabel(folderID: gone, label: .green)
+        _ = try catalog.markFolderMissing(folderID: gone)
         random = SplitMix64(seed: seed)
     }
 
@@ -314,14 +326,14 @@ private struct RandomChanges {
         }
     }
 
-    /// One change to photos or keywords.
+    /// One change to photos, folders or keywords.
     mutating func photoChange() async throws {
         let ids = Set((0..<2).map { _ in Int64.random(in: 1...4, using: &random) }).sorted()
         let photos = try world.catalog.mediaItems(ids: ids)
         let keywords = try world.test.keywords.all().keywords
         let (keyword, other) = (keywords.randomElement(using: &random), keywords.randomElement(using: &random))
         let changes = world.changes
-        switch (Int.random(in: 0..<8, using: &random), keyword) {
+        switch (Int.random(in: 0..<10, using: &random), keyword) {
         case (0...1, _):
             _ = try await changes.setColorLabels(photos, label: [.red, .blue, nil].randomElement(using: &random) ?? nil)
         case (2, _): _ = try await changes.setRatings(photos, rating: .stars(.three))
@@ -329,6 +341,11 @@ private struct RandomChanges {
         case (4, let keyword?): _ = try await changes.renameKeyword(keyword.id, to: name())
         case (5, let keyword?): _ = try await changes.moveKeyword(keyword.id, into: other?.id)
         case (6, let keyword?): _ = try await changes.deleteKeyword(keyword.id)
+        case (8...9, _):
+            // Now and then one is gone from the catalog, which ends the change there.
+            let some = (folderIDs + [999]).shuffled(using: &random).prefix(Int.random(in: 1...3, using: &random))
+            _ = try await changes.setFolderLabels(
+                Array(some), label: [.red, .blue, nil].randomElement(using: &random) ?? nil)
         default:
             let choices = try KeywordPath.list(in: "\(name()) > \(name())").map { KeywordChoice.new($0, inside: nil) }
             _ = try await changes.addKeywords(choices, to: photos)
@@ -339,6 +356,7 @@ private struct RandomChanges {
     func state() throws -> [String: String] {
         try world.tables().merging(["photos": "\(world.test.state())"]) { first, _ in first }
             .merging(try world.catalog.mediaItems(ids: [1, 2, 3, 4]).map { ("rating \($0.id)", "\($0.rating)") }) { $1 }
+            .merging(try folderIDs.map { ("label of \($0)", "\(try world.catalog.folder(id: $0)?.colorLabel as Any)") }) { $1 }
     }
 }
 

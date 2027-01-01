@@ -65,6 +65,8 @@ public enum UndoableChange: Equatable, Sendable {
     case ratings(RatingChange)
     case keywords(KeywordChange)
     case rename(KeywordRename)
+    /// It is about no photo.
+    case folderLabels(FolderLabelChange)
     /// Also of their folders. It is about no photo.
     case collections(CollectionChange)
 
@@ -75,6 +77,7 @@ public enum UndoableChange: Equatable, Sendable {
         case .ratings(let change): change.photos.isEmpty
         case .keywords(let change): change.isEmpty
         case .rename(let rename): rename.before == rename.after
+        case .folderLabels(let change): change.folders.isEmpty
         case .collections(let change): change.isEmpty
         }
     }
@@ -84,19 +87,22 @@ public enum UndoableChange: Equatable, Sendable {
         case .colorLabels(let change): change.photos.count
         case .ratings(let change): change.photos.count
         case .keywords(let change): change.photos.count
-        case .rename, .collections: 0
+        case .rename, .folderLabels, .collections: 0
         }
     }
 
-    /// How much this is for `CatalogWork`: its photos, or one if it is about none.
-    public var workCount: Int { isEmpty ? 0 : max(1, photoCount) }
+    /// How much this is for `CatalogWork`: its photos or folders, or one if it is about none.
+    public var workCount: Int {
+        if case .folderLabels(let change) = self { return change.folders.count }
+        return isEmpty ? 0 : max(1, photoCount)
+    }
 
     /// How many of them are files that can't get keywords or ratings, after a change to those.
     public var otherCount: Int {
         switch self {
         case .keywords(let change): change.otherCount
         case .ratings(let change): change.otherCount
-        case .colorLabels, .rename, .collections: 0
+        case .colorLabels, .rename, .folderLabels, .collections: 0
         }
     }
 
@@ -106,7 +112,7 @@ public enum UndoableChange: Equatable, Sendable {
         case .colorLabels(let change): change.photos.map(\.itemID)
         case .ratings(let change): change.photos.map(\.itemID)
         case .keywords(let change): change.photos.map(\.itemID)
-        case .rename, .collections: []
+        case .rename, .folderLabels, .collections: []
         }
     }
 
@@ -117,7 +123,7 @@ public enum UndoableChange: Equatable, Sendable {
         case .colorLabels(let change): change.photos.filter { $0.after != nil }.map(\.itemID)
         case .ratings(let change): change.photos.filter { $0.after != .unrated }.map(\.itemID)
         case .keywords(let change): change.kind == .added ? change.photos.map(\.itemID) : []
-        case .rename, .collections: []
+        case .rename, .folderLabels, .collections: []
         }
     }
 }
@@ -129,6 +135,7 @@ public struct UndoneChange: Equatable, Sendable {
     /// How many photos kept something that the change gave them, or didn't get back what
     /// it took: their file is another one by now, they or the keyword are gone from the
     /// catalog, or a match brought them the same or another label, rating or keyword.
+    /// For the labels of folders: how many are gone from the catalog or have another label by now.
     public let leftOutCount: Int
     /// How many of those can't get keywords or ratings by now, after a change to those. One that is gone
     /// from the catalog isn't among them, because nobody knows what it was.

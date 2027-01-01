@@ -164,7 +164,6 @@ struct LargeFolder {
             listSubfolders: base.listSubfolders,
             getFolderContentsPage: GetFolderContentsPage(store: pageProbe, pageSize: 2),
             getMediaItems: GetMediaItems(store: probe),
-            setFolderColorLabel: base.setFolderColorLabel,
             undoableChanges: undoableChanges,
             photoKeywords: base.photoKeywords,
             filterMediaItems: base.filterMediaItems,

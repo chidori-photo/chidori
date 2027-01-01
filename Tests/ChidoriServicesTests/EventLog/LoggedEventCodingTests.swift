@@ -27,6 +27,14 @@ private let stored: [(LoggedEvent, kind: String, json: String)] = [
         keyword: "Lake", newName: "Sea")),
      "changes.keywords", #"{"action":{"name":"rename-keyword"},"changes":1,"firstChange":1,"keyword":"Lake","#
         + #""lastChange":1,"newName":"Sea","photos":0}"#),
+    (.folderLabels(ChangedFolders(action: LoggedAction(.labelFolders(.red, count: 1)), folder: harbor, change: 4)),
+     "changes.folder-labels", #"{"action":{"count":1,"label":"red","name":"set-folder-label"},"change":4,"#
+        + #""folder":{"id":7,"path":"Library/Harbor"}}"#),
+    (.undo(TakenBackChange(
+        action: LoggedAction(.labelFolders(nil, count: 3)), photoCount: 0, folderCount: 2, leftOutCount: 1,
+        changedNothing: false, folder: nil, change: 4)),
+     "changes.undo", #"{"action":{"count":3,"name":"remove-folder-label"},"change":4,"changedNothing":false,"#
+        + #""folders":2,"leftOut":1,"photos":0}"#),
     (.collections(ChangedCollection(
         action: LoggedAction(.collections(.rename, isFolder: true)), name: "Trips", newName: "Journeys", change: 2)),
      "changes.collections", #"{"action":{"name":"rename-collection-folder"},"change":2,"name":"Trips","newName":"Journeys"}"#),

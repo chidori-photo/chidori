@@ -82,19 +82,18 @@ final class FolderList: Sendable {
         return folders.contains(where: \.isRoot) ? .checkForChanges : .checkFolders(folders.map(\.id))
     }
 
-    /// This list with another color label on these folders.
-    func settingColorLabel(_ label: Label?, of folderIDs: [Int64]) -> FolderList {
-        let indexes = folderIDs.compactMap { indexesByID[$0] }
-        guard !indexes.isEmpty else {
-            return self
-        }
+    /// This list with other color labels on some folders, by their ID. A nil inside removes one.
+    func settingColorLabels(_ labels: [Int64: Label?]) -> FolderList {
         var changed = rows
-        for index in indexes {
+        var hasChanged = false
+        for (id, label) in labels {
+            guard let index = indexesByID[id] else { continue }
             var folder = rows[index].folder
             folder.setColorLabel(label)
             changed[index] = LibraryFolderRow(folder: folder, depth: rows[index].depth)
+            hasChanged = true
         }
-        return FolderList(rows: changed, previous: self)
+        return hasChanged ? FolderList(rows: changed, previous: self) : self
     }
 
     /// This list with the subfolders that a listing found. Returns the same list

@@ -72,7 +72,6 @@ private struct OpenedLibrary {
             listSubfolders: base.listSubfolders,
             getFolderContentsPage: GetFolderContentsPage(store: probe),
             getMediaItems: base.getMediaItems,
-            setFolderColorLabel: base.setFolderColorLabel,
             undoableChanges: base.undoableChanges,
             photoKeywords: base.photoKeywords,
             filterMediaItems: base.filterMediaItems,

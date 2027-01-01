@@ -96,7 +96,7 @@ There is no table of the keywords and folders that rules name. SQLite doesn't ha
 
 ### 5. Undo
 
-Built for smart collections and their folders ([#1209](https://github.com/nledford/chidori/issues/1209), decided by the maintainer on 2026-12-30): new, duplicated, renamed, moved, edited and deleted. The color labels of folders follow. They share the one history in memory with photos and keywords ([decision 0021](0021-keywords-in-the-catalog.md#4-undo)), so ⌘Z always takes back what was done last, and the catalog needs no migration. One step (`CollectionChange`) holds:
+Built for smart collections and their folders ([#1209](https://github.com/nledford/chidori/issues/1209), decided by the maintainer on 2026-12-30): new, duplicated, renamed, moved, edited and deleted. They share the one history in memory with photos, keywords and the color labels of folders ([decision 0021](0021-keywords-in-the-catalog.md#4-undo)), so ⌘Z always takes back what was done last, and the catalog needs no migration. One step (`CollectionChange`) holds:
 
 - **For something new:** all of it. Undo deletes it.
 - **For another name, place or other rules:** the smart collection or the folder before and after. What the editor saves is one step.

@@ -546,7 +546,6 @@ private func copyStateEnvironment(
         listSubfolders: environment.listSubfolders,
         getFolderContentsPage: getFolderContentsPage ?? environment.getFolderContentsPage,
         getMediaItems: getMediaItems ?? environment.getMediaItems,
-        setFolderColorLabel: environment.setFolderColorLabel,
         undoableChanges: environment.undoableChanges,
         photoKeywords: environment.photoKeywords,
         filterMediaItems: environment.filterMediaItems,

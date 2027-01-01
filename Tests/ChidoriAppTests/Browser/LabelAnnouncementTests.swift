@@ -55,7 +55,7 @@ extension WindowTests {
         let announcements = RecordedAnnouncements()
         defer { announcements.stop() }
 
-        func label() async { await model.setFolderLabel(.yellow, for: FolderLabelMenu(folders: [folder])) }
+        func label() async { await model.setFolderLabel(.yellow, for: FolderLabelMenu(folders: [folder]).folderIDs) }
         if order == .problemLast {
             await label()
             await app.settle()
@@ -150,11 +150,11 @@ extension WindowTests {
         let announcements = RecordedAnnouncements()
         defer { announcements.stop() }
 
-        await model.setFolderLabel(.yellow, for: FolderLabelMenu(folders: [folders[1]]))
+        await model.setFolderLabel(.yellow, for: FolderLabelMenu(folders: [folders[1]]).folderIDs)
         #expect(await announcements.said(in: app) == ["Yellow label set for 1 folder"])
-        await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders))
+        await model.setFolderLabel(.red, for: FolderLabelMenu(folders: folders).folderIDs)
         #expect(await announcements.said(in: app) == ["Red label set for \(folders.count) folders"])
-        await model.setFolderLabel(nil, for: FolderLabelMenu(folders: folders))
+        await model.setFolderLabel(nil, for: FolderLabelMenu(folders: folders).folderIDs)
         #expect(await announcements.said(in: app) == ["Label removed from \(folders.count) folders"])
     }
 
@@ -169,17 +169,11 @@ extension WindowTests {
         let announcements = RecordedAnnouncements()
         defer { announcements.stop() }
 
-        // Another label is still being saved, so this one does nothing.
-        model.isUpdatingLabel = true
-        await model.setFolderLabel(.red, for: FolderLabelMenu(folders: [folder]))
-        #expect(await announcements.said(in: app) == [])
-        model.isUpdatingLabel = false
-
-        await model.setFolderLabel(.red, for: FolderLabelMenu(folders: [folder, gone]))
+        await model.setFolderLabel(.red, for: FolderLabelMenu(folders: [folder, gone]).folderIDs)
         #expect(await announcements.said(in: app) == [
             "Red label set for 1 of 2 folders. Problem: \(AppModel.FolderLabelError.notFound.userMessage)",
         ])
-        await model.setFolderLabel(.red, for: FolderLabelMenu(folders: [gone, folder]))
+        await model.setFolderLabel(.red, for: FolderLabelMenu(folders: [gone, folder]).folderIDs)
         #expect(await announcements.said(in: app) == ["Problem: \(AppModel.FolderLabelError.notFound.userMessage)"])
 
         let tooMany = AppModel.labelLimit + 1

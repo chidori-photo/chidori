@@ -165,7 +165,6 @@ private struct HeldIndexing {
         listSubfolders: base.listSubfolders,
         getFolderContentsPage: base.getFolderContentsPage,
         getMediaItems: base.getMediaItems,
-        setFolderColorLabel: base.setFolderColorLabel,
         undoableChanges: base.undoableChanges,
         photoKeywords: base.photoKeywords,
         filterMediaItems: base.filterMediaItems,

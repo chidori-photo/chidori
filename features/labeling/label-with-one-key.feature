@@ -177,7 +177,7 @@ Feature: Labeling photos with one key
 
   @ui
   Scenario: Messages about folders and photos stand beside each other
-    Given a photo refused a label, or I read what was undone
+    Given a photo refused a label
     When I give a folder a label, or it can't get one
     Then I still read the message about the photo
     When a folder couldn't get its label, and I label photos

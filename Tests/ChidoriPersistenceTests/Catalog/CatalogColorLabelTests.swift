@@ -26,7 +26,7 @@ import ChidoriServices
     #expect(itemBefore.colorLabel == nil)
 
     let labeledFolder = try catalog.setFolderColorLabel(folderID: 1, label: .red)
-    #expect(labeledFolder.colorLabel == .red)
+    #expect(labeledFolder.folder.colorLabel == .red)
     let labeledItem = try #require(try catalog.setMediaItemColorLabels([itemBefore], label: .blue).items.first)
     #expect(labeledItem.colorLabel == .blue)
 

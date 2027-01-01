@@ -159,10 +159,9 @@ struct AppEnvironment: Sendable {
     let listSubfolders: ListSubfolders
     var getFolderContentsPage: GetFolderContentsPage
     var getMediaItems: GetMediaItems
-    let setFolderColorLabel: SetFolderColorLabel
     /// Nil only in tests that make an environment of their own.
     var labelNames: ColorLabelNames?
-    /// Every change to the labels and keywords of photos goes through this one, which
+    /// Every change to photos, keywords, labels of folders and smart collections goes through this one, which
     /// lasts as long as the app (`AppModel.makeChange`).
     var undoableChanges: UndoableChanges
     /// For reading. `undoableChanges` changes them.
@@ -354,7 +353,6 @@ struct AppEnvironment: Sendable {
             ),
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: folderPageSize),
             getMediaItems: GetMediaItems(store: database),
-            setFolderColorLabel: SetFolderColorLabel(writer: database),
             labelNames: ColorLabelNames(catalog: database, writer: database),
             undoableChanges: UndoableChanges(
                 keywords: database, writer: database, eventLog: eventLog,

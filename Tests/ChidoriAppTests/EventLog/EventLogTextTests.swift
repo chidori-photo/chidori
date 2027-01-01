@@ -22,6 +22,13 @@ private func undone(_ action: UndoHistory.Action, _ count: Int, leftOut: Int = 0
         folder: harbor, change: 1, keyword: keyword)
 }
 
+/// A red label that was given to `all` folders.
+private func undone(folders count: Int, of all: Int, leftOut: Int = 0) -> TakenBackChange {
+    TakenBackChange(
+        action: LoggedAction(.labelFolders(.red, count: all)), photoCount: 0, folderCount: count, leftOutCount: leftOut,
+        changedNothing: count == 0, folder: harbor, change: 1)
+}
+
 @Suite struct EventLogTextTests {
     private let texts = EventLogText(labels: .colors)
 
@@ -39,6 +46,10 @@ private func undone(_ action: UndoHistory.Action, _ count: Int, leftOut: Int = 0
          "Renamed the keyword “Lake” to “Sea”."),
         (.keywords(changed(.deleteKeyword, 3, in: nil, keyword: "Sea")), "Deleted the keyword “Sea”, which 3 photos had."),
         (.keywords(changed(nil, 3, changes: 4)), "Changed the keywords of 3 photos."),
+        (.folderLabels(ChangedFolders(action: .init(.labelFolders(.red, count: 1)), folder: harbor, change: 1)),
+         "Red label for 1 folder."),
+        (.folderLabels(ChangedFolders(action: .init(.labelFolders(nil, count: 3)), folder: nil, change: 1)),
+         "Label removed from 3 folders."),
         (.collections(ChangedCollection(action: .init(.collections(.create, isFolder: true)), name: "Trips", change: 1)),
          "Made the collection folder “Trips”."),
         (.collections(ChangedCollection(action: .init(.collections(.duplicate, isFolder: false)), name: "Italy copy", change: 1)),
@@ -62,6 +73,12 @@ private func undone(_ action: UndoHistory.Action, _ count: Int, leftOut: Int = 0
         (.redo(undone(.rate(.rejected), 1)), "Redid “Reject” for 1 photo."),
         (.undo(undone(.setLabel(.red), 0, leftOut: 1)),
          "Couldn't undo “Set Red Label”. 1 photo was left out."),
+        (.undo(undone(folders: 1, of: 1)), "Undid “Set Red Label on Folder”."),
+        (.redo(undone(folders: 2, of: 2)), "Redid “Set Red Label on 2 Folders”."),
+        (.undo(undone(folders: 2, of: 3, leftOut: 1)),
+         "Undid “Set Red Label on 3 Folders” for 2 folders. 1 folder was left out."),
+        (.undo(undone(folders: 0, of: 3, leftOut: 3)),
+         "Couldn't undo “Set Red Label on 3 Folders”. 3 folders were left out."),
         (.opened(ChidoriStart(version: "0.3.0", catalogNumber: 16, updatedFrom: "0.2.2")),
          "Opened chidori 0.3.0, catalog v16. Updated from 0.2.2."),
         (.opened(ChidoriStart(version: nil, catalogNumber: 16)), "Opened a development build, catalog v16."),

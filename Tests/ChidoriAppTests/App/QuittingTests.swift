@@ -349,7 +349,6 @@ private extension ShuffledBrowser {
             await waitUntil { hasStarted }
         } else {
             await model.newestChange?.value
-            await waitUntil { !model.isUpdatingLabel }
             // Refused before it had to wait, so no change was running.
             model.noteThatNothingChanged()
         }
@@ -521,7 +520,6 @@ private extension ShuffledBrowser {
         await model.waitForFilter()
     }
 
-    /// It isn't among the changes that wait for each other.
     @Test func aFoldersLabelIsSavedBeforeTheAppQuits() async throws {
         let (browser, _) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
@@ -543,14 +541,13 @@ private extension ShuffledBrowser {
         defer { browser.remove() }
         let model = browser.model
         // No folder has this ID.
-        Task.immediate { await model.setFolderLabel(.red, for: [-1]) }
         let failures = model.failedChangeCount
+        Task.immediate { await model.setFolderLabel(.red, for: [-1]) }
         let quitting = Quitting(model)
         #expect(quitting.ask() == .terminateLater)
         await quitting.waitUntilItStaysOpen()
-        #expect(model.failedChangeCount == failures, "⌘Z is about photos, so it isn't refused because of this")
+        #expect(model.failedChangeCount == failures + 1, "⌘Z is about the folder, so it is refused because of this")
         #expect(quitting.ask() == .terminateNow)
-        await waitUntil { !model.isUpdatingLabel }
         #expect(model.folderLabelError == .notFound)
         #expect(browser.savedLabels(photos) == [nil, nil, nil, nil])
     }
@@ -564,10 +561,24 @@ private extension ShuffledBrowser {
         model.afterEarlierChanges { _ in await gate.wait() }
         let quitting = Quitting(model)
         #expect(quitting.ask() == .terminateLater)
-        await model.setFolderLabel(.red, for: [-1])
-        await model.setFolderLabel(.red, for: [browser.other.id])
+        Task.immediate { await model.setFolderLabel(.red, for: [-1]) }
+        let next = Task.immediate { await model.setFolderLabel(.red, for: [browser.other.id]) }
         gate.open()
         await quitting.waitUntilItStaysOpen()
+        #expect(await next.value == 1)
+        #expect(model.folderLabelError == .notFound)
+    }
+
+    /// The first folder has the label, so ⌘Z is about that. But the message about the other one has to be read.
+    @Test func aLabelForSomeOfSeveralFoldersKeepsTheAppOpen() async throws {
+        let (browser, _) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        let quitting = Quitting(model)
+        let labeling = Task.immediate { await model.setFolderLabel(.red, for: [browser.other.id, -1]) }
+        #expect(quitting.ask() == .terminateLater)
+        await quitting.waitUntilItStaysOpen()
+        #expect(await labeling.value == 1)
         #expect(model.folderLabelError == .notFound)
     }
 

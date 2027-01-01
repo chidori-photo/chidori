@@ -48,7 +48,7 @@ private func many() -> PhotosToChange {
     let question = AppModel.LabelToConfirm(label: .blue, photos: many())
     #expect(question.title(text) == "Set the color label “To print” for 200 photos and videos?")
     #expect(UndoText.name(.setLabel(.blue), labels: text) == "Set Label “To print”")
-    #expect(UndoText.name(.setLabel(.blue), namesPhotos: true, labels: text) == "Set Label “To print” on Photos")
+    #expect(UndoText.name(.labelFolders(.blue, count: 2), labels: text) == "Set Label “To print” on 2 Folders")
     #expect(UndoText.failure(.setLabel(.blue), .undo, CatalogError.storageFailure, labels: text)
         == "Couldn't undo “Set Label ‘To print’”. Try again.")
     #expect(UndoText.alreadyLabeled(.blue, 1, labels: text)
@@ -355,7 +355,7 @@ extension WindowTests {
         #expect(app.model.undoReport?.text == "Nothing changed, because it already has the label “To print”.")
         _ = await announcements.said(in: app)
 
-        await app.model.setFolderLabel(.blue, for: app.model.selectionLabelMenu)
+        await app.model.setFolderLabel(.blue, for: app.model.selectionLabelMenu.folderIDs)
         #expect(await announcements.said(in: app).joined().contains("To print (blue label) set for"))
         app.model.loupe = LoupeState()
         await app.settle()

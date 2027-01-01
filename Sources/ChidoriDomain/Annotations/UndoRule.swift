@@ -85,6 +85,30 @@ public struct UndoRule: Sendable {
         }
     }
 
+    /// The same for folders, which need no file and get nothing from matches. So only their label counts.
+    ///
+    /// - Parameter labels: Those that the folders have now, by ID. One that is gone from the catalog isn't there.
+    /// - Returns: The undo as a change of its own, and how many folders it leaves out.
+    public static func undo(
+        _ change: FolderLabelChange, now labels: [Int64: Label?]
+    ) -> (restored: FolderLabelChange, leftOutCount: Int) {
+        var restored: [FolderLabelChange.Folder] = []
+        var leftOutCount = 0
+        for folder in change.folders {
+            guard let label = labels[folder.folderID] else {
+                leftOutCount += 1
+                continue
+            }
+            let answer = decide(
+                now: label, before: folder.before, after: folder.after, isFromMatch: false,
+                restored: FolderLabelChange.Folder(
+                    folderID: folder.folderID, before: folder.after, after: folder.before))
+            if let back = answer.restored { restored.append(back) }
+            if answer.reason != nil { leftOutCount += 1 }
+        }
+        return (FolderLabelChange(folders: restored), leftOutCount)
+    }
+
     /// Each restored photo has the keywords to take away, or to give back if the change took
     /// them away. Whether it still has them isn't asked, because the catalog notices that when
     /// it writes.
@@ -134,7 +158,7 @@ public struct UndoRule: Sendable {
         return answer
     }
 
-    /// For anything of which a photo has only one, such as its label or rating.
+    /// For anything of which a photo or folder has only one, such as its label or rating.
     private static func decide<Value: Equatable, Photo>(
         now: Value, before: Value, after: Value, isFromMatch: Bool, restored: Photo
     ) -> (restored: Photo?, reason: Reason?) {

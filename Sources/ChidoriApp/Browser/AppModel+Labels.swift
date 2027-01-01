@@ -67,78 +67,79 @@ extension AppModel {
         }
     }
 
-    /// Sets or clears the color label of folders, one after the other. Stops at the
-    /// first one that fails. Catalog I/O runs off the main actor.
+    /// Sets or clears the color label of folders, one after the other, as one step that can be undone.
+    /// Stops at the first one that fails, and the folders before it keep the label.
     ///
-    /// The tree and the open folder show the labels at the end, all at once: each change
-    /// builds the list of all folders anew.
-    ///
-    /// This doesn't wait for changes to photos, nor they for this. So the messages about photos
-    /// stay, and theirs leave the one about a folder.
+    /// It waits for earlier changes as those to photos do. But its failure has a message of its own, which
+    /// stands beside theirs.
     ///
     /// - Returns: How many of the folders have the label now.
     @discardableResult
     func setFolderLabel(_ label: Label?, for folderIDs: [Int64]) async -> Int {
-        guard !isUpdatingLabel, let environment else {
+        guard !folderIDs.isEmpty else {
             return 0
         }
-        isUpdatingLabel = true
-        defer { isUpdatingLabel = false }
-        lastChange.startLabelingFolders()
-        let service = environment.setFolderColorLabel
-        // Returns the error instead of throwing it, because the folders saved before
-        // count too.
-        let write = Task.detached(priority: .userInitiated) {
-            () -> ([Folder], FolderLabelError?) in
-            var saved: [Folder] = []
-            do {
-                for id in folderIDs {
-                    saved.append(try service.execute(folderID: id, label: label))
-                }
-                return (saved, nil)
-            } catch CatalogError.folderNotFound {
-                return (saved, .notFound)
-            } catch CatalogError.macFull {
-                return (saved, .macFull)
-            } catch CatalogError.damaged {
-                return (saved, .catalogDamaged)
-            } catch {
-                return (saved, .failed)
-            }
+        var count = 0
+        // Smart collections know nothing of these labels.
+        await afterEarlierChanges(mayChangePhotos: false) { count = await $0.label(folderIDs, with: label) }.value
+        return count
+    }
+
+    private func label(_ folderIDs: [Int64], with label: Label?) async -> Int {
+        guard let environment else {
+            return 0
         }
-        // Quitting waits for this one (`canQuit`).
-        let labeling = Task {
-            if let failure = await write.value.1 {
+        do {
+            let (count, change, failure) = try await makeChange(using: environment) {
+                try $0.setFolderLabels(folderIDs, label: label)
+            }
+            await showFolderLabels(change)
+            if let failure {
+                // Not one of `failedChangeCount`, because there is something to undo of it.
                 quitting?.hasOtherFailure = true
-                if failure == .catalogDamaged {
-                    await noteDamage(in: CatalogError.damaged)
-                }
-            } else if quitting == nil {
-                // Otherwise chidori can stay open because of this message.
+                await noteDamage(in: failure)
+                setFolderLabelError(failure)
+            } else {
                 folderLabelError = nil
             }
-            folderLabeling = nil
-        }
-        folderLabeling = labeling
-        await labeling.value
-        let (saved, failure) = await write.value
-        if !saved.isEmpty {
-            for folder in saved {
-                foldersLabeledDuringLoad[folder.id] = folder
+            let all = LibrarySummaryText.foldersText(folderIDs.count)
+            if count < folderIDs.count {
+                say(labelText.changed(label, "\(count.formatted()) of \(all)"))
+            } else if undoState.isAfterEmptyChange {
+                reportEmptyChange(UndoText.alreadyLabeled(label, count, labels: labelText))
+            } else {
+                say(labelText.changed(label, all))
             }
-            let savedIDs = saved.map(\.id)
-            await changeFolderList { $0.settingColorLabel(label, of: savedIDs) }
-            if let contents = folderContents,
-               let folder = saved.first(where: { contents.source == .folder($0.id) }) {
-                folderContents = contents.with(folder)
-            }
-            lastChange.foldersGotLabel()
+            return count
+        } catch {
+            setFolderLabelError(error)
+            return 0
         }
-        if let failure {
-            folderLabelError = failure
-            folderLabelErrorSequence += 1
+    }
+
+    private func setFolderLabelError(_ error: any Error) {
+        folderLabelError = switch error {
+        case CatalogError.folderNotFound: .notFound
+        case CatalogError.macFull: .macFull
+        case CatalogError.damaged: .catalogDamaged
+        default: .failed
         }
-        return saved.count
+        folderLabelErrorSequence += 1
+    }
+
+    /// Shows the labels that folders have after a change, in the tree and for the open folder. All at
+    /// once, because each change builds the list of all folders anew.
+    func showFolderLabels(_ change: FolderLabelChange) async {
+        guard !change.folders.isEmpty else {
+            return
+        }
+        let labels = Dictionary(uniqueKeysWithValues: change.folders.map { ($0.folderID, $0.after) })
+        foldersLabeledDuringLoad.merge(labels) { _, new in new }
+        await changeFolderList { $0.settingColorLabels(labels) }
+        if let contents = folderContents, var folder = contents.folder, let label = labels[folder.id] {
+            folder.setColorLabel(label)
+            folderContents = contents.with(folder)
+        }
     }
 
     /// So many items can get a label or keywords at once. Their details are in memory
@@ -320,12 +321,12 @@ extension AppModel {
     }
 
     func withLabelSetDuringLoad(_ folder: Folder) -> Folder {
-        guard let labeled = foldersLabeledDuringLoad[folder.id] else {
+        guard let label = foldersLabeledDuringLoad[folder.id] else {
             return folder
         }
         // `Folder` is a struct, so this changes a copy.
         var folder = folder
-        folder.setColorLabel(labeled.colorLabel)
+        folder.setColorLabel(label)
         return folder
     }
 

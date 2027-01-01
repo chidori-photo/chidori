@@ -19,6 +19,8 @@ public struct UndoHistory: Sendable {
         case removeKeyword
         case renameKeyword
         case deleteKeyword
+        /// The same for folders. Nil removes their labels. `count` is how many really changed.
+        case labelFolders(Label?, count: Int)
         /// With a smart collection or a collection folder.
         case collections(CollectionAction, isFolder: Bool)
     }
@@ -37,20 +39,11 @@ public struct UndoHistory: Sendable {
         /// Whether the user's last change did nothing. Then both are older than what the user
         /// may want to take back.
         public let isAfterEmptyChange: Bool
-        /// How many labels the user had chosen for folders before each of the two. Those can't be
-        /// undone, so the menu says so if one came later.
-        public let folderLabelsBeforeUndo: Int
-        public let folderLabelsBeforeRedo: Int
 
-        public init(
-            undo: Action? = nil, redo: Action? = nil, isAfterEmptyChange: Bool = false,
-            folderLabelsBeforeUndo: Int = 0, folderLabelsBeforeRedo: Int = 0
-        ) {
+        public init(undo: Action? = nil, redo: Action? = nil, isAfterEmptyChange: Bool = false) {
             self.undo = undo
             self.redo = redo
             self.isAfterEmptyChange = isAfterEmptyChange
-            self.folderLabelsBeforeUndo = folderLabelsBeforeUndo
-            self.folderLabelsBeforeRedo = folderLabelsBeforeRedo
         }
     }
 
@@ -61,7 +54,7 @@ public struct UndoHistory: Sendable {
         public let undone: UndoneChange
         /// The change that it was about (`record`).
         public let changeID: Int
-        /// Where the photos of that change were when the user made it.
+        /// Where the photos or folders of that change were when the user made it.
         public let folder: CommonFolder?
     }
 
@@ -69,7 +62,6 @@ public struct UndoHistory: Sendable {
         let number: Int
         let action: Action
         let change: UndoableChange
-        let folderLabelsBefore: Int
         /// Unlike `number`, it stays the same when the step is undone and done again.
         let changeID: Int
         let folder: CommonFolder?
@@ -92,10 +84,7 @@ public struct UndoHistory: Sendable {
     }
 
     public var state: State {
-        State(
-            undo: undoSteps.last?.action, redo: redoSteps.last?.action, isAfterEmptyChange: isAfterEmptyChange,
-            folderLabelsBeforeUndo: undoSteps.last?.folderLabelsBefore ?? 0,
-            folderLabelsBeforeRedo: redoSteps.last?.folderLabelsBefore ?? 0)
+        State(undo: undoSteps.last?.action, redo: redoSteps.last?.action, isAfterEmptyChange: isAfterEmptyChange)
     }
 
     /// The number of the change that undo would take back, or nil if there is none. Each step has one
@@ -107,21 +96,15 @@ public struct UndoHistory: Sendable {
     /// that did nothing isn't one, so it leaves both as they are. It is only remembered that
     /// it came last, because the user can take it for what undo would take back.
     ///
-    /// - Parameter folderLabels: How many labels the user had chosen for folders before
-    ///   (`State`). A step keeps it when it is undone or done again.
-    /// - Parameter folder: Where the photos are. Only for telling the user later.
+    /// - Parameter folder: Where the photos or folders are. Only for telling the user later.
     /// - Returns: The ID of the change, or nil if it did nothing. No other one has it until chidori quits.
     @discardableResult
-    public mutating func record(
-        _ action: Action, _ change: UndoableChange, after folderLabels: Int = 0, in folder: CommonFolder? = nil
-    ) -> Int? {
+    public mutating func record(_ action: Action, _ change: UndoableChange, in folder: CommonFolder? = nil) -> Int? {
         isAfterEmptyChange = change.isEmpty
         guard !change.isEmpty else { return nil }
         redoSteps = []
         stepCount += 1
-        undoSteps.append(Step(
-            number: stepCount, action: action, change: change, folderLabelsBefore: folderLabels,
-            changeID: stepCount, folder: folder))
+        undoSteps.append(Step(number: stepCount, action: action, change: change, changeID: stepCount, folder: folder))
         var photoCount = undoSteps.reduce(0) { $0 + $1.change.photoCount }
         while undoSteps.count > 1, undoSteps.count > maxSteps || photoCount > maxPhotos {
             photoCount -= undoSteps.removeFirst().change.photoCount
@@ -156,12 +139,12 @@ public struct UndoHistory: Sendable {
         guard let step = steps.last else { return nil }
         let undone = try restore(step.change)
         steps.removeLast()
-        // If every photo was left out, there is nothing to take back.
+        // If everything was left out, there is nothing to take back.
         if !undone.change.isEmpty {
             stepCount += 1
             others.append(Step(
-                number: stepCount, action: step.action, change: undone.change, folderLabelsBefore: step.folderLabelsBefore,
-                changeID: step.changeID, folder: step.folder))
+                number: stepCount, action: step.action, change: undone.change, changeID: step.changeID,
+                folder: step.folder))
         }
         return Result(action: step.action, undone: undone, changeID: step.changeID, folder: step.folder)
     }
