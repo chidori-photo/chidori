@@ -6,7 +6,7 @@ import ChidoriServices
 import TestSupport
 @testable import ChidoriFileSystem
 
-private struct FakeVolumeConnection: VolumeConnection {
+private struct MapVolumeConnection: VolumeConnection {
     let mount: VolumeMount?
     let results: [String: UncachedReadResult]
 
@@ -19,34 +19,11 @@ private struct FakeVolumeConnection: VolumeConnection {
     }
 }
 
-private func makeVolume() throws -> Volume {
-    Volume(id: 1, identity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")))
-}
-
 private func makeDirectory() throws -> URL {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-connection-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
-}
-
-private func assertVolumeConnectionContract(
-    mounted: any VolumeConnection,
-    unmounted: any VolumeConnection,
-    directory: URL
-) throws {
-    let volume = try makeVolume()
-    let mount = try #require(mounted.currentMount(of: volume))
-    #expect(mount.path == "/")
-    // The same mount keeps its session ID.
-    #expect(mounted.currentMount(of: volume) == mount)
-    #expect(unmounted.currentMount(of: volume) == nil)
-
-    func path(_ name: String) -> String { directory.appendingPathComponent(name).path }
-    #expect(mounted.readFirstBytes(atPath: path("photo.jpg")) == .succeeded)
-    #expect(mounted.readFirstBytes(atPath: path("deleted.jpg")) == .gone)
-    #expect(mounted.readFirstBytes(atPath: path("empty.jpg")) == .gone)
-    #expect(mounted.readFirstBytes(atPath: path("locked.jpg")) == .failed)
 }
 
 @Test func fakeVolumeConnectionSatisfiesTheContract() throws {
@@ -56,8 +33,8 @@ private func assertVolumeConnectionContract(
         "/fake/locked.jpg": .failed,
     ]
     try assertVolumeConnectionContract(
-        mounted: FakeVolumeConnection(mount: VolumeMount(path: "/", sessionID: 7), results: results),
-        unmounted: FakeVolumeConnection(mount: nil, results: results),
+        mounted: MapVolumeConnection(mount: VolumeMount(path: "/", sessionID: 7), results: results),
+        unmounted: MapVolumeConnection(mount: nil, results: results),
         directory: directory
     )
 }

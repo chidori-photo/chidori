@@ -11,6 +11,8 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
     private var isMounted = true
     private var answers = true
     private var errors: [String: ImageDecodingError] = [:]
+    private var results: [String: UncachedReadResult] = [:]
+    private var defaultResult = UncachedReadResult.succeeded
     private var readNames: [String] = []
     private var checks = 0
 
@@ -31,6 +33,17 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
     /// lets it load.
     func fail(_ name: String, with error: ImageDecodingError?) { lock.withLock { errors[name] = error } }
 
+    /// Sets how connection checks read a file, or every file without its own result.
+    func setResult(_ result: UncachedReadResult, atPath path: String? = nil) {
+        lock.withLock {
+            if let path {
+                results[path] = result
+            } else {
+                defaultResult = result
+            }
+        }
+    }
+
     /// The names of the photos whose thumbnails were asked for, in that order.
     var askedNames: [String] { lock.withLock { readNames } }
     /// How many connection checks have begun.
@@ -44,7 +57,10 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
     }
 
     func readFirstBytes(atPath path: String) -> UncachedReadResult {
-        lock.withLock { isMounted && answers ? .succeeded : .failed }
+        lock.withLock {
+            guard isMounted, answers else { return .failed }
+            return results[path] ?? defaultResult
+        }
     }
 
     func thumbnailJPEG(

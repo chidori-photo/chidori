@@ -11,67 +11,6 @@ let testMountPath = "/Volumes/TestShare"
 
 let testRootPath = "Library"
 
-/// A volume that is mounted while `mountResolver` finds it. Tests can also
-/// mount it again, or choose how reads of known files end.
-final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
-    private let mountResolver: any VolumeMountResolver
-    private let lock = NSLock()
-    private var sessionID: UInt64 = 1
-    private var defaultResult = UncachedReadResult.succeeded
-    private var results: [String: UncachedReadResult] = [:]
-    private var paths: [String] = []
-    private var beforeMountLookup: (@Sendable () -> Void)?
-    private var beforeRead: (@Sendable () -> Void)?
-
-    init(mountResolver: any VolumeMountResolver) {
-        self.mountResolver = mountResolver
-    }
-
-    /// The files read by connection checks so far.
-    var readPaths: [String] { lock.withLock { paths } }
-
-    /// Runs `action` at the start of every mount lookup, for example to block it.
-    func setBeforeMountLookup(_ action: @escaping @Sendable () -> Void) {
-        lock.withLock { beforeMountLookup = action }
-    }
-
-    /// Runs `action` at the start of every read of a known file.
-    func setBeforeRead(_ action: @escaping @Sendable () -> Void) {
-        lock.withLock { beforeRead = action }
-    }
-
-    /// Gives the volume a new mount, as after a disconnect that is over.
-    func remount() {
-        lock.withLock { sessionID += 1 }
-    }
-
-    /// Sets how reads end, for one path or for all paths without their own result.
-    func setResult(_ result: UncachedReadResult, atPath path: String? = nil) {
-        lock.withLock {
-            if let path {
-                results[path] = result
-            } else {
-                defaultResult = result
-            }
-        }
-    }
-
-    func currentMount(of volume: Volume) -> VolumeMount? {
-        lock.withLock { beforeMountLookup }?()
-        return mountResolver.mountPath(for: volume).map { path in
-            VolumeMount(path: path, sessionID: lock.withLock { sessionID })
-        }
-    }
-
-    func readFirstBytes(atPath path: String) -> UncachedReadResult {
-        lock.withLock { beforeRead }?()
-        return lock.withLock {
-            paths.append(path)
-            return results[path] ?? defaultResult
-        }
-    }
-}
-
 /// Folders with the entries a test gives them. One that only its parent's listing
 /// shows is empty.
 final class TestFileSystem: FileSystem, @unchecked Sendable {

@@ -19,7 +19,7 @@ import TestSupport
         fileSize: 100,
         sha256: String(repeating: "b", count: 64)
     )
-    let hasher = FakeHasher(fingerprint: fingerprint)
+    let hasher = FakeHasher(fingerprint: fingerprint, fileSystem: fileSystem)
     let environment = try makeTestEnvironment(
         databaseURL: databaseURL,
         fileSystem: fileSystem,
