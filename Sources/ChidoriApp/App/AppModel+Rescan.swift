@@ -29,6 +29,9 @@ extension AppModel {
         guard libraryWork.allows(.checkAllFolders), hasVolumeToCheck, let changeChecks else {
             return false
         }
+        // The line below the photo in Loupe view says that this tries it again. Not for each thing that
+        // the check finds: it makes way for the photo, and would find the next one right after that.
+        loadLoupePhotoAgain()
         // The folder that the user sees comes first.
         let openFolder = selectedFolderID.map { FirstFolder(id: $0, includesSubfolders: showsSubfolders) }
         switch await changeChecks.runForUser(beginningWith: openFolder) {

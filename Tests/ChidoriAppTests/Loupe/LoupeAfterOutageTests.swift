@@ -228,16 +228,29 @@ extension WindowTests {
     }
 
     /// It began while the NAS was away, so nobody knows whether the photo itself is the reason.
-    @Test func aReadThatHangsUntilAfterTheOutageIsTriedOnceMore() async throws {
+    ///
+    /// - Parameter isSecond: Whether one failed before, while the volume was gone.
+    @Test(arguments: [false, true])
+    func aReadThatHangsUntilAfterTheOutageIsTriedOnceMore(isSecond: Bool) async throws {
         let loupe = try await LoupeOnNAS()
         defer { loupe.close() }
         let gate = AppTestGate()
         defer { gate.open() }
         loupe.loader.block(with: gate)
         loupe.loader.fail(LoupeOnNAS.name(10), with: .tooSlow)
-        await loupe.begin(.stall)
-        try loupe.show(10)
-        await waitUntil { loupe.readCount(10) == 1 && loupe.pauses.startedCount > 0 }
+        if isSecond {
+            await loupe.begin(.noticed)
+            try loupe.show(10)
+            await waitUntil { loupe.says(.disconnected) && loupe.pauses.startedCount == 1 }
+            loupe.nas.setAnswers(false)
+            loupe.nas.setMounted(true)
+            loupe.monitor.reportChange()
+        } else {
+            await loupe.begin(.stall)
+            try loupe.show(10)
+        }
+        let pauses = isSecond ? 2 : 1
+        await waitUntil { loupe.readCount(10) == 1 && loupe.pauses.startedCount == pauses }
         loupe.nas.setAnswers(true)
         loupe.pauses.end()
         await waitUntil { loupe.model.recovery == nil }

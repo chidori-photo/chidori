@@ -183,6 +183,20 @@ Feature: Loupe view
       Then I see it sharp
 
     @ui
+    Scenario: After an outage
+      Given the photo in Loupe view couldn't be loaded, or not with every pixel, because the NAS was away
+      When the connection check passes again and I do nothing
+      Then I see the photo sharp
+      But if it fails again, it isn't read once more before the next outage
+      And a photo that I left meanwhile isn't read
+
+    @ui
+    Scenario: Checking for changes tries the photo again
+      Given a photo in Loupe view is missing or couldn't be read, and then I put that right
+      When I choose Check for Changes
+      Then I see it sharp
+
+    @ui
     Scenario: Zooming needs the photo
       Given a photo couldn't be loaded
       When I look at its thumbnail in Loupe view
