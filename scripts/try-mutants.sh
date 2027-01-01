@@ -21,9 +21,13 @@
 # run. With --all, `tests:` may be missing, and after the named tests come all but the app's,
 # and then the app's, until one fails. What fails has to pass once more without the mutant.
 #
+# Between two mutants, or two builds before the first one, it gives the slot back if a merge or
+# release waits for one, and goes on once it gets another. Nothing that was tried is tried again.
+#
 # One list at a time is tried on this Mac. After 50 minutes, with the wait for that and for the
-# slot, it ends with 124, because the tools of agents wait for an hour at most. LIST.rest then
-# has the mutants that it didn't decide.
+# slot, it ends with 124, because the tools of agents wait for an hour at most. Once it has let
+# a merge or release go first, it has 55 minutes. LIST.rest then has the mutants that it didn't
+# decide.
 #
 # It ends with 0 if a test noticed every mutant, and else with 1. A list with a mistake ends
 # it with 2, before it takes a slot, and a run that says nothing with a status of slot.sh.
@@ -33,6 +37,8 @@ scripts="$(cd "$(dirname "$0")" && pwd)"
 # For `judge`, `keep_display_on`, `skipped_tests` and `slot`.
 # shellcheck source=scripts/checks.sh
 . "$scripts/checks.sh"
+# The status with which it gives its slot back. Nothing else here ends with this one.
+makes_way=10
 
 # switches COMMAND [ARGUMENT] — see mutant-switches.py.
 switches() { /usr/bin/python3 "$scripts/mutant-switches.py" "$1" "$tmp/list" "$tmp/tree" "$tmp" "${@:2}"; }
@@ -138,7 +144,7 @@ give_up() {
 
 # try_mutant STAGE NUMBER — runs the tests of the stage with this mutant. If they pass and get
 # there, it adds them to `ran`, and after the last stage the mutant has survived. If some fail,
-# it decides the mutant, or adds it to `unsure` if that takes another build.
+# it decides the mutant, or adds it to `unsure`, with the stage, if that takes another build.
 try_mutant() {
   local as=0 status=0 skipped text chosen named
   case $1 in
@@ -181,7 +187,7 @@ try_mutant() {
         confirm "$2"
       else
         times[$2]="$took s, and $build_took s for its build"
-        unsure="$unsure $2"
+        unsure="$unsure $1.$2"
       fi
       ;;
     *) decide "$2" none "with $named, $result" ;;
@@ -215,13 +221,19 @@ confirm() {
   fi
 }
 
-try_all() {
-  local begin=$SECONDS status number why stage waiting last unsure
-  running="" built=""
-  export CHIDORI_MUTANTS_REACHED="$tmp/reached"
-  trap 'kill "$running" 2>/dev/null; wait "$running"; exit 143' TERM INT HUP
-  load
-  touch "$tmp/results"
+# make_way — ends this run if a merge or release waits for a slot, with a note of what was tried.
+# `main` waits for another slot and starts it again.
+make_way() {
+  # In a terminal it has no slot, and one that it got from another command would stay taken.
+  if [[ ${CHIDORI_SLOT:-} != "$PPID" ]] || ! bash "$slot" --merge-waits; then return 0; fi
+  echo "A merge or release waits for a build slot, so it goes first."
+  declare -p is_built tried unsure ran times > "$tmp/state"
+  exit "$makes_way"
+}
+
+# build_all — builds the mutants with a switch, and says which have none.
+build_all() {
+  local begin=$SECONDS status number why
   while true; do
     status=0
     build_as 0 || status=$?
@@ -232,31 +244,64 @@ try_all() {
       result="The commit doesn't build, also without a mutant."
       give_up 1
     fi
+    make_way
   done
+  is_built=yes
   echo "Built with $((${#place[@]} - $(wc -l < "$tmp/alone"))) of ${#place[@]} mutants behind switches in $((SECONDS - begin)) s."
   for number in "${!place[@]}"; do
     if why=$(why_alone "$number"); then echo "Built on its own later: $number, because $why"; fi
   done
-  ran=() times=()
-  keep_display_on
+}
+
+# allow STAGE — how many seconds its tests may take.
+allow() {
+  seconds=600
+  # In one process they took 8 to 15 minutes, depending on what else the Mac does.
+  if [[ $1 == app ]]; then seconds=1800; fi
+}
+
+try_all() {
+  local number stage waiting last each
   for stage in $stages; do
     # Those with a switch first, because the others replace the build.
-    waiting="" last="" unsure=""
+    waiting="" last=""
     for number in "${!place[@]}"; do
-      if is_decided "$number" || [[ $stage == named && -z ${tests[number]} ]]; then continue; fi
+      if is_decided "$number" || [[ $stage == named && -z ${tests[number]} || "$tried " == *" $stage.$number "* ]]; then continue; fi
       if why_alone "$number" >/dev/null; then last="$last $number"; else waiting="$waiting $number"; fi
     done
-    seconds=600
-    # In one process they took 8 to 15 minutes, depending on what else the Mac does.
-    if [[ $stage == app ]]; then seconds=1800; fi
-    for number in $waiting $last; do try_mutant "$stage" "$number"; done
-    for number in $unsure; do confirm "$number"; done
+    allow "$stage"
+    for number in $waiting $last; do
+      make_way
+      try_mutant "$stage" "$number"
+      tried="$tried $stage.$number"
+    done
+    for each in $unsure; do
+      number=${each#*.}
+      if ! is_decided "$number"; then
+        make_way
+        # It may have failed in a later stage, before this list made way.
+        allow "${each%.*}"
+        confirm "$number"
+      fi
+    done
   done
 }
 
 if [[ "${1:-}" == --in-slot && $# == 4 ]]; then
   # The stages are "named", or all three of them.
   tmp=$2 deadline=$3 stages=$4
+  running="" built=""
+  export CHIDORI_MUTANTS_REACHED="$tmp/reached"
+  trap 'kill "$running" 2>/dev/null; wait "$running"; exit 143' TERM INT HUP
+  load
+  touch "$tmp/results"
+  is_built=no tried="" unsure="" ran=() times=()
+  if [[ -e "$tmp/state" ]]; then
+    # It made way, and goes on from there.
+    # shellcheck source=/dev/null
+    . "$tmp/state"
+  fi
+  if [[ $is_built == no ]]; then build_all; fi
   try_all
   exit
 fi
@@ -272,9 +317,10 @@ lock() { if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 9; else flock -
 
 # A function, because bash reads a script as it goes, and somebody may edit this one meanwhile.
 main() {
-  local commit status=0 noticed survived left number verdict text deadline stages=named all="" problems="" slots tries
+  local commit status=0 noticed survived left number verdict text deadline latest stages=named all="" problems="" slots tries
   # An hour is the most that the tools of agents wait for a command.
   deadline=$(($(date +%s) + 3000))
+  latest=$((deadline + 300))
   if [[ "${1:-}" == --all ]]; then
     all="--all " stages="named others app"
     shift
@@ -322,16 +368,29 @@ main() {
     sleep 1
   done
   echo "$PWD" > "$slots/mutants"
+  # Here, so that it also stays on while others go first.
+  keep_display_on
 
   # In the background, because bash handles a signal only once a command in the foreground
   # has ended.
   stopped=no child=""
   trap 'stopped=yes; kill "$child" 2>/dev/null || true' TERM INT HUP
-  bash "$slot" 3000 bash "$0" --in-slot "$tmp" "$deadline" "$stages" < /dev/null &
-  child=$!
-  wait "$child" || status=$?
+  while [[ $stopped == no ]]; do
+    status=0
+    bash "$slot" 3000 bash "$0" --in-slot "$tmp" "$deadline" "$stages" < /dev/null &
+    child=$!
+    # A signal that came just before had no process to end yet.
+    if [[ $stopped == yes ]]; then kill "$child" 2>/dev/null || true; fi
+    wait "$child" || status=$?
+    if ((status != makes_way)); then break; fi
+    # It has ended, and its number may soon belong to another process.
+    child=""
+    # So that what it waits now doesn't end it early. More would be too long for those tools.
+    deadline=$latest
+    export CHIDORI_WAIT_UNTIL=$latest
+  done
   if [[ $stopped == yes ]]; then
-    wait "$child" || true
+    wait "$child" 2>/dev/null || true
     status=143
   fi
 
@@ -349,7 +408,7 @@ main() {
   if [[ -z $all ]] && ((survived > 0)); then
     echo "Only the named tests ran. Name the test that should notice a survivor, or write it. just mutants --all tries all tests, which takes minutes for each mutant."
   fi
-  if ((status == 124)); then echo "The 50 minutes are over."; fi
+  if ((status == 124)); then echo "The time is over."; fi
   if ((left > 0)); then
     if [[ -s "$tmp/results" ]]; then
       left_over=()
@@ -358,6 +417,8 @@ main() {
       echo "Those not tried are a list of their own: just mutants $all${1%.rest}.rest"
     elif ((status == 124)); then
       echo "Nothing was decided. Try fewer at once, or name fewer tests."
+    elif ((status == 75)); then
+      echo "Nothing was decided. Try it again later: just mutants $all$1"
     fi
   fi
   if ((status == 0 && noticed < ${#place[@]})); then status=1; fi
