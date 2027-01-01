@@ -41,7 +41,7 @@ struct LibraryToolbar: ToolbarContent {
 }
 
 /// The controls at the right end of the window's toolbar: the switch between the grid and Loupe view, the
-/// other index actions, the details, and the right panel.
+/// details, and the right panel.
 ///
 /// They are always there, above the right panel while it is shown. They belong to it because macOS only then
 /// ends the toolbar's background at its edge.
@@ -58,12 +58,6 @@ struct RightPanelToolbar: ToolbarContent {
             PhotoViewSwitch(model: model)
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
-        if let status = model.libraryStatus {
-            ToolbarItem(placement: .primaryAction) {
-                LibraryIndexMenu(model: model, status: status)
-            }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
         ToolbarItem(placement: .primaryAction) {
             LibraryDetailsButton(model: model, snapshot: snapshot)
         }
@@ -97,7 +91,7 @@ private struct PhotoViewSwitch: View {
     /// With this, the switch, what is right of it and the space before it just fit above the narrowest right
     /// panel. So they have the same place without the panel and above a wider one, and each has room for a
     /// piece of glass of its own.
-    private static let width: CGFloat = 84
+    private static let width: CGFloat = 128
 
     let model: AppModel
     /// How many clicks did nothing, because the photos were about to give way to another folder's.
@@ -127,45 +121,6 @@ private struct PhotoViewSwitch: View {
         .frame(width: Self.width)
         .disabled(!model.canSwitchPhotoView)
         .id(ignoredClicks)
-    }
-}
-
-/// Every index action but the one that has a button. It is always there and keeps its place.
-private struct LibraryIndexMenu: View {
-    let model: AppModel
-    let status: LibraryStatus
-
-    var body: some View {
-        Menu("More Index Actions", systemImage: "ellipsis") {
-            ForEach(status.more, id: \.self) { action in
-                LibraryStatusButton(model: model, control: .start(action))
-            }
-            if !status.more.isEmpty, !status.others.isEmpty {
-                Divider()
-            }
-            ForEach(status.others, id: \.self) { control in
-                LibraryStatusButton(model: model, control: control)
-            }
-        }
-        .menuIndicator(.hidden)
-        // While something runs, the items that have to wait are gray, but not the one that stops it.
-        .disabled(status.more.isEmpty && status.others.isEmpty)
-        .help("More index actions")
-    }
-}
-
-/// A button or menu item for one index action.
-struct LibraryStatusButton: View {
-    let model: AppModel
-    let control: LibraryStatusControl
-
-    var body: some View {
-        Button(control.title) {
-            model.perform(control)
-        }
-        .disabled(!model.canPerform(control))
-        .help(control.help ?? "")
-        .accessibilityHint(control.accessibilityHint)
     }
 }
 
@@ -254,8 +209,8 @@ private struct RightPanelButton: View {
 }
 
 /// The popover with everything that the toolbar has no room for: the problems of the library, what
-/// goes on and in which folder, how much is indexed, the last backup, and where the open folder and
-/// the selected photo are.
+/// goes on and in which folder, how much is indexed, the other index actions, the last backup, and where
+/// the open folder and the selected photo are.
 struct LibraryDetails: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
@@ -304,10 +259,6 @@ struct LibraryDetails: View {
                     if let next = status.next {
                         Text(next)
                     }
-                    if let stop = model.folderCheck?.stop, status.controls.contains(stop) {
-                        LibraryStatusButton(model: model, control: stop)
-                            .padding(.vertical, 4)
-                    }
                     if let obstacle = status.obstacle {
                         Text(obstacle)
                     }
@@ -315,6 +266,9 @@ struct LibraryDetails: View {
                 }
                 if let details = snapshot.coverage.flatMap(LibrarySummaryText.coverageDetails) {
                     Text(details)
+                }
+                if let status = model.libraryStatus {
+                    LibraryActionButtons(model: model, status: status)
                 }
                 LastCatalogBackupLine(model: model)
                 OpenWindowButton("Show Event Log", windowID: EventLogView.windowID) { model.problems.detailsRequest = nil }

@@ -35,10 +35,10 @@ Neither gets wider than the other side at its smallest leaves room for, also whi
   macOS's own strong scroll edge effect blurs and dims them there, as beneath the grid's toolbar, so that title and subtitle have a contrast of at least 4.5:1 over white, black and colorful photos.
   A folder opens with its first row below the toolbar, and whatever goes to a photo shows it below the toolbar and the messages.
   When the user hides the toolbar or shows it again, the photos move along with its lower edge.
-- **Right side of the window toolbar,** from left to right: the index button, the button for the filter bar, the switch between the grid and Loupe view, a menu with the other index actions, the details, and the button for the right panel, each on a piece of glass of its own.
+- **Right side of the window toolbar,** from left to right: the index button, the button for the filter bar, the switch between the grid and Loupe view, the details, and the button for the right panel, each on a piece of glass of its own.
   They stand at the right edge, so when the index button comes, goes or gets another title, nothing else moves.
   A check, whoever started it, changes only the symbol of the details.
-  Search joins the toolbar in 0.2.
+  Search joins the toolbar in 0.4.
   - **The index button** is there only while there is something to index, pause, resume or reconnect.
     Index Folder is suggested while something in the selected folders is left to index, then Choose Folders… while other folders are.
     The root folder can't be chosen, so it isn't one of them.
@@ -54,12 +54,14 @@ Neither gets wider than the other side at its smallest leaves room for, also whi
     The gap before the switch is wider than the others, because macOS leaves this much space at the panel's edge, and it is the same without the panel.
     So no button at all moves when a panel of the normal width comes or goes, and with a wider one only those above the photos do.
     What joins the toolbar next goes to the left of the filter button.
-  - **The menu “…”** has Check for Changes, Stop Checking or Stop Reading Photos while that goes on, Abandon Indexing…, and the other ways to start indexing.
-    What can't be done at the moment is gray there.
   - **The details** have the problems, the whole status, folder counts and paths.
+    Right below the status are the index actions that the index button doesn't have ([#1382](https://github.com/nledford/chidori/issues/1382)): in one row the other ways to start indexing and Check for Changes, and in one below it Abandon Indexing… and Stop Checking or Stop Reading Photos while that goes on.
+    What can't be done at the moment is gray there, and while indexing runs, only the button that stops a check is there.
+    The button that stops a check comes last, so it moves no other when it comes or goes.
+    An action that asks first, and Choose Folders…, close the details, so that only the question is open.
     Their button has macOS's badge with the number of problems while there are any, at most 999+, and the tooltip and VoiceOver say them in words (The Details First Rule).
     The badge lies over the corner of the button, so nothing in the toolbar moves.
-    A toolbar that the user has hidden comes back when the menu opens the details, because they hang on this button.
+    A toolbar that the user has hidden comes back when the Library menu opens the details, because they hang on this button.
     Of all that shows indexing or checking for changes, only the symbol of the details, a list, moves: a spinner takes its place, and the triangle stays beside it.
     With Reduce Motion, the list stays.
   - **The button at the right end** shows and hides the right panel (`sidebar.trailing`), as macOS's own at the other end does for the sidebar.

@@ -26,7 +26,7 @@ enum LibraryIndexAction: Hashable {
 /// The library is indexed in groups of folders (decision 0015), so the folders
 /// selected in the tree are suggested while something in them is left to index, and then
 /// choosing others while there are any. After that, nothing is suggested: checking for changes
-/// starts by itself, so it is only in the menu.
+/// starts by itself, so it is only in the details and the Library menu.
 /// The root folder never is, because it is also selected before the user has
 /// chosen anything.
 struct LibraryIndexActions: Equatable {

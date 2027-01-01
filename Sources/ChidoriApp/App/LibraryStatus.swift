@@ -60,7 +60,7 @@ struct LibraryStatus: Equatable {
     /// The button in the toolbar. Nil while there is nothing to index, pause, resume or reconnect. A
     /// check never changes it.
     let button: LibraryStatusControl?
-    /// What else can be done about a job or a check that goes on or waits, shown in a menu.
+    /// What else can be done about a job or a check that goes on or waits. The details have a button for each.
     let others: [LibraryStatusControl]
     /// The button and the others.
     var controls: [LibraryStatusControl] { [button].compactMap(\.self) + others }
@@ -73,7 +73,7 @@ struct LibraryStatus: Equatable {
             nil
         }
     }
-    /// Other ways to start index work, shown in the same menu.
+    /// Other ways to start index work, with buttons in the same place.
     let more: [LibraryIndexAction]
     /// Whether the folders that couldn't be read can be tried again now.
     let offersRetry: Bool
@@ -163,8 +163,8 @@ struct LibraryStatus: Equatable {
             guard job == nil else {
                 button = .resume
                 others = [.abandon] + stop
-                // An automatic job makes room for the user's own. In the narrowest
-                // window only the menu has space for starting one.
+                // An automatic job makes room for the user's own. The button resumes it, so the
+                // suggestion is among the other ways to start.
                 more = coverage.hasUserJob ? [] : [actions.primary].compactMap(\.self) + actions.more
                 return
             }

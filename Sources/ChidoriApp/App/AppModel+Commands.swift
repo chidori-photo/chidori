@@ -127,6 +127,8 @@ extension AppModel {
     }
 
     /// Starts an action, or asks first unless the user has confirmed it.
+    ///
+    /// The question and the folder picker take the place of the details.
     func perform(_ control: LibraryStatusControl, isConfirmed: Bool = false) {
         // A rescan, for example, can start while a menu or a question is open.
         guard canPerform(control) else {
@@ -150,6 +152,7 @@ extension AppModel {
             if isConfirmed {
                 Task { await abandonIndexing() }
             } else {
+                problems.detailsRequest = nil
                 isConfirmingAbandon = true
             }
         case .checkVolume:
@@ -157,8 +160,10 @@ extension AppModel {
         case .retryFailed:
             Task { await retryFailedFolders() }
         case .start(let action) where action.needsConfirmation && !isConfirmed:
+            problems.detailsRequest = nil
             actionToConfirm = action
         case .start(let action):
+            if action == .chooseFolders { problems.detailsRequest = nil }
             Task { await action.perform(on: self) }
         }
     }

@@ -207,7 +207,7 @@ extension WindowTests {
     @Test(.likeOnTheMaintainersMac) func theButtonsAboveThePanelStayWhileItsEdgeIsDragged() async throws {
         let app = await openApp()
         defer { app.close() }
-        let names = ["Grid", "Loupe", "More Index Actions", "Index Details", "Hide Right Panel"]
+        let names = ["Grid", "Loupe", "Index Details", "Hide Right Panel"]
         func buttons() throws -> [String: NSRect] {
             try app.controls(["AXButton", "AXMenuButton", "AXRadioButton"]).filter { names.contains($0.key) }
         }

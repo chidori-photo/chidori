@@ -382,7 +382,7 @@ Feature: Scheduled rescans
     Given <selected>
     When chidori starts to check for changes by itself, or I choose Check for Changes
     Then the toolbar still has <button>
-    And Stop Checking is in the toolbar's menu and in the details
+    And Stop Checking is in the details
 
     Examples:
       | selected                                                  | button                  |
