@@ -579,9 +579,9 @@ other_checks() {
   pull 1 Sources/1
   cp "$WORK/pulls/1/checks" "$WORK/green"
   echo none > "$WORK/pulls/1/checks"
-  at sleep-2 'cp "$WORK/green" "$WORK/pulls/1/checks"'
+  at check-1 'cp "$WORK/green" "$WORK/pulls/1/checks"'
   run 1
-  expect "no check at all is an answer, and the title's check is waited for" 0 "1" "check ffmpeg 0 1"
+  expect "no check at all is an answer, not a question that GitHub left open" 0 "1" "check ffmpeg 0 1"
 }
 
 # --- Review comments ---------------------------------------------------------
