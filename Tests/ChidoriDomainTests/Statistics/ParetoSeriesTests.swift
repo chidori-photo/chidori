@@ -69,6 +69,34 @@ import ChidoriDomain
         #expect(eightyPercent.cumulativeShare >= 0.8)
     }
 
+    @Test func aPlaceOnTheCurveIsAboutItsNearestPoint() throws {
+        let series = ParetoSeries(categories: [50, 30, 15, 5].enumerated().map {
+            ParetoCategory(id: Int64($0), label: "", count: $1)
+        })
+        func numbers(_ place: Double) throws -> [Double] {
+            let point = try #require(series.curvePoint(nearestTo: place))
+            return [Double(series.categoryCount(at: point)), point.cumulativeShare]
+        }
+        #expect(try numbers(0.55) == [2, 0.8])
+        #expect(try numbers(0.7) == [3, 0.95])
+        #expect(try numbers(1) == [4, 1])
+        // At the left edge it is the largest category and never "the largest 0".
+        #expect(try numbers(0) == [1, 0.5])
+        #expect(ParetoSeries(categories: []).curvePoint(nearestTo: 0.5) == nil)
+    }
+
+    /// A point keeps only a share, and the number of folders has to come back from it exactly.
+    @Test func everyPointKnowsHowManyCategoriesItIsAbout() {
+        let counts = (0..<48_000).map { 1 + 100_000 / ($0 + 1) }
+        let series = ParetoSeries(categories: counts.enumerated().map {
+            ParetoCategory(id: Int64($0), label: "", count: $1)
+        })
+        for point in series.curve {
+            let held = counts.prefix(series.categoryCount(at: point)).reduce(0, +)
+            #expect(Double(held) / Double(series.totalCount) == point.cumulativeShare)
+        }
+    }
+
     @Test func equalCountsAreOrderedByLabelAndThenID() {
         let series = ParetoSeries(categories: [
             .init(id: 9, label: "same", count: 2),

@@ -17,7 +17,8 @@ extension PreviewFixtures {
                 videos: videos,
                 sizeInBytes: Int64(photoSizes.totalBytes + videoSizes.totalBytes),
                 folders: 48_000,
-                annotated: 310_000
+                annotated: 310_000,
+                withKeyword: 268_000
             ),
             keywords: statisticsKeywords(),
             folders: folders,

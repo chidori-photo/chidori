@@ -76,6 +76,18 @@ public struct ParetoSeries: Equatable, Sendable {
     /// How many photos those have together.
     public var omittedCount: Int { totalCount - bars.reduce(0) { $0 + $1.count } }
 
+    /// The point of the curve that is nearest to a share of the categories, but never the one
+    /// before the first category. Every point has exact numbers, so it takes one of them and
+    /// nothing in between. Nil without categories.
+    public func curvePoint(nearestTo categoryShare: Double) -> ConcentrationPoint? {
+        curve.dropFirst().min { abs($0.categoryShare - categoryShare) < abs($1.categoryShare - categoryShare) }
+    }
+
+    /// How many of the largest categories a point of the curve is about.
+    public func categoryCount(at point: ConcentrationPoint) -> Int {
+        Int((point.categoryShare * Double(categoryCount)).rounded())
+    }
+
     public init(categories: [ParetoCategory], limit: Int = defaultBarLimit) {
         let sorted = categories.filter { $0.count > 0 }.sorted { first, second in
             if first.count != second.count {

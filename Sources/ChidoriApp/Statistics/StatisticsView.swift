@@ -151,7 +151,7 @@ struct StatisticsContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("Library")
-                    .font(.role(.heading))
+                    .font(.role(.title))
                 Spacer(minLength: 16)
                 if couldNotUpdate {
                     Image(systemName: MessageKind.problem.symbol)
@@ -170,16 +170,23 @@ struct StatisticsContentView: View {
             .font(.role(.explanation))
             HStack(alignment: .top, spacing: 56) {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
-                    total("Photos", StatisticsText.count(report.totals.photos))
-                    total("Videos", StatisticsText.count(report.totals.videos))
+                    total("Photos", share(report.totals.photos))
+                    total("Videos", share(report.totals.videos))
                     total("Size", StatisticsText.bytes(report.totals.sizeInBytes))
                 }
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
                     total("Folders", StatisticsText.count(report.totals.folders))
-                    total("With a label, rating or keyword", StatisticsText.count(report.totals.annotated))
+                    total("With a label, rating or keyword", share(report.totals.annotated))
+                    total("With a keyword", share(report.totals.withKeyword))
+                    total("Without a keyword", share(report.totals.withoutKeyword))
                 }
             }
         }
+    }
+
+    /// A number of files and which part of all photos and videos that is.
+    private func share(_ number: Int) -> String {
+        StatisticsText.countAndShare(number, of: report.totals.files)
     }
 
     private func total(_ label: String, _ value: String) -> some View {

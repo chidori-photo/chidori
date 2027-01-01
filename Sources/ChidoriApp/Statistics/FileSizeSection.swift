@@ -10,7 +10,7 @@ struct FileSizeSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(StatisticsText.fileSizes(of: kind))
-                .font(.role(.heading))
+                .font(.role(.title))
             if statistics.count == 0 {
                 Text(StatisticsText.noFileSizes(of: kind))
                     .font(.role(.explanation))
@@ -156,8 +156,6 @@ private struct BinUnderPointer: View {
         let width = plot.width / CGFloat(statistics.bins.count)
         let left = width * CGFloat(bin.index)
         let top = chart.position(forY: bin.count) ?? plot.height
-        // On the side with more room, so that it never leaves the chart.
-        let isOnTheRight = bin.index < statistics.bins.count / 2
         return ZStack(alignment: .topLeading) {
             Rectangle()
                 .fill(.primary.opacity(0.07))
@@ -167,20 +165,10 @@ private struct BinUnderPointer: View {
                 .fill(.primary.opacity(0.3))
                 .frame(width: width, height: max(plot.height - top, 0))
                 .offset(x: left, y: top)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(StatisticsText.binRange(bin))
-                Text(StatisticsText.binCount(bin, of: statistics.count, kind))
-            }
-            .font(.role(.small))
-            .monospacedDigit()
-            .fixedSize()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .border(StatisticsColor.mark)
-            .padding(.leading, isOnTheRight ? left + width + 6 : 0)
-            .padding(.trailing, isOnTheRight ? 0 : plot.width - left + 6)
-            .frame(width: plot.width, alignment: isOnTheRight ? .leading : .trailing)
+            ChartCallout(
+                title: StatisticsText.binRange(bin),
+                detail: StatisticsText.binCount(bin, of: statistics.count, kind),
+                marked: left...left + width, plotWidth: plot.width)
         }
         .frame(width: plot.width, height: plot.height, alignment: .topLeading)
     }

@@ -60,7 +60,7 @@ private func draft(
     _ = try catalog.addKeywords(
         [.new(KeywordPath(KeywordName("Italy"), [KeywordName("Rome")]), inside: nil)], to: [e])
     _ = try catalog.addKeywords(
-        [.new(KeywordPath(KeywordName("Travel")), inside: nil)], to: [b, d])
+        [.new(KeywordPath(KeywordName("Travel")), inside: nil)], to: [b, d, e])
     // A missing photo with a keyword doesn't count for it.
     _ = try catalog.addKeywords(
         [.new(KeywordPath(KeywordName("Travel")), inside: nil)], to: [f])
@@ -76,17 +76,20 @@ private func draft(
     #expect(raw.totals.sizeInBytes == 11_000)
     #expect(raw.totals.folders == 5)
     #expect(raw.totals.annotated == 4)
+    // The photo with two keywords counts once.
+    #expect(raw.totals.withKeyword == 3)
+    #expect(raw.totals.withoutKeyword == 1)
     #expect(raw.folders.map(\.path) == ["Library/Trips", "Library/Trips/Rome"])
     #expect(raw.folders.map(\.photoCount) == [2, 2])
     // The photo of Rome doesn't count for Italy, which it doesn't have itself.
     #expect(raw.keywords.map(\.name) == ["Italy", "Rome", "Travel"])
-    #expect(raw.keywords.map(\.photoCount) == [0, 1, 2])
+    #expect(raw.keywords.map(\.photoCount) == [0, 1, 3])
 
     let report = try await GetStatistics(catalog: catalog).execute()
     #expect(report.totals == raw.totals)
     #expect(report.keywords.bars.map(\.label) == ["Travel", "Italy > Rome"])
-    #expect(report.keywords.bars.map(\.count) == [2, 1])
-    #expect(report.keywords.totalCount == 3)
+    #expect(report.keywords.bars.map(\.count) == [3, 1])
+    #expect(report.keywords.totalCount == 4)
     #expect(report.folders.bars.map(\.label) == ["Library/Trips", "Library/Trips/Rome"])
     #expect(report.folders.bars.map(\.count) == [2, 2])
     #expect(report.folders.totalCount == 4)
@@ -109,7 +112,7 @@ private func draft(
     ))
     let report = try await GetStatistics(catalog: catalog).execute()
     #expect(report.totals == LibraryTotals(
-        photos: 0, videos: 0, sizeInBytes: 0, folders: 1, annotated: 0))
+        photos: 0, videos: 0, sizeInBytes: 0, folders: 1, annotated: 0, withKeyword: 0))
     #expect(report.keywords.bars.isEmpty)
     #expect(report.folders.bars.isEmpty)
     #expect(report.photoSizes.count == 0)
@@ -122,7 +125,8 @@ private func draft(
         func statistics() async throws -> CatalogStatistics {
             withUnsafeCurrentTask { $0?.cancel() }
             return CatalogStatistics(
-                totals: LibraryTotals(photos: 0, videos: 0, sizeInBytes: 0, folders: 0, annotated: 0),
+                totals: LibraryTotals(
+                    photos: 0, videos: 0, sizeInBytes: 0, folders: 0, annotated: 0, withKeyword: 0),
                 folders: [], keywords: [],
                 photoSizes: FileSizeStatistics(FileSizeTally(fileCount: 0)),
                 videoSizes: FileSizeStatistics(FileSizeTally(fileCount: 0)))

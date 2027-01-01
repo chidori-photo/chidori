@@ -60,7 +60,7 @@ macOS's own system type (San Francisco) at the sizes of its text styles, with ta
 ### Hierarchy
 | Role | Size | For |
 |---|---|---|
-| Title | 17 points, semibold (`title2`) | Screens in place of the library, at the start or after a problem |
+| Title | 17 points, semibold (`title2`) | Screens in place of the library, at the start or after a problem, and the sections of the statistics |
 | Heading | 13 points, semibold | Sections of the sidebar and the right panel, sheets |
 | Text | 13 points (`body`) | Names, lists, menus |
 | Explanation | 12 points (`callout`) | Notes, messages, toolbars |

@@ -38,6 +38,8 @@ struct ParetoColumns {
 /// three as one, so a bar can't be beside another name, as it could with the axis of a chart.
 private struct ParetoRow: View {
     let name: String
+    /// The folder above, in small text below the name.
+    var above: String?
     /// Nil for the row of all others, which has only the number.
     let barWidth: CGFloat?
     let number: String
@@ -46,13 +48,20 @@ private struct ParetoRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(name)
-                .font(.role(.text))
-                .lineLimit(lineLimit)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.trailing)
-                .frame(width: columns.name, alignment: .trailing)
-                .padding(.trailing, ParetoColumns.gap)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(name)
+                    .font(.role(.text))
+                    .lineLimit(lineLimit)
+                if let above {
+                    Text(above)
+                        .font(.role(.small))
+                        .lineLimit(1)
+                }
+            }
+            .truncationMode(.middle)
+            .multilineTextAlignment(.trailing)
+            .frame(width: columns.name, alignment: .trailing)
+            .padding(.trailing, ParetoColumns.gap)
             if let barWidth {
                 Rectangle()
                     .fill(StatisticsColor.bar)
@@ -107,13 +116,13 @@ struct KeywordSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Keywords by photos")
-                .font(.role(.heading))
+                .font(.role(.title))
             if series.bars.isEmpty {
                 Text("Add keywords to photos to see them here.")
                     .font(.role(.explanation))
             } else {
                 Text(StatisticsText.keywordFinding(series))
-                    .font(.role(.text))
+                    .font(.role(.heading))
                 Text(StatisticsText.keywordExplanation)
                     .font(.role(.explanation))
                 VStack(alignment: .trailing, spacing: 0) {
@@ -136,7 +145,7 @@ struct KeywordSection: View {
 
     private var rows: some View {
         let longest = columns.longestBar(hasCumulative: true)
-        let names = StatisticsText.chartLabels(series.bars, isKeyword: true)
+        let names = StatisticsText.keywordLabels(series.bars)
         let largest = CGFloat(series.bars[0].count)
         return VStack(spacing: 0) {
             ForEach(Array(zip(series.bars, names)), id: \.0.id) { bar, name in
@@ -255,13 +264,13 @@ struct FolderSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Folders by photos")
-                .font(.role(.heading))
+                .font(.role(.title))
             if series.bars.isEmpty {
                 Text("Index photos to see their folders here.")
                     .font(.role(.explanation))
             } else {
                 Text(StatisticsText.folderFinding(series))
-                    .font(.role(.text))
+                    .font(.role(.heading))
                 ConcentrationChart(series: series)
                     .frame(height: 240)
                     .padding(.top, 4)
@@ -275,15 +284,15 @@ struct FolderSection: View {
 
     private var rows: some View {
         let longest = columns.longestBar(hasCumulative: false)
-        let names = StatisticsText.chartLabels(series.bars, isKeyword: false)
+        let labels = StatisticsText.folderLabels(series.bars)
         let largest = CGFloat(series.bars[0].count)
         return VStack(spacing: 0) {
-            ForEach(Array(zip(series.bars, names)), id: \.0.id) { bar, name in
+            ForEach(Array(zip(series.bars, labels)), id: \.0.id) { bar, label in
                 Button { open(bar.id) } label: {
+                    // No share: among tens of thousands of folders, all have a few tenths of a percent.
                     ParetoRow(
-                        name: name, barWidth: longest * CGFloat(bar.count) / largest,
-                        number: StatisticsText.countAndShare(bar.count, of: series.totalCount),
-                        columns: columns, lineLimit: 2
+                        name: label.name, above: label.above, barWidth: longest * CGFloat(bar.count) / largest,
+                        number: StatisticsText.count(bar.count), columns: columns, lineLimit: 2
                     )
                     .padding(.vertical, 2)
                     .frame(width: columns.width)
@@ -343,6 +352,9 @@ private struct ConcentrationChart: View {
         .chartYAxisLabel(position: .top, alignment: .leading) {
             Text("Cumulative share of photos").font(.role(.small)).foregroundStyle(Color.primary)
         }
+        .chartOverlay { chart in
+            CurveUnderPointer(chart: chart, series: series)
+        }
         // Half of the last label is beyond the axis.
         .padding(.trailing, 24)
     }
@@ -359,5 +371,57 @@ private struct ConcentrationChart: View {
                 }
             }
         }
+    }
+}
+
+/// Marks the point of the curve above or below the pointer, and says how many folders hold how
+/// many of the photos there. A view of its own for the same reason as `BinUnderPointer`.
+private struct CurveUnderPointer: View {
+    let chart: ChartProxy
+    let series: ParetoSeries
+    /// Where the pointer is, as a part of the folders.
+    @State private var categoryShare: Double?
+
+    var body: some View {
+        GeometryReader { area in
+            if let frame = chart.plotFrame {
+                let plot = area[frame]
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        if case .active(let place) = phase, plot.contains(place) {
+                            categoryShare = (place.x - plot.minX) / plot.width
+                        } else {
+                            categoryShare = nil
+                        }
+                    }
+                if let categoryShare, let point = series.curvePoint(nearestTo: categoryShare) {
+                    mark(point, in: plot.size)
+                        .offset(x: plot.minX, y: plot.minY)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
+    private func mark(_ point: ConcentrationPoint, in plot: CGSize) -> some View {
+        let x = plot.width * point.categoryShare
+        let y = plot.height * (1 - point.cumulativeShare)
+        // At the bottom, because the curve bends to the upper left.
+        return ZStack(alignment: .bottomLeading) {
+            Path { path in
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: plot.height))
+            }
+            .stroke(StatisticsColor.mark, lineWidth: 1)
+            Path(ellipseIn: CGRect(x: x - 4, y: y - 4, width: 8, height: 8))
+                .fill(StatisticsColor.line)
+            ChartCallout(
+                title: StatisticsText.curveFolders(point, of: series),
+                detail: StatisticsText.curvePhotos(point),
+                marked: x...x, plotWidth: plot.width)
+                .padding(.bottom, 6)
+        }
+        .frame(width: plot.width, height: plot.height)
     }
 }
