@@ -1,17 +1,11 @@
 import ChidoriDomain
 
-/// What chidori has compared in one folder of the library to find out which folders in it only got another name
-/// (issue #643), for going on after an interruption. In a large folder, that takes longer than the time between
-/// two opened folders.
+/// What one call of `CatalogIndexer.takeNewNames` has compared to find out which folders only got another name
+/// (issue #643).
 ///
-/// It may be old when it is used. Had the folder got its new name right when something was compared, its labels
-/// would be in the same places now. What changed since is an ordinary change in a known folder, and the next
-/// checks find it.
-///
-/// It is forgotten once the folder was decided about, for a new folder that a listing no longer shows or an old one
-/// that it shows again, and when chidori quits. Every listing of the folder says so itself
-/// (`CatalogIndexer.noteListing`): otherwise, another folder that gets a name later could pass for the one that was
-/// read, and labels could end on photos that nobody has compared.
+/// Nothing else may keep it. What was read belongs to the folder that was there, not to its name. Once nobody looks
+/// anymore, another folder can get that name, and its labels would end on photos that nobody has compared. So an
+/// interruption costs everything that was read, and the next call begins anew.
 struct ComparedFolders {
     struct Pair: Hashable {
         let goneID: Int64
@@ -24,16 +18,12 @@ struct ComparedFolders {
         }
     }
 
-    /// What is known about a folder that is gone and a new one.
+    /// What is the same in a folder that is gone and a new one.
     struct Likeness {
-        /// Whether something in them differs. Then nothing else here counts.
-        var isDifferent = false
         /// The folders in the gone one that fit, and that one itself, by ID.
         var fitting: [Int64: FittingFolder] = [:]
         /// What was read in the new folder and is the photo that the catalog has, by item ID.
         var photos: [Int64: ComparedPhoto] = [:]
-        /// The items whose files couldn't be read there once.
-        var failedItemIDs: Set<Int64> = []
 
         /// Everything that was missing when the folders were compared and that the new one didn't have either.
         var absentItemIDs: Set<Int64> {
@@ -52,14 +42,16 @@ struct ComparedFolders {
         let absentItemIDs: Set<Int64>
     }
 
+    let names: CatalogIndexer.PossibleNewNames
     var pairs: [Pair: Likeness] = [:]
     /// The new folders, and those in them, that couldn't be listed once.
     var failedFolders: Set<RelativePath> = []
 
-    /// Forgets all pairs but those of these folders, because others aren't gone or aren't there anymore.
-    mutating func keepOnly(gone: [Folder], new: [RelativePath]) {
-        let (goneIDs, keys) = (Set(gone.map(\.id)), Set(new.map(\.canonicalKey)))
-        pairs = pairs.filter { goneIDs.contains($0.key.goneID) && keys.contains($0.key.newKey) }
-        failedFolders = failedFolders.filter { failed in new.contains { failed == $0 || failed.isInside($0) } }
+    init(_ names: CatalogIndexer.PossibleNewNames) {
+        self.names = names
+    }
+
+    func likeness(of old: Folder, and new: RelativePath) -> Likeness {
+        pairs[Pair(old, new)] ?? Likeness()
     }
 }

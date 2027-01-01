@@ -217,6 +217,26 @@ private struct Obstacle: Sendable, CustomTestStringConvertible {
     #expect(count.result.isSafe && count.result.labeledFolderCount == 1)
 }
 
+/// Only a file with content shows that a renamed folder is the same. It can be in any folder inside.
+@Test func aLabeledFolderWithoutContentIsNotRecognizedAfterARename() {
+    let folders = [
+        folder(1, in: nil), folder(2, in: 1, hasLabel: true), folder(3, in: 2), folder(4, in: 1, hasLabel: true),
+        folder(5, in: 4, hasLabel: true), folder(6, in: 1), folder(7, in: 2, .notIndexed, checked: nil),
+    ]
+    func unrecognized(_ id: Int64, withContent: [Int64]) -> Int {
+        var count = MoveReadinessCount(of: id, among: folders, waiting: [], at: now, failures: ReadFailures())
+        count.addFoldersWithContent(withContent.filter(count.foldersToFindContentIn.contains))
+        return count.result.unrecognizedFolderCount
+    }
+    #expect(unrecognized(2, withContent: []) == 1)
+    #expect(unrecognized(2, withContent: [3]) == 0)
+    #expect(unrecognized(2, withContent: [7]) == 1, "that one isn't compared")
+    // Each folder in the root folder is renamed by itself.
+    #expect(unrecognized(1, withContent: []) == 3)
+    #expect(unrecognized(1, withContent: [2, 3, 6]) == 2)
+    #expect(unrecognized(1, withContent: [3, 5]) == 0)
+}
+
 /// A photo in a folder that an index job has isn't read by a check.
 @Test func aPhotoThatNoCheckReadsNeedsNoButton() {
     let result = readiness([photo(1, in: 3, nil, isLabeled: true)], folder(3, in: 2, .indexing))

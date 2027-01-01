@@ -5,12 +5,13 @@ import ChidoriDomain
 /// Made-up answers about moving a folder.
 extension PreviewFixtures {
     /// Works out an answer as the catalog does, for so many labeled photos of each kind.
+    /// - Parameter isEmpty: Whether the folder has no photo at all. Otherwise it has at least one without a label.
     static func moveReadiness(
         safe: Int = 0, unread: Int = 0, unreadable: Int = 0, copiesInside: Int = 0, missingCopies: Int = 0,
         newCopies: Int = 0, possibleCopies: Int = 0, checked: Date = .now, elsewhere: Date = .now,
         hasFolderLabel: Bool = false, collections: [String] = [], isEverythingIndexed: Bool = true,
         hasUnindexedSubfolder: Bool = false, isSubfolderIndexing: Bool = false,
-        areOthersReadable: Bool = true, isOtherIndexing: Bool = false
+        areOthersReadable: Bool = true, isOtherIndexing: Bool = false, isEmpty: Bool = false
     ) -> MoveReadiness {
         func milliseconds(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1_000) }
         func folder(
@@ -59,6 +60,7 @@ extension PreviewFixtures {
         each(newCopies) { add(to: 3, size: size, isNew: true) }
         var count = MoveReadinessCount(
             of: 2, among: folders, waiting: [], at: milliseconds(now), failures: failures)
+        if !isEmpty { count.addFoldersWithContent([2]) }
         for (index, text) in collections.enumerated() {
             guard let name = try? CollectionName(text),
                   let rules = try? RuleTree(.folder(2, includesSubfolders: true)) else { continue }
@@ -85,6 +87,7 @@ extension PreviewFixtures {
                 safe: 212, checked: anHourAgo, hasFolderLabel: true,
                 collections: ["Best of Italy", "Italy without keywords", "To print", "Trips", "Unrated"]))),
             ("only-folder-label", MoveMoment(readiness: moveReadiness(hasFolderLabel: true))),
+            ("only-label-of-empty-folder", MoveMoment(readiness: moveReadiness(hasFolderLabel: true, isEmpty: true))),
             ("unread", MoveMoment(readiness: unread)),
             ("reading", MoveMoment(readiness: moveReadiness(safe: 389, unread: 41), turn: .running)),
             ("comes-next", MoveMoment(readiness: unread, turn: .next)),

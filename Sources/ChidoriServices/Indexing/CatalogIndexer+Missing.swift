@@ -127,7 +127,10 @@ extension CatalogIndexer {
                 .markFolderMissing(folderID: folder.id, limit: Self.missingPerStep)
             rememberedLookups.notePhotoLeft()
             if isDone {
-                return Set(inside.map(\.id)).union([folder.id])
+                let missingIDs = Set(inside.map(\.id)).union([folder.id])
+                // Nobody looks for a new name of what is missing.
+                for id in waitingSince.keys where missingIDs.contains(id) { stopWaiting(for: id) }
+                return missingIDs
             }
             await Task.yield()
             try checkCanContinue(run)

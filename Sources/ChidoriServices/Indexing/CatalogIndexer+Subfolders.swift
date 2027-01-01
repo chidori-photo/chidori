@@ -23,12 +23,16 @@ extension CatalogIndexer {
     }
 
     private func saveKnownSubfolders(from listing: SubfolderListing) async throws -> Bool {
-        // This is a listing too, and `ListSubfolders` has added all new folders in it. So none of them is another
-        // name anymore.
-        _ = noteListing(of: listing.folder.id, gone: listing.absent, new: [])
-        guard !listing.changed.isEmpty || !listing.absent.isEmpty,
-              currentRun == nil,
-              try store.folder(id: listing.folder.id)?.isMissing == false,
+        let folderID = listing.folder.id
+        // Whoever compares folders right now begins anew, whichever folder this is: it can be the old one, or be in
+        // it. That holds up little, because the tree lists only folders that may have changed.
+        treeListings += 1
+        guard currentRun == nil else { return false }
+        guard !listing.changed.isEmpty || !listing.absent.isEmpty else {
+            stopWaiting(for: folderID)
+            return false
+        }
+        guard try store.folder(id: folderID)?.isMissing == false,
               // A job that a crash left `running` is resumed first.
               try store.activeIndexJob()?.status != .running else {
             return false
@@ -50,6 +54,9 @@ extension CatalogIndexer {
         for subfolder in gone.folders {
             _ = try await markMissing(subfolder, run: run)
         }
+        // `ListSubfolders` has added all new folders in it. So once the old ones are missing, nobody waits for a name.
+        // Otherwise a check has to find out the rest.
+        if gone.folders.count == listing.absent.count { stopWaiting(for: folderID) }
         return !found.isEmpty || !gone.folders.isEmpty
     }
 }

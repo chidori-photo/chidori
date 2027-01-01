@@ -159,12 +159,14 @@ There are no badges for that on thumbnails, because fingerprints are chidori's o
 - **It says "Safe" only if that is certain** for every labeled photo in the folder and everything inside it ([decision 0017](../decisions/0017/safe-to-move.md#safe-to-move)).
   Otherwise it says "Don't move or rename it yet", and what is missing, with a number.
   "Yet" is left out if waiting and reading don't help. Then only the reasons for that are there, and no button.
-- **"Safe" says its limits:** within the library, or within the indexed folders if some aren't indexed, when the folder was last checked, and what doesn't move along: color labels of folders, and the rules of smart collections about the folder.
+- **"Safe" says its limits:** within the library, or within the indexed folders if some aren't indexed, when the folder was last checked, and what doesn't move along: color labels of folders if they move to another folder, and the rules of smart collections about the folder.
   Of these collections, it names three at most. It never says "only", because there can be more.
 - **One button** does what is missing, named after it: Read Them Now, Check Now or Try Again.
   There is none if a check changes nothing, such as for a folder that couldn't be read elsewhere or waits for an index job.
   It is gray while it can't help now, and the reason stands beside it, so that nothing jumps.
   During the check, the part above says what goes on.
 - **For the root folder,** the line is about the folders in it. chidori can't follow the root folder itself.
-- **A folder without labeled photos** has a line only if something else stays behind: "If you move or rename it, the color label of 1 folder doesn't move along".
+- **A folder without labeled photos** has a line only if something else stays behind: "If you move it to another folder, the color label of 1 folder doesn't move along".
+  With another name in the same place, chidori recognizes the folder itself ([decision 0017](../decisions/0017/missing-files.md#renamed-folders)).
+  If the folder has nothing to compare, such as an empty one, the line begins with "If you move or rename it".
 - **It counts only while the details are open,** in the background, and with breaks that are ten times as long as the counting.

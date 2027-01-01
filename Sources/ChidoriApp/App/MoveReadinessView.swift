@@ -10,13 +10,15 @@ enum MoveReadinessText {
     /// - Parameter now: For the words of the last days.
     static func lines(_ readiness: MoveReadiness, isRoot: Bool, now: Date) -> [String] {
         let target = isRoot ? "its folders" : "it"
-        let staying = stayingLines(readiness)
+        let labels = labelLines(readiness, of: target)
+        let collections = collectionLine(readiness)
         guard readiness.photoCount > 0 else {
-            guard let first = staying.first else { return [] }
-            return ["If you move or rename \(target), \(first)"] + staying.dropFirst().map(capitalized)
+            if !labels.isEmpty { return labels + collections.map(capitalized) }
+            return collections.map { "If you move or rename \(target), \($0)" }
         }
         guard !readiness.isSafe else {
-            return [safeText(readiness, isRoot: isRoot)] + staying.map(capitalized) + checkedLines(readiness, now: now)
+            return [safeText(readiness, isRoot: isRoot)] + labels + collections.map(capitalized)
+                + checkedLines(readiness, now: now)
         }
         let obstacles = obstacles(readiness)
         let answer = "Don't move or rename \(target)\(readiness.isImpossible ? "" : " yet")"
@@ -35,25 +37,33 @@ enum MoveReadinessText {
             : "Safe to move or rename \(place): chidori recognizes \(photos) again"
     }
 
-    /// What chidori knows for sure to stay as it is. There may be more, such as a smart collection with
-    /// a rule about a folder above.
-    private static func stayingLines(_ readiness: MoveReadiness) -> [String] {
-        var lines: [String] = []
-        switch readiness.labeledFolderCount {
-        case 0: break
-        case 1: lines.append("the color label of 1 folder doesn't move along")
-        case let count: lines.append("the color labels of \(count.formatted()) folders don't move along")
+    /// With another name in the same place, chidori recognizes the folder itself, unless it has nothing to compare.
+    private static func labelLines(_ readiness: MoveReadiness, of target: String) -> [String] {
+        func line(_ change: String, _ count: Int) -> String? {
+            guard count > 0 else { return nil }
+            let labels = count == 1
+                ? "the color label of 1 folder doesn't" : "the color labels of \(count.formatted()) folders don't"
+            return "If you \(change), \(labels) move along"
         }
+        return [
+            line("move or rename \(target)", readiness.unrecognizedFolderCount),
+            line("move \(target) to another folder",
+                 readiness.labeledFolderCount - readiness.unrecognizedFolderCount),
+        ].compactMap(\.self)
+    }
+
+    /// The smart collections that chidori knows for sure to stay as they are, in one line at most. There may be
+    /// more, such as one with a rule about a folder above.
+    private static func collectionLine(_ readiness: MoveReadiness) -> [String] {
         let names = readiness.collectionNames.map { "“\($0.text)”" }
         if names.count == 1 {
-            lines.append("the smart collection \(names[0]) keeps its rule about the old place or name")
-        } else if names.count > 1 {
-            // The first three, so that the text stays short.
-            let shown = names.count > 3 ? names.prefix(3) + ["\((names.count - 3).formatted()) more"] : names
-            lines.append("\(names.count.formatted()) smart collections keep their rules about the old place or name: "
-                + shown.formatted(.list(type: .and)))
+            return ["the smart collection \(names[0]) keeps its rule about the old place or name"]
         }
-        return lines
+        guard !names.isEmpty else { return [] }
+        // The first three, so that the text stays short.
+        let shown = names.count > 3 ? names.prefix(3) + ["\((names.count - 3).formatted()) more"] : names
+        return ["\(names.count.formatted()) smart collections keep their rules about the old place or name: "
+            + shown.formatted(.list(type: .and))]
     }
 
     private static func checkedLines(_ readiness: MoveReadiness, now: Date) -> [String] {

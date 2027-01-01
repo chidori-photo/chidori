@@ -206,6 +206,8 @@ struct MissingFilesTests {
         #expect(try !library.folder("Library/Day.jpg").isMissing)
     }
 
+    /// Without a fingerprint of its labeled photo, nobody can tell whether the new one is the same folder. An index
+    /// job never looks.
     @Test(arguments: FolderCheck.allCases)
     func renamedFolderLeavesTheOldOneMissing(check: FolderCheck) async throws {
         let library = try Library()

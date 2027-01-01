@@ -145,7 +145,7 @@ Feature: Moving or renaming a folder outside chidori
 
     Examples:
       | something about it                                               | what stays                                                          |
-      | the folder, or one inside it, has a color label of its own       | the color label of the folder doesn't move along                    |
+      | the folder, or one inside it, has a color label of its own       | the color label doesn't move along to another folder                |
       | a smart collection has a rule about it, or about one inside it   | the smart collection keeps its rule about the old place or name     |
       | a smart collection has a rule about a path with the folder's name | the smart collection keeps its rule about the old place or name    |
 
@@ -153,7 +153,13 @@ Feature: Moving or renaming a folder outside chidori
   Scenario: Only the folder has something
     Given an open folder with a color label of its own, but without labeled photos
     When I open the details
-    Then they say only that this color label doesn't move along
+    Then they say only that this color label doesn't move along to another folder
+
+  @domain @ui
+  Scenario: An empty folder has nothing to recognize it by
+    Given an open folder with a color label of its own, but without any photo in it or in a folder inside
+    When I open the details
+    Then they say that this color label doesn't move along if I move or rename the folder
 
   @domain @ui
   Scenario: A folder without labeled photos

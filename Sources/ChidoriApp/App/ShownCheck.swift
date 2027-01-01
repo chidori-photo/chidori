@@ -80,6 +80,7 @@ struct FolderCheckResult: Equatable {
         addPhotos(report.missingCount, "missing")
         addPhotos(report.returnedCount, "", "found again")
         addFolders(report.newFolderCount, "new folder", "new folders")
+        addFolders(report.renamedFolderCount, "renamed folder", "renamed folders")
         addFolders(report.missingFolderCount, "missing folder", "missing folders")
         addFolders(report.returnedFolderCount, "folder found again", "folders found again")
 

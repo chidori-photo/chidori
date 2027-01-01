@@ -1201,6 +1201,11 @@ extension CatalogIndexer {
             for (folderID, items) in Dictionary(grouping: goneItems, by: \.folderID).sorted(by: { $0.key < $1.key }) {
                 var confirmedIDs: Set<Int64> = []
                 if let folder = try store.folder(id: folderID) {
+                    if try await mayHaveNewName(folder, connection: connection, run: run, rescan: &rescan) {
+                        // The photo is in it then. Missing on its own, it could lose its label to a copy.
+                        for item in items { noteUndecided(item, isPlaceUnknown: false) }
+                        continue
+                    }
                     confirmedIDs = Set(try await confirm(
                         Absence(items: items),
                         in: folder,

@@ -244,7 +244,7 @@ extension CatalogIndexer {
     }
 
     /// Lists a folder and compares that with the catalog. Every listing by an index job or a check goes through
-    /// this, so that what was compared in the folder to find new names is never kept by mistake (`noteListing`).
+    /// this, so that no folder goes on waiting for a name after it was decided about (`noteListing`).
     ///
     /// - Parameter looksForNewNames: False if all new folders in it are added now and all that are gone go missing.
     func listAndCompare(

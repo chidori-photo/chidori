@@ -52,9 +52,12 @@ public struct MoveReadiness: Equatable, Sendable {
     public internal(set) var photoCount = 0
     public internal(set) var photos: [PhotoObstacle: Int] = [:]
     public internal(set) var folders: [FolderObstacle: Int] = [:]
-    /// How many of these folders have a color label of their own. That stays with the old place. The
+    /// How many of these folders have a color label of their own. It doesn't move along to another folder. The
     /// root folder doesn't count, because only those inside it can be moved.
     public internal(set) var labeledFolderCount = 0
+    /// How many of those also lose it with another name in the same place. Nothing shows that it is the same folder
+    /// if no file with content is in the one that is renamed, or in one inside it (`LikeFolders.certain`).
+    public internal(set) var unrecognizedFolderCount = 0
     /// The smart collections with a rule about one of these folders, or about a path with the name of
     /// the one that is moved. A move changes no rules.
     public internal(set) var collectionNames: [CollectionName] = []
@@ -173,6 +176,14 @@ public struct MoveReadinessCount {
     private let rootID: Int64?
     /// The folder and all that are inside it, without missing ones.
     public let folderIDs: Set<Int64>
+    /// The folder that is renamed for each of these: the one that this is about, or for the root folder the one
+    /// directly in it.
+    private let renamedIDs: [Int64: Int64]
+    /// How many labeled folders are in each of those that has any, as long as no file with content was found there.
+    private var labeledWithoutContent: [Int64: Int]
+    /// The folders in which a file with content would show that a labeled one is the same after a rename. None that
+    /// was never completely indexed, because that isn't compared.
+    public let foldersToFindContentIn: [Int64]
     private let failures: ReadFailures
     private var readiness = MoveReadiness()
 
@@ -189,6 +200,9 @@ public struct MoveReadinessCount {
         var missing: Set<Int64> = []
         var unread: Set<Int64> = []
         var times: [Int64?] = []
+        var renamed: [Int64: Int64] = [:]
+        var labeled: [Int64: Int] = [:]
+        var indexedInside: [Int64] = []
         for folder in folders {
             if folder.isMissing || folder.parentID.map(missing.contains) == true {
                 missing.insert(folder.id)
@@ -225,7 +239,12 @@ public struct MoveReadinessCount {
             }
             inside.insert(folder.id)
             times.append(folder.lastCheckedAt)
-            if folder.hasLabel, folder.parentID != nil { readiness.labeledFolderCount += 1 }
+            if let parentID = folder.parentID {
+                let renamedID = renamed[parentID] ?? folder.id
+                renamed[folder.id] = renamedID
+                if wasIndexed { indexedInside.append(folder.id) }
+                if folder.hasLabel { labeled[renamedID, default: 0] += 1 }
+            }
             if folder.hasOtherName { readiness.folders[.twoSpellings, default: 0] += 1 }
             let obstacle: MoveReadiness.FolderObstacle? =
                 if hasFailed { .unreadable }
@@ -239,7 +258,21 @@ public struct MoveReadinessCount {
         }
         folderIDs = inside
         unreadFolderIDs = unread
+        renamedIDs = renamed
+        labeledWithoutContent = labeled
+        foldersToFindContentIn = indexedInside.filter { id in renamed[id].map { labeled[$0] != nil } ?? false }
+        readiness.labeledFolderCount = labeled.values.reduce(0, +)
+        readiness.unrecognizedFolderCount = readiness.labeledFolderCount
         readiness.lastCheckedAt = times.contains(nil) ? nil : times.compactMap(\.self).min()
+    }
+
+    /// Notes which of `foldersToFindContentIn` have a file with content that isn't missing.
+    public mutating func addFoldersWithContent(_ ids: [Int64]) {
+        for id in ids {
+            guard let renamedID = renamedIDs[id], let count = labeledWithoutContent.removeValue(forKey: renamedID)
+            else { continue }
+            readiness.unrecognizedFolderCount -= count
+        }
     }
 
     /// Notes how many files in the folder have a name in two spellings.

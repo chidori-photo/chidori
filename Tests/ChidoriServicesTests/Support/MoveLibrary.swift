@@ -11,12 +11,16 @@ struct MoveLibrary {
     let catalog: TestCatalog
     let indexer: CatalogIndexer
 
+    /// What outlives quitting about folders that may have got another name.
+    let waitingFolders: EphemeralWaitingFolderStore
+
     /// The same library after quitting and opening chidori (`TestCatalog.reopened`).
     func reopened(
         path: String? = nil, batchSize: Int = 200, reader: NASReader = NASReader()
     ) throws -> MoveLibrary {
         try MoveLibrary(
-            catalog: catalog.reopened(path: path), nas: nas, clock: clock, batchSize: batchSize, reader: reader
+            catalog: catalog.reopened(path: path), nas: nas, clock: clock, batchSize: batchSize, reader: reader,
+            waitingFolders: waitingFolders
         )
     }
 
@@ -27,10 +31,12 @@ struct MoveLibrary {
         clock: FakeClock = FakeClock(),
         batchSize: Int = 200,
         hasher: (any ContentHasher)? = nil,
-        reader: NASReader = NASReader()
+        reader: NASReader = NASReader(),
+        waitingFolders: EphemeralWaitingFolderStore = EphemeralWaitingFolderStore()
     ) throws {
         self.nas = nas
         self.clock = clock
+        self.waitingFolders = waitingFolders
         catalog = try existing ?? makeCatalog()
         indexer = makeIndexer(
             catalog: catalog,
@@ -40,7 +46,8 @@ struct MoveLibrary {
             batchSize: batchSize,
             contentHasher: hasher ?? nas,
             clock: clock,
-            reader: reader
+            reader: reader,
+            waitingFolderStore: waitingFolders
         )
         nas.addFolders("Library/Other")
         nas.addFile("Library/Other/known.jpg")
@@ -58,6 +65,26 @@ struct MoveLibrary {
     func rescan(_ path: String, policy: RescanPolicy = .scheduled) async throws -> RescanReport {
         let folder = try folder(path)
         return try await indexer.rescanFolder(folder.id, policy: policy)
+    }
+
+    /// What expanding a folder in the tree does, also while a check runs. Returns whether that listed it.
+    func expand(_ folderID: Int64) async throws -> Bool {
+        let database = catalog.database
+        let list = ListSubfolders(
+            store: database, writer: database, fileSystem: nas, connection: nas, reader: NASReader())
+        guard let listing = try await list.execute(folderID: folderID) else { return false }
+        _ = try await indexer.updateKnownSubfolders(from: listing)
+        return true
+    }
+
+    /// The same for an action of `nas`. It holds up the thread of the read or lookup during which that happens.
+    func expandMeanwhile(_ folderID: Int64) {
+        let gate = TestGate()
+        Task {
+            _ = try? await expand(folderID)
+            gate.open()
+        }
+        gate.wait()
     }
 
     func folder(_ path: String) throws -> Folder {

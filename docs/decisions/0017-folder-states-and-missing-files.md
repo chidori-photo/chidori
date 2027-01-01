@@ -41,6 +41,7 @@ Each rule stands here in one sentence. What exactly it says, why, and what it co
 
 - **Missing:** a file or folder that a listing no longer shows is looked up by itself before it counts as missing, and it keeps its label and everything else ([in full](0017/missing-files.md#3-missing-files-and-folders)).
 - **Coming back:** a missing item is back only if a file in its place has its size and time ([in full](0017/missing-files.md#3-missing-files-and-folders)).
+- **Another name:** if a folder is gone and a new one next to it has the same content, a check gives it the new name, and everything in it stays. Until then it waits, for a day at most ([in full](0017/missing-files.md#renamed-folders)).
 - **In steps:** a large folder goes missing 500 folders and items at a time, from the inside out ([in full](0017/missing-files.md#missing-in-steps)).
 
 ### 4. Recognizing moved and renamed files
@@ -92,7 +93,8 @@ Each rule stands here in one sentence. What exactly it says, why, and what it co
 - **A label or keyword is only safe from moves once its photo has a fingerprint.** The photo is read right after it got one (section 8), or by the next scheduled rescan if that fails. A photo moved before that becomes missing, with its label, and a new item appears.
 - **A labeled photo that other software rewrites** loses its label to a missing item until 0.6 can relink it.
 - **A photo labeled while it was still being copied** can lose its label in the same way.
-- **A renamed folder's photos show as missing** until chidori has indexed the new name and has read and compared them.
+- **A moved folder's photos show as missing** until chidori has indexed the new place and has read and compared them. So do those of a renamed one if something in it changed too, or if an index job or the tree found the new name first.
+- **A renamed folder has its old name** until it was compared, usually for seconds or minutes and for a day at most. A photo of it shown large says that its file is missing.
 - **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between, or the one that fingerprints new photos within minutes. The label stays with the missing item.
 - **A photo moved into a folder that wasn't chosen** shows as missing until the user indexes that folder.
 - **Labels of twins can be on the wrong photo until the next daily check,** which is at most a day while chidori is open.
@@ -104,7 +106,7 @@ Each rule stands here in one sentence. What exactly it says, why, and what it co
   4. **A twin that chidori has never seen** is in the place of a photo it knows, and gets its first label. The catalog knows no twin, so nothing is read. If a check finds a twin later, the label goes to the photo that the catalog knew there.
 - **Not decided yet: a twin that chidori has forgotten.** If unlabeled twins change places, and one of them was never read or is replaced, the catalog can have the same photo in both places. They count as copies then, which no check reads again. A missing one is read when it is back ([twins](0017/twins.md#twins)). But a label ends on the other photo for good if undo gives it back there ([#592](https://github.com/chidori-photo/chidori/issues/592)), or if the two change places once more after one got it. Found by the random test on 2026-12-28 ([#1100](https://github.com/chidori-photo/chidori/issues/1100)), which counts these cases.
 - **If twins change places between the first label and the read,** which is a moment, the label goes to the photo that is read.
-- **A folder's own color label doesn't follow a rename**, except a change of case. The missing folder stays visible with its label, so the user can set it on the new one.
+- **A folder's own color label doesn't follow a move to another folder,** nor a rename that chidori can't be sure of, such as that of an empty folder. The missing folder stays visible with its label, so the user can set it on the new one.
 - **Missing items stay in the catalog** until 0.6 adds relinking and removal.
 - **Folders that were never completely indexed aren't retried automatically** after a failure. The others are tried again by every scheduled rescan.
 
@@ -116,5 +118,6 @@ Each rule stands here in one sentence. What exactly it says, why, and what it co
 - **Marking only the chosen folder and looking upward from new ones.** Abandoning part of a group couldn't be expressed, and chidori would start the abandoned work again.
 - **Letting a scheduled rescan wait for the automatic job.** A paused job would keep the rescan from ever finishing.
 - **New folder states such as `failed` or `missing`.** Every combination would need its own state, for example failed but indexed before.
-- **Recognizing renamed folders directly.** File IDs over SMB haven't been checked, and matching the files already restores the labels that matter most.
+- **Recognizing renamed folders by file IDs.** Those over SMB haven't been checked. Until 2027, renamed folders weren't recognized at all, because matching the files restores the labels that matter most. It leaves the folder's own label behind, and reads every photo again ([#643](https://github.com/chidori-photo/chidori/issues/643)).
+- **Giving a folder its new name first and comparing its labeled photos later.** A label could be on another photo meanwhile, and a mistake couldn't be taken back.
 - **Treating a file whose case and content both changed as a conflict.** The old item can't be confirmed missing on a share that ignores case, and the photo would disappear from the app until the user renames it.

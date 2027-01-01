@@ -17,4 +17,7 @@ import Testing
         == ["SEARCH media_items USING INDEX idx_media_items_file_size (file_size=?)"])
     #expect(try photos(CatalogDatabase.filesInTwoSpellingsSQL)
         == ["SEARCH media_items USING INDEX idx_media_items_other_name (folder_id=?)"])
+    // Newer versions of SQLite add "EXISTS" to the same plan.
+    #expect(try photos(CatalogDatabase.foldersWithContentSQL).map { $0.replacing(" EXISTS", with: "") }
+        == ["SEARCH media_items USING INDEX idx_media_items_shuffle (folder_id=? AND is_missing=?)"])
 }
