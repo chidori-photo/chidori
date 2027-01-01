@@ -41,6 +41,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     private var emptyListings: Set<String> = []
     private var listingErrors: [String: FileSystemError] = [:]
     private var lookupErrors: [String: FileSystemError] = [:]
+    private var openErrors: [String: any Error] = [:]
     private var isConnected = true
     private var isMounted = true
     private var mountPath = testMountPath
@@ -325,6 +326,15 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
         lock.withLock { lookupErrors[path.lowercased()] = error }
     }
 
+    /// Opening this name fails, which reading it needs, too. Looking it up still says what is there, as for a file
+    /// without permission or one that another program on this Mac has locked.
+    ///
+    /// - Parameter error: `FileSystemError.notFound` as long as the Mac doesn't know the name: then it says that for
+    ///   any reason (docs/benchmarks/folder-times.md).
+    func failOpening(of path: String, _ error: (any Error)?) {
+        lock.withLock { openErrors[path.lowercased()] = error }
+    }
+
     /// Makes lookups of one name report another modification time than listings.
     func shiftLookupTimes(by milliseconds: Int64) {
         lock.withLock { lookupTimeOffset = milliseconds }
@@ -557,6 +567,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
             if !isVolume {
                 if folder == nil, isRememberedAsGone(aboveOf: place) { throw FileSystemError.notFound }
                 guard lookupErrors[place.lowercased()] == nil else { throw FileSystemError.notFound }
+                if let error = openErrors[place.lowercased()] { throw error }
                 if let entry = try whatIsThere(place) {
                     if entry.kind == .symlink { throw FileSystemError.ioFailure(ELOOP) }
                     // The Mac knows by now that it is there.
@@ -590,13 +601,18 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
 
     func readFirstBytes(atPath path: String) -> UncachedReadResult {
         lock.withLock { connectionChecks += 1 }
-        guard lock.withLock({ isConnected }) else {
+        guard lock.withLock({ isConnected }), canBeOpened(path) else {
             return .failed
         }
         if case .file(let size, _, _) = node(path), size > 0 {
             return .succeeded
         }
         return .gone
+    }
+
+    private func canBeOpened(_ path: String) -> Bool {
+        let name = relative(path).lowercased()
+        return lock.withLock { openErrors[name] == nil }
     }
 
     /// Reads the details of the photos and videos on this NAS.
@@ -607,7 +623,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
     private func photo(atPath path: String) throws -> PhotoMetadata {
         let relativePath = relative(path)
         lock.withLock { beforeMetadata }?(relativePath)
-        guard case .file = node(path), !lock.withLock({ unreadable.contains(relativePath) }) else {
+        guard case .file = node(path), canBeOpened(path), !lock.withLock({ unreadable.contains(relativePath) }) else {
             throw ImageDecodingError.unreadable
         }
         let captureDate = lock.withLock { captureDates[relativePath] ?? 100 }
@@ -634,6 +650,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ContentHasher, @unchecked Sen
 
     func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         try lock.withLock { beforeHash }?(relative(path))
+        guard canBeOpened(path) else { throw ContentHashingError.permissionDenied }
         /// Looks at the file and returns its time and content if it is the expected one.
         func look() throws -> (modifiedAt: Int64, content: Character) {
             switch node(path) {

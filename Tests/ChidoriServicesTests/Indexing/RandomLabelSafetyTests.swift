@@ -37,6 +37,9 @@ import TestSupport
 /// those times and listings come late from the Mac's cache. Some times stay old although something changed, and some are in the
 /// future. After a week of checks, one that lists every folder must find nothing new (`expectNothingLeft`).
 ///
+/// Sometimes the Mac still says what was in a place right before a photo or folder was back: nothing, or the size
+/// and time of another photo (`rememberLookup`). And sometimes what is back can't be opened yet.
+///
 /// What the user gives to a twin is for the photo that they see in its place, whatever the
 /// catalog has there. Until its file was read, nobody knows which one that is (`Pending`). Then the
 /// test compares both, and decision 0017 says which differences are allowed: only those in
@@ -257,6 +260,10 @@ private final class RandomLibrary: @unchecked Sendable {
     private(set) var endingsWhileMissing = 0
     /// The folder or photo that the Mac still takes for gone.
     private var placeTakenForGone: String?
+    /// For how long the Mac gives the old answer about a place, in milliseconds.
+    private var oldLookupLength: Int64 = 0
+    /// What is back, but can't be opened yet.
+    private var placeNotOpened: String?
     /// Whether the NAS says them.
     private let tellsFolderTimes: Bool
     /// Whether their times and listings come late from the Mac's cache.
@@ -481,6 +488,11 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many photos with a label, rating or keywords were in a folder that was away without any check noticing
     /// it, and that the Mac still took for gone when a copy of the photo appeared.
     private(set) var unnoticedReturns = 0
+    /// How many photos with a label, rating or keywords were back while the Mac still said the size of another
+    /// photo that had been in their place.
+    private(set) var oldSizes = 0
+    /// How many of those couldn't be opened, so that looking them up was all that a check could do.
+    private(set) var oldSizesNotOpened = 0
     /// How many labeled photos took the place of another one while a copy of them appeared elsewhere, and were
     /// in neither place after the check.
     private(set) var undecidedMoves = 0
@@ -1360,6 +1372,8 @@ private final class RandomLibrary: @unchecked Sendable {
                cachesFolders || foldersWithWrongTimes.contains(where: { place(item).hasPrefix($0 + "/") }) { continue }
             // This check couldn't list its folder. The next one has to notice it (`goAndComeBack`).
             if let gone = placeTakenForGone, isInside(folder(of: place(item)), gone) { continue }
+            // Nor could it read this one.
+            if let placeNotOpened, place(item) == placeNotOpened { continue }
             twinsInPlace += 1
             if files[place(item)]?.content != version(of: item)?.content {
                 problem = "item \(id) is still at \(place(item)), where another photo is"
@@ -1526,24 +1540,45 @@ private final class RandomLibrary: @unchecked Sendable {
         if Bool.random(using: &random) { try await rescanFolder(.scheduled, folder) }
     }
 
-    /// Sometimes something on the Mac, such as Finder, looks for a photo or folder right before it is back. So
-    /// the Mac goes on saying that it is gone. Returns whether it does.
-    ///
-    /// Only where nothing is: an old size of another file that was there can still mislead a check (#1246).
-    private func rememberLookup(of path: String, always: Bool = false) throws -> Bool {
-        guard tellsFolderTimes, always || Bool.random(using: &lookupRandom), files[path] == nil, !allFolders.contains(path)
+    /// Sometimes something on the Mac, such as Finder, looks at the place of a photo or folder right before it is
+    /// back. So the Mac goes on saying what was there: nothing, or the size and time of another photo. Returns
+    /// whether it does.
+    private func rememberLookup(of path: String, isFolder: Bool = false, always: Bool = false) throws -> Bool {
+        guard tellsFolderTimes, always || Bool.random(using: &lookupRandom), !allFolders.contains(path)
         else { return false }
+        // Sometimes another photo is there only for that moment, and no check notices it.
+        let isPassing = !isFolder && files[path] == nil && folders.contains(folder(of: path))
+            && Bool.random(using: &lookupRandom)
+        if isPassing { put(newPhoto(), path) }
         look()
-        if known.values.contains(where: { isMarked($0) && $0.isMissing && isInside(place($0), path) }) { oldLookups += 1 }
-        steps.append("  the Mac remembers that nothing is at \(path)")
+        let missing = known.values.filter { isMarked($0) && $0.isMissing && isInside(place($0), path) }
         try library.nas.cacheLookup(of: spelled(path))
-        placeTakenForGone = path
+        if let file = files[path] {
+            steps.append("  the Mac remembers the size and time of photo \(file.content) at \(path)")
+            let isOtherSize = missing.contains { $0.fileSize != size(file) }
+            if isOtherSize { oldSizes += 1 }
+            oldLookupLength = 31_300
+            if isPassing { delete(path) }
+            if Bool.random(using: &lookupRandom) {
+                steps.append("  what is back there can't be opened yet")
+                library.nas.failOpening(of: spelled(path), FileSystemError.permissionDenied)
+                placeNotOpened = path
+                if isOtherSize { oldSizesNotOpened += 1 }
+            }
+        } else {
+            steps.append("  the Mac remembers that nothing is at \(path)")
+            if !missing.isEmpty { oldLookups += 1 }
+            oldLookupLength = 3_000
+            placeTakenForGone = path
+        }
         return true
     }
 
     private func forgetLookup() {
         placeTakenForGone = nil
-        library.clock.advance(by: 3_000)
+        if let path = placeNotOpened { library.nas.failOpening(of: spelled(path), nil) }
+        placeNotOpened = nil
+        library.clock.advance(by: oldLookupLength)
     }
 
     /// A folder, or one photo, is gone while something looks, and is back before anything looks
@@ -1605,7 +1640,7 @@ private final class RandomLibrary: @unchecked Sendable {
         if isMarkedLate, Int.random(in: 0..<3, using: &returnRandom) == 0 { markMissing(item.id) }
         if !isUnnoticed, Bool.random(using: &returnRandom) { try await step() }
 
-        let isRemembered = try rememberLookup(of: goneName, always: isUnnoticed)
+        let isRemembered = try rememberLookup(of: goneName, isFolder: goneFolder != nil, always: isUnnoticed)
         defer { if isRemembered { forgetLookup() } }
         steps.append("\(goneName) is back")
         // Also for one photo, if the step in between gave a folder another name. A file can't be in a
@@ -2990,6 +3025,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
           "\(total(\.foldersLookedUpAfterAll)) of them said another time, so their photos were looked up.",
           "\(total(\.cachedFoldersAskedAgain)) were asked again although the Mac's cache had just kept their old time.",
           "\(total(\.oldLookups)) missing photos or their folders were back while the Mac still said that they were gone,",
+          "\(total(\.oldSizes)) while it still said the size of another photo in their place,",
+          "\(total(\.oldSizesNotOpened)) of which couldn't be opened,",
           "and \(total(\.unnoticedReturns)) photos in a folder that no check had missed.",
           "\(total(\.undecidedMoves)) moved photos had a copy, so their labels, ratings and keywords stayed,",
           "\(total(\.undecidedMovesOverMarkedPhotos)) of them in the place of a photo that had some itself,",
@@ -3061,6 +3098,8 @@ private let firstSeed = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_FIRS
     #expect(total(\.foldersLookedUpAfterAll) > 0)
     #expect(total(\.cachedFoldersAskedAgain) > 0)
     #expect(total(\.oldLookups) > 50)
+    #expect(total(\.oldSizes) > 10)
+    #expect(total(\.oldSizesNotOpened) > 5)
     #expect(total(\.unnoticedReturns) > 20)
     #expect(total(\.undecidedMoves) > 0)
     #expect(total(\.undecidedMovesOverMarkedPhotos) > 0)

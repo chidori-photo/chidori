@@ -96,6 +96,42 @@ Feature: Labels and keywords follow photos that I move soon
       | a folder above it |
 
   @services
+  Scenario Outline: The Mac still says the size of another photo
+    Given a labeled photo that is missing, and another photo in <place> for a moment
+    And the labeled photo is in <place> now, but the Mac still says the size of the other photo
+    When a copy of the photo appears in another folder, however chidori finds it
+    Then the copy doesn't get the label
+
+    Examples:
+      | place                 |
+      | its old place         |
+      | the place of its twin |
+
+  @services
+  Scenario: The photo is back but can't be opened, and the Mac still says the size of another photo
+    Given a labeled photo that is missing, and another photo in its old place for a moment
+    And the labeled photo is back, but another program has locked it
+    When a copy of the photo appears in another folder, however chidori finds it
+    Then no photo gets the label
+    When the photo can be opened again, and the next check runs
+    Then it has its label in its old place, and the copy has none
+
+  @services
+  Scenario Outline: What can't be opened in the old place holds up the label only once
+    Given a labeled photo that I moved to another folder
+    And <something> in its old place that can't be opened, such as without permission
+    When chidori finds the photo in the new folder
+    Then it has no label there yet, because the Mac could say what was in the old place before
+    When chidori looks again at least 45 seconds later, mostly in the next check
+    Then <result>
+
+    Examples:
+      | something                | result                                                                    |
+      | a photo of another size  | the photo has its label in the new folder                                 |
+      | a folder                 | the photo has its label in the new folder                                 |
+      | a photo of the same size | the label stays with the missing photo, because that one can be the photo |
+
+  @services
   Scenario Outline: The label stays where it is until chidori knows whether the photo is back
     Given a labeled photo that is missing, and a new photo with the same content in another folder
     When chidori looks for the missing photo in its old place, and <problem>
