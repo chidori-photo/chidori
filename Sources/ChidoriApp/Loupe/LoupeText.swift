@@ -97,13 +97,13 @@ enum LoupeText {
         }
     }
 
-    /// Names only commands that exist, by their title (`LibraryIndexAction`).
+    /// Names only commands that exist, by their title (`LibraryIndexAction`, `TryAgainMenuItem`).
     private static func advice(for error: LargePhotoError) -> String? {
         switch error {
         case .missing: "Put it back, then choose Check for Changes."
         // `AppModel.recover` sees to that.
         case .disconnected: "chidori tries again by itself."
-        case .tooSlow, .unreadable, .noMemory: "Choose Check for Changes to try again."
+        case .tooSlow, .unreadable, .noMemory: "Right-click it and choose Try Again."
         case .damaged, .unsupported, .tooLarge, .showThumbnail: nil
         }
     }

@@ -20,7 +20,7 @@ extension MediaItemBrowserAction {
 /// menu bar has all of it too (`PhotoMenuItems`, `KeywordMenuItems`).
 struct MediaItemMenuItems: View {
     let model: AppModel
-    /// The label and the keywords are for all of them, the rest is about the clicked one.
+    /// The label, the keywords and Try Again are for all of them, the rest is about the clicked one.
     let photos: PhotosInMenu
     /// Selects only this photo, as a click on it does.
     let select: (Int64) -> Void
@@ -61,6 +61,10 @@ struct MediaItemMenuItems: View {
                 }
             }
             .off(because: photos.clicked == nil ? "The details of this photo are still loading." : model.whyMediaActionIsOff)
+        }
+        if !photos.failedIDs.isEmpty {
+            Divider()
+            TryAgainMenuItem(model: model, photos: photos)
         }
     }
 }
@@ -136,9 +140,11 @@ extension AppModel {
     /// What a menu about these photos says, with what is known now. What is missing is read in the
     /// background.
     func photosInMenu(_ selection: MediaSelection, areSelected: Bool, clicked: MediaItem?) -> PhotosInMenu {
+        let failedIDs = failedPhotos(in: selection)
         // More can get neither a label nor keywords. Choosing one says so.
         guard selection.count <= labelLimit, let loaded = folderContents?.loadedItems else {
-            return PhotosInMenu(selection, areSelected: areSelected, clicked: clicked, summary: nil)
+            return PhotosInMenu(
+                selection, areSelected: areSelected, clicked: clicked, summary: nil, failedIDs: failedIDs)
         }
         var keywordCount: Int?
         if showsRightPanel, let shown = selectionKeywords, shown.entries != nil, shown.itemIDs == selection.itemIDs {
@@ -147,7 +153,7 @@ extension AppModel {
         }
         let photos = PhotosInMenu(
             selection, areSelected: areSelected, clicked: clicked, summary: loaded.summary(of: selection.itemIDs),
-            keywordCount: keywordCount, lookedSelected: looksSelected)
+            keywordCount: keywordCount, lookedSelected: looksSelected, failedIDs: failedIDs)
         if photos.needsLabels || photos.needsRatings, let service = environment?.getMediaItems {
             let (itemIDs, needsLabels, needsRatings) = (selection.itemIDs, photos.needsLabels, photos.needsRatings)
             photos.catalogRead = Task {

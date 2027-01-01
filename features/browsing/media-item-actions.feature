@@ -25,7 +25,7 @@ Feature: Media item browser actions
   @ui
   Scenario: The Photo menu
     When I open the Photo menu in the menu bar
-    Then it has Color Label, and in a group below that Go to Folder, Reveal in Finder and Open in External Player
+    Then it has Color Label and Rating, in a group below that Go to Folder, Reveal in Finder and Open in External Player, and last Try Again
     And nothing in it is about the list of keywords
 
   @ui
@@ -111,7 +111,7 @@ Feature: Media item browser actions
     Given 3 selected photos and an unsupported file that is selected too
     When I right-click one of them in the grid or the filmstrip, or the large photo in Loupe view
     Then the menu starts with Color Label for 4 Photos and Add Keywords to 3 Photos…, and has Add Keywords of Active Photo to 2 Others
-    And everything else in it is about the photo that I clicked
+    And everything else in it but Try Again is about the photo that I clicked
 
   @ui
   Scenario: The context menu of photos that chidori doesn't know enough about

@@ -104,12 +104,12 @@ func theTooltipSaysThatAPhotoIsStillLoading(place: CellPlace) throws {
 /// What a thumbnail can fail with, and what the line below it and the tooltip say then.
 private let failures: [(any Error & Sendable, String, String)] = [
     (ThumbnailServiceError.volumeUnavailable, "NAS away", "The NAS doesn't answer. chidori tries again by itself."),
-    (NASReadError.timedOut, "Too slow", "The file took too long to load. Choose Check for Changes to try again."),
-    (ImageDecodingError.timedOut, "Too slow", "The file took too long to load. Choose Check for Changes to try again."),
-    (ImageDecodingError.unreadable, "Unreadable", "The file couldn't be read. Choose Check for Changes to try again."),
-    (CatalogError.storageFailure, "Unreadable", "The file couldn't be read. Choose Check for Changes to try again."),
+    (NASReadError.timedOut, "Too slow", "The file took too long to load. Right-click it and choose Try Again."),
+    (ImageDecodingError.timedOut, "Too slow", "The file took too long to load. Right-click it and choose Try Again."),
+    (ImageDecodingError.unreadable, "Unreadable", "The file couldn't be read. Right-click it and choose Try Again."),
+    (CatalogError.storageFailure, "Unreadable", "The file couldn't be read. Right-click it and choose Try Again."),
     (LargePhotoError.noMemory, "No memory",
-     "There isn't enough memory to show the photo. Choose Check for Changes to try again."),
+     "There isn't enough memory to show the photo. Right-click it and choose Try Again."),
     (LargePhotoError.damaged, "Damaged", "The file is damaged."),
     (LargePhotoError.tooLarge, "Too large", "The photo is too large to show."),
     (ImageDecodingError.unsupported, "Unsupported", unsupported),

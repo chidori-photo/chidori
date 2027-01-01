@@ -147,6 +147,7 @@ It is there at once while the user scrolls, after a refresh, when it was loaded 
 The tooltip of a thumbnail has the full name where it can't be read below the photo: in the filmstrip always, in the grid if it is cut off.
 If the photo can't be shown, the name is there in any case, and on the next line the reason in the words of Loupe view, with what helps if something does.
 The same goes for a photo that has been loading for more than a second: “The photo is still loading.”
+Where the same file could load the next time, it names [Try Again](menus.md#photos) in the context menu, which the mouse is on already.
 Without any of that, there is no tooltip.
 The badges for keywords and for videos keep theirs, and so does a color label if it has a name of the user's own or is cut off.
 VoiceOver has the reason as the help of the photo.

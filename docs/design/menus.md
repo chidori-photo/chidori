@@ -2,11 +2,12 @@
 
 Part of [DESIGN.md](../../DESIGN.md#layout).
 
-Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label, Index Folder, Check Folder for Changes and Reveal in Finder, a photo's label and rating, Add Keywords…, Add Keywords of Active Photo, Go to Folder, Reveal in Finder and Open in External Player.
+Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label, Index Folder, Check Folder for Changes and Reveal in Finder, a photo's label and rating, Add Keywords…, Add Keywords of Active Photo, Go to Folder, Reveal in Finder, Open in External Player and Try Again.
 The menu bar has everything that the toolbars have.
 Its Photo menu has Color Label and Rating for all selected photos, also in Loupe view.
 There as in the context menu, a label or rating has a check mark only if all of them have it.
 After that come Go to Folder, Reveal in Finder and Open in External Player for the active one.
+Last is Try Again for all selected photos that couldn't be loaded, gray if there are none.
 The Keywords menu has three groups: what changes the keywords of the photos, what is about the Keyword List, and the keywords used last.
 Rename, Move and Delete are always there.
 They name the highlighted keyword, and without one they are gray.
@@ -26,8 +27,8 @@ They name the highlighted keyword, and without one they are gray.
 
 ### Photos
 
-A photo or video has the same context menu in the grid, the filmstrip and Loupe view: Color Label, Rating, Add Keywords… and Add Keywords of Active Photo, then Go to Folder, Reveal in Finder, and Open in External Player for a video.
-The first four are for all selected photos, as their keys are, also in the menu of the large photo.
+A photo or video has the same context menu in the grid, the filmstrip and Loupe view: Color Label, Rating, Add Keywords… and Add Keywords of Active Photo, then Go to Folder, Reveal in Finder, and Open in External Player for a video, and last Try Again if one couldn't be loaded.
+The first four are for all selected photos, as their keys are, also in the menu of the large photo, and so is Try Again.
 A right-click on a photo that isn't selected is only about that one and changes nothing else: the selection, the active photo and the toolbars stay.
 Only the item for keywords and Go to Folder select it, the first because the right panel is about the selection.
 The selection never goes without a word, because Undo doesn't bring it back, so for such a photo that item is called Select and Add Keywords….
@@ -42,6 +43,10 @@ Add Keywords… goes to the field in the right panel.
 It isn't there for unsupported files, and its number leaves them out.
 The title never has a number that may be wrong: if some of the photos aren't loaded and the right panel hasn't counted these photos, it is Add Keywords… without one.
 Go to Folder is there while the photo is from another folder than the open one, and shows it in its own.
+Try Again reads each of the photos that couldn't be loaded once more, whatever the reason was, also those out of view, and changes nothing in the catalog ([#1087](https://github.com/chidori-photo/chidori/issues/1087)).
+With several selected photos, its title has the number of those that failed: Try Again for 3 Photos.
+It isn't there if none failed; a missing photo or an unsupported file doesn't count, because nothing was read for it.
+Until the answer is there, a photo looks as before, so nothing flickers if it fails again, and the item is gray for as long as all of them are being read.
 If other photos are selected by the time a label is chosen, nothing changes and a message says so.
 
 ### Keywords

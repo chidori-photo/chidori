@@ -33,7 +33,10 @@ private func openFilter(_ model: AppModel) async -> NSWindow {
 extension WindowTests {
     @Test func thePhotoMenuIsAboutTheSelectedPhoto() throws {
         let menu = NSHostingMenu(rootView: PhotoMenuItems(model: PreviewFixtures.makeModel()))
-        #expect(menuTitles(menu) == ["Color Label", "Rating", "-", "Go to Folder", "Reveal in Finder", "Open in External Player"])
+        #expect(menuTitles(menu) == [
+            "Color Label", "Rating", "-", "Go to Folder", "Reveal in Finder", "Open in External Player", "-", "Try Again",
+        ])
+        #expect(grayItems(menu)["Try Again"] != nil, "none has failed")
         #expect(menu.items.first?.submenu != nil)
     }
 

@@ -26,4 +26,4 @@ Below the photo, one line says why, and what helps if something does, in the wor
 It gets a second line where the photos have little room, and is never cut off.
 If the same file could load the next time, Try Again is beside it instead of the advice to try again.
 After an outage, the photo loads by itself once the connection check passes, once for each outage.
-Check for Changes tries it again too, as the tooltip says.
+Try Again in its context menu, which the tooltip names, tries it again too, also if it is damaged, and so does Check for Changes.
