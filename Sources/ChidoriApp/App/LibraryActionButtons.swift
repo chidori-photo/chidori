@@ -2,6 +2,7 @@ import SwiftUI
 import ChidoriDomain
 
 /// Every index action but the one that has a button in the toolbar, below the status in the details.
+/// Resume Indexing is here too (`LibraryStatus.detailsRow`).
 ///
 /// What starts something comes first. So the button that stops a check, which comes and goes, moves none
 /// of them, and a second click on Check for Changes doesn't stop what the first one started.
@@ -13,8 +14,8 @@ struct LibraryActionButtons: View {
         if !status.more.isEmpty {
             row(status.more.map { .start($0) })
         }
-        if !status.others.isEmpty {
-            row(status.others)
+        if !status.detailsRow.isEmpty {
+            row(status.detailsRow)
         }
     }
 

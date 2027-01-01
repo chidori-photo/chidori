@@ -44,6 +44,8 @@ struct FolderNotice: Equatable {
     let text: String
     /// Whether Try Again is beside it.
     let offersRetry: Bool
+    /// Whether Resume Indexing is beside it, because its text speaks of the paused job.
+    let offersResume: Bool
 }
 
 extension AppModel {
@@ -75,9 +77,12 @@ extension AppModel {
         case .notIndexed, .mayHaveChanged: .note
         case .indexing: .waiting
         }
+        // Only these texts say what to do about a paused job (`LibrarySummaryText.waitText`).
+        let speaksOfTheJob = chance == .afterUnfinishedJob && message != .missing && message != .indexing
         return FolderNotice(
             message: message, folderID: folder.id, kind: kind, text: text,
-            offersRetry: chance == .now && !folder.isMissing && folder.failure != nil)
+            offersRetry: chance == .now && !folder.isMissing && folder.failure != nil,
+            offersResume: speaksOfTheJob)
     }
 
     /// The same, unless the user dismissed it.

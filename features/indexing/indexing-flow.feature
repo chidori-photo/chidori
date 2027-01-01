@@ -178,11 +178,18 @@ Feature: Start and control indexing
       | moment                                    | actions                                                                     |
       | nothing is indexed yet                    | Index Everything…                                                           |
       | indexing runs                             | nothing, or Stop Checking if a check waits                                  |
-      | indexing that I started is paused         | Abandon Indexing…                                                           |
+      | indexing that I started is paused         | Resume Indexing and Abandon Indexing…                                       |
       | chidori checks for changes                | the ways to start indexing, Check for Changes in gray, and Stop Checking    |
       | chidori reads photos                      | the ways to start indexing, Check for Changes, and Stop Reading Photos      |
       | the whole library is indexed              | Choose Folders…, Check for Changes and Reindex Everything…                  |
       | the volume isn't there                    | nothing, or Abandon Indexing… if indexing is paused                         |
+
+  @ui
+  Scenario: A paused job can be resumed wherever I read that it is paused
+    Given indexing is paused, and the volume is there
+    When a message or the details say so, or name Resume Indexing
+    Then Resume Indexing is right there
+    But while the volume is away, only the text is there
 
   @ui
   Scenario: A question takes the place of the details
@@ -203,7 +210,7 @@ Feature: Start and control indexing
     Given an index job is running
     When the user pauses indexing
     Then indexing stops, and folders it never reached are shown as not indexed
-    And the toolbar offers Resume Indexing, and the details Abandon Indexing
+    And the toolbar offers Resume Indexing, and the details Resume Indexing and Abandon Indexing
 
   @ui
   Scenario Outline: A folder that couldn't be read says why

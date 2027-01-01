@@ -57,6 +57,8 @@ Neither gets wider than the other side at its smallest leaves room for, also whi
   - **The details** have the problems, the whole status, folder counts and paths.
     Right below the status are the index actions that the index button doesn't have ([#1382](https://github.com/nledford/chidori/issues/1382)): in one row the other ways to start indexing and Check for Changes, and in one below it Abandon Indexing… and Stop Checking or Stop Reading Photos while that goes on.
     What can't be done at the moment is gray there, and while indexing runs, only the button that stops a check is there.
+    Resume Indexing is the one button that is there and in the toolbar, before Abandon Indexing… ([#1453](https://github.com/nledford/chidori/issues/1453)).
+    For the same reason, every message that names it or the paused job has it too, while the volume is there.
     The button that stops a check comes last, so it moves no other when it comes or goes.
     An action that asks first, and Choose Folders…, close the details, so that only the question is open.
     Their button has macOS's badge with the number of problems while there are any, at most 999+, and the tooltip and VoiceOver say them in words (The Details First Rule).

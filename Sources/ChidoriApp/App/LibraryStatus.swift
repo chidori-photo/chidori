@@ -64,6 +64,12 @@ struct LibraryStatus: Equatable {
     let others: [LibraryStatusControl]
     /// The button and the others.
     var controls: [LibraryStatusControl] { [button].compactMap(\.self) + others }
+    /// Whether a job waits that can go on now. Whatever says that it is paused then has Resume
+    /// Indexing. Never without the volume, where the button couldn't work.
+    var offersResume: Bool { button == .resume }
+    /// The second row of buttons in the details. Resume Indexing is the only one that the toolbar
+    /// has too: otherwise the details could only abandon a paused job.
+    var detailsRow: [LibraryStatusControl] { (offersResume ? [.resume] : []) + others }
     /// The button if it starts or resumes indexing. It is the one tinted button of the window.
     var highlightedControl: LibraryStatusControl? {
         switch button {

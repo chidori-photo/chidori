@@ -51,6 +51,14 @@ extension AppModel {
         var kind: MessageKind { self == .jobAlreadyActive ? .note : .problem }
         var spokenMessage: String { kind.spoken(userMessage) }
 
+        /// The same once the volume is there again: then nothing is left to reconnect.
+        func userMessage(volume: VolumeAvailability) -> String {
+            if self == .volumeDisconnected, volume == .available {
+                return "The volume disconnected while indexing. Choose Resume Indexing."
+            }
+            return userMessage
+        }
+
         var userMessage: String {
             switch self {
             case .volumeUnavailable:
