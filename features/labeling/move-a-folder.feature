@@ -43,6 +43,19 @@ Feature: Moving or renaming a folder outside chidori
       | I label a photo only after the answer                                                        |
 
   @services
+  Scenario Outline: The next check finds the copy that the last one couldn't see
+    Given a folder that the details call safe to move
+    And a copy of a labeled photo in it came to another folder <when>
+    When the next check of all folders is over, and I move the folder
+    Then the label follows its photo, and the copy has none
+
+    Examples:
+      | when                                                                            |
+      | right after the last check                                                      |
+      | right before the last check asked that folder, and the Mac gave its older time  |
+      | right before the last check listed that folder, and the Mac gave its older list |
+
+  @services
   Scenario: A move to a folder that isn't indexed
     Given a folder that is safe to move within the indexed folders
     When I move it into a folder that isn't indexed

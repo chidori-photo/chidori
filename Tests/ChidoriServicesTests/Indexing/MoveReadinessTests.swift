@@ -213,6 +213,63 @@ private func aCopyThatChidoriCannotSeeYetTakesTheLabel(_ hidden: Hidden) async t
     #expect(try library.item("Library/Other/Trip/Rome/c.jpg").colorLabel == .green)
 }
 
+/// Why a check didn't see a copy that came to another folder.
+private enum Unseen: CaseIterable {
+    case cameRightAfterTheCheck
+    /// The folder said its time from before, so the check didn't list it.
+    case oldTime
+    /// The Mac repeats a listing for longer. So the folder has a new time, and the list is from before.
+    case oldListing
+}
+
+/// A copy comes to another folder right before or after a check asks that one for its time. The check hasn't seen it
+/// in either case, and if the folder is moved now, the copy can get the label (decision 0017, "What it can't know").
+/// That must be over with the next check.
+@Test(arguments: Unseen.allCases)
+private func aCopyThatACheckDidNotSeeIsKnownAfterTheNextOne(_ reason: Unseen) async throws {
+    let library = try await makeTrip()
+    let nas = library.nas
+    // So many that a check leaves out most of those that seem unchanged, and the last one too.
+    for number in 1...9 {
+        nas.addFolders("Library/Z\(number)")
+        nas.addFile("Library/Z\(number)/\(number).jpg", size: 900 + Int64(number), content: "f")
+    }
+    try await library.indexEverything()
+    nas.tellFolderTimes(by: library.clock)
+    try await library.settle()
+    let (folder, copy) = ("Library/Z9", "Library/Z9/copy.jpg")
+    try #require(try library.folder(folder).listedModifiedAt != nil)
+    library.clock.advance(by: day / 24)
+    let listed = nas.listings.count
+    switch reason {
+    case .cameRightAfterTheCheck:
+        try await library.rescanAll()
+        nas.addFile(copy, size: 200, content: "0")
+    case .oldTime:
+        nas.cacheFolderTime(of: folder)
+        nas.addFile(copy, size: 200, content: "0")
+        try await library.rescanAll()
+    case .oldListing:
+        nas.cacheFolders(true)
+        nas.addFile(copy, size: 200, content: "0")
+        library.clock.advance(bySeconds: 11)
+        try await library.rescanAll()
+        nas.cacheFolders(false)
+    }
+    try #require(nas.listings.dropFirst(listed).contains(folder) == (reason == .oldListing))
+    try #require(try library.items(copy).isEmpty)
+
+    library.clock.advance(bySeconds: 60)
+    try await library.rescanAll()
+    #expect(try !library.item(copy).isProvisional)
+    #expect(try await library.readiness("Library/Trip").isSafe)
+
+    nas.move("Library/Trip", to: "Library/Archive/Trip")
+    try await library.settle()
+    #expect(try library.labels("Library/Archive/Trip/a.jpg") == [.red])
+    #expect(try library.labels(copy) == [nil])
+}
+
 /// What was in it yesterday is known. So a label only waits until the folder can be read again.
 @Test func aFolderElsewhereThatFailsOnceChangesNothing() async throws {
     let library = try await makeTrip()
