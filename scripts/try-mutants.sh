@@ -317,7 +317,7 @@ lock() { if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 9; else flock -
 
 # A function, because bash reads a script as it goes, and somebody may edit this one meanwhile.
 main() {
-  local commit status=0 noticed survived left number verdict text deadline latest stages=named all="" problems="" slots tries
+  local commit begun status=0 noticed survived left number verdict text deadline latest stages=named all="" problems="" slots tries
   # An hour is the most that the tools of agents wait for a command.
   deadline=$(($(date +%s) + 3000))
   latest=$((deadline + 300))
@@ -377,9 +377,13 @@ main() {
   trap 'stopped=yes; kill "$child" 2>/dev/null || true' TERM INT HUP
   while [[ $stopped == no ]]; do
     status=0
-    bash "$slot" 3000 bash "$0" --in-slot "$tmp" "$deadline" "$stages" < /dev/null &
-    child=$!
-    # A signal that came just before had no process to end yet.
+    rm -f "$tmp/begun"
+    (: > "$tmp/begun"; exec bash "$slot" 3000 bash "$0" --in-slot "$tmp" "$deadline" "$stages") < /dev/null &
+    begun=$!
+    # Until it runs its first command, it still has the trap above, and a signal to it is lost.
+    until [[ -e "$tmp/begun" ]] || ! kill -0 "$begun" 2>/dev/null; do sleep 0.01; done
+    child=$begun
+    # One that came before had no process to end yet.
     if [[ $stopped == yes ]]; then kill "$child" 2>/dev/null || true; fi
     wait "$child" || status=$?
     if ((status != makes_way)); then break; fi
