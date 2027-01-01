@@ -135,7 +135,9 @@ extension WindowTests {
         await loupe.end(outage)
         #expect(loupe.app.sharpNumber == 10)
         #expect(!loupe.says(.disconnected))
-        #expect(loupe.readCount(10) == reads + 1)
+        // The message about the volume goes at about the same time. If the photo gets its other size while
+        // it is being read, that read is canceled and a second one begins, as in any window that is resized.
+        #expect((1...2).contains(loupe.readCount(10) - reads))
     }
 
     /// The message about the volume goes then, which gives the photo another size. So it is asked for too early.

@@ -39,7 +39,8 @@ enum LoupeText {
         return Date(timeIntervalSince1970: Double(milliseconds) / 1_000).formatted(style)
     }
 
-    /// Why a photo can't be shown, and what helps if something does, in the tooltip of a thumbnail. Nil if there is nothing more to show.
+    /// Why a photo can't be shown, and what helps if something does, in the tooltip of a thumbnail.
+    /// Nil if there is nothing more to show.
     static func message(for error: LargePhotoError) -> String? {
         reason(for: error).map { [$0, advice(for: error)].compactMap(\.self).joined(separator: " ") }
     }
