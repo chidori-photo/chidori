@@ -25,8 +25,16 @@ extension AppModel {
             progress: indexProgress,
             selection: selectionIndexAction,
             check: folderCheck,
-            rescannedFolder: rescannedFolderName
+            rescannedFolder: rescannedFolderName,
+            volumeKind: snapshot.volumeStatus?.identity.kind ?? .network,
+            connecting: volume.connecting
         )
+    }
+
+    /// What helps while the library's volume is away: Connect for a network volume. macOS
+    /// connects no drive, so for one chidori can only look again.
+    var volumeControl: LibraryStatusControl {
+        currentSnapshot?.volumeStatus?.identity.kind == .local ? .checkVolume : .connect
     }
 
     /// The line in the toolbar below the open folder's name.
@@ -101,7 +109,11 @@ extension AppModel {
         }
         switch control {
         case .connect:
-            return false
+            // Also while an index job still waits for the volume that is gone.
+            let shown = currentSnapshot?.volumeStatus
+            // `volume` first, because it reports its changes, to the Library menu too.
+            return (volume.availability ?? shown?.availability) == .unavailable && shown?.identity.kind == .network
+                && volume.connecting != .connecting
         case .pause, .checkVolume, .stopRescan, .stopFolderCheck, .stopReading:
             return status.controls.contains(control)
         case .resume, .abandon:
@@ -219,7 +231,7 @@ extension AppModel {
                     control: selectionCheckAction.map { .start($0) }
                 ),
                 item(.retryFailed),
-                item(.checkVolume),
+                item(volumeControl),
             ],
         ]
     }

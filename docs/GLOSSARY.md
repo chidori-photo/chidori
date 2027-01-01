@@ -26,6 +26,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Danger | The kind of message for labels that could be lost, so far only because the catalog is damaged. |
 | Volume | A storage location tracked by a stable ID; `GetVolumeStatus` reports whether its mount path currently resolves (`available`/`unavailable`). Mount path is session data. The app looks again when `VolumeMonitor` reports a change. |
 | Volume availability | Whether the catalog's root volume currently resolves to an absolute, usable mount path: `available` or `unavailable`. Distinct from folder index state and from a missing media file. |
+| Connect | Asks macOS to connect the share of a network volume that isn't mounted, with `VolumeMounter`. macOS asks for the password and keeps it. It doesn't say that the volume is there; only the volume availability does (decision [0035](decisions/0035-connecting-the-volume.md)). |
 | Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. Unindexed folders are shown as Not indexed, not as empty folders. |
 | Known subfolders | Whether a folder's subfolders were ever listed, by expanding it or by indexing it. Until then the folder tree lets the user expand it, because nobody knows what is inside. |
 | Folder location | A selected folder expressed as its containing volume identity plus a `RelativePath` from that volume's mount root; the display spelling is preserved. |

@@ -127,12 +127,12 @@ extension AppModel {
         outage.unexplained = [:]
         outage.pause = nil
         let nasAnswers = await environment.indexer.nasAnswers()
-        if nasAnswers, volumeAvailability == .unavailable {
+        if nasAnswers, volume.availability == .unavailable {
             // It is back without a report of macOS.
             await lookAtVolume()
         }
         // While a refresh runs, the window can still show the volume as gone. Its end is news.
-        guard nasAnswers, volumeAvailability != .unavailable else {
+        guard nasAnswers, volume.availability != .unavailable else {
             outage.pictures.formUnion(failed.keys)
             outage.triedAgain.subtract(failed.keys)
             outage.isAway = true

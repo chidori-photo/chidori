@@ -107,6 +107,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `LargePhotoLoader` | Reads a photo file completely, then decodes it upright, in Display P3 and standard range | `ImageIOLargePhotoLoader` |
 | `Renderer` | Rendered previews with edits applied | Core Image; `AutomaticFixRenderer` |
 | `VolumeConnection` | A volume's current mount and an uncached read of a known file, for the connection check (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeConnection` |
+| `VolumeMounter` | Asks macOS to connect the share of a network volume that isn't mounted (decision [0035](decisions/0035-connecting-the-volume.md)) | `SystemVolumeMounter` |
 | `CatalogCopier` | A checked copy of the open catalog in one file | GRDB + SQLite's backup function |
 | `BackupFileStore` | The temporary copy on the Mac and the files in the backup folder on the NAS | `SystemBackupFileStore` |
 | `ICloudCopyStore` | chidori's folder in iCloud Drive, and what macOS has uploaded from it | `SystemICloudCopyStore` |
@@ -134,6 +135,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Core Image | `Renderer`, for cropping, rotating and flipping |
 | `AutomaticFixRenderer` | The part of `Renderer` for the automatic fixes: takes the sample and applies the values to a decoded photo in Display P3 and standard range. Own arithmetic instead of Core Image's filters, which can change with macOS. No service uses it yet |
 | `SystemVolumeConnection` | `VolumeConnection` using the mount table and `F_NOCACHE` reads |
+| `SystemVolumeMounter` | `VolumeMounter` using `NetFSMountURLAsync`, with a time limit |
 | `SystemBackupFileStore` | `BackupFileStore`; each call checks that it reaches the NAS and not a folder left at its mount path |
 | `SystemICloudCopyStore` | `ICloudCopyStore`; the folder is an ordinary one on the Mac, which macOS uploads |
 | `SystemVolumeMonitor` | `VolumeMonitor` using the mount notifications of `NSWorkspace` |

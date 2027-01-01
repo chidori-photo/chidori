@@ -354,7 +354,7 @@ func theStatusSaysHowConnectingGoes(connecting: VolumeConnecting, text: String) 
     for (job, word) in cases {
         let text = status(try coverage(job: job), volume: .unavailable).text
         #expect(text.contains(word))
-        #expect(text.contains("Mount the volume in Finder"))
+        #expect(text.contains("Connect the volume"))
     }
 }
 
@@ -486,7 +486,7 @@ private func messageHeight(_ model: AppModel) throws -> CGFloat {
     let window = OffscreenWindow(LibraryMessages(model: model, snapshot: try #require(model.currentSnapshot)))
     defer { window.close() }
     let texts = window.spokenNames(.staticText)
-    #expect(texts.contains("Indexing is paused. Mount the volume in Finder to resume it."))
+    #expect(texts.contains("Indexing is paused. Connect the volume to resume it."))
     // Not twice.
     #expect(!texts.contains(AppModel.IndexingActionError.volumeUnavailable.userMessage))
 }
@@ -648,7 +648,7 @@ func tryAgainIsThereOnlyWhenItWorks(isIndexing: Bool, chance: IndexChance) throw
     #expect(try texts(PreviewFixtures.makeNotIndexedModel(volume: .unavailable))
         == [LibrarySummaryText.volumeText(.unavailable), "Note: Not indexed yet."])
     #expect(try texts(PreviewFixtures.makeNotIndexedModel(volume: .unavailable, job: .interrupted))
-        == ["Indexing is paused. Mount the volume in Finder to resume it.", "Note: Not indexed yet."])
+        == ["Indexing is paused. Connect the volume to resume it.", "Note: Not indexed yet."])
     #expect(try texts(PreviewFixtures.makeNotIndexedModel()).contains { $0.contains("Choose folders to index") })
 
     #expect(LibrarySummaryText.staleText(wasFinished: false, chance: .withoutVolume) == "Partly indexed.")

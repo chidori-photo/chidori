@@ -89,17 +89,8 @@ public final class AppModel {
     /// again fails too.
     private(set) var indexingErrorSequence = 0
     var rescanError: RescanActionError?
-    /// Whether the volume was there when that was last known, or nil before that. Unlike
-    /// `currentSnapshot`, it outlasts a failed read, so the next one repeats nothing.
-    @ObservationIgnored var volumeAvailability: VolumeAvailability?
-    /// Tells when macOS mounted or unmounted a volume (`watchVolume`). Works for as long as
-    /// the model holds it.
-    @ObservationIgnored var volumeObserver: (any Sendable)?
-    /// What `lookAtVolume` found, until the library shows it.
-    @ObservationIgnored var foundVolume: VolumeAvailability?
-    var volumeConnecting = VolumeConnecting.idle
-    /// Goes up whenever VoiceOver should say `volumeAvailability`.
-    var volumeNewsSequence = 0
+    /// Whether the volume is there, and how connecting it goes.
+    let volume = VolumeState()
     /// An action that waits for the user's confirmation, because it may read the
     /// whole library.
     var actionToConfirm: LibraryIndexAction?

@@ -64,7 +64,7 @@ private struct UnmountedLibrary {
 
     func answer(_ outcome: VolumeMountOutcome) async {
         mounter.answer(outcome)
-        await waitUntil { [model] in model.volumeConnecting != .connecting }
+        await waitUntil { [model] in model.volume.connecting != .connecting }
     }
 }
 
@@ -78,7 +78,7 @@ struct VolumeConnectTests {
         let folder = model.selectedFolderID
         try await library.connect()
         #expect(library.mounter.requests == [model.currentSnapshot?.volumeStatus?.identity])
-        #expect(model.volumeConnecting == .connecting)
+        #expect(model.volume.connecting == .connecting)
         #expect(!model.canPerform(.connect))
         #expect(model.libraryStatus?.text.hasPrefix("Connecting") == true)
         model.perform(.connect)
@@ -86,7 +86,7 @@ struct VolumeConnectTests {
         library.resolver.setPath("/Volumes/Test")
         await library.answer(.mounted)
         await waitUntil { library.availability == .available }
-        #expect(model.volumeConnecting == .idle)
+        #expect(model.volume.connecting == .idle)
         #expect(model.selectedFolderID == folder)
         #expect(library.mounter.requests.count == 1)
     }
@@ -103,10 +103,10 @@ struct VolumeConnectTests {
         try await library.connect()
         await library.answer(outcome)
         // That the share isn't the library's is known only after a look.
-        await waitUntil { library.model.volumeConnecting == shown }
+        await waitUntil { library.model.volume.connecting == shown }
         #expect(library.availability == .unavailable)
         try await library.connect()
-        #expect(library.model.volumeConnecting == .connecting)
+        #expect(library.model.volume.connecting == .connecting)
         await library.answer(.canceled)
     }
 
@@ -118,7 +118,7 @@ struct VolumeConnectTests {
         library.resolver.setPath("/Volumes/Test")
         await library.model.lookAtVolume()
         // The look that connecting makes itself can be the one that finds the volume.
-        await waitUntil { library.model.volumeConnecting == .idle }
+        await waitUntil { library.model.volume.connecting == .idle }
     }
 
     @Test(arguments: [false, true])
@@ -133,7 +133,7 @@ struct VolumeConnectTests {
         await waitUntil { library.availability == .available }
         library.resolver.setPath(nil)
         await model.lookAtVolume()
-        #expect(model.volumeConnecting == .idle)
+        #expect(model.volume.connecting == .idle)
     }
 
     @Test func aFolderOpenedMeanwhileStaysOpen() async throws {
@@ -159,11 +159,11 @@ struct VolumeConnectTests {
         library.resolver.setBeforeLookup { look.pass() }
         library.mounter.answer(.mounted)
         await waitUntil { look.didEnter }
-        #expect(model.volumeConnecting == .idle)
+        #expect(model.volume.connecting == .idle)
         #expect(model.canPerform(.connect))
 
         look.release()
-        await waitUntil { model.volumeConnecting == .failed(.libraryNotFound) }
+        await waitUntil { model.volume.connecting == .failed(.libraryNotFound) }
     }
 
     @Test func anAnswerAfterAFailedCatalogReadSaysNothing() async throws {
@@ -174,7 +174,7 @@ struct VolumeConnectTests {
         await library.model.refreshLibrary()
         try #require(library.model.currentSnapshot == nil)
         await library.answer(.failed(.noAnswer))
-        #expect(library.model.volumeConnecting == .idle)
+        #expect(library.model.volume.connecting == .idle)
     }
 
     @Test func aLibraryOnADriveOffersToCheckAgain() async throws {

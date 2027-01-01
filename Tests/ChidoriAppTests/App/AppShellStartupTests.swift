@@ -292,8 +292,8 @@ import TestSupport
     #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
     #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))
-    #expect(AppModel.IndexingActionError.volumeDisconnected.userMessage.contains("Reconnect"))
-    #expect(AppModel.IndexingActionError.volumeUnavailable.userMessage.contains("Mount it"))
+    #expect(AppModel.IndexingActionError.volumeDisconnected.userMessage.contains("Connect it again"))
+    #expect(AppModel.IndexingActionError.volumeUnavailable.userMessage.contains("Connect it"))
     #expect(AppModel.IndexingActionError.folderLocation(.volumeNotMounted).userMessage.contains("Mount it"))
     for message in [
         AppModel.IndexingActionError.decoderUnavailable.userMessage,

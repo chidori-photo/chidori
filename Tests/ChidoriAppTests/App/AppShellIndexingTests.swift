@@ -253,7 +253,7 @@ import TestSupport
     await locationModel.start()
     await locationModel.chooseFoldersToIndex()
     #expect(locationModel.indexingError == .folderLocation(.volumeNotMounted))
-    #expect(locationModel.indexingError?.userMessage.contains("Connect it") == true)
+    #expect(locationModel.indexingError?.userMessage.contains("Mount it in Finder") == true)
 }
 
 @MainActor

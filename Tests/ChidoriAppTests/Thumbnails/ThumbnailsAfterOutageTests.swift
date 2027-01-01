@@ -162,7 +162,7 @@ struct ThumbnailsAfterOutageTests {
         let folder = try await OutageFolder()
         defer { folder.remove() }
         await folder.waitUntilShown { folder.isLoaded($0) }
-        let news = folder.model.volumeNewsSequence
+        let news = folder.model.volume.newsSequence
         folder.nas.setAnswers(false)
         folder.grid.scroll(toOffset: 2_000)
         await folder.waitUntilShownFailed()
@@ -176,7 +176,7 @@ struct ThumbnailsAfterOutageTests {
         folder.pauses.end()
         await folder.waitUntilRecovered()
         #expect(folder.showsAllThumbnails)
-        #expect(folder.model.volumeNewsSequence == news)
+        #expect(folder.model.volume.newsSequence == news)
     }
 
     /// The next window asks for its thumbnails anew, and until then nobody misses any.
