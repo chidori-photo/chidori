@@ -24,9 +24,6 @@ final class FilterState {
     var dismissedWarnings: Set<Int64> = []
     /// Whether the list for choosing keywords is open.
     var isChoosingKeywords = false
-    /// All keywords, for the names and the suggestions. Typing never asks the catalog.
-    var keywords: KeywordTree?
-    var couldNotReadKeywords = false
     /// A filter whose photos couldn't be found, until the user dismisses the message.
     var failed: MediaFilter?
     /// Counts the messages about that, so that the same one is news again after another try.

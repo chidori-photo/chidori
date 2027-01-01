@@ -42,9 +42,9 @@ struct FilterKeywordList: View {
 
     var body: some View {
         let chosen = model.filtering.chosen
-        let suggestions = search.suggestions(in: model.filtering.keywords, without: chosen.keywordIDs)
+        let suggestions = search.suggestions(in: model.keywordTree, without: chosen.keywordIDs)
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(FilterText.keywords(chosen, in: model.filtering.keywords), id: \.id) { keyword in
+            ForEach(FilterText.keywords(chosen, in: model.keywordTree), id: \.id) { keyword in
                 FilterKeywordButton(model: model, id: keyword.id, name: keyword.name)
             }
             TextField("Type a keyword", text: $search.typed)
@@ -76,15 +76,18 @@ struct FilterKeywordList: View {
         }
         .task {
             isTyping = true
-            // Others may have been added since the bar was shown.
-            await model.loadFilterKeywords()
+            // Load the keywords if nobody has yet, or retry after a failed read.
+            if model.keywordTree == nil || model.keywordList.couldNotRead
+                || model.keywordTreeReads.revision != model.keywordRevision {
+                await model.readKeywordTree(force: model.keywordTree == nil || model.keywordList.couldNotRead)
+            }
         }
     }
 
     /// Why there is nothing to choose from.
     private var hint: String? {
-        guard let keywords = model.filtering.keywords else {
-            return model.filtering.couldNotReadKeywords
+        guard let keywords = model.keywordTree else {
+            return model.keywordList.couldNotRead
                 ? "Couldn't read the keywords. Close this list and open it again." : nil
         }
         if keywords.keywords.isEmpty {
@@ -114,7 +117,7 @@ struct FilterKeywordList: View {
     }
 
     private func row(_ id: Int64, isNext: Bool) -> some View {
-        let name = FilterText.keyword(id, in: model.filtering.keywords)
+        let name = FilterText.keyword(id, in: model.keywordTree)
         return Button {
             choose(id)
         } label: {
@@ -137,7 +140,7 @@ struct FilterKeywordList: View {
         search.move(by: step, in: suggestions)
         // The field keeps the keyboard, so VoiceOver doesn't go to the row by itself.
         if search.index < suggestions.count {
-            Announcement.post(FilterText.keyword(suggestions[search.index], in: model.filtering.keywords))
+            Announcement.post(FilterText.keyword(suggestions[search.index], in: model.keywordTree))
         }
     }
 

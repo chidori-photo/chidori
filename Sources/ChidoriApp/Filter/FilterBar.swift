@@ -29,9 +29,6 @@ struct FilterBar: View {
         .frame(height: Self.height)
         .controlSize(.small)
         .font(.role(.explanation))
-        .task {
-            await model.loadFilterKeywords()
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Filter")
     }
@@ -66,7 +63,7 @@ struct FilterBar: View {
     private var chosen: MediaFilter { model.filtering.chosen }
 
     private var summary: some View {
-        let text = FilterText.summary(model.namedFilter, in: model.filtering.keywords, labels: model.labelText)
+        let text = FilterText.summary(model.namedFilter, in: model.keywordTree, labels: model.labelText)
         return Label {
             Text(text.isEmpty ? "" : "Filter: \(text)")
                 .lineLimit(1)
@@ -110,7 +107,7 @@ struct FilterBar: View {
     /// The chosen keywords, or only their number where there is no room for them.
     @ViewBuilder
     private var keywords: some View {
-        let chosen = FilterText.keywords(chosen, in: model.filtering.keywords)
+        let chosen = FilterText.keywords(chosen, in: model.keywordTree)
         if !chosen.isEmpty {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {

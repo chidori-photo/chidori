@@ -59,7 +59,7 @@ private extension AppModel {
     #expect(model.spokenText?.text == "Renamed “Rome” to “Roma”")
     #expect(model.recentKeywords.map(\.path) == ["Italy > Roma"])
     #expect(model.chosenKeyword?.path == "Italy > Roma")
-    #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords, labels: .colors) == "Italy > Roma")
+    #expect(FilterText.summary(model.namedFilter, in: model.keywordTree, labels: .colors) == "Italy > Roma")
     #expect(model.folderContents?.snapshot.itemIDs == photos)
     await model.readKeywords(of: model.itemsForKeywords)
     #expect(model.shownKeywords?.entries?.map(\.path) == ["Italy > Roma"])
@@ -384,22 +384,25 @@ extension WindowTests {
         #expect(model.keywordList.rows.map(\.path) == ["Family", "Italy", "Italy > Rome"])
     }
 
-    /// The window reads the keywords after each change too, and can be faster.
-    @Test func theKeyboardIsBackInTheListIfTheNewNameIsShownEarly() async throws {
+    /// The change reads all keywords once, and the keyboard is back once that read has an answer.
+    @Test func theKeyboardIsBackInTheListWhenTheOneReadHasAnAnswer() async throws {
         let (model, probe, app) = try await renamingFarDownTheList()
         defer { app.close() }
         let id = try model.keywordID("K250")
         let gate = AppTestGate()
         defer { gate.open() }
-        // The first read after the change is the one that ends renaming.
+        let reads = probe.treeReads.count
         probe.blockNextTreeRead(with: gate)
         for letter in "A250\r" { try app.pressAnywhere(String(letter)) }
-        await waitUntil { model.keywordList.rows.first?.name == "A250" }
+        await waitUntil { probe.treeReads.count == reads + 1 }
         await app.settle()
         #expect(model.keywordList.renamedID == id)
+        #expect(!model.keywordList.rows.contains { $0.name == "A250" }, "the window doesn't read all keywords again")
         gate.open()
         await model.newestChange?.value
         await app.settle()
+        #expect(probe.treeReads.count == reads + 1)
+        #expect(model.keywordList.rows.first?.name == "A250")
         #expect(app.isInKeywordList && model.keywordList.highlighted == id)
         #expect(model.spokenText?.text == "Renamed “K250” to “A250”. A250, Not added, 1 of 302")
     }

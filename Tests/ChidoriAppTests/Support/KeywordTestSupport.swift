@@ -38,9 +38,11 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
             treeReadsOnMainThread.append(Thread.isMainThread)
             return (treeFails, treeGate)
         }
+        // As below, a slow read has what was in the catalog when it started.
+        let tree = fails ? nil : try base.all()
         gate?.blockUntilOpen()
-        if fails { throw CatalogError.storageFailure }
-        return try base.all()
+        guard let tree else { throw CatalogError.storageFailure }
+        return tree
     }
 
     func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> KeywordCounts {

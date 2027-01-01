@@ -313,12 +313,14 @@ private extension AppModel {
     await model.filter(keywords: [rome])
     #expect(browser.shown == [all[1]])
     _ = try await model.changePhotos(using: browser.environment) { try $0.renameKeyword(rome, to: "Roma") }
+    model.keywordRevision += 1
     await model.filterAfterChange(.keywords)
     await browser.finishComparing()
     #expect(browser.changes == [0, 0])
-    #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords, labels: .colors) == "Roma")
+    #expect(FilterText.summary(model.namedFilter, in: model.keywordTree, labels: .colors) == "Roma")
 
     _ = try await model.changePhotos(using: browser.environment) { try $0.moveKeyword(forum, into: rome) }
+    model.keywordRevision += 1
     await model.filterAfterChange(.keywords)
     await browser.finishComparing()
     #expect(browser.shown == [all[1]] && browser.changes == [0, 2])

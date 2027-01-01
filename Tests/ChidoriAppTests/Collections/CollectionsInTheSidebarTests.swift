@@ -123,7 +123,7 @@ private func choose(_ title: String, in items: some View) {
     let model = PreviewFixtures.makeModel()
     await model.readCollections()
     let rome = try model.keywordID("Italy > Rome")
-    await model.loadFilterKeywords()
+    await model.readKeywordTree()
     await model.filter(keywords: [rome], labels: [.red, nil])
     let shown = try #require(model.folderContents?.snapshot)
     let (selection, revision) = (model.selection, model.folderSnapshotRevision)

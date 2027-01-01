@@ -267,7 +267,7 @@ extension WindowTests {
         let noKeywords = PreviewFixtures.makeNoRootModel()
         // Without a catalog that is read when the list appears.
         noKeywords.environment = nil
-        noKeywords.filtering.keywords = try KeywordTree([])
+        noKeywords.keywordTree = try KeywordTree([])
         try await check(FilterKeywordList(model: noKeywords), width: 300, height: 200, expecting: "There are no keywords")
         // On its own, because glass is beside it in the window, and only the window server
         // can draw what is with glass.

@@ -51,23 +51,41 @@ extension AppModel {
         }
     }
 
-    /// Reads all keywords for the menu, which needs their names even without the panel, and
-    /// for the Keyword List.
-    func readKeywordTree() async {
+    /// Reads all keywords for the panel, the menus and the filter.
+    ///
+    /// - Parameter force: Read again even after this revision was read. Change paths and the
+    ///   window pass false, so each revision is read once. Retrying after a failure passes true.
+    func readKeywordTree(force: Bool = true) async {
         guard let keywords = environment?.photoKeywords else {
             return
         }
         let revision = keywordRevision
-        let tree = try? await Task.detached(priority: .userInitiated) { try keywords.all() }.value
-        // A newer read may be under way.
-        guard !Task.isCancelled else {
+        if let running = keywordTreeReads.task, keywordTreeReads.readRevision == revision {
+            await running.value
             return
         }
-        if let tree {
-            keepKeywordTree(tree, from: revision)
-        } else {
-            keywordList.couldNotRead = true
+        if !force, keywordTreeReads.readRevision == revision {
+            return
         }
+        keywordTreeReads.readRevision = revision
+        let task = Task { @MainActor in
+            let tree = try? await Task.detached(priority: .userInitiated) { try keywords.all() }.value
+            // A read for a newer revision has put its own task there.
+            if keywordTreeReads.readRevision == revision {
+                keywordTreeReads.task = nil
+            }
+            // What was read before a change says nothing about the keywords now, nor does its failure.
+            guard revision == keywordRevision else {
+                return
+            }
+            if let tree {
+                keepKeywordTree(tree, from: revision)
+            } else {
+                keywordList.couldNotRead = true
+            }
+        }
+        keywordTreeReads.task = task
+        await task.value
     }
 }
 

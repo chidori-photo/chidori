@@ -399,17 +399,18 @@ func theGridNeverJumpsBackWhileIScroll(scrolls: Bool) async throws {
     let model = browser.model
     let all = browser.shown
     let rome = try browser.add("Italy > Rome", to: [all[3], all[6]])
-    await model.loadFilterKeywords()
-    #expect(FilterText.keyword(rome, in: model.filtering.keywords) == "Italy > Rome")
+    await model.readKeywordTree()
+    #expect(FilterText.keyword(rome, in: model.keywordTree) == "Italy > Rome")
     await model.filter(keywords: [rome])
     #expect(browser.shown == [all[3], all[6]])
     _ = try browser.environment.photoKeywords.remove(rome, from: [browser.item(all[3])])
     let forum = try browser.add("Forum", to: [all[1]])
     let writer = browser.environment.photoKeywords
     _ = try writer.add([.new(KeywordPath(try KeywordName("Trevi")), inside: rome)], to: [browser.item(all[0])])
+    model.keywordRevision += 1
     await model.updateFilteredPhotos(after: .keywords)
     #expect(browser.shown == [all[0], all[6]])
-    #expect(FilterText.keyword(forum, in: model.filtering.keywords) == "Forum")
+    #expect(FilterText.keyword(forum, in: model.keywordTree) == "Forum")
 }
 
 // MARK: - Folders, refreshes and errors

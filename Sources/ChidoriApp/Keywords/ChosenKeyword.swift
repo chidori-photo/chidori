@@ -110,6 +110,7 @@ extension AppModel {
                 return
             }
             let itemIDs = photos.itemIDs
+            let revision = model.keywordRevision
             let read: (tree: KeywordTree, counts: KeywordCounts)
             do {
                 read = try await Task.detached(priority: .userInitiated) {
@@ -121,7 +122,7 @@ extension AppModel {
                 model.setKeywordError(KeywordActionError(catalogProblem: error))
                 return
             }
-            model.keywordTree = read.tree
+            model.keepKeywordTree(read.tree, from: revision)
             guard let option = chosen.option(in: read.tree) else {
                 model.noteThatNothingChanged()
                 model.setKeywordError(.noChosenKeyword)
@@ -146,7 +147,7 @@ extension AppModel {
     /// the field that chooses it. No photo gets one before ⇧K is pressed again.
     func askAboutChosenKeyword(_ chosen: ChosenKeyword) async {
         noteThatNothingChanged()
-        await readKeywordTree()
+        await readKeywordTree(force: false)
         guard let tree = keywordTree else {
             return
         }

@@ -442,6 +442,8 @@ extension AppModel {
             return
         }
         let photos = text.photos
+        // From before the read: keywords that change during it aren't in the tree.
+        let revision = keywordRevision
         let questions: KeywordQuestions
         do {
             questions = try await Task.detached(priority: .userInitiated) {
@@ -458,7 +460,7 @@ extension AppModel {
             }
             return
         }
-        keywordTree = questions.tree
+        keepKeywordTree(questions.tree, from: revision)
         guard let first = questions.current else {
             if let photos, isAgain {
                 // The answers were about something else, so it isn't clear what the user wants.
@@ -826,14 +828,19 @@ extension AppModel {
     // MARK: - What VoiceOver and the window say
 
     private func keywordNames(of edit: KeywordEdit) -> [String] {
-        guard let keywordTree else {
-            return []
-        }
         let choices = switch edit {
         case .add(let choices, _): choices
         case .remove(let id): [KeywordChoice.existing(id)]
         }
-        return choices.compactMap { KeywordOption($0, in: keywordTree).names.last }
+        return choices.compactMap { choice in
+            switch choice {
+            case .existing(let id):
+                return keywordTree?.keyword(id: id)?.name.text ?? keywordTreeReads.lastKnownNames[id]
+            case .new:
+                guard let keywordTree else { return nil }
+                return KeywordOption(choice, in: keywordTree).names.last
+            }
+        }
     }
 
     func setKeywordError(_ error: KeywordActionError) {

@@ -82,8 +82,6 @@ extension AppModel {
     func filterByKeyword(_ keywordID: Int64, isRemoving: Bool) {
         var filter = filtering.chosen
         filter.keywordIDs = isRemoving ? filter.keywordIDs.subtracting([keywordID]) : [keywordID]
-        // The bar names it. What it read before can lack a new keyword.
-        filtering.keywords = keywordTree
         setFilter(filter)
     }
 
@@ -234,7 +232,7 @@ extension AppModel {
                 }
                 model.keywordRevision += 1
                 // The new name is there before the field with it goes away.
-                await model.readKeywordTree()
+                await model.readKeywordTree(force: false)
                 let isUnchanged = rename.before == rename.after
                 if model.keywordList.renamedID == keywordID {
                     model.endRenaming(highlighting: keywordID) {
@@ -354,7 +352,7 @@ extension AppModel {
                 model.keywordRevision += 1
                 let index = model.keywordList.rows.firstIndex { $0.keywordID == deletion.keywordID }
                 let wasHighlighted = model.keywordList.highlighted == deletion.keywordID
-                await model.readKeywordTree()
+                await model.readKeywordTree(force: false)
                 var highlighted: String?
                 // The next one, so that the arrow keys go on from there.
                 let rows = model.keywordList.rows

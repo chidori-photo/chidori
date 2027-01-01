@@ -110,11 +110,226 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     #expect(probe.treeReads.count == 2)
     #expect(model.shownKeywords?.entries?.map(\.path) == ["Boats"])
     #expect(model.paths.contains("Boats"))
-    // So does whatever the user changed.
+    // So does whatever the user changed, and the panel uses that tree.
     await model.addKeywords("Sea")
     let reads = probe.treeReads.count
     await model.readMarks()
+    #expect(probe.treeReads.count == reads)
+}
+
+/// One read of all keywords for a change, shared with the panel.
+@MainActor
+@Test func aChangeReadsAllKeywordsOnceAndThePanelUsesIt() async throws {
+    let (model, probe) = try await makeModel()
+    try model.select(["harbor.jpg"])
+    await model.readMarks()
+    let reads = probe.treeReads.count
+    model.changeSelectedKeyword(.add([.new(KeywordPath(try KeywordName("Boats")), inside: nil)]))
+    await model.newestChange?.value
     #expect(probe.treeReads.count == reads + 1)
+    await model.readMarks()
+    #expect(probe.treeReads.count == reads + 1)
+    #expect(model.paths.contains("Boats"))
+}
+
+/// New keywords are in the panel's tree at once, before the read after the change answers.
+@MainActor
+@Test func newKeywordsAppearInThePanelTreeBeforeTheReadEnds() async throws {
+    let (model, probe) = try await makeModel()
+    try model.select(["harbor.jpg"])
+    await model.readMarks()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let reads = probe.treeReads.count
+    probe.blockNextTreeRead(with: gate)
+    model.changeSelectedKeyword(.add([.new(KeywordPath(try KeywordName("Boats")), inside: nil)]))
+    await waitUntil { probe.treeReads.count == reads + 1 }
+    #expect(model.paths.contains("Boats"), "before the read answers")
+    #expect(model.keywordTree?.suggestions(for: "Boats").contains { $0.name.text == "Boats" } == true)
+    gate.open()
+    await model.newestChange?.value
+    #expect(model.paths.contains("Boats"))
+    #expect(probe.treeReads.count == reads + 1)
+}
+
+/// The next change waits until the read after a keywords change has an answer.
+@MainActor
+@Test func theNextChangeWaitsForTheReadOfAllKeywords() async throws {
+    let (model, probe) = try await makeModel()
+    try model.select(["harbor.jpg"])
+    model.filterByKeyword(try model.keywordID("Family"))
+    await model.waitForFilter()
+    await model.readMarks()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let reads = probe.treeReads.count
+    probe.blockNextTreeRead(with: gate)
+    model.changeSelectedKeyword(.add([.new(KeywordPath(try KeywordName("Boats")), inside: nil)]))
+    await waitUntil { probe.treeReads.count == reads + 1 }
+    model.changeSelectedKeyword(.add([.new(KeywordPath(try KeywordName("Sea")), inside: nil)]))
+    await model.leaveTurns()
+    #expect(model.keywordRevision == 1, "the filter waits for its read before the next change")
+    gate.open()
+    await model.newestChange?.value
+    #expect(model.keywordRevision == 2)
+    #expect(model.paths.contains("Sea"))
+}
+
+/// A slow read from before another change cannot replace the newer tree.
+@MainActor
+@Test func aSlowReadFromBeforeAnotherChangeIsDropped() async throws {
+    let (model, probe) = try await makeModel()
+    try model.select(["harbor.jpg"])
+    await model.readMarks()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let reads = probe.treeReads.count
+    probe.blockNextTreeRead(with: gate)
+    let slowRead = Task { await model.readKeywordTree(force: true) }
+    await waitUntil { probe.treeReads.count == reads + 1 }
+    model.changeSelectedKeyword(.add([.new(KeywordPath(try KeywordName("Boats")), inside: nil)]))
+    await model.newestChange?.value
+    #expect(probe.treeReads.count == reads + 2)
+    #expect(model.paths.contains("Boats"))
+    gate.open()
+    await slowRead.value
+    #expect(model.paths.contains("Boats"), "the older read is dropped")
+    #expect(!model.keywordList.couldNotRead)
+}
+
+/// The panel and a badge's tooltip often ask while the read after a change still runs.
+@MainActor
+@Test func thePanelAndATooltipShareTheReadAfterAChange() async throws {
+    let (model, probe) = try await makeModel()
+    try model.select(["harbor.jpg"])
+    await model.readMarks()
+    let harbor = try #require(model.selectedItem?.id)
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let reads = probe.treeReads.count
+    probe.blockNextTreeRead(with: gate)
+    model.changeSelectedKeyword(.add([.new(KeywordPath(try KeywordName("Boats")), inside: nil)]))
+    await waitUntil { probe.treeReads.count == reads + 1 }
+    let panel = Task { await model.readMarks() }
+    let tooltip = Task { await model.keywordPaths(ofItem: harbor) }
+    await model.leaveTurns()
+    gate.open()
+    await model.newestChange?.value
+    await panel.value
+    #expect(await tooltip.value == ["Boats"])
+    #expect(model.shownKeywords?.entries?.map(\.path) == ["Boats"])
+    #expect(probe.treeReads.count == reads + 1)
+}
+
+/// Keywords change while the text that the user typed is looked up.
+@MainActor
+@Test func theKeywordsReadForATypedTextDontReplaceNewerOnes() async throws {
+    let (model, probe) = try await makeModel()
+    let environment = try #require(model.environment)
+    try model.select(["harbor.jpg"])
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let reads = probe.treeReads.count
+    probe.blockNextTreeRead(with: gate)
+    // For ⇧K, so that the text itself changes no photo.
+    model.startChoosingKeyword()
+    model.keywordEntry.text = "Family"
+    model.addKeywordText()
+    await waitUntil { probe.treeReads.count == reads + 1 }
+    let italy = try model.keywordID("Italy")
+    _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Italia") }
+    model.keywordRevision += 1
+    let newReads = probe.treeReads.count
+    await model.readMarks()
+    try #require(probe.treeReads.count == newReads + 1)
+    try #require(model.paths == ["Family", "Italia"])
+    gate.open()
+    await model.newestChange?.value
+    #expect(model.chosenKeyword?.path == "Family")
+    #expect(model.paths == ["Family", "Italia"])
+    await model.readMarks()
+    #expect(model.paths == ["Family", "Italia"])
+}
+
+/// The failure is about the keywords before the change. The next read finds out about those now.
+@MainActor
+@Test func aSlowReadFromBeforeAChangeThatFailsSaysNothing() async throws {
+    let (model, probe) = try await makeModel()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let reads = probe.treeReads.count
+    probe.setTreeFails(true)
+    probe.blockNextTreeRead(with: gate)
+    let slowRead = Task { await model.readKeywordTree() }
+    await waitUntil { probe.treeReads.count == reads + 1 }
+    model.keywordRevision += 1
+    gate.open()
+    await slowRead.value
+    #expect(!model.keywordList.couldNotRead)
+    #expect(model.keywordTreeReads.task == nil, "no read is running")
+}
+
+/// Whoever asks after the older read ended still waits for the newer one.
+@MainActor
+@Test func theEndOfAnOlderReadLeavesTheNewerOneRunning() async throws {
+    let (model, probe) = try await makeModel()
+    let (older, newer) = (AppTestGate(), AppTestGate())
+    defer {
+        older.open()
+        newer.open()
+    }
+    let reads = probe.treeReads.count
+    probe.blockNextTreeRead(with: older)
+    let olderRead = Task { await model.readKeywordTree() }
+    await waitUntil { probe.treeReads.count == reads + 1 }
+    try model.createKeywords("Boats")
+    model.keywordRevision += 1
+    probe.blockNextTreeRead(with: newer)
+    let newerRead = Task { await model.readKeywordTree(force: false) }
+    await waitUntil { probe.treeReads.count == reads + 2 }
+    older.open()
+    await olderRead.value
+    let next = Task {
+        await model.readKeywordTree(force: false)
+        return model.paths
+    }
+    await model.leaveTurns()
+    newer.open()
+    #expect(await next.value == ["Boats", "Family", "Italy"])
+    await newerRead.value
+    #expect(probe.treeReads.count == reads + 2)
+    #expect(model.keywordTreeReads.task == nil, "no read is running")
+}
+
+/// The read after a change isn't tried again by itself, so the panel's is the next try.
+@MainActor
+@Test func thePanelReadsAllKeywordsAgainAfterAFailedRead() async throws {
+    let (model, probe) = try await makeModel()
+    try model.select(["harbor.jpg"])
+    await model.readMarks()
+    try model.createKeywords("Boats")
+    probe.setTreeFails(true)
+    model.keywordRevision += 1
+    await model.readKeywordTree(force: false)
+    try #require(model.keywordList.couldNotRead)
+    probe.setTreeFails(false)
+    let reads = probe.treeReads.count
+    await model.readMarks()
+    #expect(probe.treeReads.count == reads + 1)
+    #expect(!model.keywordList.couldNotRead)
+    #expect(model.paths == ["Boats", "Family", "Italy"])
+}
+
+/// A read that fails keeps the old names.
+@MainActor
+@Test func aFailedReadKeepsTheOldNames() async throws {
+    let (model, probe) = try await makeModel()
+    #expect(model.paths.contains("Family"))
+    probe.setTreeFails(true)
+    model.keywordRevision += 1
+    await model.readKeywordTree(force: false)
+    #expect(model.keywordList.couldNotRead)
+    #expect(model.paths.contains("Family"))
 }
 
 // MARK: - The marks
@@ -370,7 +585,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     model.filterByKeyword(try model.keywordID("Italy"))
     await model.waitForFilter()
     #expect(model.folderContents?.items.map(\.displayName) == ["beach.jpg"], "Rome is in Italy")
-    #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords, labels: .colors) == "Italy")
+    #expect(FilterText.summary(model.namedFilter, in: model.keywordTree, labels: .colors) == "Italy")
     model.toggleFilterLabel(.yellow)
     model.filterByKeyword(try model.keywordID("Family"))
     #expect(model.filtering.chosen == MediaFilter(keywordIDs: [try model.keywordID("Family")], labels: [.yellow]))

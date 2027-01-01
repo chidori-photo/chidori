@@ -498,6 +498,11 @@ extension AppModel {
     /// Otherwise going through photos quickly would keep the catalog busy.
     func readKeywords(of itemIDs: Set<Int64>) async {
         _ = await keywordRead?.value
+        // Joins the one read after a change, which often still runs when the panel asks. If that
+        // read failed, the one below tries again.
+        if keywordTreeReads.revision != keywordRevision {
+            await readKeywordTree(force: false)
+        }
         guard !Task.isCancelled, itemIDs == itemsForKeywords,
               let keywords = environment?.photoKeywords else {
             return
@@ -516,13 +521,17 @@ extension AppModel {
         }
     }
 
-    private var upToDateKeywordTree: KeywordTree? { keywordTreeRevision == keywordRevision ? keywordTree : nil }
+    private var upToDateKeywordTree: KeywordTree? { keywordTreeReads.revision == keywordRevision ? keywordTree : nil }
 
     /// The keywords of one photo as `Italy > Rome`, for the tooltip of its badge. Nil if the catalog
     /// couldn't be read.
     func keywordPaths(ofItem itemID: Int64) async -> [String]? {
         guard let keywords = environment?.photoKeywords else {
             return nil
+        }
+        // As for the panel: with the mouse on a badge, a change of keywords asks at once.
+        if keywordTreeReads.revision != keywordRevision {
+            await readKeywordTree(force: false)
         }
         let (known, revision) = (upToDateKeywordTree, keywordRevision)
         return await Task.detached(priority: .userInitiated) {
@@ -545,10 +554,19 @@ extension AppModel {
     }
 
     func keepKeywordTree(_ tree: KeywordTree, from revision: Int) {
+        // A slow read from before a change must not replace a newer tree.
+        guard revision == keywordRevision else {
+            return
+        }
+        if let previous = keywordTree, previous != tree {
+            for keyword in previous.keywords where tree.keyword(id: keyword.id) == nil {
+                keywordTreeReads.lastKnownNames[keyword.id] = keyword.name.text
+            }
+        }
         if tree != keywordTree {
             keywordTree = tree
         }
-        keywordTreeRevision = revision
+        keywordTreeReads.revision = revision
         keywordList.couldNotRead = false
     }
 

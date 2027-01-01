@@ -340,8 +340,8 @@ extension WindowTests {
     @Test func aLabelFromTheMenuLeavesTheBarHiddenAndTheKeywordsChosen() async throws {
         let app = try await openApp()
         defer { app.close() }
-        await app.model.loadFilterKeywords()
-        let family = try #require(app.model.filtering.keywords?.keywords.first { $0.name.text == "Family" })
+        await app.model.readKeywordTree()
+        let family = try #require(app.model.keywordTree?.keywords.first { $0.name.text == "Family" })
         await app.filter(keywords: [family.id])
         try await app.chooseInLabelMenu("Red label")
         try await app.chooseInLabelMenu("No label")
@@ -375,7 +375,7 @@ extension WindowTests {
             await waitUntil { (try? app.gridFrame().maxX) == HostedApp.smallest.width - 241 }
         }
         let tree = try #require(app.model.environment).photoKeywords.all()
-        await app.model.loadFilterKeywords()
+        await app.model.readKeywordTree()
         await app.model.filter(
             keywords: Set(tree.keywords.map(\.id)), labels: [.red, .blue], rating: .atLeast(.four))
         await app.settle()
@@ -613,6 +613,24 @@ extension WindowTests {
         #expect(app.model.filtering.isChoosingKeywords)
     }
 
+    @Test func theFilterListSaysWhenKeywordsCouldNotBeRead() async throws {
+        let (model, probe) = try makeKeywordModel()
+        probe.setTreeFails(true)
+        let list = OffscreenWindow(FilterKeywordList(model: model), width: 300, height: 200)
+        defer { list.close() }
+        await waitUntil {
+            list.spokenNames(.staticText).contains("Couldn't read the keywords. Close this list and open it again.")
+        }
+        #expect(model.keywordList.couldNotRead)
+        // As the message says: closing the list and opening it again.
+        list.close()
+        probe.setTreeFails(false)
+        let again = OffscreenWindow(FilterKeywordList(model: model), width: 300, height: 200)
+        defer { again.close() }
+        await waitUntil { model.keywordTree != nil }
+        #expect(!model.keywordList.couldNotRead)
+    }
+
     @Test func keywordsAreChosenByTyping() async throws {
         let model = PreviewFixtures.makeModel()
         model.probeFilter { _, _ in [] }
@@ -636,9 +654,9 @@ extension WindowTests {
         }
         await waitUntil {
             window.layoutIfNeeded()
-            return window.firstResponder is NSText && model.filtering.keywords != nil
+            return window.firstResponder is NSText && model.keywordTree != nil
         }
-        let tree = try #require(model.filtering.keywords)
+        let tree = try #require(model.keywordTree)
         func chosen() -> Set<String> {
             Set(model.filtering.chosen.keywordIDs.map { FilterText.keyword($0, in: tree) })
         }

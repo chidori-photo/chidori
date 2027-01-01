@@ -390,8 +390,8 @@ public final class AppModel {
     }
     /// The `keywordRevision` from which `selectionKeywords` were read.
     var selectionKeywordsRevision = 0
-    /// The `keywordRevision` from which `keywordTree` was read, or nil before that.
-    @ObservationIgnored var keywordTreeRevision: Int?
+    /// Which revision `keywordTree` came from, the read in flight, and names just gone from it.
+    @ObservationIgnored let keywordTreeReads = KeywordTreeReads()
     /// The keywords that the user typed or ticked last, the newest first. More than have a number, because
     /// some can be gone, such as after undoing what created them.
     var recentKeywordIDs: [Int64] {
