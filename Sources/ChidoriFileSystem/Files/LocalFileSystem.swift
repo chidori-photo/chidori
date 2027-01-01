@@ -64,7 +64,7 @@ public struct LocalFileSystem: FileSystem, Sendable {
             }
 
             if let kind = Self.kind(from: values),
-               let modifiedAt = values.contentModificationDate.flatMap(Self.epochMilliseconds),
+               let modifiedAt = values.contentModificationDate.flatMap(FileTime.milliseconds),
                kind != .regularFile || values.fileSize != nil {
                 let fileSize: Int64?
                 if kind == .regularFile {
@@ -141,19 +141,6 @@ public struct LocalFileSystem: FileSystem, Sendable {
         return entry.modifiedAt
     }
 
-    /// The modification time in epoch milliseconds, exactly as listings give it.
-    ///
-    /// Listings get their times from Foundation. The same steps give the same
-    /// time here: a `Date` counts seconds since 2001 as a `Double`, and
-    /// `epochMilliseconds` rounds it.
-    static func modificationTime(of info: stat) -> Int64? {
-        let time = info.st_mtimespec
-        return epochMilliseconds(from: Date(
-            timeIntervalSinceReferenceDate: Double(time.tv_sec) - Date.timeIntervalBetween1970AndReferenceDate
-                + 1.0e-9 * Double(time.tv_nsec)
-        ))
-    }
-
     private static func kind(from values: URLResourceValues) -> FileEntryKind? {
         if values.isSymbolicLink == true {
             return .symlink
@@ -195,7 +182,7 @@ public struct LocalFileSystem: FileSystem, Sendable {
         // dates become nil instead of trapping.
         let modifiedAt: Int64?
         if let date = attributes[.modificationDate] as? Date {
-            modifiedAt = epochMilliseconds(from: date)
+            modifiedAt = FileTime.milliseconds(date)
         } else {
             modifiedAt = nil
         }
@@ -211,16 +198,6 @@ public struct LocalFileSystem: FileSystem, Sendable {
             fileSize: fileSize,
             modifiedAt: modifiedAt
         )
-    }
-
-    /// Converts a Foundation `Date` to epoch milliseconds without trapping on
-    /// non-finite or out-of-range values.
-    static func epochMilliseconds(from date: Date) -> Int64? {
-        let milliseconds = date.timeIntervalSince1970 * 1000
-        guard milliseconds.isFinite else {
-            return nil
-        }
-        return Int64(exactly: milliseconds.rounded())
     }
 
     /// Maps Foundation errors to typed `FileSystemError` cases.
