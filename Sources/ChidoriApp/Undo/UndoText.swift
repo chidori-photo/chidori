@@ -114,7 +114,11 @@ enum UndoText {
         _ change: FolderLabelChange, of count: Int, leftOut: Int, _ name: String, _ folderName: String?,
         _ direction: UndoDirection
     ) -> String {
-        let done = if change.folders.isEmpty, leftOut > 0 {
+        if change.folders.isEmpty, leftOut == 0 {
+            return "Nothing was \(direction == .undo ? "undone" : "redone"), because "
+                + (count == 1 ? "the folder already has that label." : "the folders already have those labels.")
+        }
+        let done = if change.folders.isEmpty {
             "Couldn't \(verb(direction)) \(name)."
         } else {
             (direction == .undo ? "Undid " : "Redid ") + name

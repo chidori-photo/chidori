@@ -146,13 +146,15 @@ extension AppModel {
             let hasLeftOut = result.undone.leftOutCount > 0 || result.undone.takenName != nil
                 || !result.undone.newNames.isEmpty || !result.undone.notMoved.isEmpty || result.undone.refusal != nil
             var folderName: String?
-            if case .folderLabels(let labels) = change, let folder = labels.folders.first {
-                folderName = folderList.known([folder.folderID]).first?.displayName
+            var foldersHadTheLabels = false
+            if case .folderLabels(let labels) = change {
+                folderName = labels.folders.first.flatMap { folderList.known([$0.folderID]).first?.displayName }
+                foldersHadTheLabels = labels.folders.isEmpty && !hasLeftOut
             }
             report(UndoReport(
                 text: UndoText.report(result, direction, folderName: folderName, labels: labelText),
                 isShown: hasLeftOut || isAfterEmptyChange || visibleItemIDs.isDisjoint(with: itemIDs),
-                kind: hasLeftOut ? .problem : .done
+                kind: hasLeftOut ? .problem : foldersHadTheLabels ? .note : .done
             ))
         } catch {
             let action = direction == .undo ? undoState.undo : undoState.redo

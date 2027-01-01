@@ -103,6 +103,24 @@ private extension ShuffledBrowser {
     #expect(model.undoReport?.kind == .problem)
 }
 
+/// It said "for 0 folders".
+@MainActor
+@Test(arguments: [1, 2])
+func ifTheFoldersHaveTheirEarlierLabelsAlreadyTheMessageSaysThatNothingWasUndone(count: Int) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let folderIDs = Array([browser.trip.id, browser.other.id].prefix(count))
+    await model.setFolderLabel(.green, for: folderIDs)
+    for id in folderIDs { try browser.labelElsewhere(nil, id) }
+    await model.takeBack(.undo).value
+    #expect(try browser.savedFolderLabels() == [nil, nil])
+    #expect(model.undoReport == UndoReport(
+        text: "Nothing was undone, because "
+            + (count == 1 ? "the folder already has that label." : "the folders already have those labels."),
+        isShown: true, kind: .note))
+}
+
 /// I press ⌘Z for the folder, whose label waits for another change.
 @MainActor
 @Test func undoBeforeAFolderHasItsLabelTakesThatBack() async throws {

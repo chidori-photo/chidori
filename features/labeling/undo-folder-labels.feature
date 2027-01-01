@@ -56,6 +56,12 @@ Feature: Undoing the color labels of folders
   Rule: Undo changes only folders that still have the label that I gave them
 
     @domain @services @ui
+    Scenario: A folder that has its earlier label back already
+      Given I gave a folder a green label
+      And it has its earlier label again by now
+      When I undo
+      Then a message says that nothing was undone, and why
+
     Scenario Outline: A folder that is left out
       Given I gave Trip and Other a green label
       When Other <since>
