@@ -5,11 +5,11 @@ extension CatalogIndexer {
     func indexFolderContents(
         folder: Folder,
         job: IndexJob,
-        entries: [FileEntry],
         connection: RunConnection,
         run: RunToken
     ) async throws -> FolderIndexResult {
-        let comparison = try compare(entries, with: folder)
+        // It reads everything in a new folder anyway, so a job doesn't look for other names.
+        let comparison = try await listAndCompare(folder, looksForNewNames: false, connection: connection, run: run)
         if !comparison.unreadableFiles.isEmpty {
             try await requireConnection(connection, after: folder)
         }

@@ -8,8 +8,10 @@ import ChidoriDomain
 /// would be in the same places now. What changed since is an ordinary change in a known folder, and the next
 /// checks find it.
 ///
-/// It is forgotten once the folder was decided about, for a new folder that a listing no longer shows, and when
-/// chidori quits.
+/// It is forgotten once the folder was decided about, for a new folder that a listing no longer shows or an old one
+/// that it shows again, and when chidori quits. Every listing of the folder says so itself
+/// (`CatalogIndexer.noteListing`): otherwise, another folder that gets a name later could pass for the one that was
+/// read, and labels could end on photos that nobody has compared.
 struct ComparedFolders {
     struct Pair: Hashable {
         let goneID: Int64
@@ -54,10 +56,10 @@ struct ComparedFolders {
     /// The new folders, and those in them, that couldn't be listed once.
     var failedFolders: Set<RelativePath> = []
 
-    /// Forgets all new folders but these, because they aren't there anymore.
-    mutating func keepOnly(_ news: [RelativePath]) {
-        let keys = Set(news.map(\.canonicalKey))
-        pairs = pairs.filter { keys.contains($0.key.newKey) }
-        failedFolders = failedFolders.filter { failed in news.contains { failed == $0 || failed.isInside($0) } }
+    /// Forgets all pairs but those of these folders, because others aren't gone or aren't there anymore.
+    mutating func keepOnly(gone: [Folder], new: [RelativePath]) {
+        let (goneIDs, keys) = (Set(gone.map(\.id)), Set(new.map(\.canonicalKey)))
+        pairs = pairs.filter { goneIDs.contains($0.key.goneID) && keys.contains($0.key.newKey) }
+        failedFolders = failedFolders.filter { failed in new.contains { failed == $0 || failed.isInside($0) } }
     }
 }

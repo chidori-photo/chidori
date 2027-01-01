@@ -37,7 +37,6 @@ extension CatalogIndexer {
         connection: RunConnection, run: RunToken, rescan: inout ScheduledRescan
     ) async throws -> Set<Int64>? {
         let news = candidates.map(\.path)
-        comparedFolders[parent.id]?.keepOnly(news)
         var renamedIDs: Set<Int64> = []
         if try await canBeCompared(gone, with: news, run: run) {
             guard let pairs = try await likeFolders(

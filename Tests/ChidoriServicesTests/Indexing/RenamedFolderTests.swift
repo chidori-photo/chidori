@@ -164,14 +164,11 @@ private extension CatalogIndexer {
         defer { endRun(run) }
         let connection = try await connectToRoot()
         let parent = try #require(try store.folder(id: parentID))
-        let comparison = try compare(
-            try await listEntries(of: parent, mountPath: connection.mount.path), with: parent)
+        let comparison = try await listAndCompare(
+            parent, looksForNewNames: true, connection: connection, run: run)
         let gone = try await confirm(comparison.absence, in: parent, connection: connection, run: run).folders
-        let candidates = comparison.listedFolders.filter {
-            $0.otherName == nil && comparison.subfolders[$0.path.canonicalKey] == nil
-        }
         return try await takeNewNames(
-            of: gone, in: parent, among: candidates, connection: connection, run: run, rescan: &rescan)
+            of: gone, in: parent, among: comparison.unknownFolders, connection: connection, run: run, rescan: &rescan)
     }
 }
 
