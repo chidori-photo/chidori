@@ -149,6 +149,9 @@ struct LibraryMessages: View {
         }
         if let notice = model.shownFolderNotice {
             LibraryMessage(notice.kind, notice.text) {
+                if notice.offersResume {
+                    LibraryStatusButton(model: model, control: .resume)
+                }
                 if notice.offersRetry, let folder = model.shownContents?.folder {
                     TryFolderAgainButton(model: model, folder: folder)
                 }
@@ -196,7 +199,12 @@ struct LibraryMessages: View {
         }
         if let error = model.indexingError,
            !(error == .volumeUnavailable && volume == .unavailable) {
-            LibraryMessage(error.kind, error.userMessage) {
+            let text = error.userMessage(volume: volume)
+            LibraryMessage(error.kind, text) {
+                // Every message that names it has its button, if a job can go on now.
+                if text.contains(LibraryStatusControl.resume.title), model.libraryStatus?.offersResume == true {
+                    LibraryStatusButton(model: model, control: .resume)
+                }
                 dismissButton("Dismiss Indexing Message") { model.dismissIndexingError() }
             }
         }
@@ -437,6 +445,9 @@ struct DismissedFolderNotice: View {
     var body: some View {
         VStack(spacing: 12) {
             Text(notice.text)
+            if notice.offersResume {
+                LibraryStatusButton(model: model, control: .resume)
+            }
             if notice.offersRetry, let folder = model.shownContents?.folder {
                 TryFolderAgainButton(model: model, folder: folder)
             }

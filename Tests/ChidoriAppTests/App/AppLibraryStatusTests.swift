@@ -497,6 +497,34 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
 }
 
 @MainActor
+@Test func aPausedJobCanBeResumedWhereTheWindowSpeaksOfIt() throws {
+    let resume = LibraryStatusControl.resume.title
+    let error = AppModel.IndexingActionError.volumeDisconnected
+    let back = PreviewFixtures.makeNotIndexedModel(job: .interrupted)
+    back.indexingError = error
+    let messages = try messageWindow(back)
+    defer { messages.close() }
+    #expect(messages.spokenNames(.staticText).contains(
+        error.kind.spoken("The volume disconnected while indexing. Choose Resume Indexing.")))
+    // One for that message, and one for the folder, which has to wait for the paused job.
+    #expect(messages.spokenNames(.button).filter { $0 == resume }.count == 2)
+
+    // Dismissed, the folder still says why it has no photos.
+    #expect(messages.pressButton("Dismiss Message about This Folder"))
+    let photos = OffscreenWindow(FolderContentsView(model: back, snapshot: try #require(back.currentSnapshot)))
+    defer { photos.close() }
+    #expect(photos.spokenNames(.button).contains(resume))
+
+    // Without the volume the button couldn't work, and the message says what has to be done first.
+    let away = PreviewFixtures.makeNotIndexedModel(volume: .unavailable, job: .interrupted)
+    away.indexingError = error
+    let awayMessages = try messageWindow(away)
+    defer { awayMessages.close() }
+    #expect(awayMessages.spokenNames(.staticText).contains(error.kind.spoken(error.userMessage)))
+    #expect(!awayMessages.spokenNames(.button).contains(resume))
+}
+
+@MainActor
 @Test func messagesAboutWhatIJustDidCanBeDismissed() throws {
     let model = PreviewFixtures.makeModel()
     let window = try messageWindow(model)
