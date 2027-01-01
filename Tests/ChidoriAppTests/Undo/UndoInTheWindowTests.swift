@@ -284,7 +284,7 @@ func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async thro
     let photos = try ids.map { try browser.item($0) }
     for (photo, label) in zip(photos, [ChidoriDomain.Label.red, .blue]) {
         model.afterEarlierChanges {
-            _ = try? await $0.changePhotos(using: environment) { try $0.setColorLabels([photo], label: label) }
+            _ = try? await $0.makeChange(using: environment) { try $0.setColorLabels([photo], label: label) }
         }
     }
     let undos = [model.takeBack(.undo), model.takeBack(.undo)]

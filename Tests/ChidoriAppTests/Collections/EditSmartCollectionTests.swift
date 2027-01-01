@@ -19,7 +19,7 @@ private extension AppModel {
     func create(_ name: String, _ rule: CollectionRule = red) async throws -> CollectionReference {
         let saved = try catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule))
         await readCollections()
-        return saved.reference
+        return try #require(collections.collection(saved.id))
     }
 
     /// Opens the sheet for a smart collection, or for a new one.

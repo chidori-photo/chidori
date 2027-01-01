@@ -197,7 +197,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
         volumeID: root.volumeID, folderID: root.id, kind: .photo, path: RelativePath("Harbor/a.jpg"),
         metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1)])
     let photo = try catalog.mediaItems(inFolder: root.id)
-    _ = try await model.changePhotos(using: environment) { try $0.setColorLabels(photo, label: .red) }
+    _ = try await model.makeChange(using: environment) { try $0.setColorLabels(photo, label: .red) }
 
     await log.log.waitUntilSaved()
     #expect(try await log.log.entries(limit: 10).map(\.event) == [.labels(ChangedPhotos(

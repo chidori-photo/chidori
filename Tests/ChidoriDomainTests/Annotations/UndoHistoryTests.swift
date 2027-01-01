@@ -2,7 +2,7 @@
 import Testing
 import ChidoriDomain
 
-private func change(_ itemIDs: ClosedRange<Int64>, before: Label? = nil, after: Label? = .red) -> AnnotationChange {
+private func change(_ itemIDs: ClosedRange<Int64>, before: Label? = nil, after: Label? = .red) -> UndoableChange {
     .colorLabels(ColorLabelChange(photos: itemIDs.map {
         .init(itemID: $0, fileSize: 1, modifiedAt: 1, before: before, after: after)
     }, matchCount: 0))
@@ -13,7 +13,7 @@ private func inverse(_ itemIDs: ClosedRange<Int64>) -> UndoneChange {
     UndoneChange(change: change(itemIDs, before: .red, after: nil), leftOutCount: 0)
 }
 
-private let nothing = AnnotationChange.colorLabels(ColorLabelChange(photos: [], matchCount: 0))
+private let nothing = UndoableChange.colorLabels(ColorLabelChange(photos: [], matchCount: 0))
 
 @Test func undoAndRedoGoThroughTheChangesInOrder() throws {
     var history = UndoHistory()
@@ -24,7 +24,7 @@ private let nothing = AnnotationChange.colorLabels(ColorLabelChange(photos: [], 
     history.record(.addKeywords(count: 2), change(2...2))
     #expect(history.state == .init(undo: .addKeywords(count: 2)))
 
-    var given: [AnnotationChange] = []
+    var given: [UndoableChange] = []
     let undone = try #require(history.undo { given.append($0); return inverse(2...2) })
     #expect(undone.action == .addKeywords(count: 2))
     #expect(undone.undone == inverse(2...2))
@@ -120,22 +120,22 @@ private let nothing = AnnotationChange.colorLabels(ColorLabelChange(photos: [], 
 }
 
 @Test func aChangeKnowsWhichPhotosGotSomething() throws {
-    let labels = AnnotationChange.colorLabels(ColorLabelChange(photos: [
+    let labels = UndoableChange.colorLabels(ColorLabelChange(photos: [
         .init(itemID: 1, fileSize: 1, modifiedAt: 1, before: .red, after: nil),
         .init(itemID: 2, fileSize: 1, modifiedAt: 1, before: nil, after: .red),
     ], matchCount: 0))
     #expect(labels.itemIDs == [1, 2])
     #expect(labels.itemIDsWithNewAnnotation == [2])
     let photo = KeywordChange.Photo(itemID: 3, fileSize: 1, modifiedAt: 1, keywordIDs: [7])
-    #expect(AnnotationChange.keywords(KeywordChange(.added, photos: [photo], matchCount: 0)).itemIDsWithNewAnnotation == [3])
-    let removed = AnnotationChange.keywords(KeywordChange(.removed, photos: [photo], matchCount: 0))
+    #expect(UndoableChange.keywords(KeywordChange(.added, photos: [photo], matchCount: 0)).itemIDsWithNewAnnotation == [3])
+    let removed = UndoableChange.keywords(KeywordChange(.removed, photos: [photo], matchCount: 0))
     #expect(removed.itemIDs == [3])
     #expect(removed.itemIDsWithNewAnnotation.isEmpty)
     // A keyword that was created or deleted without a photo is a change too.
     let rome = Keyword(id: 1, parentID: nil, name: try KeywordName("Rome"))
-    #expect(!AnnotationChange.keywords(KeywordChange(.removed, deletedKeywords: [rome], matchCount: 0)).isEmpty)
-    #expect(!AnnotationChange.keywords(KeywordChange(.added, newKeywords: [rome], matchCount: 0)).isEmpty)
-    #expect(!AnnotationChange.keywords(KeywordChange(.added, moves: [.init(keywordID: 1, before: nil, after: 2)], matchCount: 0)).isEmpty)
+    #expect(!UndoableChange.keywords(KeywordChange(.removed, deletedKeywords: [rome], matchCount: 0)).isEmpty)
+    #expect(!UndoableChange.keywords(KeywordChange(.added, newKeywords: [rome], matchCount: 0)).isEmpty)
+    #expect(!UndoableChange.keywords(KeywordChange(.added, moves: [.init(keywordID: 1, before: nil, after: 2)], matchCount: 0)).isEmpty)
 }
 
 /// Like everywhere else, only whole seconds count.
@@ -148,8 +148,8 @@ private let nothing = AnnotationChange.colorLabels(ColorLabelChange(photos: [], 
 
 @Test func onlyAnotherSpellingIsARename() throws {
     let rome = try KeywordName("rome")
-    #expect(AnnotationChange.rename(KeywordRename(keywordID: 1, before: rome, after: rome)).isEmpty)
-    let rename = AnnotationChange.rename(KeywordRename(keywordID: 1, before: rome, after: try KeywordName("Rome")))
+    #expect(UndoableChange.rename(KeywordRename(keywordID: 1, before: rome, after: rome)).isEmpty)
+    let rename = UndoableChange.rename(KeywordRename(keywordID: 1, before: rome, after: try KeywordName("Rome")))
     #expect(!rename.isEmpty)
     #expect(rename.itemIDs.isEmpty)
 }

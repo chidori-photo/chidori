@@ -52,7 +52,7 @@ extension AppModel {
         let name = CollectionText.name(entry.name)
         afterEarlierChanges(mayChangePhotos: false) { model in
             do {
-                try await Task.detached(priority: .userInitiated) { try service.move(entry, toFolder: folderID) }.value
+                _ = try await Task.detached(priority: .userInitiated) { try service.move(entry, toFolder: folderID) }.value
                 await model.readCollections()
                 model.expandsCollections = true
                 model.collections.show(row)

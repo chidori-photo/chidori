@@ -106,8 +106,8 @@ private func measureSearch(_ path: String, _ name: String) throws {
 private func measureUndo(
     _ catalog: CatalogDatabase, keywordID: Int64, _ shown: [MediaItem], _ name: String
 ) throws {
-    func undo(_ action: String, _ change: () throws -> AnnotationChange) throws {
-        var made: AnnotationChange?
+    func undo(_ action: String, _ change: () throws -> UndoableChange) throws {
+        var made: UndoableChange?
         try measure("Undo \(action), \(name)", before: { made = try change() }) {
             guard let change = made, try catalog.undo(change).change.photoCount == shown.count
             else { throw WrongResult() }
@@ -216,7 +216,7 @@ private func measureStep(_ path: String) throws {
         return statistics.size_in_use
     }
     // An average, because the arrays of the steps have room for different numbers of photos.
-    func memory(of change: (Int) throws -> AnnotationChange) throws -> Double {
+    func memory(of change: (Int) throws -> UndoableChange) throws -> Double {
         var history = UndoHistory(maxPhotos: .max)
         for number in 1...10 { history.record(.removeLabel, try change(number)) }
         let used = usedMemory()

@@ -57,7 +57,7 @@ public struct UndoHistory: Sendable {
     private struct Step {
         let number: Int
         let action: Action
-        let change: AnnotationChange
+        let change: UndoableChange
         let folderLabelsBefore: Int
         /// Unlike `number`, it stays the same when the step is undone and done again.
         let changeID: Int
@@ -102,7 +102,7 @@ public struct UndoHistory: Sendable {
     /// - Returns: The ID of the change, or nil if it did nothing. No other one has it until chidori quits.
     @discardableResult
     public mutating func record(
-        _ action: Action, _ change: AnnotationChange, after folderLabels: Int = 0, in folder: CommonFolder? = nil
+        _ action: Action, _ change: UndoableChange, after folderLabels: Int = 0, in folder: CommonFolder? = nil
     ) -> Int? {
         isAfterEmptyChange = change.isEmpty
         guard !change.isEmpty else { return nil }
@@ -121,12 +121,12 @@ public struct UndoHistory: Sendable {
     /// Undoes the newest change, or returns nil if there is none.
     ///
     /// `restore` writes to the catalog. If it throws, the step stays where it is.
-    public mutating func undo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
+    public mutating func undo(_ restore: (UndoableChange) throws -> UndoneChange) rethrows -> Result? {
         try finish(Self.move(from: &undoSteps, to: &redoSteps, numbered: &stepCount, restore))
     }
 
     /// Takes back the last undo in the same way.
-    public mutating func redo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
+    public mutating func redo(_ restore: (UndoableChange) throws -> UndoneChange) rethrows -> Result? {
         try finish(Self.move(from: &redoSteps, to: &undoSteps, numbered: &stepCount, restore))
     }
 
@@ -140,7 +140,7 @@ public struct UndoHistory: Sendable {
 
     private static func move(
         from steps: inout [Step], to others: inout [Step], numbered stepCount: inout Int,
-        _ restore: (AnnotationChange) throws -> UndoneChange
+        _ restore: (UndoableChange) throws -> UndoneChange
     ) rethrows -> Result? {
         guard let step = steps.last else { return nil }
         let undone = try restore(step.change)

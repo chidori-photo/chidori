@@ -173,7 +173,7 @@ extension AppModel {
         let details = await photos.details()
         let generation = itemLoadGeneration
         do {
-            let updated = try await changePhotos(using: environment) {
+            let updated = try await makeChange(using: environment) {
                 // In here, so that it counts as a change that failed.
                 try $0.setColorLabels(details.all(), label: label)
             }

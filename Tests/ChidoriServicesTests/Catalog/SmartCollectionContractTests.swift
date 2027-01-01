@@ -19,7 +19,8 @@ private struct Library {
 
     @discardableResult
     func create(_ name: String, _ rule: CollectionRule) throws -> SmartCollection {
-        try catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule))
+        try catalog.smartCollection(
+            id: catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule)).id)
     }
 
     func setRule(_ rule: CollectionRule, of collection: SmartCollection) throws {
@@ -75,7 +76,8 @@ private struct Library {
     let printed = try library.create("Already printed", library.red)
     let italy = try library.create("Italy", .not(.collection(printed.id)))
     let blue = try RuleTree(.label(.blue))
-    let changed = try catalog.changeSmartCollection(printed.id, to: CollectionName("Printed"), movingTo: nil, rules: blue)
+    _ = try catalog.changeSmartCollection(printed.id, to: CollectionName("Printed"), movingTo: nil, rules: blue)
+    let changed = try catalog.smartCollection(id: printed.id)
     #expect(changed == SmartCollection(id: printed.id, name: try CollectionName("Printed"), rules: blue))
     let before = try library.state()
     #expect(before == [changed, italy])
@@ -106,12 +108,13 @@ private struct Library {
     let (italy, rome) = (try CollectionName("Italy"), try CollectionName("Rome"))
     let moved = try library.create("Italy", library.red)
     let atTheTop = try library.create("Rome", library.red)
-    let inTrips = try catalog.createSmartCollection(named: italy, rules: red, inFolder: trips)
-    #expect(try catalog.changeSmartCollection(moved.id, to: rome, movingTo: CollectionDestination(folderID: trips), rules: blue)
+    let inTrips = try catalog.createSmartCollection(named: italy, rules: red, inFolder: trips).entry
+    _ = try catalog.changeSmartCollection(moved.id, to: rome, movingTo: CollectionDestination(folderID: trips), rules: blue)
+    #expect(try catalog.smartCollection(id: moved.id)
         == SmartCollection(id: moved.id, folderID: trips, name: rome, rules: blue))
 
     let before = try library.state()
-    #expect(throws: CatalogError.collectionNameTaken(by: .collection(inTrips.reference))) {
+    #expect(throws: CatalogError.collectionNameTaken(by: inTrips)) {
         try catalog.changeSmartCollection(moved.id, to: italy, movingTo: CollectionDestination(folderID: trips), rules: red)
     }
     #expect(throws: CatalogError.collectionNameTaken(by: .collection(atTheTop.reference))) {
@@ -121,10 +124,10 @@ private struct Library {
         try catalog.changeSmartCollection(moved.id, to: rome, movingTo: CollectionDestination(folderID: 99), rules: red)
     }
     // Without a new place, it stays, and the name has to be free there.
-    #expect(throws: CatalogError.collectionNameTaken(by: .collection(inTrips.reference))) {
+    #expect(throws: CatalogError.collectionNameTaken(by: inTrips)) {
         try catalog.changeSmartCollection(moved.id, to: italy, movingTo: nil, rules: red)
     }
-    #expect(try catalog.changeSmartCollection(moved.id, to: rome, movingTo: nil, rules: blue).folderID == trips)
+    #expect(try catalog.changeSmartCollection(moved.id, to: rome, movingTo: nil, rules: blue).entry.folderID == trips)
     // Rules that are refused leave it where it is.
     #expect(throws: CatalogError.smartCollectionNotFound(99)) {
         try catalog.changeSmartCollection(moved.id, to: CollectionName("New"), movingTo: CollectionDestination(folderID: nil), rules: RuleTree(.collection(99)))

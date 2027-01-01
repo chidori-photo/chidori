@@ -164,7 +164,7 @@ extension WindowTests {
         let item = try #require(model.folderContents?.items.first { $0.displayName == "beach.jpg" })
         let paths = try KeywordPath.list(in: "Undone")
         let path = try #require(paths.first)
-        _ = try await model.changePhotos(using: environment) {
+        _ = try await model.makeChange(using: environment) {
             try $0.addKeywords([.new(path, inside: nil)], to: [item])
         }
         try await app.select("beach.jpg")

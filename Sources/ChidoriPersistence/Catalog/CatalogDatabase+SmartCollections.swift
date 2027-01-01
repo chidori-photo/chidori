@@ -22,7 +22,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
 
     public func createSmartCollection(
         named name: CollectionName, rules: RuleTree, inFolder folderID: Int64?
-    ) throws -> SmartCollection {
+    ) throws -> CollectionChange {
         try writeSmartCollections { db in
             // Nothing can use a collection that isn't there yet, so there is no loop.
             try Self.requireTargets(db, of: rules)
@@ -30,34 +30,34 @@ extension CatalogDatabase: SmartCollectionCatalog {
             try db.execute(
                 sql: "INSERT INTO smart_collections (folder_id, name, canonical_name, rules) VALUES (?, ?, ?, ?)",
                 arguments: [folderID, name.text, name.canonicalText, try StoredRule.text(of: rules)])
-            return SmartCollection(id: db.lastInsertedRowID, folderID: folderID, name: name, rules: rules)
+            return .added(try Self.fetchCollectionRecord(db, id: db.lastInsertedRowID))
         }
     }
 
-    public func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws {
-        try writeSmartCollections { db in
-            let tree = try Self.fetchCollectionTree(db)
-            try tree.checkMove(of: .collection(tree.collection(id: id)), toFolder: folderID)
+    @discardableResult
+    public func moveSmartCollection(_ id: Int64, toFolder folderID: Int64?) throws -> CollectionChange {
+        try changeCollection(id) { db, collection in
+            try Self.fetchCollectionTree(db).checkMove(of: collection.entry, toFolder: folderID)
             try db.execute(sql: "UPDATE smart_collections SET folder_id = ? WHERE id = ?", arguments: [folderID, id])
         }
     }
 
-    public func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
-        try writeSmartCollections { db in
-            let tree = try Self.fetchCollectionTree(db)
-            try tree.checkRename(of: .collection(tree.collection(id: id)), to: name)
+    @discardableResult
+    public func renameSmartCollection(_ id: Int64, to name: CollectionName) throws -> CollectionChange {
+        try changeCollection(id) { db, collection in
+            try Self.fetchCollectionTree(db).checkRename(of: collection.entry, to: name)
             try db.execute(
                 sql: "UPDATE smart_collections SET name = ?, canonical_name = ? WHERE id = ?",
                 arguments: [name.text, name.canonicalText, id])
         }
     }
 
-    public func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws {
-        try writeSmartCollections { try Self.setRules($0, rules, of: id) }
+    @discardableResult
+    public func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws -> CollectionChange {
+        try changeCollection(id) { db, _ in try Self.setRules(db, rules, of: id) }
     }
 
     private static func setRules(_ db: Database, _ rules: RuleTree, of id: Int64) throws {
-        _ = try fetchReference(db, id: id)
         try requireTargets(db, of: rules)
         // The trigger `check_new_smart_collection_use` refuses it too, but can't say
         // which collections are on the way.
@@ -69,24 +69,22 @@ extension CatalogDatabase: SmartCollectionCatalog {
 
     public func changeSmartCollection(
         _ id: Int64, to name: CollectionName, movingTo destination: CollectionDestination?, rules: RuleTree
-    ) throws -> SmartCollection {
-        try writeSmartCollections { db in
-            let tree = try Self.fetchCollectionTree(db)
-            let collection = try tree.collection(id: id)
-            let folderID = destination.map(\.folderID) ?? collection.folderID
-            try tree.checkChange(of: .collection(collection), to: name, inFolder: folderID)
+    ) throws -> CollectionChange {
+        try changeCollection(id) { db, collection in
+            let folderID = destination.map(\.folderID) ?? collection.entry.folderID
+            try Self.fetchCollectionTree(db).checkChange(of: collection.entry, to: name, inFolder: folderID)
             // Both at once, because the new name can be taken in the old folder.
             try db.execute(
                 sql: "UPDATE smart_collections SET folder_id = ?, name = ?, canonical_name = ? WHERE id = ?",
                 arguments: [folderID, name.text, name.canonicalText, id])
             try Self.setRules(db, rules, of: id)
-            return try Self.fetchSmartCollection(db, id: id)
         }
     }
 
-    public func deleteSmartCollection(_ id: Int64) throws {
+    @discardableResult
+    public func deleteSmartCollection(_ id: Int64) throws -> CollectionChange {
         try writeSmartCollections { db in
-            _ = try Self.fetchReference(db, id: id)
+            let collection = try Self.fetchCollectionRecord(db, id: id)
             let users = try Row.fetchAll(db, sql: """
                 SELECT \(Self.referenceColumns)
                 FROM smart_collection_uses AS uses
@@ -94,11 +92,39 @@ extension CatalogDatabase: SmartCollectionCatalog {
                 WHERE uses.used_id = ? ORDER BY collections.id
                 """, arguments: [id]).map(Self.decodeReference)
             guard users.isEmpty else { throw CatalogError.smartCollectionInUse(by: users) }
-            try db.execute(sql: "DELETE FROM smart_collections WHERE id = ?", arguments: [id])
+            try Self.delete(db, [collection])
+            return .deleted(collection)
         }
     }
 
     // MARK: Helpers
+
+    /// Makes one change to a smart collection, and says what it was before and is now.
+    private func changeCollection(
+        _ id: Int64, _ action: StaticString = #function, _ body: (Database, CollectionRecord) throws -> Void
+    ) throws -> CollectionChange {
+        try writeSmartCollections(action) { db in
+            let before = try Self.fetchCollectionRecord(db, id: id)
+            try body(db, before)
+            return .changed(from: before, to: try Self.fetchCollectionRecord(db, id: id))
+        }
+    }
+
+    /// - Throws: `CatalogError.smartCollectionNotFound`.
+    static func fetchCollectionRecord(_ db: Database, id: Int64) throws -> CollectionRecord {
+        guard let row = try Row.fetchOne(
+            db, sql: "SELECT \(referenceColumns), canonical_name, CAST(rules AS BLOB) FROM smart_collections WHERE id = ?",
+            arguments: [id]
+        ) else { throw CatalogError.smartCollectionNotFound(id) }
+        return CollectionRecord(
+            .collection(decodeReference(row)), storedName: row[2], comparedName: row[3], storedRules: row[4],
+            usedIDs: try fetchUsedIDs(db, of: id))
+    }
+
+    private static func fetchUsedIDs(_ db: Database, of id: Int64) throws -> Set<Int64> {
+        try Set(Int64.fetchAll(
+            db, sql: "SELECT used_id FROM smart_collection_uses WHERE collection_id = ?", arguments: [id]))
+    }
 
     static func fetchSmartCollection(_ db: Database, id: Int64) throws -> SmartCollection {
         // `octet_length` counts the bytes without reading them, unlike `length`. So a text that
@@ -114,9 +140,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
             throw CatalogError.unreadableSmartCollection(reference)
         }
         // Triggers keep both the same. If they aren't, something else wrote the catalog.
-        let used = try Set(Int64.fetchAll(
-            db, sql: "SELECT used_id FROM smart_collection_uses WHERE collection_id = ?", arguments: [id]))
-        guard used == rules.usedCollectionIDs else { throw CatalogError.invalidStoredData }
+        guard try fetchUsedIDs(db, of: id) == rules.usedCollectionIDs else { throw CatalogError.invalidStoredData }
         return SmartCollection(id: id, folderID: reference.folderID, name: name, rules: rules)
     }
 

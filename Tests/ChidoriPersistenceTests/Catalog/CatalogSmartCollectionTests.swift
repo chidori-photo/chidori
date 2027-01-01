@@ -144,7 +144,8 @@ func rulesThatThisVersionDoesNotKnowAreRefused(rules: String) throws {
         let spaces = String(repeating: " ", count: length - red.utf8.count)
         try catalog.write { try setRules($0, 1, red + spaces) }
     }
-    let collection = try catalog.createSmartCollection(named: CollectionName("Long"), rules: RuleTree(.label(.red)))
+    _ = try catalog.createSmartCollection(named: CollectionName("Long"), rules: RuleTree(.label(.red)))
+    let collection = try catalog.smartCollection(id: 1)
     let unreadable = CatalogError.unreadableSmartCollection(collection.reference)
     try save(length: 200_000)
     #expect(try catalog.smartCollection(id: 1) == collection)
@@ -642,13 +643,14 @@ func moreRulesThanSQLiteCanDoAreAnErrorOfTheirOwn(rule: CollectionRule, found: [
     }
     let notTrip = try catalog.createSmartCollection(
         named: CollectionName("Not Trip"), rules: RuleTree(.not(.folder(2, includesSubfolders: true))))
+    let reference = try catalog.collectionTree().collection(id: notTrip.id)
     let user = try catalog.createSmartCollection(
         named: CollectionName("Photos"), rules: RuleTree(.all([.kind(.photo), .collection(notTrip.id)])))
     #expect(try await catalog.itemIDs(inSmartCollection: user.id) == [1, 2, 3])
 
     try await catalog.dbQueue.write { try $0.execute(sql: "DELETE FROM folders WHERE id = 2") }
     for id in [notTrip.id, user.id] {
-        await #expect(throws: CatalogError.deletedTargets([.folder(2)], of: notTrip.reference)) {
+        await #expect(throws: CatalogError.deletedTargets([.folder(2)], of: reference)) {
             _ = try await catalog.itemIDs(inSmartCollection: id)
         }
     }

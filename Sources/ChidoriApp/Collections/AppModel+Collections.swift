@@ -143,7 +143,7 @@ extension AppModel {
                 await model.readCollections()
                 model.expandsCollections = true
                 model.collections.showNew(.collection(saved.id))
-                model.say(CollectionText.saved(name.text, inFolder: saved.folderID, in: model.collections.tree))
+                model.say(CollectionText.saved(name.text, inFolder: saved.entry.folderID, in: model.collections.tree))
             } catch CatalogError.keywordNotFound, CatalogError.folderNotFound {
                 model.fail(.filterTargetGone(name: name.text))
             } catch CatalogError.collectionFolderNotFound {
@@ -175,7 +175,7 @@ extension AppModel {
                 model.expandsCollections = true
                 model.collections.showNew(.collection(copy.id))
                 model.say(CollectionText.duplicated(
-                    name, as: copy.name.text, inFolder: copy.folderID, in: model.collections.tree))
+                    name, as: CollectionText.name(copy.entry.name), inFolder: copy.entry.folderID, in: model.collections.tree))
             } catch {
                 await model.readCollections()
                 if let problem = CollectionProblem(error, of: collection.id) {
@@ -205,7 +205,7 @@ extension AppModel {
         let name = CollectionText.name(collection.name)
         afterEarlierChanges(mayChangePhotos: false) { model in
             do {
-                try await Task.detached(priority: .userInitiated) { try service.delete(collection.id) }.value
+                _ = try await Task.detached(priority: .userInitiated) { try service.delete(collection.id) }.value
                 await model.readCollections()
                 model.say(CollectionText.deleted(name))
                 model.leaveDeletedCollection(collection.id)

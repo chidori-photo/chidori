@@ -404,7 +404,7 @@ private let keywordsOfRelease0_1 = """
     #expect(try catalog.smartCollections().isEmpty)
     let rules = try RuleTree(.all([.keyword(1, includesNested: true), .folder(2, includesSubfolders: true)]))
     let italy = try catalog.createSmartCollection(named: CollectionName("Italy"), rules: rules)
-    #expect(try catalog.smartCollection(id: italy.id) == italy)
+    #expect(try catalog.smartCollection(id: italy.id).rules == rules)
     try catalog.read(expectNewestAndSound)
 }
 

@@ -20,11 +20,13 @@ private struct Library {
     }
 
     func folder(_ name: String, in parentID: Int64? = nil) throws -> CollectionFolder {
-        try catalog.createCollectionFolder(named: CollectionName(name), inFolder: parentID)
+        let id = try catalog.createCollectionFolder(named: CollectionName(name), inFolder: parentID).id
+        return try catalog.collectionTree().folder(id: id)
     }
 
     func collection(_ name: String, _ rule: CollectionRule? = nil, in folderID: Int64? = nil) throws -> SmartCollection {
-        try catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule ?? red), inFolder: folderID)
+        try catalog.smartCollection(id: catalog.createSmartCollection(
+            named: CollectionName(name), rules: RuleTree(rule ?? red), inFolder: folderID).id)
     }
 
     func state() throws -> State {

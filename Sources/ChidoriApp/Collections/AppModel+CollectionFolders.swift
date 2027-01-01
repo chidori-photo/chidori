@@ -101,7 +101,7 @@ extension AppModel {
                     guard let renamed else {
                         return CollectionRowID.folder(try service.createFolder(named: name, inFolder: parentID).id)
                     }
-                    try service.rename(renamed, to: name)
+                    _ = try service.rename(renamed, to: name)
                     return renamed.row
                 }.value
                 await model.readCollections()
@@ -153,7 +153,7 @@ extension AppModel {
         let (id, name) = (deletion.folder.id, CollectionText.name(deletion.folder.name))
         afterEarlierChanges(mayChangePhotos: false) { model in
             do {
-                try await Task.detached(priority: .userInitiated) {
+                _ = try await Task.detached(priority: .userInitiated) {
                     try service.deleteFolder(id, expecting: deletion.contents)
                 }.value
                 await model.readCollections()

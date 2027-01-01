@@ -178,7 +178,7 @@ extension AppModel {
         let details = await photos.details()
         let generation = itemLoadGeneration
         do {
-            let (rated, change) = try await changePhotos(using: environment) {
+            let (rated, change) = try await makeChange(using: environment) {
                 // In here, so that it counts as a change that failed.
                 try $0.setRatings(details.all(), rating: rating)
             }

@@ -272,7 +272,7 @@ extension AppModel {
     func collectionMayHaveChanged(byUser: Bool) {
         collections.editor?.matches.catalogChanged()
         if !byUser {
-            // What the user changed is known in detail (`changePhotos`, `saveEditedCollection`).
+            // What the user changed is known in detail (`makeChange`, `saveEditedCollection`).
             collections.counts.photosChanged()
         }
         if openSource?.collectionID != nil {

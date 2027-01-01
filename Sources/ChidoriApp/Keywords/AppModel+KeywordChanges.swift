@@ -801,7 +801,7 @@ extension AppModel {
         let details = await photos.details()
         let keywords = environment.photoKeywords
         do {
-            let (changed, step) = try await changePhotos(using: environment) {
+            let (changed, step) = try await makeChange(using: environment) {
                 // In here, so that it counts as a change that failed.
                 let items = try details.all()
                 // So that no other change comes in between.

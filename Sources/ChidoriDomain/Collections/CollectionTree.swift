@@ -20,6 +20,15 @@ public enum CollectionEntry: Hashable, Sendable {
     case folder(CollectionFolder)
     case collection(CollectionReference)
 
+    public var isFolder: Bool { if case .folder = self { true } else { false } }
+
+    public var id: Int64 {
+        switch self {
+        case .folder(let folder): folder.id
+        case .collection(let collection): collection.id
+        }
+    }
+
     public var name: CollectionName? {
         switch self {
         case .folder(let folder): folder.name

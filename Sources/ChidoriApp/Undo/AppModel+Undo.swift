@@ -45,7 +45,7 @@ extension AppModel {
     /// else changes the photos meanwhile.
     ///
     /// - Parameter isNew: False for undo and redo.
-    func changePhotos<Result: Sendable>(
+    func makeChange<Result: Sendable>(
         using environment: AppEnvironment,
         isNew: Bool = true,
         _ change: @Sendable (isolated UndoableChanges) throws -> Result
@@ -134,7 +134,7 @@ extension AppModel {
         // The user may mean the change that did nothing, so has to be told which one it was.
         let isAfterEmptyChange = undoState.isAfterEmptyChange
         do {
-            let result = try await changePhotos(using: environment, isNew: false) { changes in
+            let result = try await makeChange(using: environment, isNew: false) { changes in
                 switch direction {
                 case .undo: try changes.undo()
                 case .redo: try changes.redo()
@@ -168,7 +168,7 @@ extension AppModel {
     /// reads those that the open folder has details of. The others are read when a cell
     /// shows them.
     private func showChange(
-        _ change: AnnotationChange, of itemIDs: [Int64], using environment: AppEnvironment
+        _ change: UndoableChange, of itemIDs: [Int64], using environment: AppEnvironment
     ) async {
         switch change {
         case .keywords, .rename:

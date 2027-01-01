@@ -237,7 +237,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     model.addKeywordText()
     await waitUntil { probe.treeReads.count == reads + 1 }
     let italy = try model.keywordID("Italy")
-    _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Italia") }
+    _ = try await model.makeChange(using: environment) { try $0.renameKeyword(italy, to: "Italia") }
     model.keywordRevision += 1
     let newReads = probe.treeReads.count
     await model.readMarks()

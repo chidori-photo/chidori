@@ -227,7 +227,7 @@ extension AppModel {
         let typed = keywordList.newName
         afterEarlierChanges { model in
             do {
-                let rename = try await model.changePhotos(using: environment) {
+                let rename = try await model.makeChange(using: environment) {
                     try $0.renameKeyword(keywordID, to: typed)
                 }
                 model.keywordRevision += 1
@@ -342,7 +342,7 @@ extension AppModel {
         afterEarlierChanges { model in
             do {
                 let keywords = environment.photoKeywords
-                let change = try await model.changePhotos(using: environment) {
+                let change = try await model.makeChange(using: environment) {
                     // In here, so that no other change comes in between.
                     guard try keywords.deletionSize(of: deletion.keywordID) == deletion.size else {
                         throw DeletionSizeChanged()

@@ -345,7 +345,7 @@ extension WindowTests {
         let (outer, id) = (try model.keywordID("K250"), try model.keywordID("K250 > Child"))
         let oldView = RemovalSensor(in: try app.rowOfKeywordName())
         let environment = try #require(model.environment)
-        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(outer, to: "A250") }
+        _ = try await model.makeChange(using: environment) { try $0.renameKeyword(outer, to: "A250") }
         await model.readKeywordTree()
         await app.settle()
         for letter in "Inner\r" { try app.pressAnywhere(String(letter)) }
@@ -369,7 +369,7 @@ extension WindowTests {
         await waitUntil { app.isInKeywordName }
         for letter in "Ro" { try app.pressAnywhere(String(letter)) }
         let environment = try #require(model.environment)
-        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Alps") }
+        _ = try await model.makeChange(using: environment) { try $0.renameKeyword(italy, to: "Alps") }
         await model.readKeywordTree()
         await app.settle()
         #expect(app.isInKeywordName)
@@ -379,7 +379,7 @@ extension WindowTests {
         #expect(app.keywordNameField?.stringValue == "Ro")
 
         // The name isn't finished, but I'm not typing it, so the next change shows at once.
-        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Italy") }
+        _ = try await model.makeChange(using: environment) { try $0.renameKeyword(italy, to: "Italy") }
         await model.readKeywordTree()
         #expect(model.keywordList.rows.map(\.path) == ["Family", "Italy", "Italy > Rome"])
     }
@@ -420,7 +420,7 @@ extension WindowTests {
         await waitUntil { app.isInKeywordName }
         try app.pressAnywhere("R")
         let environment = try #require(model.environment)
-        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: newName) }
+        _ = try await model.makeChange(using: environment) { try $0.renameKeyword(italy, to: newName) }
         await model.readKeywordTree()
         await app.settle()
         for letter in "oma\r" { try app.pressAnywhere(String(letter)) }

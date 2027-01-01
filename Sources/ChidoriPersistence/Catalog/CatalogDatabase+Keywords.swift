@@ -117,7 +117,7 @@ extension CatalogDatabase: KeywordCatalog {
             return KeywordChange(.added, matchCount: 0)
         }
         guard Set(moves.map(\.keywordID)).count == moves.count else { throw CatalogError.invalidKeywordMoves }
-        return try writeKeywords(AnnotationChange.keywords) { db in
+        return try writeKeywords(UndoableChange.keywords) { db in
             // As they are now, because the window can be behind.
             let items = try Self.fetchItemsStillInPlace(db, shown).filter(\.canGetKeywords)
             guard !items.isEmpty else { throw CatalogError.noItemCanGetKeywords }
@@ -154,7 +154,7 @@ extension CatalogDatabase: KeywordCatalog {
         guard !shown.isEmpty else {
             return KeywordChange(.removed, matchCount: 0)
         }
-        return try writeKeywords(AnnotationChange.keywords) { db in
+        return try writeKeywords(UndoableChange.keywords) { db in
             let items = try Self.fetchItemsStillInPlace(db, shown)
             try Self.requireKeyword(db, keywordID)
             let keywordIDs = [keywordID]
@@ -188,7 +188,7 @@ extension CatalogDatabase: KeywordCatalog {
     /// Runs one change by the user. If it throws, GRDB undoes everything it wrote.
     /// - Parameter kind: Makes one of the changes that can be undone of what `change` returns.
     func writeKeywords<Change>(
-        _ kind: (Change) -> AnnotationChange, _ action: StaticString = #function,
+        _ kind: (Change) -> UndoableChange, _ action: StaticString = #function,
         _ change: (Database) throws -> Change
     ) throws -> Change {
         try writeCatalog(action) { db in

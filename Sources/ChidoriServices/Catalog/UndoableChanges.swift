@@ -150,7 +150,7 @@ public actor UndoableChanges {
     /// Every new change ends here, once the catalog has it.
     ///
     /// - Parameter shown: The photos that it was for. The event log says where they are.
-    private func record(_ action: UndoHistory.Action, _ change: AnnotationChange, of shown: [MediaItem] = []) {
+    private func record(_ action: UndoHistory.Action, _ change: UndoableChange, of shown: [MediaItem] = []) {
         let folder = eventLog == nil || change.isEmpty ? nil : CommonFolder(of: shown)
         let id = history.record(action, change, after: folderLabels, in: folder)
         note(change)
@@ -162,7 +162,7 @@ public actor UndoableChanges {
     }
 
     /// For undo and redo too.
-    private func note(_ change: AnnotationChange) {
+    private func note(_ change: UndoableChange) {
         changed.add(change)
         let itemIDs = change.itemIDsWithNewAnnotation
         if !itemIDs.isEmpty {

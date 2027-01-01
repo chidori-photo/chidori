@@ -163,7 +163,7 @@ struct AppEnvironment: Sendable {
     /// Nil only in tests that make an environment of their own.
     var labelNames: ColorLabelNames?
     /// Every change to the labels and keywords of photos goes through this one, which
-    /// lasts as long as the app (`AppModel.changePhotos`).
+    /// lasts as long as the app (`AppModel.makeChange`).
     var undoableChanges: UndoableChanges
     /// For reading. `undoableChanges` changes them.
     var photoKeywords: PhotoKeywords
