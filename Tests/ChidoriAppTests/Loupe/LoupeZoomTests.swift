@@ -53,7 +53,7 @@ extension WindowTests {
         loader.fail("photo-2.jpg", with: error)
         let app = try await openLoupe(loader, at: 2)
         defer { app.close() }
-        let message = try #require(LoupeText.message(for: error))
+        let message = try #require(LoupeText.messageBelowPhoto(for: error))
         await waitUntil { (try? app.texts().contains(message)) == true }
         // The toolbar is drawn separately, so it can still show the state before.
         await waitUntil { app.isZoomButtonEnabled == false && app.largePhoto?.cursor == .arrow }

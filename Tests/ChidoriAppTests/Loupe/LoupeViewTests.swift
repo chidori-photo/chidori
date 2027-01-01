@@ -647,7 +647,7 @@ extension WindowTests {
         defer { app.close() }
         app.model.thumbnails[10_002] = PreviewFixtures.loadedThumbnail(seed: 2)
         try await app.openLoupe(at: 2)
-        let message = try #require(LoupeText.message(for: error))
+        let message = try #require(LoupeText.messageBelowPhoto(for: error))
         func isBelowThePhoto() throws -> Bool {
             let text = try app.controls(["AXStaticText"], named: {
                 $0.value(forKey: "accessibilityValue") as? String ?? ""
@@ -669,7 +669,7 @@ extension WindowTests {
         defer { app.close() }
         try await app.resizePhotos(to: HostedApp.narrowestPhotos, height: HostedApp.smallest.height)
         try await app.openLoupe(at: 2)
-        let message = try #require(LoupeText.message(for: error))
+        let message = try #require(LoupeText.messageBelowPhoto(for: error))
         await waitUntil { (try? app.texts().contains(message)) == true }
         await app.settle()
         let text = app.window.convertFromScreen(try #require(try app.textFrames()[message]))

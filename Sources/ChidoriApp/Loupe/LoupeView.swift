@@ -344,7 +344,7 @@ struct LoupeView: View {
     }
 
     private func message(for item: MediaItem?) -> String? {
-        item.flatMap(problem).flatMap { LoupeText.message(for: $0.error) }
+        item.flatMap(problem).flatMap { LoupeText.messageBelowPhoto(for: $0.error) }
     }
 
     /// Why this photo can't be shown large, unless that was another file.

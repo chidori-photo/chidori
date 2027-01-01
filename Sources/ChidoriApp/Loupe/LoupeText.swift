@@ -39,10 +39,14 @@ enum LoupeText {
         return Date(timeIntervalSince1970: Double(milliseconds) / 1_000).formatted(style)
     }
 
-    /// Why a photo can't be shown, and what helps if something does: below the photo in Loupe view, and in
-    /// the tooltip of a thumbnail. Nil if there is nothing more to show.
+    /// Why a photo can't be shown, and what helps if something does, in the tooltip of a thumbnail. Nil if there is nothing more to show.
     static func message(for error: LargePhotoError) -> String? {
         reason(for: error).map { [$0, advice(for: error)].compactMap(\.self).joined(separator: " ") }
+    }
+
+    /// The same for the line in Loupe view. Without the advice to try again where that has a button for it.
+    static func messageBelowPhoto(for error: LargePhotoError) -> String? {
+        error != .disconnected && canTryAgain(after: error) ? reason(for: error) : message(for: error)
     }
 
     private static func reason(for error: LargePhotoError) -> String? {

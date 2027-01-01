@@ -77,7 +77,7 @@ private struct LoupeOnNAS {
 
     /// Whether the line below the photo begins with the reason for this error.
     func says(_ error: LargePhotoError) -> Bool {
-        guard let message = LoupeText.message(for: error), let texts = try? app.texts() else { return false }
+        guard let message = LoupeText.messageBelowPhoto(for: error), let texts = try? app.texts() else { return false }
         return texts.contains(message)
     }
 

@@ -24,6 +24,6 @@ What else is about Loupe view is with the [toolbars](window.md), the [keys](keyb
 
 Below the photo, one line says why, and what helps if something does, in the words of the tooltip of its thumbnail ([The Thumbnail Tooltip Rule](grid.md#the-thumbnail-tooltip-rule)).
 It gets a second line where the photos have little room, and is never cut off.
-Try Again is beside it if the same file could load the next time.
+If the same file could load the next time, Try Again is beside it instead of the advice to try again.
 After an outage, the photo loads by itself once the connection check passes, once for each outage.
-Check for Changes tries it again too, as the line says.
+Check for Changes tries it again too, as the tooltip says.
