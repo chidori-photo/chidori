@@ -446,6 +446,36 @@ let_go
 touch "$work/go"
 wait 2>/dev/null || true
 
+# --- Whether a merge or release waits, for a list of mutants ---
+# whether_one_waits — asks from inside a slot, as a list does: 0 for yes, 1 for no.
+whether_one_waits() {
+  local status=0
+  CHIDORI_SLOT=held bash "$root/scripts/slot.sh" --merge-waits 2>>"$work/errors" || status=$?
+  echo "$status"
+}
+reset
+CHIDORI_NICE=0 begin merge
+check "a merge check that runs waits for nothing" test "$(whether_one_waits)" = 1
+begin first
+begin second
+begin tests --two
+begin benchmark --all
+check "what others wait for is no merge" test "$(whether_one_waits)" = 1
+CHIDORI_NICE=0 begin release
+check "a release that waits is seen" test "$(whether_one_waits)" = 0
+touch "$work/go"
+wait
+check "once it has run, none waits" test "$(whether_one_waits)" = 1
+reset
+hold first 65 "a merge check"
+check "one that waits with an older slot.sh is seen too" test "$(whether_one_waits)" = 0
+let_go
+: > "$work/slots/first"
+hold first
+check "somebody who only tries that lock is none" test "$(whether_one_waits)" = 1
+let_go
+wait 2>/dev/null || true
+
 # Seconds go by at once here.
 reset
 mkdir "$work/quick"
@@ -470,6 +500,22 @@ wait 2>/dev/null || true
 hold 1 65 "a merge or release check"
 patient=$({ PATH="$work/quick:$PATH" bash "$root/scripts/slot.sh" --all 60 true 2>&1 || echo "status $?"; } | head -n 70 | tail -n 2 | paste -sd ' ' -) || true
 check "a benchmark makes way for up to an hour" test "$patient" = "No build slot was free for 60 minutes. status 75"
+let_go
+wait 2>/dev/null || true
+# A list of mutants that made way names the time until which it may wait. Each loop takes two
+# seconds here, as on a busy Mac, and counting the loops would take it past that time.
+mkdir "$work/slow"
+echo 1000000 > "$work/time"
+printf '#!/usr/bin/env bash\ncat "$WORK/time"\n' > "$work/slow/date"
+printf '#!/usr/bin/env bash\necho $(($(cat "$WORK/time") + 2)) > "$WORK/time"\n' > "$work/slow/sleep"
+chmod +x "$work/slow"/*
+hold 1
+hold 2
+hold 3
+status=0
+PATH="$work/slow:$PATH" CHIDORI_WAIT_UNTIL=1001900 bash "$root/scripts/slot.sh" 60 true 2>"$work/says.list" || status=$?
+check "one that made way may wait for longer than 15 minutes, but only until the time that it names" test "$status $(tail -n 1 "$work/says.list") $(cat "$work/time")" = \
+  "75 No build slot was free in time. 1001900"
 let_go
 wait 2>/dev/null || true
 # This one ends the check in the first second. Only the loop that waits for a slot sleeps for 1.
@@ -593,6 +639,8 @@ echo two > "$checkout/Sources/a.swift"
 check "changes in the main checkout give one in a worktree" test "$(warnings "$work/linked")" -eq 1
 check "but not in the main checkout itself" test "$(warnings "$checkout")" -eq 0
 check "and not for a merge check" test "$(CHIDORI_NICE=0 warnings "$work/linked")" -eq 0
+check "nor each time that a list of mutants asks for one" \
+  test -z "$(cd "$work/linked" && bash "$root/scripts/slot.sh" --merge-waits 2>&1)"
 check "the command runs all the same" test "$(cd "$work/linked" && slot 60 echo ran)" = ran
 
 check "never more than three ran at once" test "$(sort -n "$work/counts" | tail -n 1)" -eq 3

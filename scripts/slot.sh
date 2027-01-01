@@ -4,6 +4,7 @@
 # take 226, and tests fail that wait for something.
 #
 # Usage: scripts/slot.sh [--two | --all] SECONDS COMMAND [ARGUMENT...]
+#        scripts/slot.sh --merge-waits
 #
 # It waits up to 15 minutes for a slot; with --two for two, because all tests run in
 # five processes at once, and with --all for all three, so that nothing disturbs a
@@ -19,6 +20,10 @@
 # checks.sh also names a file in CHIDORI_WAITED, with the seconds that its commands have
 # waited so far: together they may wait for an hour. Descriptor 8 is then where to say
 # whom it waits for, because the other output of a merge goes to a log.
+# --merge-waits takes no slot. It ends with 0 if a merge or release waits for one, and else
+# with 1. So a long command can end between two of its steps, which gives its slot back, and
+# call this again for the rest, as try-mutants.sh does. CHIDORI_WAIT_UNTIL then has the time,
+# in seconds since 1970, until which it waits, instead of for 15 minutes.
 # The Justfile calls this. In a terminal nothing waits, because that is the
 # maintainer; neither does a command that already runs in a slot, or hosted CI.
 set -uo pipefail
@@ -27,8 +32,10 @@ need=1
 case "${1:-}" in
   --two) need=2; shift ;;
   --all) need=3; shift ;;
+  # Without a command, the `exec` below does nothing, so this also answers inside a slot.
+  --merge-waits) need=0 ;;
 esac
-if (($# < 2)) || ! [[ "$1" =~ ^[0-9]+$ ]]; then
+if ((need > 0)) && { (($# < 2)) || ! [[ "$1" =~ ^[0-9]+$ ]]; }; then
   echo "usage: $0 [--two | --all] SECONDS COMMAND [ARGUMENT...]" >&2
   exit 2
 fi
@@ -40,7 +47,7 @@ if [[ -n "${CHIDORI_SLOT:-}" || -n "${GITHUB_ACTIONS:-}" || -t 2 ]]; then exec "
 # Some tools of agents start each step in the main checkout. What one writes there is
 # neither built nor tested here, and stops the maintainer's next `git pull`.
 # The merge check says nothing: its folder is its own.
-if [[ "${CHIDORI_NICE:-}" != 0 ]] && common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+if ((need > 0)) && [[ "${CHIDORI_NICE:-}" != 0 ]] && common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
   [[ "$common" != "$(git rev-parse --absolute-git-dir)" && "$common" == */.git ]]; then
   stray=$(git -C "${common%/.git}" status --porcelain -- \
     Benchmarks Package.swift Sources Tests docs features scripts 2>/dev/null)
@@ -103,14 +110,19 @@ who() {
   esac
   echo "$name $2 for $minutes"
 }
-# merge_goes_on — whether a merge or release waits for a slot or runs. Only a name counts:
-# each command that waits also locks `first` for a moment, to try it. That file comes
-# before the slots, because what waited writes its name there before it leaves this one.
+# is_merge FILE — whether a merge or release has locked it. Only a name counts: each command
+# that waits also locks `first` for a moment, to try it. An older slot.sh says "a merge check".
+is_merge() { [[ "$(who "$1" "is there")" == "a merge "* ]]; }
+if ((need == 0)); then
+  is_merge first
+  exit
+fi
+# merge_goes_on — whether a merge or release waits for a slot or runs. `first` comes before
+# the slots, because what waited writes its name there before it leaves this one.
 merge_goes_on() {
   local file pid
   for file in first 1 2 3; do
-    # An older slot.sh says "a merge check".
-    if [[ "$(who "$file" "is there")" == "a merge "* ]]; then return 0; fi
+    if is_merge "$file"; then return 0; fi
   done
   # Between two checks, `just merge` has no slot. Another `just merge` gives up if somebody
   # else has the lock even for a moment, so this only tries it while the process is there.
@@ -192,7 +204,12 @@ fi
 for ((tries = 0; ; tries++)); do
   if take_slots; then break; fi
   if ((tries % 60 == 0)); then explain >&8; fi
-  if ((waited >= longest)); then
+  if [[ -n "${CHIDORI_WAIT_UNTIL:-}" ]]; then
+    if (($(date +%s) >= CHIDORI_WAIT_UNTIL)); then
+      echo "No build slot was free in time." >&2
+      exit 75
+    fi
+  elif ((waited >= longest)); then
     echo "No build slot was free for $((longest / 60)) minutes." >&2
     exit 75
   fi
@@ -223,7 +240,8 @@ if [[ -z "${CHIDORI_TEST_LOG:-}" ]]; then
   export CHIDORI_TEST_LOG=$own_log
 fi
 
-export CHIDORI_SLOT=held
+# The command compares this with its parent to see whether the slot is free once it ends.
+export CHIDORI_SLOT=$$
 if ((need == 3)); then "$@" & else nice -n "${CHIDORI_NICE:-10}" "$@" & fi
 command=$!
 # Listed before anything ends: a process whose parent is gone can't be found.

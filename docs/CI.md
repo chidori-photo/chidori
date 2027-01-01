@@ -134,7 +134,7 @@ So at most six processes run tests at once: one run of all tests and one of chos
 
 A command that needs several slots keeps those it has while it waits for the rest, and gives them back when one before it in this list comes. A merge check and a benchmark take whichever slots are free. A run of all tests waits for the first two, so if a merge check has the others, it can keep the first one unused until that ends. A merge check therefore waits only for what runs already: at most one run of all tests, or a benchmark.
 
-While it waits, a command says at once and then every minute who goes first and who runs, as far as it knows, such as `Waiting for a build slot: a benchmark in worktrees/example has waited for 9 minutes and goes first.` So nobody has to look for the reason in the list of processes, or to touch the files in `/tmp/chidori-slots-<user id>`: whoever locks one writes into it who that is. The lock decides who has a slot; the name is only for these messages, and for benchmarks to recognize a merge or release ([#1016](https://github.com/chidori-photo/chidori/issues/1016)).
+While it waits, a command says at once and then every minute who goes first and who runs, as far as it knows, such as `Waiting for a build slot: a benchmark in worktrees/example has waited for 9 minutes and goes first.` So nobody has to look for the reason in the list of processes, or to touch the files in `/tmp/chidori-slots-<user id>`: whoever locks one writes into it who that is. The lock decides who has a slot; the name is only for these messages, and for benchmarks and lists of mutants to recognize a merge or release ([#1016](https://github.com/chidori-photo/chidori/issues/1016)).
 
 A command waits up to 15 minutes for a slot and then ends with status 75. What one `just merge` or `just local-check` starts waits up to an hour, red-first and the check together, because it goes first anyway and only a slot is missing. The time limits for the work itself don't include the wait. Everything but benchmarks runs with a low priority, so that the Mac stays usable, except what `just merge`, `just local-check` and `just release` start: on a busy Mac the checks of merges came to their time limit, and everybody waited for them. After its time limit it is stopped with every process it started, and ends with status 124. If it ran the tests, the output first names those that had failed and those still running; if any had failed, or a test process had crashed, the status is 1 instead. `just red-first` stays at 124, because its tests are meant to fail. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
 
@@ -147,6 +147,15 @@ A benchmark needs all three slots, so while a merge or release check ran, it wou
 - **What it doesn't see:** `just local-check` while that tests the scripts, which takes no slot, and a release in a terminal.
 - **Between two steps of a merge,** such as red-first and the check, builds that went past it can take a slot, as when no benchmark waits.
 - **One that runs already** goes on, and the merge waits for it.
+
+### A list of mutants makes way
+
+`just mutants` can hold a slot for 50 minutes. So between two mutants, or two of its first builds, it gives the slot back if a merge or release check waits for one. It says so, waits for another slot and goes on there ([#1420](https://github.com/chidori-photo/chidori/issues/1420)). No test run that has ended is repeated, and the build is kept.
+
+- **How it sees one:** `slot.sh --merge-waits` looks for the name that a check writes while it waits, also with an older `slot.sh` in another worktree. A check that runs already, or a merge that needs no slot just then, doesn't stop a list.
+- **How long the check still waits:** until the mutant that is being tried is decided, or until the one of the first builds that is running is done: each mutant that the compiler refuses can take another build of up to 15 minutes. With `--all`, it waits for one of the up to three test runs of a mutant, and that of the app's tests can take 30 minutes.
+- **Afterwards** the list waits like any other build. It has 55 minutes in all then instead of 50, and may wait until they are over instead of for 15 minutes. If it gets no slot by then, it ends with 75, and says how to go on.
+- **`just changed-mutants`** doesn't make way.
 
 ## Additional checks
 
@@ -229,7 +238,7 @@ tests: KeywordPhotoCountContractTests
 - **One build for all:** `scripts/mutant-switches.py` puts each change behind a switch, just as the list has it, and `CHIDORI_MUTANT` turns one on for a test run. This happens in a temporary worktree. A part of an expression, a declaration or a value that must be constant can't have a switch. Such a change is built on its own afterwards, which takes a minute or two each, and the output says so and why.
 - **Results:** `noticed` names tests that failed with the mutant and passed right after without it. If they fail then too, that is `no result`, and so is a build error, a crash or a time limit. The exit status is only 0 if every mutant was noticed. The last lines have the numbers, with the commit that they hold for. After adding a test, only try those that survived, and if the code changed too, the whole list once at the end. After a rebase, only try what changed since.
 - **One list at a time** is tried on this Mac. A second one waits without a [build slot](#build-slots) and says for which worktree, so that two slots stay free for others.
-- **Time:** it ends after 50 minutes, with both waits, because the tools of agents wait for an hour at most. Then it ends with 124, and what it didn't decide is in a list of its own, `<list>.rest`; the output says how to go on with it.
+- **Time:** it ends after 50 minutes, with both waits, because the tools of agents wait for an hour at most. If it has [let a merge or release go first](#a-list-of-mutants-makes-way), it has 55. Then it ends with 124, and what it didn't decide is in a list of its own, `<list>.rest`; the output says how to go on with it.
 
 ### The tool on changed lines
 
@@ -240,7 +249,7 @@ tests: KeywordPhotoCountContractTests
 - **The sandbox and tests at once:** test processes start through `--test-launcher`, a small program that runs `scripts/with-temporary-home.sh` and adds `--experimental-maximum-parallelization-width 4` for `swiftpm-testing-helper` only, because `xctest` rejects that argument. If the tool finds no test bundle it falls back to `swift test` without the launcher, which `Tests/TestHome` stops; such a run reports that the unmutated tests could not be run, and it is worth a report upstream.
 - **What it prints:** the counts of mutants on the changed lines, and each surviving or no-coverage mutant with its place, operator and change, at most two per line and the rest as a number. A `CompileError` (the change doesn't compile) is left out with that reason and doesn't fail the run. A timeout, a survivor, no coverage, or a failed unmutated test, build, tool call, missing build slot or time limit never ends with 0. The exit status is 0 if every mutant on the changed lines was killed (or crashed) or left out because it doesn't compile, with no timeout and no failure; 1 for a survivor, no coverage, a timeout or a failed tool, plan or unmutated tests; 2 for a usage mistake or when the tool isn't installed; 75 without a build slot; 124 after the time limit.
 - **A mutant that no test can notice** — one that doesn't change what the code does, which is common in the experimental tier — is left out in the code with `// swift-mutation-testing:disable-next-line <reason>` on the line before it, or `// swift-mutation-testing:disable <reason>` in the comments above its declaration, and the reason says why. The tool removes such places before it plans. Don't use it for a place a test could notice: that is a missing test. `Tests/TestHome` and test code need none.
-- **Not part of `just merge`:** try it by hand, and don't run it while a merge or release waits for a slot ([decision 0033](decisions/0033-mutants-stay-by-hand.md)).
+- **Not part of `just merge`:** try it by hand, and don't run it while a merge or release waits for a slot: the tool tries all mutants in one run, which keeps its slot until the end ([decision 0033](decisions/0033-mutants-stay-by-hand.md)).
 
 ## A home folder for each run
 
