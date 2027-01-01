@@ -198,19 +198,20 @@ private func assertFileSystemContract(_ fixture: any FileSystemContractFixture) 
     #expect(throws: FileSystemError.notFound) {
         _ = try fixture.fileSystem.folderModificationTime(atPath: fixture.rootPath + "/missing")
     }
-    // A fake can make one path fail as after an outage. Every failure but "not found" throws.
-    let unavailable = fixture.rootPath + "/unavailable"
-    if fixture.injectFailure(at: unavailable, with: .unavailable) {
-        #expect(throws: FileSystemError.unavailable) { _ = try fixture.fileSystem.entry(atPath: unavailable) }
-        #expect(throws: FileSystemError.unavailable) { _ = try fixture.fileSystem.entryKind(atPath: unavailable) }
-        #expect(throws: FileSystemError.unavailable) {
-            _ = try fixture.fileSystem.openedEntry(atPath: unavailable, onVolumeAt: fixture.mountPath)
-        }
-        #expect(throws: FileSystemError.unavailable) {
-            _ = try fixture.fileSystem.folderModificationTime(atPath: unavailable)
-        }
-        #expect(throws: FileSystemError.unavailable) {
-            _ = try fixture.fileSystem.listDirectory(atPath: unavailable)
+    // A fake can make paths fail as during an outage. Every failure but "not found" throws.
+    let errors: [FileSystemError] = [.unavailable, .permissionDenied, .timedOut, .ioFailure(5)]
+    for (index, error) in errors.enumerated() {
+        let failing = fixture.rootPath + "/failing-\(index)"
+        if fixture.injectFailure(at: failing, with: error) {
+            #expect(throws: error) { _ = try fixture.fileSystem.entry(atPath: failing) }
+            #expect(throws: error) { _ = try fixture.fileSystem.entryKind(atPath: failing) }
+            #expect(throws: error) {
+                _ = try fixture.fileSystem.openedEntry(atPath: failing, onVolumeAt: fixture.mountPath)
+            }
+            #expect(throws: error) {
+                _ = try fixture.fileSystem.folderModificationTime(atPath: failing)
+            }
+            #expect(throws: error) { _ = try fixture.fileSystem.listDirectory(atPath: failing) }
         }
     }
     for name in ["photo.JPG", "linkdir"] {

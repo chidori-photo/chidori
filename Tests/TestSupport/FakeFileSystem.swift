@@ -2,8 +2,9 @@ import Foundation
 import ChidoriServices
 
 /// A file system in memory for tests, with the same answers as the real ones where the
-/// contract asks for them. Entries are sorted by name, and failures other than "not found"
-/// throw. A folder that only its parent's listing shows is empty.
+/// contract asks for them. Entries are sorted by name, and failures throw, except that
+/// `.notFound` looks up as nothing and `.notDirectory` on a file stands for a file whose size
+/// and time the NAS can't report. A folder that only its parent's listing shows is empty.
 public final class FakeFileSystem: FileSystem, @unchecked Sendable {
     private let lock = NSLock()
     private var listing: [String: [FileEntry]]
@@ -39,7 +40,9 @@ public final class FakeFileSystem: FileSystem, @unchecked Sendable {
         lock.withLock { listing[path] ?? [] }
     }
 
-    /// Makes every call for `path` throw `error`; `nil` lets it succeed again.
+    /// Makes calls for `path` throw `error`, as far as each one allows: an entry with
+    /// `.notDirectory` is still a file without details, and `.notFound` is nothing.
+    /// `nil` lets it succeed again.
     public func setFailure(_ error: FileSystemError?, at path: String) {
         lock.lock()
         failures[path] = error
@@ -108,12 +111,12 @@ public final class FakeFileSystem: FileSystem, @unchecked Sendable {
     public func folderModificationTime(atPath path: String) throws -> Int64? {
         try lock.withLock {
             if let failure = failures[path] { throw failure }
-            if listing[path] != nil { return folderTimes[path] }
-            switch listedEntry(atPath: path)?.kind {
-            case .directory: return folderTimes[path]
-            case nil: throw FileSystemError.notFound
-            default: throw FileSystemError.notDirectory
+            if let entry = listedEntry(atPath: path) {
+                guard entry.kind == .directory else { throw FileSystemError.notDirectory }
+                return folderTimes[path]
             }
+            if listing[path] != nil { return folderTimes[path] }
+            throw FileSystemError.notFound
         }
     }
 

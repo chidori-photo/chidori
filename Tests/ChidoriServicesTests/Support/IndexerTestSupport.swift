@@ -161,6 +161,7 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
             switch failures[path] {
             case .notFound: return nil
             case .notDirectory:
+                // A file whose size and time the NAS can't report, for `PhotoThatISeeTests`.
                 let name = String(path.split(separator: "/").last ?? "")
                 return FileEntry(name: name, kind: .regularFile)
             case let failure?: throw failure
