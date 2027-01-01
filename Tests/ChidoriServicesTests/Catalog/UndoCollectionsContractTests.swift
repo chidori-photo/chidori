@@ -342,7 +342,8 @@ private struct RandomChanges {
         case (5, let keyword?): _ = try await changes.moveKeyword(keyword.id, into: other?.id)
         case (6, let keyword?): _ = try await changes.deleteKeyword(keyword.id)
         case (8...9, _):
-            let some = folderIDs.shuffled(using: &random).prefix(Int.random(in: 1...3, using: &random))
+            // Now and then one is gone from the catalog, which ends the change there.
+            let some = (folderIDs + [999]).shuffled(using: &random).prefix(Int.random(in: 1...3, using: &random))
             _ = try await changes.setFolderLabels(
                 Array(some), label: [.red, .blue, nil].randomElement(using: &random) ?? nil)
         default:

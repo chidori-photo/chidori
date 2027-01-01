@@ -155,6 +155,18 @@ private let threeStars = Rating.stars(.three)
         ])
     }
 
+    /// The folder that all of them share, in whatever order they come.
+    @Test func labelsOfFoldersLeadToTheFolderAroundThem() async throws {
+        let test = try ChangesTest()
+        let library = test.photos.root.id
+        _ = try await test.changes.setFolderLabels([2, library], label: .red)
+        _ = try await test.changes.setFolderLabels([library, 2], label: .blue)
+        let folders = await test.log.events().map { event -> LoggedFolder? in
+            if case .folderLabels(let change) = event { change.folder } else { nil }
+        }
+        #expect(folders == [test.library, test.library])
+    }
+
     @Test func changesOfKeywordsAreEntriesWithTheirNames() async throws {
         let test = try ChangesTest()
         let lake = try #require(try await test.photos.add("Lake", to: 1, 2).newKeywords.first)

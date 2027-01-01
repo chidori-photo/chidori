@@ -90,6 +90,19 @@ private extension ShuffledBrowser {
     #expect(try browser.savedFolderLabels() == [.green, .yellow], "redo does only what undo did")
 }
 
+@MainActor
+@Test func ifTheOnlyFolderHasAnotherLabelByNowTheMessageSaysThatNothingWasUndone() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    await model.setFolderLabel(.green, for: [browser.other.id])
+    try browser.labelElsewhere(.yellow, browser.other.id)
+    await model.takeBack(.undo).value
+    #expect(try browser.savedFolderLabels() == [nil, .yellow])
+    #expect(model.undoReport?.text.hasPrefix("Couldn't undo “Set Green Label on Folder”") == true, "\(model.undoReport?.text ?? "")")
+    #expect(model.undoReport?.kind == .problem)
+}
+
 /// I press ⌘Z for the folder, whose label waits for another change.
 @MainActor
 @Test func undoBeforeAFolderHasItsLabelTakesThatBack() async throws {

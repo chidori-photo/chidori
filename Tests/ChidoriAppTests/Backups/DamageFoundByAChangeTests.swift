@@ -110,6 +110,33 @@ func aChangeThatFindsDamageSaysSoAtOnceAndChangesNothing(change: OwnChangeInTheA
     }
 }
 
+/// The first folder keeps its label, so this isn't one of the changes above, which change nothing.
+@MainActor
+@Test func damageFoundAfterSomeFoldersHaveTheirLabelIsNamed() async throws {
+    try await withModelOnDisk { model, catalog in
+        let first = try #require(model.folderContents?.folder).id
+        let second = try #require(model.folderList.rows.map(\.folder.id).last { $0 != first })
+        let before = try #require(try catalog.folder(id: second)).colorLabel
+        // Only the write to the second folder reads the damaged table.
+        try catalog.write {
+            try $0.execute(sql: """
+                CREATE TRIGGER test_second AFTER UPDATE ON folders WHEN NEW.id = \(second)
+                BEGIN DELETE FROM label_names; END
+                """)
+        }
+        let damage = try damage("label_names", of: catalog)
+
+        #expect(await model.setFolderLabel(.green, for: [first, second]) == 1)
+        #expect(model.folderLabelError?.userMessage == texts[.folderLabel])
+        #expect(model.isCatalogDamaged)
+        #expect(model.catalogBackupNotice == danger)
+
+        try repair(damage, of: catalog)
+        #expect(try catalog.folder(id: first)?.colorLabel == .green)
+        #expect(try catalog.folder(id: second)?.colorLabel == before)
+    }
+}
+
 /// Why a change can fail in a catalog that is fine.
 enum PassingFault: CaseIterable, Sendable {
     case fullMac
