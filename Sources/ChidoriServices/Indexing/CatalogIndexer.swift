@@ -115,9 +115,12 @@ public actor CatalogIndexer {
     /// The twins that couldn't be read and have held up a match because of that. Each does so only
     /// in one check. After quitting, it can do it once more.
     var failedTwinIDs: Set<Int64> = []
-    /// The places that couldn't be looked up and have held up a label, rating or keyword because of that, and the
-    /// photos that waited. After quitting, both can happen once more.
+    /// The places that couldn't be looked up and the folders that couldn't be read, if they have held up a label,
+    /// rating or keyword because of that, and the photos that waited. After quitting, both can happen once more.
     var earlierUnknownPlaces = UnknownPlaces()
+    /// The labels, ratings and keywords that wait until certain folders were tried again. After quitting, the first
+    /// check begins this anew.
+    var labelsWaitingForFolders = LabelsWaitingForFolders()
     /// When the old place of a missing photo first seemed to have something else that can't be opened, by the item's
     /// ID (`isSurelyAnother`). If the photo is found and goes missing again, or another file is there, it begins anew.
     /// After quitting, it does too.
@@ -513,6 +516,7 @@ public actor CatalogIndexer {
             folderID: folder.id,
             checkedAt: clock.nowMilliseconds()
         )
+        noteCanBeRead(folder.id)
         work.finishNext(listing: contents.discoveredFolders, missingFolderIDs: contents.missingFolderIDs)
         return contents.mediaCount
     }

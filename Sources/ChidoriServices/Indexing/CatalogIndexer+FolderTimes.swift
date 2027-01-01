@@ -31,6 +31,7 @@ extension CatalogIndexer {
             if rescan.folderLook.seemsChanged(folder.id), rescan.hasToList(folder) {
                 rescan.hasChangedFoldersToList = true
             }
+            if folder.indexState == .stale, rescan.hasToList(folder) { rescan.hasUnreadFoldersToList = true }
             askedCount += 1
             // The details look at it once a second.
             if askedCount.isMultiple(of: 32) || askedCount == folders.count {

@@ -54,6 +54,7 @@ extension CatalogIndexer {
         do {
             connection = try await connectToRoot()
             if policy == .scheduled {
+                try noteUnreadFolders(among: store.folders(), rescan: &rescan)
                 try await findTwins(in: [folder], missingIn: [folder.id], run: run, rescan: &rescan)
             }
             result = try await rescanFolderContents(
@@ -95,8 +96,7 @@ extension CatalogIndexer {
             }
             throw error
         }
-        readFailures.note(folderID: folder.id, hasFailed: false)
-        rescan.checkedFolderIDs.insert(folder.id)
+        noteRead(folder, rescan: &rescan)
         // This folder is done, so a failure in one below doesn't concern it.
         try await bringUpToDate(
             result.returnedFolders,
@@ -204,6 +204,37 @@ extension CatalogIndexer {
         }
     }
 
+    /// Notes the folders that couldn't be read before, each time a check begins or goes on that lists only some folders
+    /// or none. A labeled photo can have been moved into one of them, so a new photo like it may be only a copy
+    /// (`waitsForUnknownPlace`). Not one that has held up labels until a check of all folders had tried it, and wasn't
+    /// read since: that could go on for good. Nobody waits for one that is gone, or left to an index job by now.
+    private func noteUnreadFolders(among folders: [Folder], rescan: inout ScheduledRescan) throws {
+        let unread = try unreadFolderIDs(among: folders)
+        labelsWaitingForFolders.keepOnly(unread)
+        // The user may have opened the others meanwhile.
+        rescan.unknownPlaces.folderIDs.formIntersection(unread)
+        let tried = earlierUnknownPlaces.folderIDs.subtracting(labelsWaitingForFolders.folderIDs)
+        rescan.unknownPlaces.folderIDs.formUnion(unread.subtracting(tried))
+    }
+
+    private func unreadFolderIDs(among folders: [Folder]) throws -> Set<Int64> {
+        Set(try foldersToRescan(among: folders).filter { $0.indexState == .stale }.map(\.id))
+    }
+
+    /// If this folder fails again one day, that is another problem.
+    func noteCanBeRead(_ folderID: Int64) {
+        earlierUnknownPlaces.folderIDs.remove(folderID)
+        labelsWaitingForFolders.stopWaiting(for: folderID)
+    }
+
+    /// Notes that this folder was listed, or is gone.
+    private func noteRead(_ folder: Folder, rescan: inout ScheduledRescan) {
+        readFailures.note(folderID: folder.id, hasFailed: false)
+        rescan.checkedFolderIDs.insert(folder.id)
+        rescan.unknownPlaces.folderIDs.remove(folder.id)
+        noteCanBeRead(folder.id)
+    }
+
     /// Runs only the first part of a check of all folders, so that the caller can show what it found before
     /// the long rest: after `matchLeftovers`, which asks all folders for
     /// their modification times, it lists those that seem changed, looks for missing ones, and matches. Calling
@@ -274,6 +305,14 @@ extension CatalogIndexer {
                 toCheck, finishedBefore: rescan.checkedFolderIDs.count, connection: connection,
                 policy: .scheduled, run: run, rescan: &rescan
             )
+        }
+        // However that ended for each of them, as for changed ones. Only now, and not once those that couldn't be read
+        // are listed: what is new in one of them can have a copy in another folder that doesn't say its time.
+        rescan.hasUnreadFoldersToList = false
+        // It has tried all that it may list. What is left are folders that went missing with the one above them, or
+        // that an index job has to read now.
+        if !labelsWaitingForFolders.folderIDs.isEmpty {
+            labelsWaitingForFolders.keepOnly(try unreadFolderIDs(among: store.folders()))
         }
         // Those in folders that it didn't list, or had listed before their photos went missing.
         _ = try await readLeftOutTwins(connection: connection, run: run, rescan: &rescan)
@@ -432,6 +471,10 @@ extension CatalogIndexer {
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws {
+        // One of all folders tries to read each before a label moves (`hasUnreadFoldersToList`).
+        if !rescan.isOfAllFolders {
+            try noteUnreadFolders(among: all, rescan: &rescan)
+        }
         let sizes = openedFileSizes
         guard rescan.folderIDs == nil, !rescan.hasMatchedLeftovers || !sizes.isEmpty else {
             return
@@ -598,8 +641,7 @@ extension CatalogIndexer {
                     listedModifiedAt: isComplete && result.isSettled ? modifiedAt : nil
                 )
             }
-            readFailures.note(folderID: folder.id, hasFailed: false)
-            rescan.checkedFolderIDs.insert(folder.id)
+            noteRead(folder, rescan: &rescan)
             if result.report.itemsChanged {
                 rescan.changes.itemFolderIDs.insert(folder.id)
             }
@@ -618,6 +660,9 @@ extension CatalogIndexer {
             // be working on it.
             let writer = try currentWriter(for: run)
             readFailures.note(folderID: folder.id, hasFailed: true)
+            // At once, so that labels don't wait for good if each check is stopped later on. This check still lets
+            // none move before it has listed the others (`hasUnreadFoldersToList`).
+            if rescan.isOfAllFolders { labelsWaitingForFolders.stopWaiting(for: folder.id) }
             if folder.indexState == .indexed {
                 // If that can't be saved, the check ends with the catalog's error. Otherwise the folder would
                 // seem to be in order, and the catalog would refuse the next one too.

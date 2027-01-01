@@ -3,6 +3,7 @@
 import Synchronization
 import Testing
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
@@ -16,7 +17,7 @@ private enum Way: CaseIterable {
     case opening
     /// Opening it just before the daily check, which begins with what is left over.
     case openingBeforeTheDailyCheck
-    case checkingOneFolder, checkingAllFolders, indexing
+    case checkingOneFolder, checkingChosenFolders, checkingAllFolders, indexing
 }
 
 /// What was gone, and is back before anything has looked at it again.
@@ -26,8 +27,8 @@ private enum Gone: CaseIterable {
 
 private extension MoveLibrary {
     /// A library in which `original` is red. `Rome` has a second photo without a label.
-    static func withLabeledPhoto(batchSize: Int = 200) async throws -> MoveLibrary {
-        let library = try MoveLibrary(batchSize: batchSize)
+    static func withLabeledPhoto(batchSize: Int = 200, clock: FakeClock = FakeClock()) async throws -> MoveLibrary {
+        let library = try MoveLibrary(clock: clock, batchSize: batchSize)
         library.nas.addFolders("Library/Trips", trip, "Library/New")
         library.nas.addPhoto(original, "a")
         library.nas.addPhoto(trip + "/b.jpg", "b")
@@ -67,6 +68,9 @@ private extension MoveLibrary {
             try await rescanAll()
         case .checkingOneFolder:
             _ = try await rescan(folder)
+        case .checkingChosenFolders:
+            var check = ScheduledRescan(ofFolders: [try self.folder(folder).id])
+            try await indexer.rescanScheduledFolders(&check)
         case .checkingAllFolders:
             try await rescanAll()
         case .indexing:
@@ -1080,4 +1084,339 @@ func aTwinThatCannotBeReadHoldsUpOnlyItsPhotoAndOnlyOnce(quits: Bool) async thro
 
     #expect(try library.labels(copy) == [nil])
     #expect(try library.labels(original) == [.red])
+}
+
+// MARK: - A folder that couldn't be read
+
+/// One that no check can list for now.
+private let unread = "Library/Unread"
+private let moved = "Library/Unread/a.jpg"
+
+private extension MoveLibrary {
+    /// A library whose last check couldn't read one of its folders. Since then, `original` was moved there, and a
+    /// copy of it turned up in another folder. All folders say when they changed.
+    static func withPhotoInUnreadFolder(in above: String = "Library") async throws -> MoveLibrary {
+        let unread = above + "/Unread"
+        let library = try await withLabeledPhoto(clock: FakeClock(1_800_000_000_000))
+        library.nas.addFolders(above, unread)
+        library.nas.addPhoto(unread + "/c.jpg", "c")
+        library.nas.tellFolderTimes(by: library.clock)
+        try await library.indexEverything()
+        try await library.checkLater()
+        #expect(try library.folder(unread).listedModifiedAt != nil)
+        library.nas.failListing(of: unread, .permissionDenied)
+        library.nas.setFolderTime(5_000, of: unread)
+        try await library.checkLater()
+        #expect(try library.folder(unread).indexState == .stale)
+        library.clock.advance(bySeconds: 600)
+        library.nas.move(original, to: unread + "/a.jpg")
+        library.nas.addPhoto(copy, "a")
+        return library
+    }
+
+    func checkLater() async throws {
+        clock.advance(bySeconds: 600)
+        try await rescanAll()
+    }
+
+    /// Nobody can tell which of the two photos is the one that was moved.
+    func expectLabelOnNeither() throws {
+        #expect(try labels(original) == [.red])
+        #expect(try isMissing(original) == [true])
+        #expect(try labels(copy) == [nil])
+        #expect(try labels(moved) == [nil])
+    }
+}
+
+@Test(arguments: Way.allCases)
+private func aCopyNeverTakesTheLabelOfAPhotoInAFolderThatCanBeReadAgain(_ way: Way) async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    library.nas.failListing(of: unread, nil)
+
+    try await library.look(way)
+    #expect(try library.labels(copy) == [nil])
+    try await library.checkLater()
+
+    try library.expectLabelOnNeither()
+}
+
+/// What looks at the folder of the copy and at no other one.
+private let waysToLookAtOneFolder = [Way.opening, .checkingOneFolder, .checkingChosenFolders, .indexing]
+
+/// Only a check of all folders tries the other folder again. If that can't read it either, the label waits no longer.
+@Test(arguments: waysToLookAtOneFolder, [true, false])
+private func aLabelWaitsUntilTheFolderWasTriedAgain(_ way: Way, canBeRead: Bool) async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+
+    try await library.look(way)
+    #expect(try library.labels(copy) == [nil])
+    #expect(try library.item(copy).isProvisional)
+    if canBeRead { library.nas.failListing(of: unread, nil) }
+    try await library.checkLater()
+
+    if canBeRead {
+        try library.expectLabelOnNeither()
+    } else {
+        #expect(try library.labels(copy) == [.red])
+    }
+}
+
+/// Each pair is a second look after the first. Neither tries the folder that couldn't be read.
+private let pairsOfLooks: [(Way, Way)] = [
+    (.checkingChosenFolders, .checkingChosenFolders), (.checkingChosenFolders, .opening),
+    (.opening, .checkingChosenFolders), (.checkingOneFolder, .checkingChosenFolders)
+]
+
+@Test(arguments: pairsOfLooks, [true, false])
+private func aLabelWaitsHoweverManyChecksComeBefore(_ ways: (Way, Way), canBeRead: Bool) async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+
+    try await library.look(ways.0)
+    #expect(try library.labels(copy) == [nil], "after the first look")
+    for _ in 0..<2 {
+        try await library.look(ways.1)
+        #expect(try library.labels(copy) == [nil], "after another look")
+        #expect(try library.item(copy).isProvisional)
+    }
+    if canBeRead { library.nas.failListing(of: unread, nil) }
+    try await library.checkLater()
+
+    if canBeRead {
+        try library.expectLabelOnNeither()
+    } else {
+        #expect(try library.labels(copy) == [.red])
+    }
+}
+
+/// How a folder that couldn't be read stops being one before any check of all folders.
+private enum Solved: CaseIterable {
+    case opened, indexed, gone, goneWithTheOneAbove, leftToAnIndexJob
+}
+
+@Test(arguments: Solved.allCases)
+private func aLabelWaitsNoLongerThanTheFolderIsUnread(_ solved: Solved) async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder(in: "Library/Above")
+    let unread = "Library/Above/Unread"
+    library.nas.move(unread + "/a.jpg", to: "Elsewhere")
+    for _ in 0..<2 { try await library.look(.checkingChosenFolders) }
+    #expect(try library.labels(copy) == [nil])
+
+    switch solved {
+    case .opened, .indexed:
+        library.nas.failListing(of: unread, nil)
+        try await library.look(at: unread, solved == .opened ? .opening : .indexing)
+    case .gone:
+        library.nas.remove(unread)
+        _ = try await library.rescan("Library/Above", policy: .folderOpen)
+    case .goneWithTheOneAbove:
+        library.nas.remove("Library/Above")
+        _ = try await library.rescan("Library", policy: .folderOpen)
+    case .leftToAnIndexJob:
+        _ = try queueFolders(library.catalog, [library.folder(unread).id])
+    }
+    try await library.look(.checkingChosenFolders)
+
+    #expect(try library.labels(copy) == [.red])
+}
+
+/// The check begins with the folder that the user has open, and finds out there that the one above it is gone. So it
+/// never gets to the folder itself. The label follows in the same check.
+@Test func aCheckOfAllFoldersEndsTheWaitForAFolderThatIsGone() async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder(in: "Library/Above")
+    try await library.look(.checkingChosenFolders)
+    #expect(try library.labels(copy) == [nil])
+
+    library.nas.remove("Library/Above")
+    library.clock.advance(bySeconds: 600)
+    let open = FirstFolder(id: try library.folder("Library").id, includesSubfolders: false)
+    var check = ScheduledRescan(beginningWith: open)
+    try await library.indexer.rescanScheduledFolders(&check)
+
+    #expect(try library.labels(copy) == [.red])
+}
+
+/// The user stops the check of all folders while it lists a folder, before or after the one that can't be read. Only
+/// then has it tried that one. So the label doesn't wait for good, even if each check is stopped later on.
+@Test(arguments: [true, false])
+func aStoppedCheckCountsOnceItHasTriedTheFolder(hasTried: Bool) async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    try await library.look(.checkingChosenFolders)
+    // Those that don't say their time are listed in the order of their last checks.
+    let last = hasTried ? "Library/New" : trip
+    if !hasTried { library.clock.advance(bySeconds: 600) }
+    library.nas.failFolderTime(of: last, .permissionDenied)
+    let indexer = library.indexer
+    let listedBefore = library.nas.listings.count
+    let check = Mutex<Task<Void, any Error>?>(nil)
+    library.nas.setAfterListing { name in
+        if name == last { check.withLock { $0?.cancel() } }
+    }
+    let task = check.withLock { check in
+        let task = Task { try await indexer.rescanScheduledFolders() }
+        check = task
+        return task
+    }
+    await #expect(throws: CancellationError.self) { try await task.value }
+    library.nas.setAfterListing(nil)
+    #expect(library.nas.listings.dropFirst(listedBefore).contains(unread) == hasTried)
+    #expect(try library.labels(copy) == [nil])
+
+    try await library.look(.checkingChosenFolders)
+    #expect(try library.labels(copy) == [hasTried ? .red : nil])
+    try await library.checkLater()
+    #expect(try library.labels(copy) == [.red])
+}
+
+/// chidori forgets that the label waits, and that the folder has held one up. So both begin anew.
+@Test(arguments: [true, false])
+func aLabelStillWaitsAfterQuitting(canBeRead: Bool) async throws {
+    var library = try await MoveLibrary.withPhotoInUnreadFolder()
+    try await library.look(.checkingChosenFolders)
+    library = try library.reopened()
+
+    for _ in 0..<2 {
+        try await library.look(.checkingChosenFolders)
+        #expect(try library.labels(copy) == [nil])
+    }
+    if canBeRead { library.nas.failListing(of: unread, nil) }
+    try await library.checkLater()
+
+    if canBeRead {
+        try library.expectLabelOnNeither()
+    } else {
+        #expect(try library.labels(copy) == [.red])
+    }
+}
+
+/// The photo can be in either of them, also if one could still be read when the label began to wait.
+@Test func aLabelWaitsForAFolderThatFailsLaterToo() async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    try await library.look(.checkingChosenFolders)
+    library.nas.failListing(of: trip, .permissionDenied)
+    await #expect(throws: IndexingError.self) { try await library.rescan(trip, policy: .folderOpen) }
+    try await library.look(.checkingChosenFolders)
+
+    library.nas.move(moved, to: trip + "/a2.jpg")
+    library.nas.failListing(of: unread, nil)
+    _ = try await library.rescan(unread, policy: .folderOpen)
+    try await library.look(.checkingChosenFolders)
+    #expect(try library.labels(copy) == [nil])
+
+    library.nas.failListing(of: trip, nil)
+    try await library.checkLater()
+    #expect(try library.labels(copy) == [nil])
+    #expect(try library.labels(original) == [.red])
+}
+
+/// It can wait for hours, and chidori reads what is left every few minutes.
+@Test func aLabelThatWaitsForAFolderCostsNoLookups() async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    try await library.look(.checkingChosenFolders)
+    let before = library.nas.lookups.count
+    for _ in 0..<3 { try await library.indexer.fingerprintWhatIsLeft() }
+    #expect(library.nas.lookups.count == before)
+    #expect(try library.labels(copy) == [nil])
+}
+
+/// Otherwise labels would never move in a check of all folders while there is such a folder.
+@Test func aCheckThatCannotReadTheFolderEitherGoesOnWithoutIt() async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    var check = ScheduledRescan()
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.folder(unread).indexState == .stale)
+    #expect(try library.labels(copy) == [.red])
+}
+
+/// The folder of the copy can't be asked for its time, so nobody knows yet that something is new there when the check
+/// reads the other one. It must not decide before it has listed both.
+@Test func aLabelWaitsUntilTheOtherFoldersAreListedToo() async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    library.nas.failListing(of: unread, nil)
+    library.nas.failFolderTime(of: "Library/New", .permissionDenied)
+
+    try await library.checkLater()
+
+    try library.expectLabelOnNeither()
+}
+
+/// Once a check of all folders has tried it, the next labels don't wait, until it could be read and fails again.
+@Test(arguments: [Way.checkingAllFolders, .indexing])
+private func aFolderThatCanNeverBeReadHoldsUpLabelsOnlyOnce(_ reading: Way) async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    try await library.look(.opening)
+    #expect(try library.labels(copy) == [nil])
+
+    let other = (old: trip + "/b.jpg", new: "Library/New/b.jpg", newer: "Library/New/b2.jpg", newest: "Library/Other/b.jpg")
+    try await library.labelAndRead(other.old)
+    library.nas.move(other.old, to: other.new)
+    try await library.look(.opening)
+    #expect(try library.labels(other.new) == [nil], "it can be in the same folder")
+    try await library.checkLater()
+    #expect(try library.labels(copy) == [.red])
+    #expect(try library.labels(other.new) == [.red])
+
+    library.nas.move(other.new, to: other.newer)
+    try await library.look(.opening)
+    #expect(try library.labels(other.newer) == [.red])
+
+    library.nas.failListing(of: unread, nil)
+    try await library.look(at: unread, reading)
+    library.nas.failListing(of: unread, .permissionDenied)
+    await #expect(throws: IndexingError.self) { try await library.rescan(unread, policy: .folderOpen) }
+    #expect(try library.folder(unread).indexState == .stale)
+    library.nas.move(other.newer, to: other.newest)
+    try await library.look(at: "Library/Other", .opening)
+    #expect(try library.labels(other.newest) == [nil])
+}
+
+/// Both labeled photos are in the folder, but the copy of the second one turns up only after the first has waited.
+@Test func aLabelWaitsForAFolderThatHoldsUpAnotherOneAlready() async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    let other = (old: trip + "/b.jpg", moved: unread + "/b.jpg", copy: "Library/New/copyb.jpg")
+    try await library.labelAndRead(other.old)
+    library.nas.move(other.old, to: other.moved)
+    try await library.look(.checkingChosenFolders)
+    #expect(try library.labels(copy) == [nil])
+
+    library.nas.addPhoto(other.copy, "b")
+    try await library.look(.checkingChosenFolders)
+    #expect(try library.labels(other.copy) == [nil])
+    library.nas.failListing(of: unread, nil)
+    try await library.checkLater()
+    #expect(try library.labels(other.copy) == [nil])
+    #expect(try library.labels(other.old) == [.red])
+}
+
+/// The user solves the problem and opens the folder. Minutes later, chidori reads what is new there, as the rest of
+/// the same check.
+@Test func aLabelWaitsNoLongerOnceTheFolderWasOpened() async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    library.nas.move(moved, to: "Elsewhere")
+    _ = try await library.rescan("Library/New", policy: .folderOpen)
+    var check = ScheduledRescan(readingWhatIsLeftAfter: nil)
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.labels(copy) == [nil])
+
+    library.nas.failListing(of: unread, nil)
+    _ = try await library.rescan(unread, policy: .folderOpen)
+    check = ScheduledRescan(readingWhatIsLeftAfter: check)
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.labels(copy) == [.red])
+}
+
+/// The same if a check of chosen folders reads it itself, also if the label has waited before.
+@Test(arguments: [true, false])
+func aLabelFollowsInTheCheckThatReadsTheFolder(hasWaited: Bool) async throws {
+    let library = try await MoveLibrary.withPhotoInUnreadFolder()
+    if hasWaited {
+        try await library.look(.checkingChosenFolders)
+        #expect(try library.labels(copy) == [nil])
+        library.nas.remove(copy)
+        _ = try await library.rescan("Library/New", policy: .folderOpen)
+    }
+    library.nas.remove(copy)
+    library.nas.failListing(of: unread, nil)
+    var check = ScheduledRescan(ofFolders: [try library.folder(unread).id])
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.labels(moved) == [.red])
 }
