@@ -203,6 +203,24 @@ struct LogTest: Sendable {
         #expect(test.store.events.map(\.state) == [.done, .done, .done])
     }
 
+    /// Or a disk that is full for long would have more of them kept with each piece of work.
+    @Test func theEndOfWorkThatHasNoEntryIsNotKept() async throws {
+        let test = LogTest()
+        test.log.record(LogTest.labels(1))
+        await test.log.waitUntilSaved()
+        test.first.setError(.failed(code: "SQLite 13"))
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        await test.log.waitUntilSaved()
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+        await test.log.waitUntilSaved()
+        test.first.setError(nil)
+        test.log.record(LogTest.labels(2))
+
+        #expect(await test.events() == [
+            LogTest.labels(1), LogTest.labels(2), .entriesMissing(MissingEntries(count: 2)),
+        ])
+    }
+
     @Test func theEndOfWorkIsKeptWhenNothingMoreCanWait() async throws {
         let test = LogTest(limits: .init(waitingEvents: 2))
         let work = test.log.begin(.indexJob(LoggedIndexJob()))
