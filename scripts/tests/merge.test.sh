@@ -110,6 +110,8 @@ case "$command" in
     done | jq -s . | jq -r "$filter" ;;
   "pr checks")
     event checks
+    # With no check at all, gh fails instead of listing none.
+    if [[ "$(cat "$pull/checks")" == none ]]; then echo "no checks reported on the 'topic$number' branch" >&2; exit 1; fi
     jq -r "$filter" "$pull/checks" ;;
   "pr merge")
     event merge
@@ -474,7 +476,8 @@ left_out() {
     pull 1 Sources/1
     echo "$checks" > "$WORK/pulls/1/checks"
     run 1
-    expect "a title check that never comes: $checks" 1 "" "check ffmpeg 0 1" "its other checks aren't done"
+    expect "a title check that never comes: $checks" 1 "" "check ffmpeg 0 1" \
+      "these checks still aren't done after 5 minutes: Pull request title; call again once they are"
   done
   for bucket in pending fail; do
     fresh
@@ -503,6 +506,101 @@ left_out() {
   run 1
   run 2
   expect "a reason longer than GitHub allows" 1 "1" "" "2: error conflicts with main or an earlier one in ..."
+}
+
+# --- GitHub's own checks ------------------------------------------------------
+
+# lint BUCKET [PR] — a check beside the title's that GitHub doesn't require.
+lint() {
+  echo '[{"name":"Pull request title","bucket":"pass"},{"name":"Workflow lint","bucket":"'"$1"'"},{"name":"Merge check","bucket":"pending"}]' \
+    > "$WORK/pulls/${2:-1}/checks"
+}
+other_checks() {
+  local answer
+  fresh
+  pull 1 Sources/1
+  lint pending
+  at check-1 'sed -i.old "s/\"Workflow lint\",\"bucket\":\"pending/\"Workflow lint\",\"bucket\":\"fail/" "$WORK/pulls/1/checks"'
+  run 1
+  expect "one that runs at the start and fails during the local check" 1 "" "check ffmpeg 0 1" \
+    "#1 not merged: these checks failed: Workflow lint" "1: error these checks failed: Workflow lint"
+  check "GitHub isn't asked to merge then" test ! -e "$WORK/count.merge"
+
+  fresh
+  pull 1 Sources/1
+  pull 2 Sources/2
+  lint pending
+  run 1 2
+  expect "one that never ends is named, and the others go on without it" 1 "2" "check ffmpeg 0 1 2;check ffmpeg 0 2" \
+    "#1 not merged: these checks still aren't done after 5 minutes: Workflow lint; call again once they are"
+  check "it waited 5 minutes" test "$(cat "$WORK/count.sleep")" -ge 60
+
+  fresh
+  pull 1 Sources/1
+  lint pending
+  cp "$WORK/pulls/1/checks" "$WORK/green"
+  sed -i.old 's/pending/pass/g' "$WORK/green"
+  at check-1 'cp "$WORK/pulls/1/checks" "$WORK/during"'
+  at sleep-2 'cp "$WORK/green" "$WORK/pulls/1/checks"'
+  run 1
+  expect "one that still runs after the local check is waited for" 0 "1" "check ffmpeg 0 1"
+  check "the local check ran beside it" grep -q pending "$WORK/during"
+
+  fresh
+  pull 1 Sources/1
+  lint cancel
+  run 1
+  expect "a canceled one without a newer run counts as failed" 1 "" "" "these checks failed: Workflow lint"
+
+  fresh
+  pull 1 Sources/1
+  echo '[{"name":"Pull request title","bucket":"pending"},{"name":"Workflow lint","bucket":"fail"}]' > "$WORK/pulls/1/checks"
+  run 1
+  expect "a failed one counts also while another still runs" 1 "" "" "these checks failed: Workflow lint"
+
+  fresh
+  pull 1 Sources/1
+  lint someday
+  run 1
+  expect "a state that a later gh may have isn't taken for passed" 1 "" "check ffmpeg 0 1" \
+    "these checks still aren't done after 5 minutes: Workflow lint"
+
+  # An error, no word at all, and an answer that can't be read.
+  for answer in "exit 1" "exit 0" 'echo broken > "$pull/checks"'; do
+    fresh
+    pull 1 Sources/1
+    pull 2 Sources/2
+    for i in 1 2 3; do at checks-$i "$answer"; done
+    run 1 2
+    expect "no answer about the checks isn't taken for checks that still run: $answer" 1 "2" "check ffmpeg 0 2" \
+      "#1 not merged: GitHub doesn't say how its checks went"
+  done
+  fresh
+  pull 1 Sources/1
+  at check-1 'touch "$WORK/silent"'
+  for i in 2 3 4; do at checks-$i '[[ ! -e "$WORK/silent" ]] || exit 1'; done
+  run 1
+  expect "nor right before the merge" 1 "" "check ffmpeg 0 1" "1: error GitHub doesn't say how its checks went"
+  fresh
+  pull 1 Sources/1
+  at checks-1 'exit 1'
+  run 1
+  expect "it asks about the checks again when GitHub doesn't answer once" 0 "1" "check ffmpeg 0 1"
+
+  # Right after a push, and where GitHub runs nothing.
+  fresh
+  pull 1 Sources/1
+  cp "$WORK/pulls/1/checks" "$WORK/green"
+  echo none > "$WORK/pulls/1/checks"
+  at check-1 'cp "$WORK/green" "$WORK/pulls/1/checks"'
+  run 1
+  expect "no check at all is an answer, not a question that GitHub left open" 0 "1" "check ffmpeg 0 1"
+  fresh
+  pull 1 Sources/1
+  echo none > "$WORK/pulls/1/checks"
+  run 1
+  expect "but one that nothing ever checks isn't merged" 1 "" "check ffmpeg 0 1" \
+    "these checks still aren't done after 5 minutes: Pull request title"
 }
 
 # --- Review comments ---------------------------------------------------------
@@ -935,11 +1033,12 @@ called_twice() {
 hold() {
   local slot
   (
+    # Below 10, because macOS's bash 3.2 closes higher ones in what it starts.
     for slot in "${@:2}"; do
-      exec 16>>"$CHIDORI_SLOT_DIR/$slot"
-      if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 16; else flock -n 16; fi
+      exec 6>>"$CHIDORI_SLOT_DIR/$slot"
+      if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 6; else flock -n 6; fi
       # The next one needs a descriptor of its own.
-      case $slot in 1) exec 17>&16 ;; 2) exec 18>&16 ;; esac
+      case $slot in 1) exec 7>&6 ;; 2) exec 8>&6 ;; esac
     done
     touch "$WORK/holds.$1"
     exec /bin/sleep 600
@@ -1096,7 +1195,7 @@ for signal in TERM KILL; do
   done
   wait
 done
-for group in together before left_out review_comments nightly skipped note changes hesitation unanswered hanging called_twice waiting called_by_git; do
+for group in together before left_out other_checks review_comments nightly skipped note changes hesitation unanswered hanging called_twice waiting called_by_git; do
   in_background "$group" "$group"
 done
 wait

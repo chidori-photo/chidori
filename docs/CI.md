@@ -61,9 +61,9 @@ Every target in `Package.swift` sets `.treatAllWarnings(as: .error)`, so `just b
 
 `just merge 12 14 15` merges up to three finished pull requests with one check, in this order. One is the usual case, docs-only or not. It only looks at what is on GitHub and changes nobody's branch, so it can be started in any worktree whose `merge.sh`, `checks.sh` and `slot.sh` are those of the current `main`. In another one it refuses and says how to get them. So a pull request that changes these scripts is judged and merged by `main`'s copies.
 
-1. **Prepare:** it says how the last nightly run on `main` [ended](#additional-checks), and repeats that at the end if it is a warning. It takes back every `success` that an earlier run left on an open pull request. It leaves out a pull request that is a draft, isn't based on `main`, has a wrong title, a failed check or an unresolved review comment, or conflicts with `main` or an earlier one, and goes on with the others. If GitHub doesn't say whether a comment is unresolved, or there are more threads than the 100 that it lists at once, that counts as unresolved. The heads of the others get the status `pending`.
+1. **Prepare:** it says how the last nightly run on `main` [ended](#additional-checks), and repeats that at the end if it is a warning. It takes back every `success` that an earlier run left on an open pull request. It leaves out a pull request that is a draft, isn't based on `main`, has a wrong title, a failed [check of GitHub's](#githubs-other-checks) (it names it) or an unresolved review comment, or conflicts with `main` or an earlier one, and goes on with the others. If GitHub doesn't say whether a comment is unresolved, or there are more threads than the 100 that it lists at once, that counts as unresolved. The heads of the others get the status `pending`.
 2. **Test:** it squashes each one on top of the current `main` in a temporary worktree and runs the check above once for the result. Whether that is docs-only or changes scripts is judged for the whole; red-first runs for each branch with the `behavior` label by itself. If the whole fails, each head gets an `error`, not a `failure`, and they are tested and merged one at a time.
-3. **Merge:** right before each merge it looks again at the head, base, title, labels, review comments, the other checks (for up to five minutes if they still run) and `main`, and only then posts `success`. The commit gets the title with the number, and the text of the pull request up to its `## Checks` heading.
+3. **Merge:** right before each merge it looks again at the head, base, title, labels, review comments, [GitHub's other checks](#githubs-other-checks) and `main`, and only then posts `success`. The commit gets the title with the number, and the text of the pull request up to its `## Checks` heading.
 4. **Compare:** after each merge, the files on `main` must be exactly those that were tested. Otherwise it stops and merges nothing more.
 
 If `main` moves meanwhile, it starts again once, and then stops. The last lines name each pull request with its commit or the reason why it wasn't merged. The status is 0 only if all are merged, 75 if another `just merge` runs or no [build slot](#build-slots) was free for an hour in all, 124 after a time limit, and 69 if a tool doesn't work on this Mac.
@@ -74,6 +74,16 @@ If `main` moves meanwhile, it starts again once, and then stops. The last lines 
 - **What can stay behind:** after `kill -9`, a second signal or without a network, a `pending` can stay on a head, and also a `success`, if that happens between posting it and merging, which can take five minutes while GitHub finishes other checks. With that `success` GitHub would merge the pull request from its web page, even if `main` has changed since the check. The next `just merge` takes it back, whichever pull requests it names, so call it again soon.
 - **Between two merges** `main` holds a state that was only tested together with the next one. If the next one can't be merged after all, the script says so: run `just check` on that `main`.
 - **Logs** of the last run are in `/tmp/chidori-merge-<user id>`.
+
+### GitHub's other checks
+
+Not only the [required ones](#required-checks-on-main): a pull request with a failed `Workflow lint` isn't merged either. `just merge` looks at the check runs and commit statuses of the newest commit, before its own check and again right before the merge.
+
+- **Failed** before its check: the pull request is left out, and the message names the check. Failed later: it isn't merged.
+- **Still running** before its check: it goes on, so the two run at the same time. Right before the merge it waits up to five minutes. Then it doesn't merge this pull request and names what still runs: call again once that is done. `Pull request title` counts as running until it has passed, also while GitHub doesn't list it yet.
+- **Only the newest run** of each check counts, as `gh pr checks` lists them. Skipped and neutral count as passed. A canceled one without a newer run counts as failed, because nothing says that it passed, and GitHub also cancels a job that ran out of time: run it again.
+- **Left out:** `Merge check`, which is its own and from an earlier run, and CodeRabbit (below).
+- **No check at all** is an answer, not an error. No answer is one: after three tries the pull request isn't merged.
 
 ### The note for `just release`
 

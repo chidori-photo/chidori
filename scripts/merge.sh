@@ -217,28 +217,42 @@ comments() {
       elif .pageInfo.hasNextPage == false then "none"
       else "it has more than 100 review threads, too many to tell whether all are resolved" end') && [[ -n $unresolved ]]
 }
-# ready PR — whether it could be merged, apart from the check. Otherwise `why`
-# says why not. `others` is "green" or "waiting" for the other checks. The title
-# is judged here too, because its check may not have seen the last change yet.
-ready() {
-  if ! attempt 3 look "$1"; then why="GitHub doesn't answer"; return 1; fi
+# checks PR — sets `others` to how the other checks of its newest commit went:
+# "green", "failed: NAMES" or "running: NAMES". gh lists the newest run of each
+# check, whether a check run or a commit status. A canceled one without a newer
+# run has failed: nothing says that it passed, and GitHub also cancels a job that
+# ran out of time. The title's check counts as running until it has passed,
+# because GitHub requires it: right after a push it isn't listed yet.
+checks() {
   # "Local check" is what the required status was called before (#662).
   # CodeRabbit can stay "queued" for good, and decides nothing. Its open comments count below.
-  others=$(gh pr checks "$1" --repo "$repo" --json name,bucket --jq '
+  if ! others=$(gh pr checks "$1" --repo "$repo" --json name,bucket --jq '
     map(select(.name != "Merge check" and .name != "Local check" and .name != "CodeRabbit"))
     | (map(select(.bucket == "fail" or .bucket == "cancel").name) | join(", ")) as $red
-    | if $red != "" then $red
-      elif all(.[]; .bucket == "pass" or .bucket == "skipping")
-        and any(.[]; .name == "Pull request title" and .bucket == "pass") then "green"
-      else "waiting" end' 2>/dev/null) || true
-  others=${others:-waiting}
+    | (map(select(.bucket != "pass" and .bucket != "skipping").name) | join(", ")) as $running
+    | if $red != "" then "failed: " + $red
+      elif $running != "" then "running: " + $running
+      elif any(.[]; .name == "Pull request title" and .bucket == "pass") then "green"
+      else "running: Pull request title" end' 2>"$tmp/checks.err"); then
+    # Without any check at all, gh fails too.
+    grep -q "no checks reported on" "$tmp/checks.err" || return 1
+    others="running: Pull request title"
+  fi
+  [[ -n $others ]]
+}
+# ready PR — whether it could be merged, apart from the check and from other checks
+# that still run. Otherwise `why` says why not. The title is judged here too,
+# because its check may not have seen the last change yet.
+ready() {
+  if ! attempt 3 look "$1"; then why="GitHub doesn't answer"; return 1; fi
   if [[ $state == MERGED ]]; then why="merged already, as ${merged:0:7}"
   elif [[ $state != OPEN ]]; then why="it is closed"
   elif [[ $head != "${heads[$1]}" ]]; then why="it has new commits since the start; call again"
   elif [[ $base != main ]]; then why="its base is $base, not main"
   elif [[ $draft != false ]]; then why="it is a draft"
   elif ! bash "$tmp/check-pr-title.sh" "$title" 2>/dev/null; then why="its title isn't a Conventional Commit"
-  elif [[ $others != green && $others != waiting ]]; then why="these checks failed: $others"
+  elif ! attempt 3 checks "$1"; then why="GitHub doesn't say how its checks went"
+  elif [[ $others == "failed: "* ]]; then why="these checks failed: ${others#failed: }"
   elif ! attempt 3 comments "$1"; then why="GitHub doesn't say whether it has an unresolved review comment"
   elif [[ $unresolved != none ]]; then why=$unresolved
   else return 0; fi
@@ -256,7 +270,7 @@ may_merge() {
     if [[ $others == green ]]; then return 0; fi
     sleep 5
   done
-  why="its other checks aren't done"
+  why="these checks still aren't done after 5 minutes: ${others#running: }; call again once they are"
   return 1
 }
 
