@@ -33,7 +33,7 @@ final class NumberedPhotoLoader: LargePhotoLoader, @unchecked Sendable {
         lock.withLock { errors[name] = error }
     }
 
-    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data {
+    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> ReadPicture {
         let name = String(path.split(separator: "/").last ?? "")
         let (error, gate) = lock.withLock {
             readNames.append(name)
@@ -43,7 +43,8 @@ final class NumberedPhotoLoader: LargePhotoLoader, @unchecked Sendable {
         if let error {
             throw error
         }
-        return Data([UInt8(truncatingIfNeeded: Int(name.filter(\.isNumber)) ?? 0)])
+        return ReadPicture(
+            data: Data([UInt8(truncatingIfNeeded: Int(name.filter(\.isNumber)) ?? 0)]), file: nil)
     }
 
     func decode(_ file: Data, at size: LargePhotoSize) throws(LargePhotoError) -> LargePhoto {

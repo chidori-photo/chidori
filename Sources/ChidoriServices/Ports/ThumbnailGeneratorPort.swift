@@ -1,4 +1,3 @@
-import Foundation
 import ChidoriDomain
 
 /// Port for producing thumbnail JPEG bytes for indexed photos and videos.
@@ -7,7 +6,7 @@ import ChidoriDomain
 /// `NASReader`. Unsupported media kinds never need a thumbnail and fail with
 /// `ImageDecodingError.unsupported` without touching the filesystem.
 public protocol ThumbnailGenerator: Sendable {
-    /// Generates JPEG bytes for the media file at `path` matching `spec`.
+    /// Generates JPEG bytes for the media file at `path` matching `spec`, and says which file they are of.
     ///
     /// Throws `CancellationError` without reading anything if `cancellation` was
     /// already canceled. Later, it ends work that can be ended.
@@ -16,5 +15,5 @@ public protocol ThumbnailGenerator: Sendable {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data
+    ) throws -> ReadPicture
 }

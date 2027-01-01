@@ -272,7 +272,7 @@ final class World: Sendable {
             let id = Int64(lastID.add(0))
             return Task { [self] in
                 let request = try ThumbnailRequest(
-                    itemID: id, kind: .photo, absolutePath: "/\(id).jpg", volumeID: 1,
+                    itemID: id, kind: .photo, absolutePath: "/\(id).jpg", mountPath: "/", volumeID: 1,
                     relativePath: RelativePath("\(id).jpg"), fileSize: 1, modifiedAt: 1, editVersion: 0)
                 _ = try await service.requestThumbnail(for: request, priority: priority)
                 try await decodingThreads?.read { [decoding] in Thread.sleep(forTimeInterval: decoding) }
@@ -287,11 +287,11 @@ struct SleepingGenerator: ThumbnailGenerator {
 
     func thumbnailJPEG(
         atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         nas.read()
         // ImageIO can't be stopped, so a canceled one goes on too.
         Thread.sleep(forTimeInterval: decoding)
-        return Data([0xFF, 0xD8, 0xFF, 0xE0, 0xFF, 0xD9])
+        return ReadPicture(data: Data([0xFF, 0xD8, 0xFF, 0xE0, 0xFF, 0xD9]), file: nil)
     }
 }
 

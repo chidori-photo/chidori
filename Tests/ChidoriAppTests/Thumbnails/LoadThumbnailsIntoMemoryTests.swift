@@ -46,8 +46,8 @@ private final class PretendSource {
     private func locate(_ item: MediaItem) throws -> ThumbnailRequest {
         locatedCount += 1
         return try ThumbnailRequest(
-            itemID: item.id, kind: item.kind, absolutePath: "/Volumes/Test/a.jpg", volumeID: item.volumeID,
-            relativePath: item.path, fileSize: item.fileSize, modifiedAt: item.modifiedAt, editVersion: 0)
+            itemID: item.id, kind: item.kind, absolutePath: "/Volumes/Test/a.jpg", mountPath: "/Volumes/Test",
+            volumeID: item.volumeID, relativePath: item.path, fileSize: item.fileSize, modifiedAt: item.modifiedAt, editVersion: 0)
     }
 
     var source: ThumbnailSource {

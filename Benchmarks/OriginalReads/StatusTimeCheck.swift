@@ -63,7 +63,7 @@ struct StatusTimeCheck {
         Access(name: "thumbnail of a video (ffmpeg)", kind: .video) { try thumbnail($0, .video) },
         Access(name: "large photo", kind: .photo) { path in
             let loader = ImageIOLargePhotoLoader()
-            _ = try loader.decode(loader.readFile(atPath: path) { false }, at: .full)
+            _ = try loader.decode(loader.readFile(atPath: path) { false }.data, at: .full)
         },
         Access(name: "ImageIO by path, details", isOfChidori: false, kind: .photo) { path in
             guard ByPath.details(of: path) else { throw Problem(what: "no details") }

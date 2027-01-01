@@ -398,7 +398,7 @@ struct LargePhotoReadingTests {
             let url = directory.appendingPathComponent("large.jpg")
             let content = Data((0..<OriginalFile.partSize * 2 + 100).map { UInt8($0 % 251) })
             try content.write(to: url)
-            #expect(try loader.readFile(atPath: url.path) { false } == content)
+            #expect(try loader.readFile(atPath: url.path) { false }.data == content)
 
             var questions = 0
             #expect(throws: CancellationError.self) {
@@ -408,6 +408,44 @@ struct LargePhotoReadingTests {
                 }
             }
             #expect(questions == 3)
+        }
+    }
+
+    /// Another photo takes its name after it was opened, or someone writes to it. In the first case, all that was
+    /// read is of the file that was open. In the second, nobody knows.
+    @Test(arguments: [true, false])
+    func largePhotoSaysWhichFileItIsOf(isReplaced: Bool) throws {
+        try withDirectory { directory in
+            let url = directory.appendingPathComponent("photo.jpg")
+            let other = directory.appendingPathComponent("other.jpg")
+            let content = Data("photo".utf8)
+            try content.write(to: url)
+            try Data("another photo".utf8).write(to: other)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: url.path)
+
+            // Asked before the file is opened, and then before its only part.
+            var questions = 0
+            let read = try loader.readFile(atPath: url.path) {
+                questions += 1
+                if questions == 2 {
+                    #expect(throws: Never.self) {
+                        if isReplaced {
+                            try #require(rename(other.path, url.path) == 0)
+                        } else {
+                            let file = try FileHandle(forWritingTo: url)
+                            try file.seekToEnd()
+                            try file.write(contentsOf: Data("!".utf8))
+                            try file.close()
+                        }
+                    }
+                }
+                return false
+            }
+
+            #expect(read.data == content)
+            #expect(read.file == (isReplaced
+                ? PictureSource.SeenFile(size: Int64(content.count), modifiedAt: 1_700_000_000_000) : nil))
         }
     }
 

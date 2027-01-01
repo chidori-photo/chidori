@@ -22,13 +22,13 @@ private final class PixelLoader: LargePhotoLoader, @unchecked Sendable {
         lock.withLock { self.gate = gate }
     }
 
-    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data {
+    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> ReadPicture {
         let gate = lock.withLock {
             count += 1
             return self.gate
         }
         gate?.blockUntilOpen()
-        return Data([128, 128, 128, 255])
+        return ReadPicture(data: Data([128, 128, 128, 255]), file: nil)
     }
 
     func decode(_ file: Data, at size: LargePhotoSize) throws(LargePhotoError) -> LargePhoto {

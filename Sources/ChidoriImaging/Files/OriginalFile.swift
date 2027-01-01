@@ -1,4 +1,5 @@
 import Darwin
+import ChidoriServices
 
 /// An original that is open for reading. It closes the file once nobody uses it anymore.
 ///
@@ -27,6 +28,13 @@ final class OriginalFile {
     let size: Int
     private let descriptor: Int32
     private let modifiedAt: timespec
+
+    /// What it said about itself when it was opened. Nil if its time doesn't fit into the catalog.
+    ///
+    /// Unlike a look at its path, that is never an old answer of the Mac (docs/benchmarks/folder-times.md).
+    var seenFile: PictureSource.SeenFile? {
+        FileTime.milliseconds(modifiedAt).map { PictureSource.SeenFile(size: Int64(size), modifiedAt: $0) }
+    }
 
     init(path: String) throws(Failure) {
         // `O_NOFOLLOW` refuses symlinks, which chidori never follows, and `O_NONBLOCK` keeps

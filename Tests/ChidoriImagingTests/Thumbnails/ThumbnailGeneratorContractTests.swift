@@ -74,6 +74,8 @@ private func contractJPEGDimensions(
 private struct FakeThumbnailSource: Sendable {
     let width: Int
     let height: Int
+    /// Nil for a video.
+    var file: PictureSource.SeenFile?
 }
 
 private struct FakeThumbnailGenerator: ThumbnailGenerator {
@@ -84,7 +86,7 @@ private struct FakeThumbnailGenerator: ThumbnailGenerator {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         guard !cancellation.isCanceled else {
             throw CancellationError()
         }
@@ -102,13 +104,13 @@ private struct FakeThumbnailGenerator: ThumbnailGenerator {
         )
         let width = max(1, Int((Double(source.width) * scale).rounded()))
         let height = max(1, Int((Double(source.height) * scale).rounded()))
-        return try contractJPEG(width: width, height: height)
+        return ReadPicture(data: try contractJPEG(width: width, height: height), file: source.file)
     }
 }
 
 private func expectContractError(
     _ expected: ImageDecodingError,
-    _ operation: () throws -> Data
+    _ operation: () throws -> ReadPicture
 ) {
     do {
         _ = try operation()
@@ -133,6 +135,7 @@ private func customSpec() throws -> ThumbnailSpec {
 private func assertThumbnailGeneratorContract(
     _ generator: any ThumbnailGenerator,
     stillPath: String,
+    stillFile: PictureSource.SeenFile,
     videoPath: String?,
     missingPath: String
 ) throws {
@@ -143,8 +146,9 @@ private func assertThumbnailGeneratorContract(
         spec: spec,
         cancellation: ReadCancellation()
     )
-    let stillDimensions = try contractJPEGDimensions(still, spec: spec)
+    let stillDimensions = try contractJPEGDimensions(still.data, spec: spec)
     #expect(stillDimensions == (128, 64))
+    #expect(still.file == stillFile)
 
     if let videoPath {
         let video = try generator.thumbnailJPEG(
@@ -153,8 +157,9 @@ private func assertThumbnailGeneratorContract(
             spec: spec,
             cancellation: ReadCancellation()
         )
-        let videoDimensions = try contractJPEGDimensions(video, spec: spec)
+        let videoDimensions = try contractJPEGDimensions(video.data, spec: spec)
         #expect(videoDimensions == (128, 64))
+        #expect(video.file == nil)
     }
 
     expectContractError(.unsupported) {
@@ -186,13 +191,15 @@ private func assertThumbnailGeneratorContract(
 }
 
 @Test func fakeThumbnailGeneratorSatisfiesContract() throws {
+    let stillFile = PictureSource.SeenFile(size: 100, modifiedAt: 1_000)
     let generator = FakeThumbnailGenerator(sources: [
-        "/fixtures/still.jpg": FakeThumbnailSource(width: 700, height: 350),
+        "/fixtures/still.jpg": FakeThumbnailSource(width: 700, height: 350, file: stillFile),
         "/fixtures/video.mp4": FakeThumbnailSource(width: 800, height: 400),
     ])
     try assertThumbnailGeneratorContract(
         generator,
         stillPath: "/fixtures/still.jpg",
+        stillFile: stillFile,
         videoPath: "/fixtures/video.mp4",
         missingPath: "/fixtures/missing.jpg"
     )
@@ -214,7 +221,10 @@ private func assertImageDecoderContract(includingVideo: Bool) throws {
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let stillURL = directory.appendingPathComponent("still.jpg")
-    try contractJPEG(width: 700, height: 350).write(to: stillURL)
+    let still = try contractJPEG(width: 700, height: 350)
+    try still.write(to: stillURL)
+    try FileManager.default.setAttributes(
+        [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: stillURL.path)
 
     var videoPath: String?
     if includingVideo {
@@ -243,6 +253,7 @@ private func assertImageDecoderContract(includingVideo: Bool) throws {
     try assertThumbnailGeneratorContract(
         generator,
         stillPath: stillURL.path,
+        stillFile: PictureSource.SeenFile(size: Int64(still.count), modifiedAt: 1_700_000_000_000),
         videoPath: videoPath,
         missingPath: directory.appendingPathComponent("missing.jpg").path
     )

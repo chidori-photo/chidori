@@ -14,6 +14,7 @@ final class FakeLargePhotoLoader: LargePhotoLoader, @unchecked Sendable {
 
     private let lock = NSLock()
     private var contents: [String: Result<String, LargePhotoError>] = [:]
+    private var seenFiles: [String: PictureSource.SeenFile] = [:]
     private var readNames: [String] = []
     private var canceledNames: [String] = []
     private var decoded: [Decode] = []
@@ -34,6 +35,12 @@ final class FakeLargePhotoLoader: LargePhotoLoader, @unchecked Sendable {
         lock.withLock { contents[path] = .success(content) }
     }
 
+    /// Sets what the file says about itself. Without it, the photo comes without that, as one that someone
+    /// writes to while it is read.
+    func setSeenFile(_ file: PictureSource.SeenFile, of path: String) {
+        lock.withLock { seenFiles[path] = file }
+    }
+
     func failReading(_ path: String, _ error: LargePhotoError) {
         lock.withLock { contents[path] = .failure(error) }
     }
@@ -51,7 +58,7 @@ final class FakeLargePhotoLoader: LargePhotoLoader, @unchecked Sendable {
         lock.withLock { beforeDecode = action }
     }
 
-    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data {
+    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> ReadPicture {
         guard !isCanceled() else {
             throw CancellationError()
         }
@@ -71,10 +78,11 @@ final class FakeLargePhotoLoader: LargePhotoLoader, @unchecked Sendable {
             }
             Thread.sleep(forTimeInterval: 0.001)
         }
-        guard let content = lock.withLock({ contents[path] }) else {
+        let (content, file) = lock.withLock { (contents[path], seenFiles[path]) }
+        guard let content else {
             throw LargePhotoError.missing
         }
-        return Data(try content.get().utf8)
+        return ReadPicture(data: Data(try content.get().utf8), file: file)
     }
 
     func decode(_ file: Data, at size: LargePhotoSize) throws(LargePhotoError) -> LargePhoto {

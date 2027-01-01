@@ -501,7 +501,9 @@ private struct PreviewVolumeConnection: VolumeConnection {
 
 /// Every photo is a plain gray area.
 private struct PreviewLargePhotoLoader: LargePhotoLoader {
-    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data { Data() }
+    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> ReadPicture {
+        ReadPicture(data: Data(), file: nil)
+    }
 
     func decode(_ file: Data, at size: LargePhotoSize) throws(LargePhotoError) -> LargePhoto {
         guard let full = PixelSize(width: 1_600, height: 1_200),
@@ -585,8 +587,8 @@ private struct PreviewImageDecoder: ImageDecoder, ThumbnailGenerator {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
-        PreviewFixtures.thumbnailData(seed: Int64(path.count))
+    ) throws -> ReadPicture {
+        ReadPicture(data: PreviewFixtures.thumbnailData(seed: Int64(path.count)), file: nil)
     }
 }
 

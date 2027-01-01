@@ -80,7 +80,7 @@ final class CountingGenerator: ThumbnailGenerator, @unchecked Sendable {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         beginCall()
         defer { endCall() }
         return try decoder.thumbnailJPEG(
@@ -229,6 +229,7 @@ func makeRequests(for urls: [URL]) throws -> [ThumbnailRequest] {
                 itemID: Int64(index + 1),
                 kind: .photo,
                 absolutePath: url.path,
+                mountPath: "/",
                 volumeID: 1,
                 relativePath: try RelativePath(
                     String(format: "Library/item_%05d.jpg", index + 1)
@@ -388,7 +389,7 @@ final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         markStarted()
         try waitForRelease(cancellation)
         return try decoder.thumbnailJPEG(

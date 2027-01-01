@@ -248,8 +248,8 @@ private struct NoopThumbnailGenerator: ThumbnailGenerator {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
-        Data([0xFF, 0xD8, 0xFF, 0xD9])
+    ) throws -> ReadPicture {
+        ReadPicture(data: Data([0xFF, 0xD8, 0xFF, 0xD9]), file: nil)
     }
 }
 

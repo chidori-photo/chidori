@@ -36,7 +36,7 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
     /// that can't be canceled, and if the NAS disconnects meanwhile, there is no
     /// error to handle but a signal that ends the app. The NAS would also set the
     /// file's status time (system invariant S1).
-    public func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data {
+    public func readFile(atPath path: String, isCanceled: () -> Bool) throws -> ReadPicture {
         guard !isCanceled() else {
             throw CancellationError()
         }
@@ -46,7 +46,7 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
                 throw LargePhotoError.tooLarge
             }
             guard file.size > 0 else {
-                return Data()
+                return ReadPicture(data: Data(), file: file.seenFile)
             }
             // `Data(count:)` would first fill the memory with zeros.
             guard let memory = malloc(file.size) else {
@@ -63,7 +63,10 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
                 into: UnsafeMutableRawBufferPointer(start: memory, count: file.size), from: 0, isCanceled: isCanceled
             )
             isHandedOver = true
-            return Self.data(owning: memory, count: count)
+            // If someone wrote to it meanwhile, this can be a mix of two photos, and whoever asked looks again.
+            let isUnchanged = (try? file.requireUnchanged()) != nil
+            return ReadPicture(
+                data: Self.data(owning: memory, count: count), file: isUnchanged ? file.seenFile : nil)
         } catch let failure as OriginalFile.Failure {
             throw Self.error(failure)
         }

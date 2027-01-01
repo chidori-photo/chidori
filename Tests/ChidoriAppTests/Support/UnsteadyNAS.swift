@@ -65,7 +65,7 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
 
     func thumbnailJPEG(
         atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         try lock.withLock {
             let name = String(path.split(separator: "/").last ?? "")
             readNames.append(name)
@@ -75,7 +75,7 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
             if let error = errors[name] {
                 throw error
             }
-            return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
+            return ReadPicture(data: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9]), file: nil)
         }
     }
 }

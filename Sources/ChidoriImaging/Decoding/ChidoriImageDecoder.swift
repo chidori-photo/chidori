@@ -43,7 +43,7 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         guard !cancellation.isCanceled else {
             throw CancellationError()
         }

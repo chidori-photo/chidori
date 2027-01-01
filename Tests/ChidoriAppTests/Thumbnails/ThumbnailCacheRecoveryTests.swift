@@ -53,6 +53,7 @@ private func request(_ number: Int) throws -> ThumbnailRequest {
         itemID: Int64(number),
         kind: .photo,
         absolutePath: "/Volumes/Test/Library/\(number).jpg",
+        mountPath: "/Volumes/Test",
         volumeID: 1,
         relativePath: try RelativePath("Library/\(number).jpg"),
         fileSize: 100,

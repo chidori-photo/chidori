@@ -109,11 +109,12 @@ extension FakeNAS {
 
 /// Its pictures show what the file has when they are made.
 func makeThumbnails(_ nas: FakeNAS) throws -> ThumbnailService {
-    ThumbnailService(
+    @Sendable func name(_ path: String) -> String { String(path.dropFirst(testMountPath.count + 1)) }
+    return ThumbnailService(
         generator: TestGenerator { path, _ in
-            let name = String(path.dropFirst(testMountPath.count + 1))
-            return jpeg(tag: nas.content(name)?.asciiValue ?? 0)
-        },
+            jpeg(tag: nas.content(name(path))?.asciiValue ?? 0)
+        } openedFile: { nas.seenFile(name($0)) },
+        fileSystem: nas,
         fileStore: TestFileStore(),
         cacheIndex: TestCacheIndex(),
         clock: FakeClock(),

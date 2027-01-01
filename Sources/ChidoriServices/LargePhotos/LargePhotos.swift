@@ -344,8 +344,7 @@ public actor LargePhotos {
         let source: PictureSource
         do {
             (file, source) = try await readFile(
-                of: wanted.item,
-                atPath: VolumeMountPath.absolutePath(mountPath: mount.path, relative: wanted.item.path)
+                of: wanted.item, onVolumeAt: mount.path
             )
         } catch {
             throw await reason(for: error, loading: wanted, from: volume, mount: mount)
@@ -373,18 +372,18 @@ public actor LargePhotos {
         }
     }
 
-    private func readFile(of item: MediaItem, atPath path: String) async throws -> (Data, PictureSource) {
+    private func readFile(of item: MediaItem, onVolumeAt mountPath: String) async throws -> (Data, PictureSource) {
+        let path = VolumeMountPath.absolutePath(mountPath: mountPath, relative: item.path)
+        let known = PictureSource.SeenFile(size: item.fileSize, modifiedAt: item.modifiedAt)
         // `reader` stops waiting for a read, but can't end it. This does, at the
         // next part of the file, however this function ends.
         let cancellation = ReadCancellation()
         defer { cancellation.cancel() }
         return try await reader.read { [loader, fileSystem] in
-            try PictureSource.reading {
+            try PictureSource.reading(known) {
                 try loader.readFile(atPath: path) { cancellation.isCanceled }
             } lookUp: {
-                let source = try? PictureSource.of(
-                    path, fileSize: item.fileSize, modifiedAt: item.modifiedAt, in: fileSystem)
-                return source ?? .unclear
+                (try? PictureSource.of(path, onVolumeAt: mountPath, known: known, in: fileSystem)) ?? .unclear
             }
         }
     }

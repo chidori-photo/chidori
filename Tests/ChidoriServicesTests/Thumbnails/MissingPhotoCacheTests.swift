@@ -4,6 +4,7 @@ import GRDB
 import OSLog
 import Testing
 import ChidoriDomain
+import ChidoriFileSystem
 import ChidoriServices
 import TestSupport
 @testable import ChidoriPersistence
@@ -205,4 +206,117 @@ func theThumbnailOfAnotherPhotoIsShownButNotKept(
     #expect(cache.generator.calls().count == 1)
     #expect(!messages.isEmpty)
     #expect(messages.allSatisfy { $0.contains("notDirectory") && !$0.contains("secret-name") }, "\(messages)")
+}
+
+// MARK: - While the Mac still says what was there before
+
+/// A photo that the catalog knows with 100 bytes, on a NAS whose answers the Mac remembers for a while
+/// (docs/benchmarks/folder-times.md). Its pictures show what is in the file when they are made.
+private struct RememberedPhoto {
+    private static let path = "Library/a.jpg"
+
+    let request: ThumbnailRequest
+    let nas = FakeNAS()
+    let thumbnails: ThumbnailService
+
+    init(_ kind: MediaKind) throws {
+        request = try ThumbnailRequest(
+            itemID: 1, kind: kind, absolutePath: testMountPath + "/" + Self.path, mountPath: testMountPath,
+            volumeID: 1, relativePath: RelativePath(Self.path), fileSize: 100, modifiedAt: 1_000, editVersion: 0)
+        nas.tellFolderTimes(by: FakeClock())
+        thumbnails = try makeThumbnails(nas)
+    }
+
+    func putKnown() { nas.addFile(Self.path, size: 100, modified: 1_000, content: "a") }
+    func putOther() { nas.addFile(Self.path, size: 200, modified: 2_000, content: "b") }
+    /// As after a listing of its folder.
+    func remember() throws { try nas.cacheLookup(of: Self.path) }
+}
+
+@Test(arguments: [MediaKind.photo, .video])
+func theThumbnailOfAnotherPhotoIsNotKeptAlthoughTheMacStillSaysTheOldSize(kind: MediaKind) async throws {
+    let photo = try RememberedPhoto(kind)
+    photo.putKnown()
+    try photo.remember()
+    photo.putOther()
+
+    let shown = try await photo.thumbnails.requestThumbnail(for: photo.request)
+
+    #expect(shown.data == jpeg(tag: UInt8(ascii: "b")))
+    #expect(shown.source == .anotherFile(.init(size: 200, modifiedAt: 2_000)))
+    // The photo says itself which file it is. A video is read once more, and its file is opened each time.
+    #expect(photo.nas.lookups.count == (kind == .photo ? 0 : 2))
+    #expect(photo.nas.hasClosedEverything)
+    // The next check finds out that the photo itself is gone.
+    #expect(try await photo.thumbnails.cachedThumbnail(for: missingItem(of: photo.request)) == nil)
+}
+
+/// The other way round: the photo is back after another one was there for a moment.
+@Test(arguments: [MediaKind.photo, .video])
+func aPhotoThatIsBackIsKnownAlthoughTheMacStillSaysTheSizeOfAnother(kind: MediaKind) async throws {
+    let photo = try RememberedPhoto(kind)
+    photo.putOther()
+    try photo.remember()
+    photo.putKnown()
+
+    let shown = try await photo.thumbnails.requestThumbnail(for: photo.request)
+
+    #expect(shown.source == .knownFile)
+    #expect(photo.nas.lookups.count == (kind == .photo ? 0 : 1))
+    #expect(try await photo.thumbnails.cachedThumbnail(for: missingItem(of: photo.request))?.data
+        == jpeg(tag: UInt8(ascii: "a")))
+}
+
+/// The folder of a video was away for a moment, and the Mac still says that nothing is there. So the video can only
+/// be opened one name after the other, from the folder on where the volume is mounted.
+@Test func theThumbnailOfAVideoIsKeptAlthoughTheMacStillSaysThatItsFolderIsGone() async throws {
+    let video = try RememberedPhoto(.video)
+    video.nas.remove("Library")
+    try video.nas.cacheLookup(of: "Library")
+    video.nas.addFolders("Library")
+    video.putKnown()
+
+    let shown = try await video.thumbnails.requestThumbnail(for: video.request)
+
+    #expect(shown.source == .knownFile)
+    #expect(video.nas.hasClosedEverything)
+    #expect(try await video.thumbnails.cachedThumbnail(for: missingItem(of: video.request)) != nil)
+}
+
+// MARK: - On the Mac's own disk
+
+/// That one is mounted at "/", and not in a folder of its own. The video is gone right after its thumbnail was
+/// made, so nobody knows which one it was of. But it is sure that it is gone, so its folder is checked.
+@Test func aVideoOnTheMacsOwnDiskThatIsGoneAfterItsThumbnailWasMadeCountsAsAnotherFile() async throws {
+    let created = FileManager.default.temporaryDirectory.appendingPathComponent("chidori-own-disk-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: created, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: created) }
+    // Without links such as /var, because a link in the path isn't a folder.
+    let folder = try #require(created.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath)
+    try Data("a".utf8).write(to: created.appendingPathComponent("a.mov"))
+    let database = try CatalogDatabase(path: ":memory:")
+    let library = try database.addRootFolder(AddRootFolderCommand(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+        rootPath: try RelativePath(String(folder.dropFirst()))
+    ))
+    let video = try MediaItem(
+        id: 1, volumeID: library.volumeID, folderID: library.id, kind: .video,
+        path: RelativePath(String(folder.dropFirst()) + "/a.mov"),
+        metadata: .video(VideoMetadata(durationMilliseconds: 1_000)), fileSize: 1, modifiedAt: 1_000,
+        dateAdded: 1, contentFingerprint: nil)
+    let request = try await ThumbnailRequestBuilder(
+        store: database, mountResolver: FakeMountResolver(path: "/")
+    ).makeRequest(for: video)
+    let service = ThumbnailService(
+        generator: TestGenerator { path, _ in
+            try FileManager.default.removeItem(atPath: path)
+            return jpeg(tag: 1)
+        },
+        fileSystem: LocalFileSystem(), fileStore: TestFileStore(), cacheIndex: TestCacheIndex(), clock: FakeClock(),
+        budget: try budget(high: 1_000_000, low: 500_000))
+
+    let shown = try await service.requestThumbnail(for: request)
+
+    #expect(shown.data == jpeg(tag: 1))
+    #expect(shown.source == .anotherFile(nil))
 }

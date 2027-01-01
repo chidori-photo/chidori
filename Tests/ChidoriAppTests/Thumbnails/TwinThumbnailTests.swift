@@ -35,8 +35,8 @@ private final class SwappingFiles: ContentHasher, ThumbnailGenerator {
 
     func thumbnailJPEG(
         atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
-    ) throws -> Data {
-        Data([0xFF, 0xD8, 0xFF, 0xE0, content(path).asciiValue ?? 0, 0xFF, 0xD9])
+    ) throws -> ReadPicture {
+        ReadPicture(data: Data([0xFF, 0xD8, 0xFF, 0xE0, content(path).asciiValue ?? 0, 0xFF, 0xD9]), file: nil)
     }
 }
 

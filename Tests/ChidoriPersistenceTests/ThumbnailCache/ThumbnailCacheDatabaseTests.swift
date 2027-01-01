@@ -346,7 +346,7 @@ private struct StubThumbnailGenerator: ThumbnailGenerator {
         kind: MediaKind,
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
-    ) throws -> Data {
+    ) throws -> ReadPicture {
         throw ThumbnailCacheError.storageFailure
     }
 }
