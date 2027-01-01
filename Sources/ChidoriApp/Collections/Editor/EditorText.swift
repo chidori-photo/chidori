@@ -29,7 +29,8 @@ enum EditorText {
     static let addGroup = "Add Group"
     static let lastRule = "A smart collection needs a rule."
     static let waits = "Waiting for earlier changes to be saved. Cancel stops this."
-    static let couldNotSave = "Couldn't save the smart collection. Try again."
+    /// - Parameter why: From `AppModel.whyNotChanged(_:)`.
+    static func couldNotSave(_ why: String) -> String { "Couldn't save the smart collection. \(why)" }
     static func notSaved(because reason: String) -> String { "The smart collection wasn't saved, because \(reason)." }
     static let full = "There can be at most \(RuleTree.maxRuleCount) rules, and groups in \(RuleTree.maxDepth) levels."
 
@@ -276,7 +277,7 @@ enum EditorText {
     /// Why the catalog refused the rules: each one uses the next, and the last one the first.
     static func loop(_ collections: [CollectionReference], in tree: CollectionTree?) -> String {
         let names = collections.map { "“\(CollectionText.path(of: $0, in: tree))”" }
-        guard let first = names.first else { return couldNotSave }
+        guard let first = names.first else { return couldNotSave(CatalogText.tryAgain) }
         guard names.count > 1 else { return "\(first) would use itself." }
         return "\(first) would use itself: it uses "
             + (names.dropFirst() + [first]).joined(separator: ", which uses ") + "."

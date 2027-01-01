@@ -274,9 +274,13 @@ struct CollectionFolderDeletion: Equatable {
 }
 
 /// Why something couldn't be done with a smart collection or a collection folder.
+///
+/// Each `why` is from `AppModel.whyNotChanged(_:)`.
 enum CollectionActionError: Error, Equatable {
     case tooManyRules
-    case notSaved(name: String, isSomethingGone: Bool)
+    /// A keyword or the folder of the filter was deleted.
+    case filterTargetGone(name: String)
+    case notSaved(name: String, why: String)
     /// The collection folder that it should go into was deleted.
     case placeGone(name: String)
     /// The window didn't know this one yet, or couldn't read the list.
@@ -285,14 +289,13 @@ enum CollectionActionError: Error, Equatable {
     case notEditable(name: String?, CollectionProblem?)
     /// The rules of this one couldn't be read for a new one. Without a problem, trying again may help.
     case nothingLike(name: String, CollectionProblem?)
-    /// Without a problem, trying again may help.
-    case notDuplicated(name: String, CollectionProblem?)
-    /// Without a reason, trying again may help.
-    case notMoved(name: String, reason: String?)
-    case notDeleted(name: String)
+    case notDuplicated(name: String, CollectionProblem)
+    case couldNotDuplicate(name: String, why: String)
+    case notMoved(name: String, reason: String)
+    case notDeleted(name: String, why: String)
     /// Others use it, whose names these are.
     case inUse(name: String, by: [String])
-    case folderNotDeleted(name: String)
+    case folderNotDeleted(name: String, why: String)
     /// Others outside the collection folder use a smart collection in it. These are their names.
     case folderInUse(name: String, by: [String])
     case notOpened(name: String, CollectionProblem)

@@ -60,8 +60,9 @@ extension AppModel {
                     name, into: folderID.map { CollectionText.path(ofFolder: $0, in: model.collections.tree) }))
             } catch {
                 await model.readCollections()
+                let why = await model.whyNotChanged(error)
                 let reason = CollectionText.whyNotMoved(error, to: folderID, in: model.collections.tree)
-                model.fail(.notMoved(name: name, reason: reason))
+                model.fail(.notMoved(name: name, reason: reason ?? why))
             }
         }
     }

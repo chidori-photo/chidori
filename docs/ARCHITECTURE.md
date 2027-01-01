@@ -182,7 +182,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 - What a port requires has no default in the app, so an adapter without one of its functions doesn't compile. Defaults for fakes belong to the tests.
 - Tests of services use `ChidoriPersistence` for the catalog, opened in memory, instead of a second catalog that would repeat every feature. A test that needs an error or a moment on purpose puts a small wrapper around it ([#945](https://github.com/chidori-photo/chidori/issues/945)).
 - Foreign models (GRDB rows, `CGImage`, `NSImage`, Core Image types, AppKit/SwiftUI views) stay behind the adapter that owns them. Parse NAS paths, filenames, EXIF, video metadata and file sizes into domain types once, where they enter.
-- The core returns typed errors and codes, never user-facing sentences. Copy is produced at the presentation layer.
+- The core returns typed errors and codes, never user-facing sentences. Copy is produced at the presentation layer. There, the last `catch` after a change to the catalog uses `AppModel.whyNotChanged(_:)`, so that a full disk or a damaged catalog is named and damage is shown at once.
 - `CatalogWriter` is the only write path into the catalog. Writes are serialized; reads use named queries through `CatalogStore`, its smaller role ports (`CatalogLookup`, `ConnectionCheckCatalog`), or the sibling `MoveMatchingCatalog`, and never reach around the port. There is still one writer and one database (S4).
 
 ## Concurrency and threading

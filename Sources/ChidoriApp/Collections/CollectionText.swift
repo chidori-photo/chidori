@@ -80,12 +80,12 @@ enum CollectionText {
         "Made the collection folder “\(name)” \(whereabouts(ofFolder: folderID, in: tree))"
     }
     static func folderDeleted(_ name: String) -> String { "Deleted the collection folder “\(name)”" }
-    static let folderNotCreated = "Couldn't make the collection folder. Try again."
+    static let folderNotCreated = "Couldn't make the collection folder."
     static let rename = "Rename…"
     /// - Parameter isFolder: Whether it is about a collection folder.
     static func renameTitle(isFolder: Bool) -> String { isFolder ? "Rename Collection Folder" : "Rename Smart Collection" }
     static func renamed(_ name: String, to new: String) -> String { "Renamed “\(name)” to “\(new)”" }
-    static let notRenamed = "Couldn't save the name. Try again."
+    static let notRenamed = "Couldn't save the name."
     static let gone = "It was deleted."
     static let duplicate = "Duplicate"
     static func duplicated(
@@ -103,7 +103,7 @@ enum CollectionText {
         KeywordText.moved(name, into: path, highlighted: nil)
     }
 
-    /// Why it can't go there. Nil if trying again may help.
+    /// Why it can't go there. Nil if that isn't about the place.
     static func whyNotMoved(_ error: any Error, to folderID: Int64?, in tree: CollectionTree?) -> String? {
         switch error {
         case CatalogError.collectionNameTaken(let other):
@@ -196,10 +196,10 @@ extension CollectionActionError {
         switch self {
         case .tooManyRules:
             "This filter has too many keywords for a smart collection, which can have \(RuleTree.maxRuleCount) rules."
-        case .notSaved(let name, isSomethingGone: true):
+        case .filterTargetGone(let name):
             "The smart collection “\(name)” wasn't saved, because a keyword or the folder of the filter is gone."
-        case .notSaved(let name, isSomethingGone: false):
-            "Couldn't save the smart collection “\(name)”. Try again."
+        case .notSaved(let name, let why):
+            "Couldn't save the smart collection “\(name)”. \(why)"
         case .placeGone(let name):
             "The smart collection “\(name)” wasn't saved. \(CollectionText.placeGone)"
         case .nameTaken(let other):
@@ -214,18 +214,18 @@ extension CollectionActionError {
             "chidori can't start a smart collection like “\(name)”, because \(problem.reason)."
         case .nothingLike(let name, nil):
             "Couldn't read the rules of “\(name)”. Try again."
-        case .notDuplicated(let name, let problem?):
+        case .notDuplicated(let name, let problem):
             "The smart collection “\(name)” wasn't duplicated, because \(problem.reason)."
-        case .notDuplicated(let name, nil):
-            "Couldn't duplicate the smart collection “\(name)”. Try again."
+        case .couldNotDuplicate(let name, let why):
+            "Couldn't duplicate the smart collection “\(name)”. \(why)"
         case .notMoved(let name, let reason):
-            reason.map { "“\(name)” wasn't moved. \($0)" } ?? "Couldn't move “\(name)”. Try again."
-        case .notDeleted(let name):
-            "Couldn't delete the smart collection “\(name)”. Try again."
+            "“\(name)” wasn't moved. \(reason)"
+        case .notDeleted(let name, let why):
+            "Couldn't delete the smart collection “\(name)”. \(why)"
         case .inUse(let name, let users):
             "The smart collection “\(name)” wasn't deleted, because the rules of \(users.map { "“\($0)”" }.formatted(.list(type: .and))) name it."
-        case .folderNotDeleted(let name):
-            "Couldn't delete the collection folder “\(name)”. Try again."
+        case .folderNotDeleted(let name, let why):
+            "Couldn't delete the collection folder “\(name)”. \(why)"
         case .folderInUse(let name, let users):
             "The collection folder “\(name)” wasn't deleted, because the rules of \(users.map { "“\($0)”" }.formatted(.list(type: .and))) name a smart collection in it."
         case .notOpened(let name, let problem):
