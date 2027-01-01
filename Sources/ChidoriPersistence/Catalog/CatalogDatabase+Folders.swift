@@ -727,7 +727,7 @@ extension CatalogDatabase {
     /// missing, and `path` is directly inside it, in the spelling the catalog has
     /// for it.
     @discardableResult
-    private static func requireParent(
+    static func requireParent(
         _ db: Database,
         id: Int64?,
         of path: RelativePath,

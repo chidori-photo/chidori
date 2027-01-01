@@ -6,7 +6,7 @@ import ChidoriServices
 import ChidoriPersistence
 
 // Benchmark of how long a label waits while a large folder that is gone from the NAS goes missing with
-// everything inside it (#903). The catalog has one writer, so a label waits for whatever writes before it.
+// everything inside it (#903), or gets another name in the catalog (#643). The catalog has one writer, so a label waits for whatever writes before it.
 //
 // Someone sets the label of a photo again and again meanwhile. The longest of these times is what counts.
 // The goal is less than 100 ms.
@@ -129,6 +129,71 @@ func measureMissingFolders(in directory: URL) async throws {
         guard folderCount > 0, photoCount > 1_000 else { throw WrongResult(reason: "\(name): nothing is missing.") }
         print("| \(name) | \(folderCount) | \(photoCount) | \(text(took.sorted()[2])) ms | \(text(took.max() ?? 0)) ms |",
               "\(text(waited.sorted()[2])) ms | \(text(waited.max() ?? 0)) ms |")
+    }
+}
+
+/// Gives another name to a folder with 50,000 photos, and to one with 10,000 folders right in it, which are
+/// the most that a folder to compare can have. All their labeled photos count as compared.
+func measureRenamedFolders(in directory: URL) async throws {
+    guard let shape = LibraryShape(changing: "folders=48000") else { throw WrongResult(reason: "There is no usual shape.") }
+    let path = directory.appendingPathComponent("renamed.sqlite").path
+    let (large, wide) = try fill(path, with: LibraryFolders(shape).folders)
+    try await DatabaseQueue(path: path).write { db in
+        // The number of a photo in its folder is its time. A label is taken off first, because the catalog
+        // refuses to delete a labeled photo.
+        try db.execute(sql: """
+            UPDATE media_items SET color_label = NULL WHERE folder_id = \(large);
+            DELETE FROM media_items WHERE folder_id = \(large) AND modified_at > 50000
+            """)
+    }
+    print("\n| Another name, median and longest of 20 | Folders | Photos | Labeled | Takes | Longest | A label waits | Longest |")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|")
+    for (name, id, labeledShare) in [
+        ("Many photos", large, 24), ("Many photos, all labeled", large, 100), ("Many folders in one", wide, 24),
+    ] {
+        let inside = "(folder_id = \(id) OR folder_id IN (SELECT id FROM folders WHERE parent_id = \(id)))"
+        let (folderCount, photoCount, compared) = try await DatabaseQueue(path: path).write { db in
+            try db.execute(sql: "UPDATE media_items SET color_label = 'red' WHERE \(inside) AND id % 100 < \(labeledShare)")
+            var compared: [Int64: ComparedPhoto] = [:]
+            for row in try Row.fetchAll(db, sql: """
+                SELECT id, modified_at, file_size, lower(hex(quick_hash)) FROM media_items
+                WHERE \(inside) AND color_label IS NOT NULL
+                """) {
+                compared[row[0]] = ComparedPhoto(
+                    modifiedAt: row[1], fingerprint: try ContentFingerprint(fileSize: row[2], sha256: row[3]))
+            }
+            return (
+                try Int.fetchOne(db, sql: "SELECT count(*) FROM folders WHERE id = \(id) OR parent_id = \(id)") ?? 0,
+                try Int.fetchOne(db, sql: "SELECT count(*) FROM media_items WHERE \(inside)") ?? 0, compared)
+        }
+        var took: [Double] = []
+        var waited: [Double] = []
+        for _ in 0..<20 {
+            let queue = try DatabaseQueue(path: path)
+            try await queue.write {
+                try $0.execute(sql: "UPDATE folders SET index_state = 'indexed', last_checked_at = 1, listed_modified_at = 1")
+            }
+            _ = try await queue.writeWithoutTransaction { try $0.checkpoint(.truncate) }
+            try queue.close()
+            // Opened again, so that SQLite has nothing in its own memory. macOS still has the file in its.
+            let catalog = try CatalogDatabase(path: path)
+            guard let photo = try catalog.mediaItems(inFolder: 1).first, let old = try catalog.folder(id: id)?.path else {
+                throw WrongResult(reason: "There is no photo or folder.")
+            }
+            let new = try RelativePath(old.lastComponent.hasSuffix(" in Rome") ? "library/\(id)" : "library/\(id) in Rome")
+            let labeler = Labeler(catalog, photo)
+            var result = FolderRename.refused
+            took.append(milliseconds(try ContinuousClock().measure {
+                result = try catalog.renameFolder(id, from: old, to: new, compared: compared, absent: [])
+            }))
+            waited.append(labeler.stop())
+            guard case .renamed(let ids) = result, ids.count == folderCount else {
+                throw WrongResult(reason: "\(name): not renamed.")
+            }
+        }
+        print("| \(name) | \(folderCount) | \(photoCount) | \(compared.count) |",
+              "\(text(took.sorted()[10])) ms | \(text(took.max() ?? 0)) ms |",
+              "\(text(waited.sorted()[10])) ms | \(text(waited.max() ?? 0)) ms |")
     }
 }
 

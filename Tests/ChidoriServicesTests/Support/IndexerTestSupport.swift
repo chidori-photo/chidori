@@ -321,6 +321,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         )
     }
 
+    func renameFolder(
+        _ folderID: Int64, from old: RelativePath, to new: RelativePath,
+        compared: [Int64: ComparedPhoto], absent: Set<Int64>
+    ) throws -> FolderRename {
+        try countWrite()
+        return try base.renameFolder(folderID, from: old, to: new, compared: compared, absent: absent)
+    }
+
     func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders {
         try base.addSubfolders(listed, to: folderID)
     }

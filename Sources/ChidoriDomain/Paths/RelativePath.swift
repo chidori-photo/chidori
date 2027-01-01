@@ -143,6 +143,12 @@ public struct RelativePath: Hashable, Sendable {
             && childCanonical.last == Self.canonicalComponent(childName)
     }
 
+    /// Whether both are directly in the same folder, which has to be spelled the same in both.
+    func isInSameFolder(as other: RelativePath) -> Bool {
+        let (folder, otherFolder) = (Self.components(of: displayPath), Self.components(of: other.displayPath))
+        return folder.dropLast().elementsEqual(otherFolder.dropLast(), by: Self.scalarEqual)
+    }
+
     /// Returns true when `self` is anywhere below `folder`, comparing canonical
     /// keys, so differences in case or Unicode form don't matter.
     public func isInside(_ folder: RelativePath) -> Bool {

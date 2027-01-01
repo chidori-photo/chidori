@@ -140,6 +140,34 @@ public struct SubtreeScopeResult: Equatable, Sendable {
     }
 }
 
+/// The file that was read for an annotated photo in the new place of its folder. Its size is part of
+/// the fingerprint.
+public struct ComparedPhoto: Equatable, Sendable {
+    /// In milliseconds since the Unix epoch.
+    public let modifiedAt: Int64
+    public let fingerprint: ContentFingerprint
+
+    public init(modifiedAt: Int64, fingerprint: ContentFingerprint) {
+        self.modifiedAt = modifiedAt
+        self.fingerprint = fingerprint
+    }
+}
+
+/// What became of a folder that should get the name it has outside chidori (`CatalogWriter.renameFolder`).
+public enum FolderRename: Equatable, Sendable {
+    /// All folders that have another path now, this one included.
+    case renamed(folderIDs: Set<Int64>)
+    /// Annotated photos that are left to read in the new place, in the order of their IDs. They weren't
+    /// compared, or stand for another file by now. The user can have labeled one at any moment.
+    case unproven(itemIDs: [Int64])
+    /// Annotated photos without a fingerprint in the catalog, in the order of their IDs. Nothing that is read
+    /// in the new place can show that it is the same photo, so there is no reason to ask again.
+    case unprovable(itemIDs: [Int64])
+    /// The catalog isn't as it was when the folders were compared: the folder is gone, missing or has
+    /// another path, or a folder has the new name.
+    case refused
+}
+
 /// Write port for the catalog. The eventual `CatalogWriter` actor is the one
 /// serialized write path; all persistence errors surface as `CatalogError`.
 public protocol CatalogWriter: Sendable {
@@ -234,6 +262,28 @@ public protocol CatalogWriter: Sendable {
         otherName: String?,
         foundBy finder: FolderFinder
     ) throws -> Folder
+    /// Gives a folder the name that it got outside chidori, with everything inside it. All IDs stay, so
+    /// labels, ratings, keywords and dates added do too, and what is missing stays missing. The next
+    /// check lists each of these folders once.
+    ///
+    /// Only for a folder that was compared with the one in the new place. It compares the catalog's side
+    /// again and writes in one transaction, and changes nothing unless the result is `.renamed`.
+    ///
+    /// The caller makes sure that there aren't more than 10,000 folders inside, or a label waits for too
+    /// long (docs/benchmarks/missing-folders.md).
+    ///
+    /// - Parameters:
+    ///   - old: The path that the folder had when it was compared.
+    ///   - new: A path in the same folder. Another place, a name that differs only by case or Unicode
+    ///     form, and the root folder are refused with `CatalogError.invalidFolder`.
+    ///   - compared: What was read in the new place, by item ID.
+    ///   - absent: The items that were missing when the folders were compared, and whose files the new place
+    ///     didn't have. These alone needn't be in `compared` if they are annotated. One that is missing by now
+    ///     but isn't among them may have its file there, and the next check would bring it back.
+    func renameFolder(
+        _ folderID: Int64, from old: RelativePath, to new: RelativePath,
+        compared: [Int64: ComparedPhoto], absent: Set<Int64>
+    ) throws -> FolderRename
     /// Adds the subfolders that a listing of a folder shows, and remembers that
     /// its subfolders are known, in one transaction. New ones are `notIndexed`,
     /// and chosen if the folder is.
