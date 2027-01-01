@@ -178,24 +178,10 @@ struct ChosenKeywordRow: View {
                 Text(KeywordText.chooseFieldName)
                     .font(.role(.explanation))
                     .accessibilityAddTraits(.isHeader)
-                PhotoButton(model: model) {
-                    model.toggleChosenKeyword(of: $0)
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        if chosen.isNew {
-                            NewKeywordMark()
-                        }
-                        KeywordPlaceText(chosen.path)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text("⇧K")
-                    }
-                    .keywordRow(isHighlighted: false)
-                }
-                .buttonStyle(.plain)
-                .disabled(!model.enablesAddingKeywords)
-                .accessibilityLabel("Add or Remove \(chosen.path)")
-                .help(model.cannotGetKeywords
-                    ? KeywordText.cantGetKeywords : "Add \(chosen.path), or remove it if all have it (Shift-K)")
+                KeywordKeyRow(
+                    model: model, option: chosen, key: "⇧K", name: "Add or Remove \(chosen.path)",
+                    help: "Add \(chosen.path), or remove it if all have it (Shift-K)"
+                ) { model.toggleChosenKeyword(of: $0) }
                 Button("Choose…") { model.startChoosingKeyword() }
                     .controlSize(.small)
                     .accessibilityLabel("Choose Keyword for Shift-K")

@@ -121,30 +121,54 @@ private struct RecentKeywordRow: View {
         let isOnAll = marks?.mark(of: id) == .onAll
         let help = isOnAll
             ? KeywordText.alreadyThere([option.path], on: marks?.photoCount ?? 0) : "Add \(option.path)"
-        PhotoButton(model: model) {
-            model.addRecentKeyword(option, to: $0)
-        } label: {
+        KeywordKeyRow(
+            model: model, option: option, key: "⌥\(number)", isOnAll: isOnAll, name: "Add \(option.path)",
+            help: "\(help) (Option-\(number))"
+        ) { model.addRecentKeyword(option, to: $0) }
+        .accessibilityValue(isOnAll ? marks?.text(of: id) ?? "" : "")
+        .keywordListRow(model: model, keywordID: id)
+    }
+}
+
+/// A keyword with the key that gives it to the photos, as a click on the row does.
+struct KeywordKeyRow: View {
+    let model: AppModel
+    let option: KeywordOption
+    let key: String
+    /// Whether all of the photos have it, for a row with a check mark. Nil for one that never has it.
+    var isOnAll: Bool?
+    let name: String
+    let help: String
+    let action: (PhotosMeant) -> Void
+
+    var body: some View {
+        PhotoButton(model: model, action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
+                if option.isNew {
+                    NewKeywordMark()
+                        .padding(.trailing, 4)
+                }
                 KeywordPlaceText(option.path)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                // It keeps its room, so that no name gets another line for other photos. Without
-                // the box of the Keyword List, because a click here never takes a keyword away.
-                Image(systemName: "checkmark")
-                    .font(.role(.smallest))
-                    .padding(.trailing, 2)
-                    .opacity(isOnAll ? 1 : 0)
-                Text("⌥\(number)")
+                if let isOnAll {
+                    // It keeps its room, so that no name gets another line for other photos. Without
+                    // the box of the Keyword List, because a click here never takes a keyword away.
+                    Image(systemName: "checkmark")
+                        .font(.role(.smallest))
+                        .padding(.trailing, 2)
+                        .opacity(isOnAll ? 1 : 0)
+                }
+                Text(key)
                     .monospacedDigit()
+                    .padding(.leading, isOnAll == nil ? 4 : 0)
             }
-            // As high as the list's rows, so that no click falls between two of them.
-            .keywordRow(isHighlighted: false, verticalPadding: 4)
+            // Those below each other are as high as the list's rows, so that no click falls between two.
+            .keywordRow(isHighlighted: false, verticalPadding: isOnAll == nil ? 3 : 4)
         }
         .buttonStyle(.plain)
         .disabled(!model.enablesAddingKeywords)
-        .accessibilityLabel("Add \(option.path)")
-        .accessibilityValue(isOnAll ? marks?.text(of: id) ?? "" : "")
-        .help(model.cannotGetKeywords ? KeywordText.cantGetKeywords : "\(help) (Option-\(number))")
-        .keywordListRow(model: model, keywordID: id)
+        .accessibilityLabel(name)
+        .help(model.cannotGetKeywords ? KeywordText.cantGetKeywords : help)
     }
 }
 
