@@ -280,15 +280,16 @@ extension WindowTests {
             #expect(moving.allSatisfy { details.contains($0.convert($0.bounds, to: nil)) }, "\(time)")
             await app.setReduceMotion(true)
             #expect(try app.movingSymbols().isEmpty, "turned on, \(time)")
-            #expect(try app.toolbarButtons() == buttons, "\(time)")
+            expectSameButtons(try app.toolbarButtons(), as: buttons, "turned on, \(time)")
             await app.setReduceMotion(false)
-            #expect(try app.toolbarButtons() == buttons, "\(time)")
+            expectSameButtons(try app.toolbarButtons(), as: buttons, "turned off, \(time)")
         }
         model.libraryWork.end(.indexing)
         model.libraryWork.end(.rescanningFolder)
         await app.settle()
         #expect(try app.movingSymbols().isEmpty, "done")
-        #expect(try app.toolbarButtons()["Index Details"] == details)
+        expectSameButtons(
+            try app.toolbarButtons().filter { $0.key == "Index Details" }, as: ["Index Details": details], "done")
     }
 
     @Test(.enabled("macOS draws no windows while the display sleeps") { PretendWindow.canBePictured })
@@ -329,7 +330,7 @@ extension WindowTests {
                     finishedFolderCount: .max, foundFolderCount: .max, mediaCount: .max, isResumed: true)
                 await app.settle()
                 #expect(app.window.title.hasPrefix(name))
-                #expect(try app.toolbarButtons() == buttons, "no button moves or goes away")
+                expectSameButtons(try app.toolbarButtons(), as: buttons, "no button moves or goes away")
                 #expect(buttons.count == 4)
                 for text in [app.window.title, app.window.subtitle] {
                     let field = try app.titleField(text)
