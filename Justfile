@@ -232,6 +232,11 @@ bench-index-jobs:
 bench-blocked-sizes count="300000":
     @CHIDORI_BLOCKED_SIZES={{quote(count)}} {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench
 
+# Time what comes between two parts of reading the photos without a fingerprint, with 3,500,000 photos (release; synthetic).
+[group('Benchmarks')]
+bench-reading-left:
+    @CHIDORI_READING_LEFT=1 {{slot}} --all 3600 bash scripts/run-bench.sh MoveMatchingBench
+
 # Time how long a label waits while a folder with 270,000 photos, or thousands of folders, goes missing (release; synthetic).
 [group('Benchmarks')]
 bench-missing-folders:

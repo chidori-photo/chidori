@@ -676,7 +676,7 @@ Feature: Labels and keywords follow photos that I move soon
   @ui
   Scenario: Labeled photos that can't be read don't hold up a check
     Given as many labeled photos that can't be read as one pass may hash
-    When a check reaches its hashing limit and goes on minutes later
+    When a check reaches its hashing limit and goes on a moment later
     Then it doesn't try them again, and reads the other photos
     But they are tried once more after the next check
 

@@ -106,6 +106,7 @@ Feature: Scheduled rescans
     When all folders were checked for changes
     Then chidori reads those photos a few minutes later, and looks at no folder for that
     And that goes on, up to the hashing limit each time, until every photo has a fingerprint
+    And between two of these times there is only a moment, not minutes
     But the next check of all folders comes first
 
   @services
@@ -294,7 +295,7 @@ Feature: Scheduled rescans
     Given a new folder with more photos than one check may hash
     And some of them can't be read
     When reading them reaches the hashing limit
-    Then it goes on with the rest a few minutes later
+    Then it matches what it has read, and goes on with the rest a moment later
     And that goes on until every photo that can be read has a fingerprint
 
   @services
@@ -331,6 +332,24 @@ Feature: Scheduled rescans
     Then no photos are read by themselves until all folders were checked again
     But that check starts when it is due
     And if I reopen chidori, it goes on reading soon
+
+  @services
+  Scenario: Stopping the reading right after it reached the hashing limit
+    Given chidori has just reached its hashing limit and would go on reading a moment later
+    When I choose Stop Reading Photos
+    Then it doesn't go on until all folders were checked again
+    But if I chose Stop Checking for a check of folders that was just over, it goes on
+
+  @services
+  Scenario Outline: Reading that ended early doesn't go on a moment later
+    Given chidori reads fingerprints that are left
+    When it ends because <reason>
+    Then chidori looks only minutes later whether there is something to read
+
+    Examples:
+      | reason              |
+      | I stopped it        |
+      | the NAS went away   |
 
   @services
   Scenario: A check gets done although I open chidori only briefly each day

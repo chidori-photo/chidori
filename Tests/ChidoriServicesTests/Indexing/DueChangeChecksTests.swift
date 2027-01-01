@@ -20,9 +20,9 @@ private final class DueLoop: Sendable {
     let canStart = Mutex<@Sendable () async -> Bool>({ true })
     private let task = Mutex<Task<Void, Never>?>(nil)
 
-    init() async throws {
+    init(hashingLimit: Int = 50_000) async throws {
         library = try await CheckedLibrary()
-        checks = library.open()
+        checks = library.open(hashingLimit: hashingLimit)
         task.withLock {
             $0 = Task { [weak self, pauses] in
                 await ChangeChecks.runWhenDue(
@@ -96,6 +96,83 @@ func theDailyCheckStartsWhenItIsDueAlsoWhilePhotosAreOnlyRead() async throws {
     #expect(try library.savedTime == startTime + 24 * hour)
     try await loop.look()
     #expect(library.files.takeNames() == ["2.jpg"])
+    await loop.close()
+}
+
+private let longPause = Duration.seconds(5 * 60)
+
+/// Opens a library with five new photos, of which one check may read two, and lets it read those.
+private func readTheFirstNewPhotos() async throws -> DueLoop {
+    let loop = try await DueLoop(hashingLimit: 2)
+    try await loop.look()
+    #expect(loop.pauses.lengths.last == longPause)
+    loop.library.clock.advance(by: 60 * 60 * 1_000)
+    try await loop.library.index("New", (1...5).map { "\($0).jpg" })
+    _ = loop.library.files.takeNames()
+    try await loop.look()
+    #expect(loop.library.files.takeNames().sorted() == ["1.jpg", "2.jpg"])
+    return loop
+}
+
+/// A pause of minutes after each 50,000 photos made reading millions take days longer (issue #1053).
+@Test(.timeLimit(.minutes(1)))
+func readingPhotosGoesOnAMomentAfterItReachedTheHashingLimit() async throws {
+    let loop = try await readTheFirstNewPhotos()
+    #expect(loop.pauses.lengths.last == ChangeChecks.pauseLength)
+    try await loop.look()
+    #expect(loop.library.files.takeNames().sorted() == ["3.jpg", "4.jpg"])
+    #expect(loop.pauses.lengths.last == ChangeChecks.pauseLength)
+    try await loop.look()
+    #expect(loop.library.files.takeNames() == ["5.jpg"])
+    #expect(loop.pauses.lengths.last == longPause, "nothing is left")
+    await loop.close()
+}
+
+/// The window can still show the button for a moment after the reading reached its limit.
+@Test(.timeLimit(.minutes(1)))
+func stoppingTheReadingRightAfterItReachedTheHashingLimitHolds() async throws {
+    let loop = try await readTheFirstNewPhotos()
+    await loop.checks.stop(.onlyReading)
+    try await loop.look()
+    #expect(loop.library.files.takeNames().isEmpty)
+    #expect(loop.pauses.lengths.last == longPause)
+
+    loop.library.clock.advance(by: 4 * 60 * 60 * 1_000)
+    try await loop.look()
+    try await loop.look()
+    #expect(loop.library.files.takeNames().sorted() == ["3.jpg", "4.jpg"], "after the next check of all folders")
+    await loop.close()
+}
+
+/// The click was about a check that is over.
+@Test(.timeLimit(.minutes(1)))
+func stoppingACheckOfFoldersTooLateDoesNotStopTheReading() async throws {
+    let loop = try await readTheFirstNewPhotos()
+    await loop.checks.stop(.allFolders)
+    try await loop.look()
+    #expect(loop.library.files.takeNames().sorted() == ["3.jpg", "4.jpg"])
+    await loop.close()
+}
+
+/// What one part of the reading reached says nothing about how the next one ended.
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func readingThatEndedEarlyIsLookedAtMinutesLater(byOutage: Bool) async throws {
+    let loop = try await readTheFirstNewPhotos()
+    let pauses = loop.pauses.startedCount
+    loop.library.files.hold("3.jpg")
+    loop.pauses.endNext()
+    try await loop.library.files.waitUntilHeld()
+    if byOutage {
+        loop.library.nas.setMounted(false)
+        loop.library.files.setUnreadable(["3.jpg", "4.jpg"])
+        loop.library.files.release()
+    } else {
+        await loop.checks.stop(.onlyReading)
+        loop.library.files.release()
+    }
+    try await loop.pauses.waitForPause(pauses + 1)
+    #expect(loop.library.events.received.last == .over(byOutage ? .lostVolume : .stopped))
+    #expect(loop.pauses.lengths.last == longPause)
     await loop.close()
 }
 

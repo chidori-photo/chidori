@@ -303,6 +303,9 @@ struct MoveMatchingBench {
         if ProcessInfo.processInfo.environment["CHIDORI_MISSING_FOLDERS"] != nil {
             return try await measureMissingFolders(in: directory)
         }
+        if ProcessInfo.processInfo.environment["CHIDORI_READING_LEFT"] != nil {
+            return try await measureReadingLeft(in: directory)
+        }
         // The smaller library has as many fingerprints, so it should need as much memory.
         for photoCount in [350_000, 3_500_000] {
             try await measure(directory.appendingPathComponent("\(photoCount).sqlite").path, photoCount)
