@@ -23,6 +23,9 @@ extension CatalogIndexer {
     }
 
     private func saveKnownSubfolders(from listing: SubfolderListing) async throws -> Bool {
+        // This is a listing too, and `ListSubfolders` has added all new folders in it. So none of them is another
+        // name anymore.
+        _ = noteListing(of: listing.folder.id, gone: listing.absent, new: [])
         guard !listing.changed.isEmpty || !listing.absent.isEmpty,
               currentRun == nil,
               try store.folder(id: listing.folder.id)?.isMissing == false,

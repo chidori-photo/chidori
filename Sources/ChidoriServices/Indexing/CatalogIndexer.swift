@@ -503,13 +503,7 @@ public actor CatalogIndexer {
         }
         let contents: FolderIndexResult
         do {
-            contents = try await indexFolderContents(
-                folder: folder,
-                job: job,
-                entries: try await listEntries(of: folder, mountPath: connection.mount.path),
-                connection: connection,
-                run: run
-            )
+            contents = try await indexFolderContents(folder: folder, job: job, connection: connection, run: run)
         } catch {
             try await goOn(without: folder, after: error, in: job, work: &work, connection: connection, run: run)
             return nil

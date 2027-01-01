@@ -179,9 +179,8 @@ extension CatalogIndexer {
         guard fingerprint == item.contentFingerprint else {
             return .gone
         }
-        let comparison = try compare([entry], with: folder)
-        guard let listed = comparison.listedFiles.first,
-              let owner = comparison.decision(about: listed).outcome(of: reading)?.owner, owner.id == item.id else {
+        guard let (listed, decision) = try decision(about: entry, in: folder),
+              let owner = decision.outcome(of: reading)?.owner, owner.id == item.id else {
             return .inPlace
         }
         try save([

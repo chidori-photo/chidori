@@ -1404,8 +1404,7 @@ extension CatalogIndexer {
         }
         // Another file is there. The catalog may let the item go missing for it.
         rememberedLookups.notePhotoLeft()
-        let comparison = try compare([entry], with: folder)
-        guard let listed = comparison.listedFiles.first else {
+        guard let (listed, decision) = try decision(about: entry, in: folder) else {
             return .unknown
         }
         rescan.countRead()
@@ -1415,7 +1414,7 @@ extension CatalogIndexer {
             rescan: &rescan
         )
         guard reading.fingerprint != nil || !looksUnchanged,
-              let outcome = comparison.decision(about: listed).outcome(of: reading) else {
+              let outcome = decision.outcome(of: reading) else {
             return .unknown
         }
         let draft = try MediaItemDraft(

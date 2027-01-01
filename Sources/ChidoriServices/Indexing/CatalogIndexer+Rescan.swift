@@ -787,9 +787,10 @@ extension CatalogIndexer {
         // Its new photos wait for their fingerprints, as if the user had opened it.
         let policy = rescan.onlyLists(folder.id) ? .folderOpen : policy
         var result = FolderRescan(folderID: folder.id)
-        let listed: [FileEntry]
+        let comparison: Comparison
         do {
-            listed = try await listEntries(of: folder, mountPath: connection.mount.path)
+            comparison = try await listAndCompare(
+                folder, looksForNewNames: false, connection: connection, run: run)
         } catch where FolderFailure(indexingError: error) != nil {
             guard try await isGone(
                 folder,
@@ -805,8 +806,6 @@ extension CatalogIndexer {
             result.isMissing = true
             return result
         }
-        try Task.checkCancellation()
-        let comparison = try compare(listed, with: folder)
         if !comparison.unreadableFiles.isEmpty {
             try await requireConnection(connection, after: folder)
         }

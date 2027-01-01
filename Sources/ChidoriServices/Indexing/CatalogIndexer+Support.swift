@@ -191,6 +191,9 @@ extension CatalogIndexer {
         /// there, so their items stay as they are, and new ones wait for a listing
         /// that says both. The caller checks the connection, as after any failed read.
         let unreadableFiles: [RelativePath]
+        /// The folders directly in it that are gone, and the new ones that each of them can be now. Nil if none
+        /// can have got another name, or if nobody waits for that anymore (`noteListing`).
+        fileprivate(set) var possibleNewNames: PossibleNewNames?
 
         /// The canonical paths of all files in the listing.
         var fileKeys: Set<String> {
@@ -204,14 +207,31 @@ extension CatalogIndexer {
             )
         }
 
-        /// What the catalog has as present, but the listing doesn't show.
-        var absence: Absence {
-            let folderKeys = Set(listedFolders.map(\.path.canonicalKey))
-            let fileKeys = fileKeys
-            var absence = Absence()
-            absence.folders = subfolders.values
+        private var folderKeys: Set<String> { Set(listedFolders.map(\.path.canonicalKey)) }
+
+        func shows(_ folder: Folder) -> Bool {
+            listedFolders.contains { $0.path.canonicalKey == folder.path.canonicalKey }
+        }
+
+        /// The folders that the catalog has as present, but the listing doesn't show.
+        var absentFolders: [Folder] {
+            let folderKeys = folderKeys
+            return subfolders.values
                 .filter { !$0.isMissing && !folderKeys.contains($0.path.canonicalKey) }
                 .sorted { $0.id < $1.id }
+        }
+
+        /// The folders that the catalog has neither as present nor as missing. One that is there in two spellings
+        /// is left out, because nobody knows which one is meant.
+        var unknownFolders: [ListedEntry] {
+            listedFolders.filter { $0.otherName == nil && subfolders[$0.path.canonicalKey] == nil }
+        }
+
+        /// What the catalog has as present, but the listing doesn't show.
+        var absence: Absence {
+            let fileKeys = fileKeys
+            var absence = Absence()
+            absence.folders = absentFolders
             for item in items where !item.isMissing {
                 if !fileKeys.contains(item.path.canonicalKey) {
                     absence.items.append(item)
@@ -223,8 +243,30 @@ extension CatalogIndexer {
         }
     }
 
-    /// Compares a folder's listing with the catalog.
-    func compare(_ entries: [FileEntry], with folder: Folder) throws -> Comparison {
+    /// Lists a folder and compares that with the catalog. Every listing by an index job or a check goes through
+    /// this, so that what was compared in the folder to find new names is never kept by mistake (`noteListing`).
+    ///
+    /// - Parameter looksForNewNames: False if all new folders in it are added now and all that are gone go missing.
+    func listAndCompare(
+        _ folder: Folder, looksForNewNames: Bool, connection: RunConnection, run: RunToken
+    ) async throws -> Comparison {
+        let entries = try await listEntries(of: folder, mountPath: connection.mount.path)
+        // A newer run may know more by now.
+        try checkCanContinue(run)
+        var comparison = try compare(entries, with: folder)
+        comparison.possibleNewNames = noteListing(
+            of: folder.id, gone: comparison.absentFolders, new: looksForNewNames ? comparison.unknownFolders : [])
+        return comparison
+    }
+
+    /// What the usual rules say about one file that was looked at without listing its folder.
+    func decision(about entry: FileEntry, in folder: Folder) throws -> (file: ListedFile, decision: FileDecision)? {
+        let comparison = try compare([entry], with: folder)
+        return comparison.listedFiles.first.map { ($0, comparison.decision(about: $0)) }
+    }
+
+    /// Private, so that nobody compares a listing without `listAndCompare`.
+    private func compare(_ entries: [FileEntry], with folder: Folder) throws -> Comparison {
         let items = try store.mediaItems(inFolder: folder.id)
         let itemsByPath = Dictionary(grouping: items, by: \.path.canonicalKey)
         guard itemsByPath.values.allSatisfy({ $0.count { !$0.isMissing } <= 1 }) else {
@@ -307,7 +349,17 @@ extension CatalogIndexer {
         foundBy finder: (ListedEntry, _ known: Folder?) -> FolderFinder?,
         use: (_ saved: Folder, _ known: Folder?) -> Void
     ) throws -> Int {
-        for listed in comparison.listedFolders {
+        try save(comparison.listedFolders, in: comparison, of: folder, run: run, foundBy: finder, use: use)
+        return try forgetSecondNames(notIn: comparison, run: run)
+    }
+
+    /// The same for some of the listed subfolders, without forgetting second names.
+    func save(
+        _ listedFolders: [ListedEntry], in comparison: Comparison, of folder: Folder, run: RunToken,
+        foundBy finder: (ListedEntry, _ known: Folder?) -> FolderFinder?,
+        use: (_ saved: Folder, _ known: Folder?) -> Void
+    ) throws {
+        for listed in listedFolders {
             try Task.checkCancellation()
             let known = comparison.subfolders[listed.path.canonicalKey]
             if let finder = finder(listed, known) {
@@ -317,7 +369,6 @@ extension CatalogIndexer {
                 ), known)
             }
         }
-        return try forgetSecondNames(notIn: comparison, run: run)
     }
 
     /// Forgets the second names of folders and files that the listing no longer
