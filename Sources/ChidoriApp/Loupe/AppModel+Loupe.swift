@@ -136,8 +136,8 @@ extension AppModel {
             selectSeenItem(in: loupe == nil ? .grid : .filmstrip)
             return
         }
-        changeSelection { selection, order in
-            let staysWithin = loupe != nil && selection.count > 1 && !leavingSelection
+        let staysWithin = loupe != nil && selection.count > 1 && !leavingSelection
+        changeSelection(staysWithin: staysWithin) { selection, order in
             let neighbors = selection.neighbors(in: order, withinSelection: staysWithin)
             if let itemID = forward ? neighbors.next : neighbors.previous {
                 // Keeps the others only if this one is selected as well.

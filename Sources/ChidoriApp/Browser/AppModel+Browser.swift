@@ -114,6 +114,7 @@ extension AppModel {
     /// What was said about the photos from before no longer matters, and what still runs for
     /// them doesn't count.
     func beginOpening() {
+        seenPhotos.goneOnCount += 1
         selectionGeneration += 1
         labelError = nil
         folderLabelError = nil

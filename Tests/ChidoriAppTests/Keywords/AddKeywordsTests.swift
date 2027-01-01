@@ -763,7 +763,7 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     }
     await model.addKeywords("Boats")
     #expect(model.keywordError == .notAdded(["Boats"], .itemsMoved))
-    #expect(model.spokenText?.text == (model.keywordError?.userMessage).map { "Problem: \($0)" })
+    #expect(model.spokenText?.text == model.keywordErrorText.map { "Problem: \($0)" })
     #expect(try folder.counts().isEmpty)
     #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
     #expect(model.keywordEntry.text == "Boats", "I can try again")

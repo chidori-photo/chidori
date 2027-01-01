@@ -70,7 +70,11 @@ enum KeywordActionError: Error, Equatable, Sendable {
         }
     }
 
-    var userMessage: String {
+    var userMessage: String { message(nil) }
+
+    /// - Parameter moved: What to say instead if some of the photos have moved or changed. Nil if it isn't
+    ///   known how many.
+    func message(_ moved: String?) -> String {
         switch self {
         case .nothingSelected:
             KeywordText.selectFirst
@@ -85,7 +89,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
         case .itemMoved:
             "That photo or video has moved or changed. Check it and try again."
         case .itemsMoved:
-            "Some of the photos and videos have moved or changed. Check the selection and try again."
+            moved ?? "Some of the photos and videos have moved or changed. Check the selection and try again."
         case .tooManyItems(let count):
             "\(count.formatted()) photos and videos are selected, but chidori changes the keywords of at most \(AppModel.labelLimit.formatted()) at once. None were changed. Select fewer."
         case .keywordNotFound:
@@ -121,7 +125,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
         case .notChanged(let added, let removed, let reason):
             [(added, "added"), (removed, "removed")].filter { !$0.0.isEmpty }.map { names, verb in
                 "\(KeywordText.quoted(names)) \(names.count == 1 ? "wasn't" : "weren't") \(verb). "
-            }.joined() + reason.userMessage
+            }.joined() + reason.message(moved)
         }
     }
 }
@@ -662,6 +666,29 @@ extension AppModel {
         }
     }
 
+    /// Makes a refused change to other photos, as the user asked for it. If the keywords are others by now, it
+    /// asks or says so, as it would have done for the first ones.
+    func changeKeywords(again change: RefusedKeywords, of photos: PhotosMeant) {
+        guard let photos = takePhotosToKeyword(photos, orRefuse: {
+            sayNotChanged(change.edit, change.names, $0)
+        }) else {
+            return
+        }
+        if !change.text.text.isEmpty, !keywordEntry.isChoosing, keywordEntry.text == change.text.text {
+            // It came back because of the refusal.
+            keywordEntry.empty()
+        }
+        if let asked = change.asked {
+            lastChange.note(asked)
+        }
+        afterEarlierChanges {
+            await $0.confirmOrChange(
+                change.edit, of: photos, text: change.text, questions: change.questions?.about(photos),
+                chosen: change.chosen, asked: change.asked, repeated: change.repeated,
+                keepsNumbers: change.keepsNumbers)
+        }
+    }
+
     /// Makes the change that the user was asked about, to the photos that the question
     /// was about. As for a label, only if they are still the selected ones.
     func confirmKeywords(_ confirmed: KeywordsToConfirm) {
@@ -680,7 +707,7 @@ extension AppModel {
         let made: (change: KeywordChange, step: Int?)
         switch await changeKeywords(confirmed) {
         case .success(let result): made = result
-        case .failure(.keywordsChanged):
+        case .failure(let failure) where failure.error == .keywordsChanged:
             if let text = confirmed.questions?.text {
                 await findAndAdd(text, isAgain: true)
             } else if let chosen = confirmed.chosen {
@@ -689,8 +716,10 @@ extension AppModel {
                 failToMake(confirmed, .keywordsChanged)
             }
             return
-        case .failure(let error):
-            failToMake(confirmed, error)
+        case .failure(let failure):
+            failToMake(
+                confirmed, failure.error,
+                refused: failure.photos.map { RefusedChange(change: .keywords(RefusedKeywords(confirmed)), photos: $0) })
             return
         }
         let change = made.change
@@ -741,6 +770,16 @@ extension AppModel {
     /// The question named other keywords, places or numbers of photos.
     private struct KeywordsChanged: Error {}
 
+    private struct KeywordFailure: Error {
+        let error: KeywordActionError
+        /// What became of the photos, if some are others by now.
+        var photos: RefusedPhotos?
+
+        init(_ error: KeywordActionError, _ photos: RefusedPhotos? = nil) {
+            (self.error, self.photos) = (error, photos)
+        }
+    }
+
     /// Changes the keywords of these photos, or of none. Every change of keywords goes
     /// through here.
     ///
@@ -754,10 +793,10 @@ extension AppModel {
     ///   did. The caller says that.
     private func changeKeywords(
         _ change: KeywordsToConfirm
-    ) async -> Result<(change: KeywordChange, step: Int?), KeywordActionError> {
+    ) async -> Result<(change: KeywordChange, step: Int?), KeywordFailure> {
         let photos = change.photos
         guard let environment else {
-            return .failure(.failed)
+            return .failure(.init(.failed))
         }
         let details = await photos.details()
         let keywords = environment.photoKeywords
@@ -780,20 +819,20 @@ extension AppModel {
             await showKeywordBadges(of: changed, using: environment)
             return .success((change: changed, step: step))
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
-            await unlessQuitting { await $0.readRefusedItems(photos, known: details.items, using: environment) }
-            return .failure(photos.count == 1 ? .itemMoved : .itemsMoved)
+            let read = await readAgain(photos, details, using: environment)
+            return .failure(.init(photos.count == 1 ? .itemMoved : .itemsMoved, read))
         } catch CatalogError.noItemCanGetKeywords {
             // The window took one of them for a photo. Now it shows what they are.
             await unlessQuitting { await $0.readRefusedItems(photos, known: details.items, using: environment) }
-            return .failure(.cantGetKeywords)
+            return .failure(.init(.cantGetKeywords))
         } catch is KeywordsChanged {
             keywordRevision += 1
-            return .failure(.keywordsChanged)
+            return .failure(.init(.keywordsChanged))
         } catch CatalogError.keywordNotFound {
             keywordRevision += 1
-            return .failure(.keywordNotFound)
+            return .failure(.init(.keywordNotFound))
         } catch {
-            return .failure(KeywordActionError(catalogProblem: error))
+            return .failure(.init(KeywordActionError(catalogProblem: error)))
         }
     }
 
@@ -809,34 +848,45 @@ extension AppModel {
     func noteThatNothingChanged() { failedChangeCount += 1 }
 
     /// Puts a text back into the field if it can, and says why it wasn't added.
-    private func failToAdd(_ text: KeywordEntry.Typed, to photos: PhotosToChange, _ error: KeywordActionError) {
+    private func failToAdd(
+        _ text: KeywordEntry.Typed, to photos: PhotosToChange, _ error: KeywordActionError,
+        refused: RefusedChange? = nil
+    ) {
         noteThatNothingChanged()
         putBack(text, for: photos)
-        sayNotChanged(added: text.text, error)
+        sayNotChanged(added: text.text, error, refused: refused)
     }
 
     /// The same for a change whose keywords are known. Only those from the field have a
     /// text.
-    private func failToMake(_ change: KeywordsToConfirm, _ error: KeywordActionError) {
+    private func failToMake(
+        _ change: KeywordsToConfirm, _ error: KeywordActionError, refused: RefusedChange? = nil
+    ) {
         if !change.text.text.isEmpty {
-            failToAdd(change.text, to: change.photos, error)
+            failToAdd(change.text, to: change.photos, error, refused: refused)
             return
         }
         noteThatNothingChanged()
-        sayNotChanged(change.edit, change.names, error)
+        sayNotChanged(change.edit, change.names, error, refused: refused)
     }
 
-    private func sayNotChanged(_ edit: KeywordEdit, _ names: [String], _ error: KeywordActionError) {
+    private func sayNotChanged(
+        _ edit: KeywordEdit, _ names: [String], _ error: KeywordActionError, refused: RefusedChange? = nil
+    ) {
         let name = names.joined(separator: ", ")
         switch edit {
-        case .add: sayNotChanged(added: name, error)
-        case .remove: sayNotChanged(removed: name, error)
+        case .add: sayNotChanged(added: name, error, refused: refused)
+        case .remove: sayNotChanged(removed: name, error, refused: refused)
         }
     }
 
     /// Several changes can fail after each other, and there is only one message. So it
     /// still names what failed before, until the user makes the next change.
-    func sayNotChanged(added: String? = nil, removed: String? = nil, _ error: KeywordActionError) {
+    ///
+    /// - Parameter refused: As for a label (`setLabelError`).
+    func sayNotChanged(
+        added: String? = nil, removed: String? = nil, _ error: KeywordActionError, refused: RefusedChange? = nil
+    ) {
         var (allAdded, allRemoved): ([String], [String]) = ([], [])
         if case .notChanged(let added, let removed, _) = quitting?.keywordError ?? keywordError {
             (allAdded, allRemoved) = (added, removed)
@@ -848,7 +898,9 @@ extension AppModel {
         if let removed {
             allRemoved = allRemoved.filter { $0 != removed } + [removed]
         }
-        setKeywordError(.notChanged(added: allAdded, removed: allRemoved, error))
+        var refused = refused
+        refused?.hasButton = allAdded.count + allRemoved.count == 1
+        setKeywordError(.notChanged(added: allAdded, removed: allRemoved, error), refused: refused)
     }
 
     /// What Undo in the message does.
@@ -884,11 +936,12 @@ extension AppModel {
         }
     }
 
-    func setKeywordError(_ error: KeywordActionError) {
+    func setKeywordError(_ error: KeywordActionError, refused: RefusedChange? = nil) {
+        refusedChanges.set(refused, for: \.keywords)
         keywordError = error
         keywordNotice = nil
         undoReport = nil
-        sayProblem(error.userMessage, about: .keywords)
+        sayProblem(keywordErrorText ?? error.userMessage, about: .keywords)
     }
 
     func announceKeywords(_ text: String?) {

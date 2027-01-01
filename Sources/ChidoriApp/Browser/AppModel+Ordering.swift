@@ -433,6 +433,8 @@ extension AppModel {
             // The session only started again. So the photos in a filtered view stay
             // (`showRefreshedFolder`).
             filtering.sortRevision = sortRevision
+        } else {
+            seenPhotos.goneOnCount += 1
         }
         var onlySwitched = orderChoice
         onlySwitched.showsSubfolders = choice.showsSubfolders

@@ -36,7 +36,7 @@ extension AppModel {
             setKeywordError(.itemsMoved)
             return
         }
-        guard let chosen = takePhotosToKeyword(photos, orRefuse: setKeywordError) else {
+        guard let chosen = takePhotosToKeyword(photos, orRefuse: { setKeywordError($0) }) else {
             return
         }
         guard chosen.count > 1, let activeID = selection.activeID else {

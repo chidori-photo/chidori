@@ -818,10 +818,10 @@ extension WindowTests {
         await waitUntil { (try? isEnabled()) == true }
 
         // The photos of a refused change are being read again.
-        model.refusedReadCount = 1
+        model.refusedChanges.readCount = 1
         await app.settle()
         #expect(try !isEnabled())
-        model.refusedReadCount = 0
+        model.refusedChanges.readCount = 0
         await waitUntil { (try? isEnabled()) == true }
     }
 

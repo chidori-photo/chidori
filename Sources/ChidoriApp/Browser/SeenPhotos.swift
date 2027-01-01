@@ -11,6 +11,8 @@ import ChidoriServices
 struct SeenPhotos {
     /// What looks selected in the window.
     var selection = SeenSelection()
+    /// How often he has gone on: selected other photos, or opened or sorted something (`AppModel.moment`).
+    var goneOnCount = 0
     /// The photos that he selected without seeing them.
     var unseen = UnseenSelection()
     /// The items whose picture showed another file than the one of their details, or perhaps did
@@ -32,6 +34,15 @@ struct SeenPhotos {
     var large: LargePicture?
     /// Those of `others` that `AppModel.decideAboutOtherFiles` is about to decide about.
     var beingDecided: Set<Int64> = []
+
+    /// What the user has in front of him. It stays the same while chidori changes what is selected or there,
+    /// and while he only looks at another one of the selected photos.
+    struct Moment: Equatable, Sendable {
+        /// `goneOnCount`.
+        let goneOn: Int
+        /// How often he chose another filter (`FilterState`).
+        let filters: Int
+    }
 
     private struct OtherFile {
         let item: MediaItem

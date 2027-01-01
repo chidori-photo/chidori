@@ -320,10 +320,10 @@ func aKeyBetweenTwoRefusedKeywordsLeavesBothInTheMessage(key: KeywordActionError
     let last = Task.immediate { await model.readRefusedItems(second, known: [], using: environment) }
     await waitUntil { gate.didEnter }
     browser.catalog.release()
-    await earlier.value
+    _ = await earlier.value
     #expect(!model.canChangePhotos)
     gate.release()
-    await last.value
+    _ = await last.value
     #expect(model.canChangePhotos)
 }
 #endif

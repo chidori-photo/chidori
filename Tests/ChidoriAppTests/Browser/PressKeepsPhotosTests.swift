@@ -197,10 +197,10 @@ extension WindowTests {
         let before = try model.marks()
         let point = try app.buttonPoint(PhotoButtonInPanel.recent.name)
         try await app.mouse(.leftMouseDown, at: point)
-        model.refusedReadCount += 1
+        model.refusedChanges.readCount += 1
         await app.settle()
         if comesBackBefore {
-            model.refusedReadCount -= 1
+            model.refusedChanges.readCount -= 1
             try model.select(["harbor.jpg"])
             await app.showKeywords()
             try await app.mouse(.leftMouseDragged, at: NSPoint(x: point.x + 1, y: point.y))
@@ -209,7 +209,7 @@ extension WindowTests {
         await model.newestChange?.value
         #expect(try model.marks() == before, "the first press")
         if !comesBackBefore {
-            model.refusedReadCount -= 1
+            model.refusedChanges.readCount -= 1
             try model.select(["harbor.jpg"])
             await app.showKeywords()
         }
@@ -234,7 +234,7 @@ extension WindowTests {
         let model = app.model
         let point = try app.buttonPoint(PhotoButtonInPanel.recent.name)
         try await app.mouse(.leftMouseDown, at: point)
-        model.refusedReadCount += 1
+        model.refusedChanges.readCount += 1
         try model.select(["harbor.jpg"])
         await app.showKeywords()
         try await app.mouse(.leftMouseUp, at: point)

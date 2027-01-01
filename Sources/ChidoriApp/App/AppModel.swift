@@ -260,7 +260,10 @@ public final class AppModel {
     /// Why the folder that was just chosen can't be the backup folder.
     var backupFolderError: BackupFolderActionError?
     var labelError: LabelActionError? {
-        didSet { if let labelError, labelError.isFailure { quitting?.labelError = labelError } }
+        didSet {
+            if let labelError, labelError.isFailure { quitting?.labelError = labelError }
+            if labelError == nil { refusedChanges.label = nil }
+        }
     }
     var labelErrorSequence = 0
     /// Apart from `labelError`, so that neither takes the other away.
@@ -268,12 +271,15 @@ public final class AppModel {
     var folderLabelErrorSequence = 0
     /// Whether a label for folders is being saved.
     var isUpdatingLabel = false
-    /// How many refused changes the window is reading the photos again for (`readRefusedItems`).
-    var refusedReadCount = 0
+    /// What became of the photos of refused changes, for the messages about those.
+    let refusedChanges = RefusedChanges()
     /// The label for many photos that the user is asked about.
     var labelToConfirm: LabelToConfirm?
     var ratingError: RatingActionError? {
-        didSet { if let ratingError, ratingError.isFailure { quitting?.ratingError = ratingError } }
+        didSet {
+            if let ratingError, ratingError.isFailure { quitting?.ratingError = ratingError }
+            if ratingError == nil { refusedChanges.rating = nil }
+        }
     }
     /// The rating for many photos that the user is asked about.
     var ratingToConfirm: RatingToConfirm?
@@ -434,7 +440,10 @@ public final class AppModel {
     /// Keywords for many photos that the user is asked about.
     var keywordsToConfirm: KeywordsToConfirm?
     var keywordError: KeywordActionError? {
-        didSet { if let keywordError, keywordError.isFailure { quitting?.keywordError = keywordError } }
+        didSet {
+            if let keywordError, keywordError.isFailure { quitting?.keywordError = keywordError }
+            if keywordError == nil { refusedChanges.keywords = nil }
+        }
     }
     /// What `say` was called with last, also by `sayProblem`.
     var spokenText: SpokenText?

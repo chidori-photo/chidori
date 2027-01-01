@@ -26,6 +26,8 @@ struct UnseenSelection: Sendable {
     /// Those that couldn't be read are missing.
     fileprivate struct Details: Sendable {
         var items: [Int64: MediaItem] = [:]
+        /// Those of the missing ones for which the catalog gave no answer. The others weren't there.
+        var unread: Set<Int64> = []
         /// Whether that was because the catalog is damaged.
         var foundDamage = false
     }
@@ -105,13 +107,15 @@ struct PhotosToChange: Sendable {
     fileprivate let unclear: Set<Int64>
     /// What some of `unseen` were when the user looked at them before.
     private let seenBefore: [Int64: MediaItem]
+    /// When he chose them.
+    fileprivate let moment: SeenPhotos.Moment
 
     var count: Int { itemIDs.count }
     var hasUnseen: Bool { !unseen.isEmpty }
 
     fileprivate init(
         itemIDs: Set<Int64>, inView: Set<Int64>, seen: [MediaItem], unseen: [UnseenSelection.Batch],
-        unclear: Set<Int64>, seenBefore: [Int64: MediaItem]
+        unclear: Set<Int64>, seenBefore: [Int64: MediaItem], moment: SeenPhotos.Moment
     ) {
         self.itemIDs = itemIDs
         self.inView = inView
@@ -119,6 +123,7 @@ struct PhotosToChange: Sendable {
         self.unseen = unseen
         self.unclear = unclear
         self.seenBefore = seenBefore
+        self.moment = moment
     }
 
     /// What is known of them when they are about to be changed.
@@ -126,6 +131,8 @@ struct PhotosToChange: Sendable {
         /// One that couldn't be found when it was selected is missing, and so is one that isn't, or may
         /// not be, the photo that the user saw.
         let items: [MediaItem]
+        /// Those of the missing ones that the catalog couldn't read.
+        let unread: Set<Int64>
         fileprivate let count: Int
         fileprivate let foundDamage: Bool
 
@@ -141,10 +148,12 @@ struct PhotosToChange: Sendable {
     /// Their details, once those of the last ones are read.
     @concurrent func details() async -> Details {
         var items = seen
+        var unread: Set<Int64> = []
         var foundDamage = false
         for batch in unseen {
             let details = await batch.read.details
             foundDamage = foundDamage || details.foundDamage
+            unread.formUnion(details.unread.intersection(batch.ids))
             for case let item? in batch.ids.lazy.map({ details.items[$0] })
             where seenBefore[item.id].map(item.isAnotherPhoto) != true {
                 items.append(item)
@@ -153,7 +162,7 @@ struct PhotosToChange: Sendable {
         if !unclear.isEmpty {
             items.removeAll { unclear.contains($0.id) }
         }
-        return Details(items: items, count: count, foundDamage: foundDamage)
+        return Details(items: items, unread: unread, count: count, foundDamage: foundDamage)
     }
 
     /// How many of them can't get keywords, as far as the window knows.
@@ -264,15 +273,19 @@ extension AppModel {
             details.items.reserveCapacity(ids.count)
             // In parts, because a read that has started can't be interrupted.
             for start in stride(from: 0, to: ids.count, by: 2_000) where !Task.isCancelled {
+                let part = ids[start..<min(start + 2_000, ids.count)]
                 do {
-                    let items = try store.mediaItems(ids: Array(ids[start..<min(start + 2_000, ids.count)]))
+                    let items = try store.mediaItems(ids: Array(part))
                     // One that has just left the view isn't one that the user could mean.
                     for item in items where contents.includes(item) {
                         details.items[item.id] = item
                     }
-                } catch CatalogError.damaged {
-                    details.foundDamage = true
-                } catch {}
+                } catch {
+                    details.unread.formUnion(part)
+                    if case CatalogError.damaged = error {
+                        details.foundDamage = true
+                    }
+                }
             }
             return details
         })
@@ -319,7 +332,8 @@ extension AppModel {
         }
         return PhotosToChange(
             itemIDs: itemIDs, inView: visibleItemIDs.intersection(itemIDs), seen: seen, unseen: unseen,
-            unclear: seenPhotos.others(among: itemIDs), seenBefore: seenPhotos.whatWasActive(among: others))
+            unclear: seenPhotos.others(among: itemIDs), seenBefore: seenPhotos.whatWasActive(among: others),
+            moment: moment)
     }
 
     /// Reads the photos again after a change to them was refused, and shows them. Those
@@ -335,12 +349,16 @@ extension AppModel {
     /// without waiting for that. The photo stays selected meanwhile, so that Loupe view goes on showing it.
     /// It can't be changed until the check has decided (`decideAboutOtherFiles`).
     ///
-    /// - Parameter known: What they were when the user chose them, as far as it is known.
+    /// - Parameters:
+    ///   - known: What they were when the user chose them, as far as it is known.
+    ///   - unread: Those of the others that the catalog couldn't read then.
+    /// - Returns: What became of them, or nil if that can't be said (`RefusedPhotos`).
+    @discardableResult
     func readRefusedItems(
-        _ refused: PhotosToChange, known: [MediaItem], using environment: AppEnvironment
-    ) async {
-        refusedReadCount += 1
-        defer { refusedReadCount -= 1 }
+        _ refused: PhotosToChange, known: [MediaItem], unread: Set<Int64> = [], using environment: AppEnvironment
+    ) async -> RefusedPhotos? {
+        refusedChanges.readCount += 1
+        defer { refusedChanges.readCount -= 1 }
         for folderID in seenPhotos.folderIDs(ofOthersAmong: refused.itemIDs) {
             checkFolderOfPhoto(folderID)
         }
@@ -352,7 +370,7 @@ extension AppModel {
         // Until then, the next change stays off.
         await waitForAnswer(to: filtering.request)
         guard let contents = folderContents else {
-            return
+            return nil
         }
         // What is compared here is what counts afterwards.
         let shown = refused.itemIDs.compactMap { contents.loadedItems[$0] }
@@ -373,5 +391,8 @@ extension AppModel {
         seenPhotos.unseen.forget(contents.loadedItems.loadedIDs(among: Set(shown.map(\.id))))
         seenPhotos.unseen.add(Set(details.keys).intersection(selection.itemIDs), read)
         deselectItems(gone)
+        return RefusedPhotos(
+            chosen: refused.itemIDs, at: refused.moment, unread: unread, selected: selection.itemIDs, now: moment,
+            hasUnclear: !seenPhotos.others(among: selection.itemIDs).isEmpty)
     }
 }

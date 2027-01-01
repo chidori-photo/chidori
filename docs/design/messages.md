@@ -28,6 +28,11 @@ A change of keywords gets one while the panel that shows them is hidden.
 Adding keywords gets one with the panel too if it reached 100 photos or more, or some that weren't in view: it takes the place of a question, so it stays when another folder opens ([decision 0021](../decisions/0021-keywords-in-the-catalog.md)), so the number of photos comes first, and then how many of them weren't in view.
 It has Undo, for that change only, stays when another folder opens, and is gone with the next one.
 Labels, ratings and taking a keyword away overwrite something, so they ask before that many photos.
+If some of the selected photos have changed on the NAS, none gets a label, rating or keyword, and the message says how many of how many those were and that they are no longer selected ([#1390](https://github.com/nledford/chidori/issues/1390)).
+One button makes the same change for the photos that are still selected, and its title says what that is and for how many: Label the Other 57, Rate the Other 57, Add to the Other 57.
+It is there only as long as these photos are what the user has in front of him: once he selects something else or chooses another filter or order, it is gone for good and the message stays; with another folder, both go.
+A message that names several refused keywords has none, because the button would add only the last.
+There is no number and no button either while nobody knows how many changed, as before chidori has checked the folder of a picture that shows another file, or with a single photo.
 
 ## The Message Kind Rule
 
@@ -95,6 +100,7 @@ If the same can work the next time and chidori knows what it was, the message ha
 - **A second failure is a new message,** shown and said again.
 - **There is none for labels, ratings and keywords,** because the selection can be another one by then ([S9](../ARCHITECTURE.md#system-invariants)).
   The text says what to do.
+  If some of the photos have changed, there is a button for the others instead, with their number, which goes as soon as the selection is another one ([above](#messages)).
 - **There is none if something else has to happen first,** such as a check for changes after a file wasn't found.
 
 ## The Status First Rule
