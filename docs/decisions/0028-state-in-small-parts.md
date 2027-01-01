@@ -53,6 +53,7 @@ These are the parts that `AppModel` holds, as of 2026-12-27, by the code and its
 | `LoupeZoom` | No | Which size of a photo counts, and which level is remembered. Only the setting for small photos is tested without it |
 | `FolderList` | No | What Index Folder does with missing folders and those below the root folder, and new labels. The root folder and what a listing adds are tested without it |
 | `PacedCount`, `KeywordEntry`, `KeywordsChangedDuringLoad` | No | All |
+| `TryAgain` | No | When Try Again is offered and what it does |
 | `OutageLosses` | No | All. They are in `AppModel+Recovery.swift` |
 
 ## Alternatives not chosen

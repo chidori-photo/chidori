@@ -101,13 +101,18 @@ extension AppModel {
                 collections.toReplaceRules = reference
             }
         } catch {
+            let problem = (other ?? collection).flatMap { CollectionProblem(error, of: $0.id) }
             if let other {
-                showCollectionError(.nothingLike(
-                    name: CollectionText.name(other.name), CollectionProblem(error, of: other.id)))
+                showCollectionError(.nothingLike(name: CollectionText.name(other.name), problem))
             } else {
-                showCollectionError(.notEditable(
-                    name: collection.map { collections.name(of: $0.id) },
-                    collection.flatMap { CollectionProblem(error, of: $0.id) }))
+                showCollectionError(.notEditable(name: collection.map { collections.name(of: $0.id) }, problem))
+            }
+            if problem == nil {
+                // `weak`, or the model and this closure in it would keep each other in memory.
+                collections.openEditorAgain = { [weak self] in
+                    await self?.openEditor(
+                        of: collection, like: other, inFolder: folderID, startingWith: start, reading: readRules)
+                }
             }
         }
     }

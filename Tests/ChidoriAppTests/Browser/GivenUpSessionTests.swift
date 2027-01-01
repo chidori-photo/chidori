@@ -221,7 +221,9 @@ struct GivenUpSessionTests {
         try await browser.expectTripIsUpToDate()
     }
 
-    @Test func anOrderThatCannotStartAgainIsNotTriedAtEveryPoll() async throws {
+    /// - Parameter byButton: With Try Again, which is about the order that is chosen already, or with a refresh.
+    @Test(arguments: [false, true])
+    func anOrderThatCannotStartAgainIsNotTriedAtEveryPoll(byButton: Bool) async throws {
         let browser = try await ShuffledBrowser()
         defer { browser.remove() }
         let model = browser.model
@@ -243,9 +245,15 @@ struct GivenUpSessionTests {
         #expect(model.lastOrderRequest == requests, "polling starts no order")
         #expect(model.sortError == .notChanged(.shuffling), "the message stays")
 
-        // A full refresh tries it again.
+        // Only I do.
         browser.catalog.setOrderFailure(nil)
-        await model.refreshLibrary()
+        if byButton {
+            #expect(model.orderToTryAgain?.choice == model.orderChoice)
+            await model.tryOrderAgain()
+            #expect(model.lastOrderRequest == requests + 1)
+        } else {
+            await model.refreshLibrary()
+        }
         #expect(model.sortError == nil)
         try await browser.expectTripIsUpToDate()
     }

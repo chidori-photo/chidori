@@ -116,7 +116,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Connection check | Decides whether an error means a disconnect or one bad file or folder: the volume must still have the same mount, and an uncached read of a known file must succeed (decision [0016](decisions/0016-nas-connection-checks.md)). |
 | Outage | A time in which the connection check fails, because the volume is gone or the NAS doesn't answer. The volume can still be `available` then. |
 | Stop rule | What becomes of a folder when indexing ends before finishing it: `stale` if it has items or was completely indexed before, or else `notIndexed`. |
-| Failed folder | A folder that couldn't be read although the NAS was connected, with the reason. Other folders continue; the user can retry it. |
+| Failed folder | A folder that couldn't be read although the NAS was connected, with the reason. Other folders continue; the user can try it again. |
 | Slow folder | A folder that took longer than the time limit in an index job although the NAS was connected. The job leaves it `indexing` and tries it once more at its end. If it takes too long again, it is a failed folder (decision [0017](decisions/0017-folder-states-and-missing-files.md#slow-folders)). |
 | Status time | When anything about a file last changed, as the NAS notes it (`ctime`). Nobody can set it back, and some backup programs read a file again if it is new. Not the modification time, which only says when the content changed. |
 | Name conflict | Two names in one folder that differ only by case or Unicode form. One is used; the other is shown to the user. |

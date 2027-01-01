@@ -344,7 +344,7 @@ extension AppModel {
             return IndexingActionError.volumeUnavailable.userMessage
         }
         if currentSnapshot?.coverage?.hasUserJob == true, !isIndexing {
-            return "Indexing is paused. Resume or abandon it in the Library menu first."
+            return "Indexing is paused. First choose Resume Indexing or Abandon Indexing in the Library menu."
         }
         return IndexingActionError.busy.userMessage
     }
@@ -428,7 +428,7 @@ extension LibraryStatusControl {
         case .stopReading: return "Stop Reading Photos"
         case .abandon: return "Abandon Indexing…"
         case .checkVolume: return "Check Volume Again"
-        case .retryFailed: return "Retry Failed Folders"
+        case .retryFailed: return "Try Failed Folders Again"
         case .start(let action): return action.title
         }
     }

@@ -44,8 +44,8 @@ struct PendingOrder {
     let request: Int
     let source: PhotoSource
     let choice: OrderChoice
-    /// Whether it began with a new seed, or took one over from a reshuffle.
-    let hasNewSeed: Bool
+    /// What the user asked for, or what it took over from a reshuffle that wasn't done yet.
+    let seed: SeedChoice
     /// Whether the shuffle turned the switch for subfolders on, and not the user. If
     /// the shuffle is given up for something else, the switch isn't turned on either.
     var turnsOnSubfolders: Bool
@@ -58,6 +58,7 @@ struct PendingOrder {
     /// last read the folder, so that what it reads is too old (`loadLibrary`).
     var isOutdated = false
 
+    var hasNewSeed: Bool { seed != .kept }
     var population: Population { choice.population(of: source) }
     var plainOrder: StoredSortOrder? { choice.plainOrder(of: source) }
 
@@ -161,7 +162,7 @@ extension AppModel {
         let pending = PendingOrder(
             request: request, source: source, choice: choice,
             // As in `OrderingSessions`: a sorted order gives a reshuffle up.
-            hasNewSeed: seed != .kept || choice.sortOrder == .random && pendingOrder?.hasNewSeed == true,
+            seed: seed == .kept && choice.sortOrder == .random ? pendingOrder?.seed ?? .kept : seed,
             turnsOnSubfolders: turnsOnSubfolders,
             isOpening: folderContents?.source != source,
             changeCount: collections.comparison.changeCount)
@@ -326,7 +327,7 @@ extension AppModel {
         if let shownProgress, error is CancellationError {
             say(shownProgress.ended)
         }
-        await goBack(from: pending.source, pending.choice, after: error, using: environment)
+        await goBack(from: pending, after: error, using: environment)
     }
 
     /// Lets VoiceOver say that the wait is over, if it said that there is one. If the user
@@ -456,13 +457,15 @@ extension AppModel {
 
     /// Returns to what was shown before, because an order was canceled or failed.
     func goBack(
-        from source: PhotoSource,
-        _ choice: OrderChoice,
+        from pending: PendingOrder,
         after error: any Error,
         using environment: AppEnvironment
     ) async {
+        let source = pending.source
+        // For the message, if there is one about the order.
+        tryAgain.order = TryAgain.Order(pending)
         let request = FailedRequest(
-            source: source, choice: choice, error: error, shown: folderContents?.source, shownChoice: orderChoice,
+            source: source, choice: pending.choice, error: error, shown: folderContents?.source, shownChoice: orderChoice,
             showsEarlierChoice: shownOrder != nil && !isShownOrderCurrent
                 && newestOrder?.session.population.source == source)
         guard request.isOpening else {
@@ -503,7 +506,7 @@ extension AppModel {
         } else {
             // The folder from before couldn't be read either, and the message is there
             // already. Trying again is for the one that the user asked for.
-            failedFolderID = source.folderID
+            tryAgain.folderID = source.folderID
         }
     }
 

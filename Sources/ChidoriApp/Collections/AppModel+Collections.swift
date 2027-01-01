@@ -43,7 +43,7 @@ extension AppModel {
         case .folder(let folderID): collections.folderBefore = folderID
         case .collection: break
         // A refresh couldn't read the open folder, or no folder was found yet.
-        case nil: collections.folderBefore = browserError == .loadFailed ? failedFolderID : nil
+        case nil: collections.folderBefore = browserError == .loadFailed ? tryAgain.folderID : nil
         }
         selectedSource = .collection(id)
         collections.highlighted = .collection(id)

@@ -112,7 +112,7 @@ Feature: Rescan a folder when it is opened
     Given a folder that was indexed before is shown as failed
     When I open it
     Then I see its photos and why it couldn't be read, but it isn't read again
-    And it is tried again by the scheduled rescans and Retry Failed Folders
+    And it is tried again by the scheduled rescans and Try Failed Folders Again
 
   @ui
   Scenario Outline: The check after an outage doesn't repeat the message about it

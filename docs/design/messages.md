@@ -85,6 +85,18 @@ One problem has one line: what is wrong, and what can be done now.
 While something can't be done, its button isn't there and the line says when it can.
 A second line that explains a gray button is wrong.
 
+## The Try Again Rule
+
+Advice names a command by its title, such as Check for Changes, or says what to do in the window, such as expanding a folder again.
+If the same can work the next time and chidori knows what it was, the message has Try Again, always with these words and never Retry.
+
+- **It repeats exactly what failed,** with the order, the settings and the seed from then, and never for a folder or photo that the user has left.
+  A message about a photo stays when another one is selected, but loses the button.
+- **A second failure is a new message,** shown and said again.
+- **There is none for labels, ratings and keywords,** because the selection can be another one by then ([S9](../ARCHITECTURE.md#system-invariants)).
+  The text says what to do.
+- **There is none if something else has to happen first,** such as a check for changes after a file wasn't found.
+
 ## The Status First Rule
 
 The part of the settings about backups begins with one message about whether the catalog is backed up, in every place that is on: when that was, or what is wrong.

@@ -158,9 +158,8 @@ public final class AppModel {
         }
     }
     var browserError: BrowserError?
-    /// The folder that `browserError` is about when it is `.loadFailed`. Another one
-    /// may be shown, or none. Nil if chidori didn't know yet which one to open.
-    @ObservationIgnored var failedFolderID: Int64?
+    /// What the buttons Try Again repeat.
+    var tryAgain = TryAgain()
     /// Goes up with every error, so that the same one is announced again when trying
     /// again fails too.
     var browserErrorSequence = 0
@@ -633,6 +632,10 @@ public final class AppModel {
         didSet {
             mediaActionLookup?.cancel()
             isPerformingMediaItemAction = false
+            // Each change of an observed value draws the messages again.
+            if tryAgain.mediaAction != nil {
+                tryAgain.mediaAction = nil
+            }
         }
     }
     /// Finds the file or folder for the newest of these commands.

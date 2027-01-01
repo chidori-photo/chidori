@@ -203,8 +203,8 @@ extension AppModel {
 
     /// Whether opening this folder checks it.
     ///
-    /// One that an index job couldn't read is left to scheduled checks and Retry Failed
-    /// Folders. The window says why, and each opening would only fail again. While a job is
+    /// One that an index job couldn't read is left to scheduled checks and Try Failed
+    /// Folders Again. The window says why, and each opening would only fail again. While a job is
     /// paused, a stale folder may be waiting for it, and finding that out takes reading all
     /// folders.
     func canCheckWhenOpened(_ folder: Folder) -> Bool {

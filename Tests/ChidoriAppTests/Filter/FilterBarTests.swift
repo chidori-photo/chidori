@@ -619,15 +619,13 @@ extension WindowTests {
         let list = OffscreenWindow(FilterKeywordList(model: model), width: 300, height: 200)
         defer { list.close() }
         await waitUntil {
-            list.spokenNames(.staticText).contains("Couldn't read the keywords. Close this list and open it again.")
+            list.spokenNames(.staticText).contains(KeywordText.notRead)
         }
         #expect(model.keywordList.couldNotRead)
-        // As the message says: closing the list and opening it again.
-        list.close()
         probe.setTreeFails(false)
-        let again = OffscreenWindow(FilterKeywordList(model: model), width: 300, height: 200)
-        defer { again.close() }
+        #expect(list.pressButton("Try Again to Read the Keywords"))
         await waitUntil { model.keywordTree != nil }
+        #expect(!list.spokenNames(.staticText).contains(KeywordText.notRead))
         #expect(!model.keywordList.couldNotRead)
     }
 
