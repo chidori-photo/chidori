@@ -133,6 +133,64 @@ private func aCopyNeverTakesTheLabelWhileTheMacStillSaysThatThePhotoIsGone(
     #expect(try library.missingPaths().isEmpty)
 }
 
+/// Another photo was in the old place just before, and the Mac still says its size and time. What is there is the
+/// original again.
+///
+/// - Parameter away: The photo that was there, and whether a check has marked the original missing, or it was only
+///   away for that moment.
+@Test(arguments: Way.allCases, [InOldPlace.otherPhoto, .otherPhotoOfTheSameSize].flatMap { [($0, true), ($0, false)] })
+private func aCopyNeverTakesTheLabelWhileTheMacStillSaysTheSizeOfAnotherPhoto(
+    _ way: Way, _ away: (other: InOldPlace, isNoticed: Bool)
+) async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    let labeled = try library.item(original)
+    library.nas.tellFolderTimes(by: library.clock)
+    if away.isNoticed {
+        try await library.takeAway(.photo)
+    } else {
+        library.nas.move(original, to: "Elsewhere")
+    }
+    away.other.put(on: library.nas)
+    try library.nas.cacheLookup(of: original)
+    library.bringBack(.photo)
+    library.nas.addPhoto(copy, "a")
+
+    try await library.look(way)
+
+    #expect(library.nas.hasClosedEverything)
+    #expect(try library.labels(copy) == [nil])
+    #expect(try library.item(original).id == labeled.id)
+    #expect(try library.labels(original) == [.red])
+    #expect(try library.missingPaths().isEmpty)
+}
+
+/// The photo is back, but can't be opened yet, such as one that another program has locked. So only looking it up
+/// says something, and that is still the size of the photo that was there for a moment.
+@Test(arguments: Way.allCases)
+private func aCopyNeverTakesTheLabelOfAPhotoThatIsBackAndCannotBeOpened(_ way: Way) async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    library.nas.tellFolderTimes(by: library.clock)
+    try await library.takeAway(.photo)
+    InOldPlace.otherPhoto.put(on: library.nas)
+    try library.nas.cacheLookup(of: original)
+    library.bringBack(.photo)
+    library.nas.failOpening(of: original, FileSystemError.permissionDenied)
+    library.nas.addPhoto(copy, "a")
+
+    for _ in 1...2 {
+        try await library.look(way)
+        #expect(try library.labels(copy) == [nil])
+        #expect(try library.item(copy).isProvisional)
+        library.clock.advance(bySeconds: 60)
+    }
+    library.nas.failOpening(of: original, nil)
+    try await library.rescanAll()
+
+    #expect(try library.labels(copy) == [nil])
+    #expect(try library.labels(original) == [.red])
+    #expect(try library.missingPaths().isEmpty)
+}
+
 /// The label is on the copy, and the photo that is back has none. It isn't taken for the moved one either.
 @Test func aPhotoStaysInItsPlaceWhileTheMacStillSaysThatItIsGoneAlsoIfTheLabelIsOnTheCopy() async throws {
     let library = try await MoveLibrary.withLabeledPhoto()
@@ -457,6 +515,94 @@ private func onlyTheOriginalInTheOldPlaceKeepsTheLabel(_ found: InOldPlace) asyn
     #expect(try library.missingPaths().isEmpty)
 }
 
+/// What is in the old place for good and can't be opened.
+private enum Unopenable: CaseIterable {
+    case otherPhoto, folder
+    /// It can be the photo itself.
+    case photoOfTheSameSize
+    /// The Mac doesn't know its name when it is opened, so it says that nothing is there.
+    case unknownToTheMac
+    /// Not for a reason of its own: the NAS doesn't answer in time.
+    case tooSlow
+
+    var holdsUpOnlyOnce: Bool { ![.photoOfTheSameSize, .tooSlow].contains(self) }
+
+    func put(on nas: FakeNAS) {
+        let (found, error): (InOldPlace, any Error) = switch self {
+        case .otherPhoto: (.otherPhoto, FileSystemError.permissionDenied)
+        case .folder: (.folder, FileSystemError.permissionDenied)
+        case .photoOfTheSameSize: (.otherPhotoOfTheSameSize, FileSystemError.permissionDenied)
+        case .unknownToTheMac: (.otherPhoto, FileSystemError.notFound)
+        case .tooSlow: (.otherPhoto, NASReadError.timedOut)
+        }
+        found.put(on: nas)
+        nas.failOpening(of: original, error)
+    }
+}
+
+/// It is only looked up then, and the Mac could say what was there before the photo was back. So the label waits at
+/// first. 45 seconds later, the same answer can't be from before the first one, and the label doesn't wait for good.
+@Test(arguments: [Way.opening, .checkingAllFolders], Unopenable.allCases)
+private func whatCannotBeOpenedInTheOldPlaceHoldsUpTheLabelOnlyOnce(_ way: Way, _ found: Unopenable) async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    let labeled = try library.item(original)
+    // Or the same check finds out that the photo is gone.
+    if way == .opening { try await library.takeAway(.photo) } else { library.nas.move(original, to: "Elsewhere") }
+    found.put(on: library.nas)
+    library.nas.addPhoto(copy, "a")
+
+    for wait in [0, 44_999] as [Int64] {
+        library.clock.advance(by: wait)
+        try await library.look(way)
+        #expect(try library.labels(copy) == [nil])
+        #expect(try library.item(copy).isProvisional)
+    }
+    library.clock.advance(by: 1)
+    try await library.look(way)
+
+    #expect(library.nas.hasClosedEverything)
+    #expect(try (library.item(copy).id == labeled.id) == found.holdsUpOnlyOnce)
+    #expect(try library.labels(copy) == [found.holdsUpOnlyOnce ? .red : nil])
+}
+
+/// What counts is when the NAS was asked, not when it answered.
+@Test func aSlowAnswerAboutWhatCannotBeOpenedStillMakesTheLabelWait() async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    try await library.takeAway(.photo)
+    Unopenable.otherPhoto.put(on: library.nas)
+    library.nas.addPhoto(copy, "a")
+    try await library.look(.opening)
+    library.clock.advance(by: 44_000)
+    library.nas.setBeforeLookup { [clock = library.clock] name in
+        // Before the last look, and twice during it.
+        if name == original { clock.advance(by: 600) }
+    }
+
+    try await library.look(.opening)
+
+    #expect(library.clock.awakeTime() > .seconds(45))
+    #expect(try library.labels(copy) == [nil])
+}
+
+/// Whatever was there before says nothing about this time.
+@Test func whatCannotBeOpenedHoldsUpTheLabelOnceMoreIfThePhotoWasFoundInBetween() async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    for name in ["first", "second"] {
+        try await library.takeAway(.photo)
+        Unopenable.otherPhoto.put(on: library.nas)
+        library.nas.addPhoto("Library/New/\(name).jpg", "a")
+        try await library.look(.opening)
+        #expect(try library.labels("Library/New/\(name).jpg") == [nil])
+
+        library.nas.failOpening(of: original, nil)
+        library.bringBack(.photo)
+        library.clock.advance(bySeconds: 60)
+        try await library.rescanAll()
+        #expect(try library.labels(original) == [.red])
+        #expect(try library.missingPaths().isEmpty)
+    }
+}
+
 /// The share ignores case, so a folder can come back under another spelling, and a new file can be in
 /// the old place itself.
 @Test(arguments: [true, false])
@@ -732,9 +878,10 @@ private func aCopyNeverTakesTheLabelOfATwinThatChangedPlaces(_ way: Way) async t
     }
 }
 
-/// The photo took the place of its twin, and the Mac still says that nothing is there, from the moment before.
-/// The twin has no label, but the one of the photo rests on what is in its place.
-@Test func aCopyNeverTakesTheLabelWhileTheMacStillSaysThatTheTwinIsGone() async throws {
+/// The photo took the place of its twin, and the Mac still says what was there the moment before: nothing, or a
+/// photo of another size. The twin has no label, but the one of the photo rests on what is in its place.
+@Test(arguments: [true, false])
+func aCopyNeverTakesTheLabelWhileTheMacStillSaysWhatWasInThePlaceOfTheTwin(wasEmpty: Bool) async throws {
     let library = try await MoveLibrary.withLabeledPhoto()
     library.nas.addFile(twin, size: 197, modified: 97_000, content: "c")
     try await library.indexEverything()
@@ -742,6 +889,7 @@ private func aCopyNeverTakesTheLabelOfATwinThatChangedPlaces(_ way: Way) async t
     library.nas.tellFolderTimes(by: library.clock)
     library.nas.remove(original)
     library.nas.remove(twin)
+    if !wasEmpty { library.nas.addFile(twin, size: 500, modified: 5_000, content: "e") }
     try library.nas.cacheLookup(of: twin)
     library.nas.addPhoto(twin, "a")
     library.nas.addPhoto(copy, "a")
@@ -910,4 +1058,26 @@ func aTwinThatCannotBeReadHoldsUpOnlyItsPhotoAndOnlyOnce(quits: Bool) async thro
 
     #expect(try library.labels(copy) == [nil])
     #expect(try library.labels(other.new) == [.red])
+}
+
+/// What was there an hour ago says nothing about the file that the Mac still remembers now.
+@Test func anEarlierLookAtAnotherFileDoesNotCount() async throws {
+    let library = try await MoveLibrary.withLabeledPhoto()
+    library.nas.tellFolderTimes(by: library.clock)
+    try await library.takeAway(.photo)
+    Unopenable.otherPhoto.put(on: library.nas)
+    library.nas.addPhoto(copy, "a")
+    try await library.look(.opening)
+    try #require(try library.labels(copy) == [nil])
+
+    library.clock.advance(bySeconds: 3_600)
+    library.nas.remove(original)
+    library.nas.addFile(original, size: 600, modified: 6_000, content: "f")
+    try library.nas.cacheLookup(of: original)
+    library.nas.remove(original)
+    library.bringBack(.photo)
+    try await library.look(.opening)
+
+    #expect(try library.labels(copy) == [nil])
+    #expect(try library.labels(original) == [.red])
 }

@@ -128,6 +128,10 @@ extension CatalogIndexer {
 
     /// Finds out whether the file in the place of a missing item is its photo. The item comes back
     /// for it by the usual rules. It can't if the file has another time, for example.
+    ///
+    /// It opens the file, because the Mac can go on saying the size of one that was there before. A file of
+    /// another size can't be the photo, so with that answer the label would move although its photo is back.
+    /// What can't be opened is looked up all the same (`isSurelyAnother`).
     private func lookAtFile(
         inPlaceOf item: MediaItem,
         in folder: Folder,
@@ -136,17 +140,28 @@ extension CatalogIndexer {
         rescan: inout ScheduledRescan
     ) async throws -> Original {
         let fileSystem = self.fileSystem
-        let absolutePath = Self.absolutePath(mountPath: connection.mount.path, relative: item.path)
-        let entry: FileEntry?
+        let mountPath = connection.mount.path
+        let absolutePath = Self.absolutePath(mountPath: mountPath, relative: item.path)
+        let askedAt = clock.awakeTime()
+        let found: (entry: FileEntry?, isOpened: Bool)
         do {
-            entry = try await reader.read { try fileSystem.entry(atPath: absolutePath) }
+            found = try await reader.read {
+                do {
+                    return (try fileSystem.openedEntry(atPath: absolutePath, onVolumeAt: mountPath), true)
+                } catch let error as FileSystemError where error != .unavailable {
+                    return (try fileSystem.entry(atPath: absolutePath), false)
+                }
+            }
         } catch FileSystemError.unavailable {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
         } catch where error is FileSystemError || error is NASReadError {
-            try await requireConnection(connection, after: folder, absence: Absence(items: [item]))
-            return .unknown
+            found = (nil, false)
         }
-        guard let entry, entry.kind == .regularFile,
+        guard found.isOpened else {
+            try await requireConnection(connection, after: folder, absence: Absence(items: [item]))
+            return try isSurelyAnother(found.entry, inPlaceOf: item, askedAt: askedAt) ? .gone : .unknown
+        }
+        guard let entry = found.entry, entry.kind == .regularFile,
               let file = ListedFile(entry, path: item.path, otherName: item.otherName) else {
             return .unknown
         }
@@ -175,5 +190,30 @@ extension CatalogIndexer {
         rescan.changes.itemFolderIDs.insert(folder.id)
         rescan.record(.returned(itemID: item.id), in: folder.id)
         return .inPlace
+    }
+
+    /// Whether what was only looked up in the old place of a missing item is something else than its photo, such as
+    /// a file without permission or one that another program on this Mac has locked.
+    ///
+    /// That can be an answer from before the photo was back, and what can't be opened can be the photo. So the
+    /// first one only makes the label wait, and one counts that was asked for after the Mac has forgotten whatever
+    /// it knew then. Without that, the label would wait for as long as this file is there.
+    ///
+    /// - Parameter askedAt: The time before looking it up, which can take long.
+    private func isSurelyAnother(
+        _ found: FileEntry?, inPlaceOf item: MediaItem, askedAt: Duration
+    ) throws -> Bool {
+        guard let found, found.kind != .regularFile || (found.fileSize ?? item.fileSize) != item.fileSize,
+              // Nil if it was found since it was read.
+              let missingSince = try store.missingSince(itemID: item.id) else {
+            return false
+        }
+        guard let first = firstLooksWithoutOpening[item.id], first.missingSince == missingSince,
+              // Otherwise that one says nothing about this file, whose answer can still be an old one.
+              first.entry == found else {
+            firstLooksWithoutOpening[item.id] = (missingSince, clock.awakeTime(), found)
+            return false
+        }
+        return first.time + FolderLook.longestCachedTime <= askedAt
     }
 }
