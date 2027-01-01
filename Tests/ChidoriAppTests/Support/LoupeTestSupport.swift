@@ -118,7 +118,14 @@ extension HostedApp {
 
     /// Fills the folder with photos that have thumbnails and the size of `NumberedPhotoLoader`.
     func showNumberedPhotos(_ count: Int, size: PixelSize = NumberedPhotoLoader.fullSize) async throws {
-        try await showPhotos(count, metadata: .photo(PhotoMetadata(
+        try await showNumberedPhotos(1...count, size: size)
+    }
+
+    /// The same with these numbers, in this order (`showPhotos(numbers:)`).
+    func showNumberedPhotos(
+        _ numbers: some Collection<Int>, size: PixelSize = NumberedPhotoLoader.fullSize
+    ) async throws {
+        try await showPhotos(numbers: numbers, metadata: .photo(PhotoMetadata(
             captureDate: 1_700_000_000_000, width: size.width, height: size.height, orientation: .up)))
     }
 

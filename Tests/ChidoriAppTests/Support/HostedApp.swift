@@ -56,6 +56,17 @@ func waitUntilMainThreadIsIdle() async {
     forbidVisibleWindows()
 }
 
+extension NSHostingView {
+    /// What SwiftUI's own windows call when they close and open. Setting it takes no view anywhere. It
+    /// runs `onDisappear` or `onAppear` of `AppShellView`, but not of the sidebar, the filmstrip or Loupe
+    /// view, which are in columns with a hosting view of their own. Their tasks go on.
+    ///
+    /// SwiftUI exports it, but the SDK's Swift interface leaves it out. `@_silgen_name` names the
+    /// function of the library that a declaration without a body stands for.
+    @_silgen_name("$s7SwiftUI13NSHostingViewC16isHiddenForReuseSbvsTj")
+    fileprivate func setHiddenForReuse(_ isHidden: Bool)
+}
+
 /// The whole app in a window that is never shown. The tests measure what SwiftUI
 /// and AppKit really lay out in it.
 @MainActor
@@ -82,12 +93,14 @@ final class HostedApp {
 
     let model: AppModel
     let window: PretendWindow
-    /// The view of the whole window.
-    private let content: NSView
     /// Which scroll bars macOS shows while the window is open.
     private let scrollBars: NSScroller.Style?
     /// Shows the app again, with Reduce Motion on or off.
     private let show: (_ reducesMotion: Bool) -> Void
+    /// Tells SwiftUI that the window has closed, or that it is open.
+    private let setClosed: (Bool) -> Void
+    /// Whether it was open on the screen when it was closed.
+    private var wasOpen = false
 
     /// - Parameters:
     ///   - size: The size of the window below its toolbar.
@@ -127,33 +140,42 @@ final class HostedApp {
         }
         let host = NSHostingView(rootView: content(reducesMotion: false))
         show = { host.rootView = content(reducesMotion: $0) }
+        setClosed = { host.setHiddenForReuse($0) }
         // Passes the title and the toolbar on to the window, which otherwise only
         // SwiftUI's own windows show.
         host.sceneBridgingOptions = .all
-        self.content = host
         window.contentView = host
         await settle()
         await resize(to: size)
     }
 
+    /// Closes it as the user does, with the red button or ⌘W. All views stay in the window, but
+    /// `onDisappear` of `AppShellView` runs and the toolbar goes. `reopen` shows the same views again.
+    ///
+    /// SwiftUI's own window does that. A trial app on macOS 27.4 had the same views in the same window
+    /// 21 minutes after closing (#1096), and SwiftUI's code for closing a window (`windowWillClose`)
+    /// makes the call that this makes.
     func close() {
+        wasOpen = window.isVisible
+        setClosed(true)
         window.close()
         PreferredScrollBars.style = nil
     }
 
-    /// Closes it as the user does. SwiftUI's own window then lets go of its views, which
-    /// cancels their tasks. This one would keep them.
+    /// Opens it again after `close`, as a click on chidori in the Dock does.
+    func reopen() async {
+        PreferredScrollBars.style = scrollBars
+        setClosed(false)
+        if wasOpen { window.openUnseen() }
+        await settle()
+    }
+
+    /// Closes it and takes the views out of it. Nothing that the user does comes to that. It is
+    /// for the end of a test, and for one that shows the same model in new views, with a new
+    /// `HostedApp`.
     func closeForGood() {
         close()
         window.contentView = nil
-    }
-
-    /// Opens it again after `closeForGood`, with the same views. A new `HostedApp` for the
-    /// same model does so with new ones.
-    func reopen() async {
-        PreferredScrollBars.style = scrollBars
-        window.contentView = content
-        await settle()
     }
 
     /// What turning Reduce Motion on or off in System Settings does to the window.
@@ -191,8 +213,48 @@ final class HostedApp {
         try #require(try gridFrame().width == width, sourceLocation: sourceLocation)
     }
 
+    /// The grid, if it is shown, and the filmstrip.
+    var lists: [ThumbnailCollectionView] { views(ThumbnailCollectionView.self) }
+
+    /// Fails for each list that doesn't draw every photo that should be in view, at its place. Where a
+    /// list is scrolled to, and what its layout says, can both be right while it is empty (#1096).
+    /// macOS then does so only in an open window (`PretendWindow.openFarAway`).
+    @discardableResult
+    func expectCellsInView(
+        _ comment: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> [ThumbnailCollectionItem] {
+        let photos = try #require(model.openContents, sourceLocation: sourceLocation).snapshot.itemIDs
+        return try lists.flatMap { list in
+            let clip = try #require(list.enclosingScrollView, sourceLocation: sourceLocation).contentView
+            let places = list.collectionViewLayout?.layoutAttributesForElements(in: clip.bounds) ?? []
+            try #require(!places.isEmpty, sourceLocation: sourceLocation)
+            let cells = places.compactMap { place -> ThumbnailCollectionItem? in
+                guard let path = place.indexPath, let cell = list.item(at: path) as? ThumbnailCollectionItem,
+                      cell.representedItemID == photos[path.item], cell.view.frame == place.frame,
+                      !cell.view.isHiddenOrHasHiddenAncestor else { return nil }
+                return cell
+            }
+            let name = list.coordinator?.layout == .grid ? "grid" : "filmstrip"
+            // Required, because without cells there is no picture to wait for.
+            try #require(
+                cells.count == places.count, "\(name) \(comment.map { "\($0)" } ?? "")", sourceLocation: sourceLocation)
+            return cells
+        }
+    }
+
+    /// Fails if a list only has its photos because `CellsInView` noticed that they weren't there.
+    func expectNoRepair(sourceLocation: SourceLocation = #_sourceLocation) async {
+        for list in lists {
+            await waitUntil { !list.cellsInView.isLooking }
+            #expect(list.cellsInView.repairCount == 0, sourceLocation: sourceLocation)
+        }
+    }
+
     /// Lets SwiftUI apply changes of the model and lay out the window. Returns once the
     /// main thread has nothing left to do and that no longer moves any view.
+    ///
+    /// While the window is minimized, it leaves the layout to macOS, which lays out nothing then
+    /// before the window is back.
     ///
     /// It doesn't wait for other threads, such as one that reads a photo, or for the
     /// sidebar to stop sliding: use `waitUntil` for those.
@@ -208,9 +270,9 @@ final class HostedApp {
                 Issue.record("The window doesn't come to rest")
                 return
             }
-            window.layoutIfNeeded()
+            if !window.isMiniaturized { window.layoutIfNeeded() }
             await waitUntilMainThreadIsIdle()
-            window.layoutIfNeeded()
+            if !window.isMiniaturized { window.layoutIfNeeded() }
             let now = viewStates()
             quietTurns = now == before ? quietTurns + 1 : 0
             before = now
@@ -255,7 +317,7 @@ final class HostedApp {
     ///   its own if that matters and they come before the others.
     /// - Parameter settles: False if something then comes that `Motion.timeScale` slowed down.
     func showPhotos(
-        numbers: ClosedRange<Int>, metadata: TechnicalMetadata? = nil,
+        numbers: some Collection<Int>, metadata: TechnicalMetadata? = nil,
         id: (Int) -> Int64 = { Int64(10_000 + $0) }, settles: Bool = true
     ) async throws {
         let contents = try #require(model.folderContents)

@@ -71,7 +71,7 @@ extension WindowTests {
         let app = await HostedApp(model)
         clickInTheDock()
         #expect(openedCount == 0, "it is there")
-        app.closeForGood()
+        app.close()
         await waitUntilMainThreadIsIdle()
         clickInTheDock()
         #expect(openedCount == 1)
@@ -108,7 +108,7 @@ extension WindowTests {
         let app = await HostedApp(model)
         await waitUntil { model.thumbnails.requests.running.count == 5 && generator.callCount > 0 }
 
-        app.closeForGood()
+        if hasSameViews { app.close() } else { app.closeForGood() }
         await app.settle()
         try #require(model.thumbnails.requests.running.isEmpty)
         #expect(model.thumbnails.states.isEmpty)
@@ -206,8 +206,10 @@ extension WindowTests {
         #expect(changes == 0)
     }
 
-    @Test(.likeOnTheMaintainersMac, arguments: [false, true])
-    func thePhotosAreWhereILeftThem(hasNewMessage: Bool) async throws {
+    /// With the same views, as SwiftUI does it, and with new ones, which know no place. Nothing says
+    /// that SwiftUI keeps them always.
+    @Test(.likeOnTheMaintainersMac, arguments: [false, true], [true, false])
+    func thePhotosAreWhereILeftThem(hasNewMessage: Bool, hasSameViews: Bool) async throws {
         let model = try makeLoupeModel(NumberedPhotoLoader())
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
         try await app.showNumberedPhotos(200)
@@ -227,15 +229,16 @@ extension WindowTests {
         let photo = try app.photosInView().range.upperBound
         let before = (try app.cellFrame(ofItem: photo), strip.contentView.bounds.minX)
 
-        app.closeForGood()
+        if hasSameViews { app.close() } else { app.closeForGood() }
         await app.settle()
-        let next = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
+        let next = hasSameViews ? app : await HostedApp(model, size: NSSize(width: 1_200, height: 850))
         defer { next.closeForGood() }
+        if hasSameViews { await next.reopen() }
         await next.settle()
         #expect(try next.cellFrame(ofItem: photo) == before.0)
         #expect(next.filmstrip?.enclosingScrollView?.contentView.bounds.minX == before.1)
         #expect(model.selection == MediaSelection([10_190, 10_195], activeID: 10_190))
-        #expect(model.gridScrollRestore == nil, "it counts only once")
+        #expect(model.gridScrollRestore == nil && model.filmstripScrollRestore == nil, "it counts only once")
     }
 
     /// Loupe view and back shows a new grid, which asks macOS again.
@@ -244,7 +247,7 @@ extension WindowTests {
         let before = NSScroller.preferredScrollerStyle
         let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), scrollBars: scrollBars)
         try await app.showNumberedPhotos(200)
-        app.closeForGood()
+        app.close()
         #expect(NSScroller.preferredScrollerStyle == before, "for the next test")
         await app.reopen()
         defer { app.closeForGood() }
@@ -258,14 +261,15 @@ extension WindowTests {
         #expect(try app.grid().enclosingScrollView?.scrollerStyle == scrollBars)
     }
 
-    /// SwiftUI doesn't say how long a closed window keeps its views.
+    /// The closed window still has it, and SwiftUI doesn't say for how long.
     @Test func theGridOfTheClosedWindowDoesNotUseUpThePlace() async throws {
         let model = try makeLoupeModel(NumberedPhotoLoader())
         let app = await HostedApp(model)
         try await app.showNumberedPhotos(200)
+        defer { app.closeForGood() }
         try app.scrollGrid(to: 2_082)
         await app.settle()
-        app.closeForGood()
+        app.close()
         await waitUntil { model.gridScrollRestore != nil }
         let place = try #require(model.gridScrollRestore)
         model.consumeScrollRestore(token: place.token, for: .grid)
@@ -281,12 +285,12 @@ extension WindowTests {
         model.selectItem(10_007)
         model.openLoupe()
         await waitUntil { app.sharpNumber == 7 }
-        app.closeForGood()
+        app.close()
         await app.settle()
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        await waitUntil { next.sharpNumber == 7 }
+        await app.reopen()
+        defer { app.closeForGood() }
+        await waitUntil { app.sharpNumber == 7 }
         #expect(model.thumbnails[10_007] != nil, "it stands in for the photo")
     }
 
@@ -305,16 +309,15 @@ extension WindowTests {
         await model.waitForFilter()
         await app.settle()
         #expect(browser.shown == photos)
-        app.closeForGood()
+        app.close()
         await app.settle()
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        await next.settle()
+        await app.reopen()
+        defer { app.closeForGood() }
         #expect(browser.shown == photos)
-        #expect(try next.grid().numberOfItems(inSection: 0) == 3)
+        #expect(try app.grid().numberOfItems(inSection: 0) == 3)
         #expect(model.selectedItemID == photos[2])
-        let undo = try #require(next.window.undoManager)
+        let undo = try #require(app.window.undoManager)
         #expect(undo.canUndo)
         undo.undo()
         await model.newestChange?.value
@@ -324,21 +327,20 @@ extension WindowTests {
     /// macOS opens it where it was, also partly outside of the screen. Only after an earlier
     /// chidori may it have become wider (`WindowOnScreenTests`).
     @Test func theWindowOpensWhereIClosedIt() async throws {
-        let model = PreviewFixtures.makeModel()
-        let app = await HostedApp(model)
-        app.closeForGood()
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.closeForGood() }
+        app.window.openUnseen()
         await app.settle()
-
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
         let screen = try #require(NSScreen.main).visibleFrame
         let place = NSPoint(x: screen.maxX - 500, y: screen.minY)
-        next.window.setFrameOrigin(place)
-        next.window.isPretendingVisible = true
-        defer { next.window.isPretendingVisible = false }
-        await next.settle()
-        #expect(next.window.frame.width == 960)
-        #expect(next.window.frame.origin == place)
+        app.window.setFrameOrigin(place)
+        app.close()
+        await app.settle()
+
+        await app.reopen()
+        try #require(app.window.isVisible)
+        #expect(app.window.frame.width == 960)
+        #expect(app.window.frame.origin == place)
     }
 
     /// What can fail while there is no window, and what VoiceOver says about it.
@@ -383,24 +385,24 @@ extension WindowTests {
         let old = try #require(model.browserError).userMessage
         #expect(await announcements.said(in: app).first?.contains(old) == true)
 
-        app.closeForGood()
+        app.close()
         await app.settle()
         news.happen(to: model)
         #expect(await announcements.said(in: app) == [], "nobody could read it")
 
-        let next = await HostedApp(model)
+        await app.reopen()
+        defer { app.closeForGood() }
         let text = try #require(news.text(model))
-        let said = await announcements.said(in: next)
+        let said = await announcements.said(in: app)
         #expect(said.count == 1)
         #expect(said.first?.contains(text) == true)
         #expect(said.first?.contains(old) == false, "that isn't new")
-        #expect(try next.namesInVoiceOverOrder().contains { $0.contains(text) })
-        next.closeForGood()
-        await next.settle()
+        #expect(try app.namesInVoiceOverOrder().contains { $0.contains(text) })
+        app.close()
+        await app.settle()
 
-        let last = await HostedApp(model)
-        defer { last.closeForGood() }
-        #expect(await announcements.said(in: last) == [])
+        await app.reopen()
+        #expect(await announcements.said(in: app) == [])
     }
 
     /// The settings say it at once, and the window doesn't repeat it.
@@ -413,7 +415,7 @@ extension WindowTests {
         model.catalogBackupStatus = CatalogBackupStatus(
             folder: PreviewFixtures.backupFolder, lastBackup: .now, failure: .nasFull)
         let app = await HostedApp(model)
-        app.closeForGood()
+        app.close()
         await app.settle()
         let settings = await SettingsWindow(model)
         defer { settings.close() }
@@ -430,9 +432,9 @@ extension WindowTests {
         await waitUntilMainThreadIsIdle()
         #expect(announcements.said() == [text])
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        #expect(await announcements.said(in: next) == [])
+        await app.reopen()
+        defer { app.closeForGood() }
+        #expect(await announcements.said(in: app) == [])
     }
 
     /// What the settings don't say while they are open.
@@ -446,7 +448,7 @@ extension WindowTests {
         let announcements = RecordedAnnouncements()
         defer { announcements.stop() }
         let app = await HostedApp(model)
-        app.closeForGood()
+        app.close()
         await app.settle()
         _ = announcements.said()
         let folder = PreviewFixtures.backupFolder
@@ -471,14 +473,14 @@ extension WindowTests {
         await waitUntilMainThreadIsIdle()
         #expect(announcements.said() == [news == .refusedFolder ? danger : refusal])
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
+        await app.reopen()
+        defer { app.closeForGood() }
         let expected = switch news {
         case .failedBackup: failure
         case .damage: danger
         case .refusedFolder: refusal
         }
-        #expect(await announcements.said(in: next) == [expected])
+        #expect(await announcements.said(in: app) == [expected])
     }
 
     @Test func menusAreGrayWithoutTheWindow() async throws {
@@ -491,13 +493,12 @@ extension WindowTests {
         try #require(before.isSuperset(of: [
             "Select None", "Grid", "Hide Sidebar", "Reveal in Finder", "Check for Changes", "Add Keywords…",
         ]), "\(before.sorted())")
-        app.closeForGood()
+        app.close()
         await app.settle()
         #expect(usableItems(model) == ["Check for Changes", "Index Details", "Event Log", "Statistics"])
 
-        let next = await HostedApp(model, size: NSSize(width: 1_200, height: 850))
-        defer { next.closeForGood() }
-        await next.settle()
+        await app.reopen()
+        defer { app.closeForGood() }
         #expect(usableItems(model) == before)
     }
 
@@ -538,11 +539,11 @@ extension WindowTests {
         NSApplication.shared.mainMenu = bar
         defer { NSApplication.shared.mainMenu = usual }
         asked.withClosedWindow = []
-        app.closeForGood()
+        app.close()
         await waitUntilMainThreadIsIdle()
         #expect(asked.withClosedWindow == [true])
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
+        await app.reopen()
+        defer { app.closeForGood() }
         #expect(asked.withClosedWindow == [true, false])
     }
 
@@ -564,14 +565,13 @@ extension WindowTests {
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                 context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)))
         }
-        app.closeForGood()
+        app.close()
         await app.settle()
         #expect(try !press("e"), "it belongs to whatever has the keyboard")
         #expect(model.loupe == nil)
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        await next.settle()
+        await app.reopen()
+        defer { app.closeForGood() }
         #expect(try press("e"))
         #expect(model.loupe != nil)
     }

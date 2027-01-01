@@ -83,6 +83,8 @@ private final class LargeLibrary {
         environment = try Self.open(directory, fileSystem)
         model = Self.makeModel(environment, sortStore, stateStore, progressDelay: isSlow ? .zero : .seconds(3_600))
         app = await HostedApp(model)
+        // Only then does macOS prepare photos around those in view, which once left both views empty.
+        app.window.openFarAway()
         await model.start()
         try beforeLayout(app)
         await app.settle()
@@ -110,9 +112,10 @@ private final class LargeLibrary {
         }
     }
 
-    /// Fails for each view that doesn't show the whole selected photo.
+    /// Fails for each view that doesn't show the whole selected photo, or is empty.
     func expectSelectedPhotoInView(sourceLocation: SourceLocation = #_sourceLocation) throws {
         let index = try #require(shown.firstIndex { $0 == model.selectedItemID }, sourceLocation: sourceLocation)
+        try app.expectCellsInView(sourceLocation: sourceLocation)
         #expect(try app.showsWholeCell(ofItem: index), "the grid", sourceLocation: sourceLocation)
         let filmstrip = try #require(app.filmstrip, sourceLocation: sourceLocation)
         let cell = try #require(

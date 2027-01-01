@@ -18,8 +18,8 @@ extension AppModel {
     /// Lets VoiceOver say something about backups at once, with or without the main window. If
     /// that is closed, it doesn't say the same again when it is back.
     ///
-    /// It compares with what it noted when it was closed, so what is said now goes into those
-    /// notes. What else has happened meanwhile stays news.
+    /// It compares with what was told last, so what is said now counts as told. What else has
+    /// happened meanwhile stays news.
     func sayAboutBackups(_ text: String, file: String = #fileID, line: Int = #line) {
         let damage = isCatalogDamaged ? catalogBackupStatus.map(CatalogBackupText.damaged) : nil
         let saysDamage = damage.map(text.contains) == true
@@ -28,14 +28,14 @@ extension AppModel {
             return
         }
         if saysDamage {
-            valuesInClosedWindow[BackupNews.damage] = true
+            toldValues[BackupNews.damage] = true
         }
         if let error = backupFolderError, text.contains(error.userMessage) {
-            valuesInClosedWindow[BackupNews.refusedFolder] = error
+            toldValues[BackupNews.refusedFolder] = error
         }
         if let status = catalogBackupStatus {
-            let noted = valuesInClosedWindow[BackupNews.problems] as? [String] ?? []
-            valuesInClosedWindow[BackupNews.problems] = noted + CatalogBackupText.problems(status, saidIn: text)
+            let noted = toldValues[BackupNews.problems] as? [String] ?? []
+            toldValues[BackupNews.problems] = noted + CatalogBackupText.problems(status, saidIn: text)
         }
     }
 }

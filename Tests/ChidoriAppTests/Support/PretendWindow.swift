@@ -45,6 +45,39 @@ final class PretendWindow: NSWindow {
     }
     override var isVisible: Bool { isPretendingVisible || super.isVisible }
 
+    /// Whether it is in the Dock, as far as anybody who asks can tell.
+    private var isPretendingMinimized = false
+    override var isMiniaturized: Bool { isPretendingMinimized || super.isMiniaturized }
+
+    /// Whether the user could see it if it were a real one. macOS says of every window without a
+    /// place on a screen that something covers it.
+    override var occlusionState: NSWindow.OcclusionState { isVisible ? .visible : [] }
+
+    /// Minimizes it as the yellow button does, but without the Dock, where the user would see it.
+    /// So nothing here shows what the Dock does, such as how long it takes.
+    ///
+    /// A real window tells its views nothing about it: SwiftUI runs no `onDisappear`, only the
+    /// notifications below come. AppKit takes it off the screen, as here, and then no longer lays
+    /// it out. Both is from AppKit's and SwiftUI's code on macOS 27.4, and a trial with a real
+    /// window had the same (#1096): cells for new data came only once it was back.
+    func minimize() {
+        let center = NotificationCenter.default
+        center.post(name: NSWindow.willMiniaturizeNotification, object: self)
+        isPretendingMinimized = true
+        orderOut(nil)
+        center.post(name: NSWindow.didMiniaturizeNotification, object: self)
+        center.post(name: NSWindow.didChangeOcclusionStateNotification, object: self)
+    }
+
+    /// Brings it back after `minimize`, as a click on it in the Dock does.
+    func bringBack() {
+        isPretendingMinimized = false
+        openUnseen()
+        let center = NotificationCenter.default
+        center.post(name: NSWindow.didDeminiaturizeNotification, object: self)
+        center.post(name: NSWindow.didChangeOcclusionStateNotification, object: self)
+    }
+
     /// AppKit can keep a closed window for a while. The next test must not find it in front.
     override func close() {
         if isInFront { isInFront = false }
@@ -64,12 +97,16 @@ final class PretendWindow: NSWindow {
         orderFrontRegardless()
     }
 
-    /// SwiftUI shows a sheet of its own only over an open window. macOS puts that sheet onto the
-    /// screen, however far away this window is, so `beginSheet` makes it invisible.
-    func openForSheets() {
+    /// Opens it where no screen is. For tests of what macOS does only with an open window: it then
+    /// lays out the window by itself, and prepares the photos around those in view for scrolling.
+    func openFarAway() {
         setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         openUnseen()
     }
+
+    /// SwiftUI shows a sheet of its own only over an open window. macOS puts that sheet onto the
+    /// screen, however far away this window is, so `beginSheet` makes it invisible.
+    func openForSheets() { openFarAway() }
 
     override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
         sheet.alphaValue = 0

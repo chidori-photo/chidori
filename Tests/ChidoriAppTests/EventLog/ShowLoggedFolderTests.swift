@@ -63,7 +63,7 @@ extension WindowTests {
         let app = await HostedApp(browser.model, size: NSSize(width: 1_200, height: 850))
         defer { app.close() }
         app.model.selectItem(browser.shown[3])
-        app.closeForGood()
+        app.close()
         await waitUntilMainThreadIsIdle()
         try #require(app.model.isWindowClosed)
         var isOpening = false

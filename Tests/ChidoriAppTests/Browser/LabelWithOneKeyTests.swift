@@ -173,7 +173,7 @@ extension WindowTests {
             menu.update()
             return menu.performKeyEquivalent(with: try key.event(modifiers))
         }
-        app.closeForGood()
+        app.close()
         await app.settle()
         for (key, _) in keys {
             #expect(try !menuTakes(key) && !menuTakes(key, .shift), "\(key) belongs to whatever has the keyboard")
@@ -183,9 +183,8 @@ extension WindowTests {
         #expect(try model.savedLabels() == before)
         #expect(model.selectedItem?.displayName == "beach.jpg")
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        await next.settle()
+        await app.reopen()
+        defer { app.closeForGood() }
         #expect(try menuTakes(.eight))
         await model.newestChange?.value
         #expect(try model.savedLabels()["beach.jpg"] == .green)

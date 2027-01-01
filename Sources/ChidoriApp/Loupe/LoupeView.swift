@@ -386,9 +386,11 @@ struct LoupeView: View {
         let isNeeded: Bool
     }
 
+    /// None while the window is closed, when it would be refused. SwiftUI keeps the view, which asks
+    /// again only for another one.
     private func thumbnailRequest(_ item: MediaItem?) -> ThumbnailRequest {
         ThumbnailRequest(
-            itemID: item?.id, isNeeded: item.map { model.thumbnails[$0.id] == nil } ?? false
+            itemID: item?.id, isNeeded: !model.isWindowClosed && item.map { model.thumbnails[$0.id] == nil } ?? false
         )
     }
 

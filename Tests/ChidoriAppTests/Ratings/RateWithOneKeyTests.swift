@@ -245,7 +245,7 @@ extension WindowTests {
             menu.update()
             return menu.performKeyEquivalent(with: try key.event(modifiers))
         }
-        app.closeForGood()
+        app.close()
         await app.settle()
         for key in [TypedKey.zero, .one, .two, .three, .four, .five, .x] {
             #expect(try !menuTakes(key) && !menuTakes(key, .shift), "\(key) belongs to whatever has the keyboard")
@@ -255,9 +255,8 @@ extension WindowTests {
         #expect(try model.savedRatings().isEmpty)
         #expect(model.selectedItem?.displayName == "beach.jpg")
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        await next.settle()
+        await app.reopen()
+        defer { app.closeForGood() }
         #expect(try menuTakes(.x))
         await model.newestChange?.value
         #expect(try model.savedRatings() == ["beach.jpg": .rejected])

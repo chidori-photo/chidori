@@ -461,9 +461,9 @@ public final class AppModel {
     var isWindowClosed = false {
         didSet { updateCollectionCounting() }
     }
-    /// What the window showed when it was closed, by who wants to know (`onNews`), and what was
-    /// said since then (`sayAboutBackups`).
-    @ObservationIgnored var valuesInClosedWindow: [String: Any] = [:]
+    /// The value that VoiceOver told last, by who wants to know (`onNews`), also if it wasn't the
+    /// window that said it (`sayAboutBackups`).
+    @ObservationIgnored var toldValues: [String: Any] = [:]
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,

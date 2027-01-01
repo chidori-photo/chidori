@@ -29,7 +29,9 @@ extension AppModel {
         problems.detailsRequest = nil
         releaseThumbnails()
         collections.comparison.stop()
-        // The views that come next are new ones and know no place.
+        // The sidebar stays in the window, and nothing tells it that the pointer left.
+        sections.sidebar.letGo()
+        // SwiftUI keeps the views, but doesn't say for how long. New ones would know no place.
         restoreScroll(browserScrollAnchors, because: .window)
         updateMenuBar()
     }
@@ -57,6 +59,10 @@ extension View {
     /// Like `onChange`, but if the value changes while the window is closed, the action runs
     /// once the window is back. So VoiceOver tells what the user can then read.
     ///
+    /// SwiftUI runs an `onChange` late by itself if the closed window keeps its views, but not in new
+    /// ones, and it doesn't know what something else has said meanwhile. So both compare with the
+    /// value that was told last.
+    ///
     /// - Parameters:
     ///   - name: For a value that something else can say while the window is closed
     ///     (`sayAboutBackups`).
@@ -66,12 +72,13 @@ extension View {
         _ action: @escaping (_ old: Value, _ new: Value) -> Void
     ) -> some View {
         let source = name ?? "\(file):\(line)"
-        return onChange(of: value, action)
-            .onDisappear { model.valuesInClosedWindow[source] = value }
-            .onAppear {
-                if let old = model.valuesInClosedWindow.removeValue(forKey: source) as? Value, old != value {
-                    action(old, value)
-                }
+        func tell(_ old: Value, _ new: Value) {
+            let told = model.toldValues[source] as? Value ?? old
+            model.toldValues[source] = new
+            if told != new {
+                action(told, new)
             }
+        }
+        return onChange(of: value, tell).onAppear { tell(value, value) }
     }
 }

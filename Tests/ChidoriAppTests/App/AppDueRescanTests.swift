@@ -661,15 +661,14 @@ extension WindowTests {
         pauses.endNext()
         await waitUntil { library.hasher.isAsked }
 
-        window.closeForGood()
+        window.close()
         await waitUntilMainThreadIsIdle()
         library.hasher.release()
         await waitUntil { !model.isCheckingFolders }
         #expect(try library.savedTime(environment) == startTime, "the check got to its end")
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        await next.settle()
+        await window.reopen()
+        defer { window.closeForGood() }
         await waitUntil { pauses.lengths.count >= 2 }
         #expect(pauses.lengths.count == 2, "one loop looks whether a check is due")
         #expect(opened.value == 1)

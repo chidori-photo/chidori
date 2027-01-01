@@ -348,6 +348,7 @@ extension WindowTests {
     @Test func theNextPhotosTakeThePlaceOfThoseThatDisappear() async throws {
         let app = try await openApp()
         defer { app.close() }
+        app.window.openFarAway()
         try await app.hideEveryThird()
         try app.scrollGrid(to: 5_000)
         await app.settle()
@@ -359,6 +360,7 @@ extension WindowTests {
         await app.settle()
         try #require(app.itemIDs[20] == next)
         #expect(abs(try app.height(of: next) - height) < 1)
+        try app.expectCellsInView()
     }
 
     /// The user gave the active photo a label, but has scrolled away from it and chooses Update.

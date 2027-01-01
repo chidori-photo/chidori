@@ -6,11 +6,10 @@ private let logger = Logger(subsystem: "photo.chidori", category: "thumbnails")
 /// Sees to it that a list view has cells where it is scrolled to.
 ///
 /// `NSCollectionView` can stop following: its scroll view is somewhere else, but it still takes the
-/// former photos for the ones in view, and stays empty however far it is scrolled. The filmstrip did
-/// so after photos had gone and the window had been minimized for a while (#1096). Why macOS does
-/// that isn't known, and nothing in the list view tells, so this compares the two. Neither a new
-/// layout nor new data ends it, but another size of the clip view does, as when the user drags the
-/// filmstrip's edge.
+/// former photos for the ones in view, and stays empty while it is scrolled nearby. The one known cause
+/// is gone (`PlaceKeeper.observeScrollAfterList`, #1096). This is for causes that aren't known: nothing
+/// in the list view tells, so it compares the two. Neither a new layout nor new data ends it, but another
+/// size of the clip view does, as when the user drags the filmstrip's edge.
 @MainActor
 final class CellsInView {
     /// Longer than macOS takes to follow by itself.
@@ -20,6 +19,8 @@ final class CellsInView {
     private var look: Task<Void, Never>?
     /// Whether it is about to look, for tests.
     var isLooking: Bool { look != nil }
+    /// How often the view was left behind, for tests.
+    private(set) var repairCount = 0
 
     init(of view: NSCollectionView) {
         self.view = view
@@ -55,6 +56,7 @@ final class CellsInView {
         guard isLeftBehind, let clip = view?.enclosingScrollView?.contentView else {
             return
         }
+        repairCount += 1
         // Says when it happened, which may tell one day why.
         logger.notice("macOS lost track of what a list has in view")
         // Not the width, by which the grid arranges its rows.

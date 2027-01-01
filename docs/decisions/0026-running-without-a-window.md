@@ -74,4 +74,4 @@ So chidori adds `.latencyCritical` while it works. The second column depends on 
 
 ## What doesn't come back
 
-Views keep these for themselves, and a new window starts with new views, as after opening chidori: which folders are expanded in the tree, whether the sidebar is hidden and how wide it is, and which part of a photo is in view at 100%.
+Views keep these for themselves. SwiftUI keeps the views of a closed window ([#1102](https://github.com/chidori-photo/chidori/issues/1102)), but doesn't promise it, and with new ones these would start anew, as after opening chidori: which folders are expanded in the tree, whether the sidebar is hidden and how wide it is, and which part of a photo is in view at 100%.

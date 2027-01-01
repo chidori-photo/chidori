@@ -741,7 +741,7 @@ extension WindowTests {
         try browser.labelLate(photos[0], after: gate)
         browser.type("Rome", for: photos[1])
         browser.choose(.red, for: photos[2])
-        app.closeForGood()
+        app.close()
         await waitUntilMainThreadIsIdle()
 
         var labels: [ChidoriDomain.Label?] = []
