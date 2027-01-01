@@ -9,23 +9,26 @@ public struct CollectionRecord: Hashable, Sendable {
     public let entry: CollectionEntry
     /// Bytes, because they needn't be valid UTF-8.
     public let storedName: Data
-    /// The name as it is compared (`CollectionTree`), or nil if it takes none.
-    public let comparedName: String?
+    /// The name as it is compared, or nil if it takes none. Bytes too.
+    public let storedComparedName: Data?
     /// Nil for a collection folder, which has no rules.
     public let storedRules: Data?
     /// The smart collections that its rules name.
     public let usedIDs: Set<Int64>
 
     public init(
-        _ entry: CollectionEntry, storedName: Data, comparedName: String?, storedRules: Data? = nil,
+        _ entry: CollectionEntry, storedName: Data, storedComparedName: Data?, storedRules: Data? = nil,
         usedIDs: Set<Int64> = []
     ) {
         self.entry = entry
         self.storedName = storedName
-        self.comparedName = comparedName
+        self.storedComparedName = storedComparedName
         self.storedRules = storedRules
         self.usedIDs = usedIDs
     }
+
+    /// As `CollectionTree` compares it.
+    var comparedName: String? { storedComparedName.map { String(decoding: $0, as: UTF8.self) } }
 }
 
 /// What one change to smart collections and their folders really did.

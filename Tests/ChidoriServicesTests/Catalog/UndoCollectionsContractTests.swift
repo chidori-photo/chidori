@@ -42,10 +42,10 @@ private struct UndoCollections {
     func tables() throws -> [String: String] {
         try catalog.read { db in
             try Row.fetchAll(db, sql: """
-                SELECT 'folder ' || id, quote(parent_id) || quote(CAST(name AS BLOB)) || quote(canonical_name)
+                SELECT 'folder ' || id, quote(parent_id) || quote(CAST(name AS BLOB)) || quote(CAST(canonical_name AS BLOB))
                 FROM collection_folders
                 UNION ALL SELECT 'collection ' || id, quote(folder_id) || quote(CAST(name AS BLOB))
-                    || quote(canonical_name) || quote(CAST(rules AS BLOB))
+                    || quote(CAST(canonical_name AS BLOB)) || quote(CAST(rules AS BLOB))
                 FROM smart_collections
                 UNION ALL SELECT 'use ' || collection_id || ' ' || used_id, '' FROM smart_collection_uses
                 """).reduce(into: [:]) { $0[$1[0]] = $1[1] }
@@ -95,9 +95,25 @@ private struct UndoCollections {
     #expect(try await world.catalog.itemIDs(inSmartCollection: id) == [1])
 }
 
+/// The same for what it compares of a folder's name, and of one in it.
+@Test func aNameThatIsComparedInBrokenTextComesBackAsItWas() async throws {
+    let world = try UndoCollections()
+    let trips = try world.folder("Trips")
+    let italy = try world.folder("Italy", in: trips)
+    try world.catalog.write {
+        try $0.execute(sql: "UPDATE collection_folders SET canonical_name = CAST(x'74FF' AS TEXT)")
+    }
+    let before = try world.tables()
+    let contents = CollectionFolderContents(folderIDs: [trips, italy], collectionIDs: [])
+    try await world.change(.delete) { try $0.deleteFolder(trips, expecting: contents) }
+    #expect(try await world.changes.undo()?.undone.refusal == nil)
+    #expect(try world.tables() == before)
+}
+
 /// As if a newer version had written it, or something that knows nothing of UTF-8.
 @Test(arguments: [
-    #"rules = '{"stamp":1}'"#, "name = CAST(x'52FF6F' AS TEXT)", #"rules = '{"stamp":{"collection":2}}'"#,
+    #"rules = '{"stamp":1}'"#, "name = CAST(x'52FF6F' AS TEXT)", "canonical_name = CAST(x'6974FF' AS TEXT)",
+    #"rules = '{"stamp":{"collection":2}}'"#,
 ])
 func whatThisVersionCannotReadComesBackAsItWas(change: String) async throws {
     let world = try UndoCollections()

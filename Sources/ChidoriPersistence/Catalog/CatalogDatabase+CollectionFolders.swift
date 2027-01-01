@@ -76,13 +76,14 @@ extension CatalogDatabase {
 
     /// - Throws: `CatalogError.collectionFolderNotFound`.
     static func fetchFolderRecord(_ db: Database, id: Int64) throws -> CollectionRecord {
-        guard let row = try Row.fetchOne(
-            db, sql: "SELECT id, parent_id, CAST(name AS BLOB), canonical_name FROM collection_folders WHERE id = ?",
-            arguments: [id]
+        guard let row = try Row.fetchOne(db, sql: """
+            SELECT id, parent_id, CAST(name AS BLOB), CAST(canonical_name AS BLOB)
+            FROM collection_folders WHERE id = ?
+            """, arguments: [id]
         ) else { throw CatalogError.collectionFolderNotFound(id) }
         return CollectionRecord(
             .folder(CollectionFolder(id: id, parentID: row[1], name: decodeCollectionName(row[2]))),
-            storedName: row[2], comparedName: row[3])
+            storedName: row[2], storedComparedName: row[3])
     }
 
     static func fetchCollectionTree(_ db: Database) throws -> CollectionTree {

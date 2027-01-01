@@ -137,6 +137,24 @@ private func undoTakesBackTheChangeAndNotTheOneToPhotos(change: Change) async th
         text: "Undid “Delete Smart Collection” for “Italy”.", isShown: true, kind: .done))
 }
 
+/// Its former rules can perhaps be read, which nobody knows before it is opened.
+@MainActor
+@Test func whatIsBackIsNotMarkedAsOneThatCannotBeOpened() async throws {
+    let collections = try await Collections()
+    defer { collections.browser.remove() }
+    let (model, browser) = (collections.model, collections.browser)
+    let id = try await browser.create("All", .not(.label(.red)))
+    await model.editRules(of: try collections.collection(id))
+    let editor = try #require(model.collections.editor)
+    editor.setGroupKind(.none, of: editor.lines[0].id)
+    model.saveEditedCollection()
+    await model.newestChange?.value
+    model.collections.unopenable.insert(id)
+
+    await model.takeBack(.undo).value
+    #expect(model.collections.unopenable.isEmpty)
+}
+
 /// Italy has all photos, then only those with a red label, and then all of them again.
 @MainActor
 @Test func theOpenOneGetsItsOldRulesBack() async throws {
@@ -230,7 +248,7 @@ func theFolderFromBeforeOpensIfUndoTakesTheOpenOneAway(inFolder: Bool) async thr
 ] as [(CatalogError, String)])
 func eachReasonWhyUndoNoLongerFitsIsSaid(refusal: CatalogError, reason: String) throws {
     let record = CollectionRecord(
-        .collection(.init(id: 1, name: try CollectionName("Italy"))), storedName: Data("Italy".utf8), comparedName: "italy")
+        .collection(.init(id: 1, name: try CollectionName("Italy"))), storedName: Data("Italy".utf8), storedComparedName: Data("italy".utf8))
     #expect(UndoText.report(.changed(from: record, to: record), refusal: refusal, "“Edit Smart Collection”", .redo)
         == "Couldn't redo “Edit Smart Collection” for “Italy”, because \(reason).")
 }
@@ -244,7 +262,7 @@ func eachReasonWhyUndoNoLongerFitsIsSaid(refusal: CatalogError, reason: String) 
 func eachReasonWhyUndoOfAFolderNoLongerFitsIsSaid(refusal: CatalogError, reason: String) throws {
     let record = CollectionRecord(
         .folder(.init(id: 1, parentID: nil, name: try CollectionName("Trips"))), storedName: Data("Trips".utf8),
-        comparedName: "trips")
+        storedComparedName: Data("trips".utf8))
     #expect(UndoText.report(.changed(from: record, to: record), refusal: refusal, "“Move Collection Folder”", .undo)
         == "Couldn't undo “Move Collection Folder” for “Trips”, because \(reason).")
 }

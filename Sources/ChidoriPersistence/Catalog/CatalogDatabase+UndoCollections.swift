@@ -38,14 +38,14 @@ extension CatalogDatabase {
         let entry = record.entry
         if entry.isFolder {
             try db.execute(sql: """
-                UPDATE collection_folders SET parent_id = ?, name = CAST(? AS TEXT), canonical_name = ? WHERE id = ?
-                """, arguments: [entry.folderID, record.storedName, record.comparedName, entry.id])
+                UPDATE collection_folders SET parent_id = ?, name = CAST(? AS TEXT), canonical_name = CAST(? AS TEXT) WHERE id = ?
+                """, arguments: [entry.folderID, record.storedName, record.storedComparedName, entry.id])
         } else {
             try db.execute(sql: """
                 UPDATE smart_collections
-                SET folder_id = ?, name = CAST(? AS TEXT), canonical_name = ?, rules = CAST(? AS TEXT) WHERE id = ?
+                SET folder_id = ?, name = CAST(? AS TEXT), canonical_name = CAST(? AS TEXT), rules = CAST(? AS TEXT) WHERE id = ?
                 """, arguments: [
-                    entry.folderID, record.storedName, record.comparedName, record.storedRules, entry.id,
+                    entry.folderID, record.storedName, record.storedComparedName, record.storedRules, entry.id,
                 ])
         }
     }
@@ -54,14 +54,14 @@ extension CatalogDatabase {
         let entry = record.entry
         if entry.isFolder {
             try db.execute(sql: """
-                INSERT INTO collection_folders (id, parent_id, name, canonical_name) VALUES (?, ?, CAST(? AS TEXT), ?)
-                """, arguments: [entry.id, entry.folderID, record.storedName, record.comparedName])
+                INSERT INTO collection_folders (id, parent_id, name, canonical_name) VALUES (?, ?, CAST(? AS TEXT), CAST(? AS TEXT))
+                """, arguments: [entry.id, entry.folderID, record.storedName, record.storedComparedName])
         } else {
             try db.execute(sql: """
                 INSERT INTO smart_collections (id, folder_id, name, canonical_name, rules)
-                VALUES (?, ?, CAST(? AS TEXT), ?, CAST(? AS TEXT))
+                VALUES (?, ?, CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT))
                 """, arguments: [
-                    entry.id, entry.folderID, record.storedName, record.comparedName, record.storedRules,
+                    entry.id, entry.folderID, record.storedName, record.storedComparedName, record.storedRules,
                 ])
         }
     }

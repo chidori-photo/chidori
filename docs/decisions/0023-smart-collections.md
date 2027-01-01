@@ -103,7 +103,7 @@ Built for smart collections and their folders ([#1209](https://github.com/nledfo
 - **For a deleted smart collection:** all of it. It comes back with its ID, so rules can name it again.
 - **For a deleted folder:** the same for everything that was in it. Each folder comes back after the one it is in, and each smart collection after those that it uses.
 
-**All of it is what the catalog stores, byte for byte,** and not what chidori reads in it. So a name or rules that this version can't read come back as they were, also after the editor replaced them.
+**All of it is what the catalog stores, byte for byte,** and not what chidori reads in it. So a name or rules that this version can't read come back as they were, also after the editor replaced them. For that, a step holds rules of any length until chidori quits, also those that are too long to be read otherwise.
 
 **Undo does all of a step or nothing.** `CollectionTree.checkUndo` decides that in the transaction that writes, with the rules that every change of the list follows. It refuses, and the message says why:
 
