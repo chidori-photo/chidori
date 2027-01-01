@@ -77,14 +77,14 @@ func theLineBelowAVideoIsTheSameAsBelowAPhoto(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
     let thumbnail = try loadedThumbnail(.square)
-    let field = try #require(shown.cell.view.subviews.compactMap { $0 as? NSTextField }.last)
+    let texts = shown.cell.texts.dropFirst()
     for selection in [ThumbnailCollectionItem.SelectionState.none, .active] {
         shown.cell.selectionState = selection
         for (isMissing, state) in [(false, thumbnail), (false, .loading), (false, .unavailable), (true, thumbnail)] {
             for (label, rating) in [(nil, .unrated), (.purple, .stars(.five)), (.blue, .rejected)] as [(ChidoriDomain.Label?, Rating)] {
-                func line(_ kind: MediaKind) throws -> String {
+                func line(_ kind: MediaKind) throws -> [String] {
                     shown.show(try cellItem(kind: kind, isMissing: isMissing, label: label, rating: rating), state)
-                    return field.stringValue
+                    return texts.map(\.stringValue)
                 }
                 #expect(try line(.video) == line(.photo), "\(selection)")
             }
@@ -100,11 +100,11 @@ func theLineBelowAVideoIsTheSameAsBelowAPhoto(place: CellPlace) throws {
     let state = try loadedThumbnail(.square)
     shown.cell.selectionState = .active
     shown.show(try cellItem(), state)
-    let fill = try shown.picture()[shown.nameFrame.minX + 1, shown.nameFrame.minY + 1]
+    let fill = try shown.picture()[shown.filledText.minX + 1, shown.filledText.minY + 1]
     for label in ChidoriDomain.Label.allCases {
         shown.show(try cellItem(label: label), state)
         let picture = try shown.picture()
-        let line = shown.nameFrame
+        let line = shown.filledText
         shown.cell.selectionState = .none
         let plain = try shown.picture()
         let dot = try #require(plain.bounds(in: line) { $0.saturation > 0.4 })
@@ -123,10 +123,9 @@ extension WindowTests {
         let area = try app.uncoveredGridFrame()
         let grid = try app.grid().indexPathsForVisibleItems().filter { path in
             let cell = try app.cellFrame(ofItem: path.item)
-            let margin = ThumbnailGridMetrics.margin
-            return area.contains(NSRect(
-                x: cell.minX + margin, y: cell.maxY - margin - (cell.width - 2 * margin),
-                width: cell.width - 2 * margin, height: cell.width - 2 * margin))
+            let (beside, above) = (ThumbnailGridMetrics.besideThumbnail, ThumbnailGridMetrics.aboveThumbnail(.grid))
+            let side = cell.width - 2 * beside
+            return area.contains(NSRect(x: cell.minX + beside, y: cell.maxY - above - side, width: side, height: side))
         }
         let strip = try #require(app.filmstrip)
         let band = strip.convert(strip.visibleRect, to: nil)

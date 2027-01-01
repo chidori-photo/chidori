@@ -66,13 +66,13 @@ func badgeAndLabelKeepTheirTooltips(place: CellPlace) throws {
         labels: ColorLabelText(names: names))
     let keywordBadge: NSView = try #require(shown.cell.keywordBadge)
     #expect(shown.cell.tooltip(over: keywordBadge) == "Has keywords")
-    #expect(shown.cell.tooltip(over: shown.cell.line) == "To print (blue label)")
+    #expect(try shown.cell.tooltipOverLabel() == "To print (blue label)")
     #expect(shown.cell.tooltip() == "beach.jpg\n\(missing)")
     let missingBadge: NSView = try #require(shown.cell.missingBadge)
     #expect(shown.cell.tooltip(over: missingBadge) == "beach.jpg\n\(missing)")
     // A label with the name of its color has none.
     shown.show(try cellItem(isMissing: true, label: .blue), photo)
-    #expect(shown.cell.tooltip(over: shown.cell.line) == "beach.jpg\n\(missing)")
+    #expect(try shown.cell.tooltipOverLabel() == "beach.jpg\n\(missing)")
 }
 
 /// Only once the user has waited for long, as the symbol does.
@@ -189,28 +189,29 @@ func theTooltipSaysWhyAThumbnailFailed(failure: Int, layout: ThumbnailGridViewLa
     #expect(model.thumbnails.failures.isEmpty, "loaded")
 }
 
-/// In the grid, the line is as wide as the cell, but beside the photo it says nothing about the label.
+/// The label is at the right end of the line. The rest of it says nothing about the label.
 @MainActor
 @Test(arguments: CellPlace.allCases)
-func theTooltipOfTheLineIsForWhatIsBelowThePhoto(place: CellPlace) throws {
+func onlyTheLabelInTheLineHasItsTooltip(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
     shown.show(
         try cellItem(isMissing: true, label: .blue),
         labels: ColorLabelText(names: try LabelNames().naming(.blue, LabelName("To print"))))
-    #expect(shown.cell.tooltip(over: shown.cell.line) == "To print (blue label)")
-    let line = try #require(shown.cell.line)
-    let width = place.cellSize.width
-    for x in [1, width - 1] {
-        #expect(shown.cell.tooltip(at: NSPoint(x: x, y: line.frame.midY)) == "beach.jpg\n\(missing)", "\(x)")
-    }
-    // Where macOS asks for it, and what it gets there, at a point in the line and not in the cell.
-    let area = try #require(line.trackingAreas.first?.rect)
-    let areaInCell = line.convert(area, to: shown.cell.view)
-    #expect([areaInCell.minX, areaInCell.maxX] == [2, width - 2])
+    #expect(try shown.cell.tooltipOverLabel() == "To print (blue label)")
+    let text = try #require(shown.cell.labelText)
+    let width = text.attributedStringValue.size().width
+    #expect(shown.cell.tooltip(at: NSPoint(x: text.frame.minX + 4, y: text.frame.midY)) == "beach.jpg\n\(missing)")
+    // Where macOS asks for it, and what it gets there, at a point in the text and not in the cell.
+    let area = try #require(text.trackingAreas.first?.rect)
+    #expect(area.maxX == text.bounds.maxX && abs(area.width - width - 2) < 0.01, "\(area)")
     let owner = try #require(shown.cell.view as? any NSViewToolTipOwner)
     let edge = NSPoint(x: area.minX + 0.5, y: area.midY)
-    #expect(owner.view(line, stringForToolTip: 0, point: edge, userData: nil) == "To print (blue label)")
+    #expect(owner.view(text, stringForToolTip: 0, point: edge, userData: nil) == "To print (blue label)")
+    // The same cell for a photo without a label.
+    shown.show(try cellItem())
+    _ = shown.cell.tooltip()
+    #expect(text.trackingAreas.isEmpty)
 }
 
 /// Each size has another cell. AppKit keeps the area of a tooltip when its view grows.

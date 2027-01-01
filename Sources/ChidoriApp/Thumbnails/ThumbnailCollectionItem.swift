@@ -3,12 +3,8 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 
-/// The square with the thumbnail or symbol.
-///
-/// A layer keeps plain colors that were worked out once, while an `NSColor` such
-/// as `quaternaryLabelColor` differs between light and dark mode. So the view
-/// sets them again when AppKit reports a new appearance, which it doesn't do for
-/// cells that only scroll.
+/// The square with the thumbnail or symbol. It has no color of its own: what the photo leaves free is a
+/// part of the cell.
 private final class ThumbnailSquareView: NSImageView {
     /// Whether the photo is of a rejected or missing item.
     var isDimmed: Bool {
@@ -279,44 +275,32 @@ private final class ThumbnailSquareView: NSImageView {
             }
         }
     }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateLayerColors()
-    }
-
-    func updateLayerColors() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-        }
-    }
 }
 
 /// The plain area that has the place of a photo while it loads.
 private final class LoadingAreaView: NSView {
     override var wantsUpdateLayer: Bool { true }
 
-    /// AppKit calls it again when the appearance changes. One step darker or lighter than the square
-    /// behind it, which has the same color on the window's background.
+    /// AppKit calls it again when the appearance changes. One step darker or lighter than the
+    /// cell behind it.
     override func updateLayer() {
         layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
     }
 }
 
-/// Lets a rejected or missing photo recede into the background. Its colors stay, only paler.
+/// Lets a rejected or missing photo recede into its cell. Its colors stay, only paler.
 private final class DimmingView: NSView {
     // A plain layer and not `draw`, which macOS lets go beyond the view and over other cells.
     override var wantsUpdateLayer: Bool { true }
 
     /// AppKit calls it again when the appearance changes.
     override func updateLayer() {
-        layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.65).cgColor
+        layer?.backgroundColor = CellColor.dimming.cgColor
     }
 }
 
 /// The line that fills the space around a selected photo, up to the photo's edge. It is a border and
-/// not a filled square behind the photo: the gray beside a photo that isn't square lets through what
-/// is below it.
+/// not a filled square behind the photo, which would be seen beside one that isn't square.
 private final class SelectionOutlineView: NSView {
     /// Blue instead of gray.
     var isEmphasized = false {
@@ -354,8 +338,20 @@ private final class MenuOutlineView: NSView {
     }
 }
 
-/// The whole cell, as VoiceOver and the mouse see it.
+/// The whole cell: the matte that holds the photo and its texts, as VoiceOver and the mouse see it.
 private final class ThumbnailCellView: NSView, NSViewToolTipOwner {
+    // A plain layer and not `draw`, so that no cell needs memory for a picture of a gray area.
+    override var wantsUpdateLayer: Bool { true }
+
+    /// A layer keeps the plain color that it got, while an `NSColor` can differ between light and dark
+    /// mode. So AppKit calls this again when the appearance changes, and not while cells scroll.
+    override func updateLayer() {
+        layer?.backgroundColor = CellColor.matte.cgColor
+        // The cell beside this one has the other half.
+        layer?.borderWidth = ThumbnailGridMetrics.hairline / 2
+        layer?.borderColor = NSColor.windowBackgroundColor.cgColor
+    }
+
     var onPress: (() -> Void)?
     var makeMenu: (() -> NSMenu?)?
     /// Says what the tooltip has at a place in this view, also for the parts of the cell that make
@@ -403,16 +399,16 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
 
     private let thumbnailView = ThumbnailSquareView()
     private let nameLabel = NSTextField(labelWithString: "")
+    /// The line below the photo has two texts, so that neither moves the other.
     private let stateLabel = NSTextField(labelWithString: "")
+    private let colorLabel = NSTextField(labelWithString: "")
     private var configuredItem: MediaItem?
     private var configuredState: ThumbnailState?
     private var configuredFailure: ThumbnailFailure?
     /// Where the cell is. A new one has the lines of the grid.
     private var configuredLayout = ThumbnailGridViewLayout.grid
-    private var nameHeightConstraint: NSLayoutConstraint?
-    private var captionHeightConstraint: NSLayoutConstraint?
-    private var captionLeading: NSLayoutConstraint?
-    private var captionTrailing: NSLayoutConstraint?
+    private var aboveThumbnail: NSLayoutConstraint?
+    private var captionHeight: NSLayoutConstraint?
     /// What the line below the photo says.
     private var captionDetail = ""
     private var captionLabel: Label?
@@ -421,8 +417,10 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredLabels = ColorLabelText.colors
     /// How wide the line below the photo was when it was put together.
     private var captionWidth: CGFloat = 0
-    /// Where the line below the photo has a tooltip of its own.
-    private var captionToolTip: (tag: NSView.ToolTipTag, area: NSRect)?
+    /// How much of that the color label takes.
+    private var labelWidth: CGFloat = 0
+    /// Where the color label has a tooltip of its own.
+    private var labelToolTip: (tag: NSView.ToolTipTag, area: NSRect)?
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
     /// Nil if the item has no keywords.
@@ -580,62 +578,59 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.translatesAutoresizingMaskIntoConstraints = false
         thumbnailView.wantsLayer = true
-        thumbnailView.updateLayerColors()
         // Fills symbols, which are template images. Photos keep their colors.
         thumbnailView.contentTintColor = .secondaryLabelColor
 
-        nameLabel.translatesAutoresizingMaskIntoConstraints = false
         nameLabel.lineBreakMode = .byTruncatingMiddle
-        nameLabel.alignment = .center
+        nameLabel.alignment = .left
 
-        stateLabel.translatesAutoresizingMaskIntoConstraints = false
-
+        root.addSubview(thumbnailView)
+        for part in [nameLabel, stateLabel, colorLabel] {
+            part.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(part)
+        }
         // The photo's own label says all of it. VoiceOver doesn't read these views but the
         // cell inside each.
-        for part in [thumbnailView, nameLabel, stateLabel] {
+        for part in [thumbnailView, nameLabel, stateLabel, colorLabel] {
             part.cell?.setAccessibilityElement(false)
         }
 
-        root.addSubview(thumbnailView)
-        root.addSubview(nameLabel)
-        root.addSubview(stateLabel)
         // The thumbnail grows and shrinks with the cell, so nothing else has to know
         // its size while the window is resized. Almost required: a new cell has no
         // width yet, but the size of the picture in it must not count.
         let widthConstraint = thumbnailView.widthAnchor.constraint(
-            equalTo: root.widthAnchor, constant: -2 * ThumbnailGridMetrics.margin)
+            equalTo: root.widthAnchor, constant: -2 * ThumbnailGridMetrics.besideThumbnail)
         widthConstraint.priority = NSLayoutConstraint.Priority(999)
+        let aboveThumbnail = thumbnailView.topAnchor.constraint(
+            equalTo: root.topAnchor, constant: ThumbnailGridMetrics.aboveThumbnail(.grid))
         // Fixed heights, because some scripts and emoji make a line taller.
-        let nameHeight = nameLabel.heightAnchor.constraint(
-            equalToConstant: ThumbnailGridMetrics.nameHeight)
         let captionHeight = stateLabel.heightAnchor.constraint(
             equalToConstant: ThumbnailGridMetrics.captionHeight)
-        nameHeightConstraint = nameHeight
-        captionHeightConstraint = captionHeight
-        // As wide as the cell and not only as the photo: below the smallest photo, "Purple" and
-        // "Missing" have no room beside each other otherwise.
-        let captionLeading = stateLabel.leadingAnchor.constraint(
-            equalTo: thumbnailView.leadingAnchor, constant: -captionBeyondPhoto)
-        let captionTrailing = stateLabel.trailingAnchor.constraint(
-            equalTo: thumbnailView.trailingAnchor, constant: captionBeyondPhoto)
-        self.captionLeading = captionLeading
-        self.captionTrailing = captionTrailing
+        self.aboveThumbnail = aboveThumbnail
+        self.captionHeight = captionHeight
         NSLayoutConstraint.activate([
-            thumbnailView.topAnchor.constraint(
-                equalTo: root.topAnchor, constant: ThumbnailGridMetrics.margin),
+            nameLabel.topAnchor.constraint(equalTo: root.topAnchor, constant: ThumbnailGridMetrics.textInset),
+            nameLabel.heightAnchor.constraint(equalToConstant: ThumbnailGridMetrics.nameHeight),
+            aboveThumbnail,
             thumbnailView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             widthConstraint,
             thumbnailView.heightAnchor.constraint(equalTo: thumbnailView.widthAnchor),
-            nameLabel.topAnchor.constraint(
+            stateLabel.topAnchor.constraint(
                 equalTo: thumbnailView.bottomAnchor, constant: ThumbnailGridMetrics.margin),
-            nameLabel.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor),
-            nameLabel.trailingAnchor.constraint(equalTo: thumbnailView.trailingAnchor),
-            nameHeight,
-            stateLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor),
-            captionLeading,
-            captionTrailing,
             captionHeight,
+            colorLabel.topAnchor.constraint(equalTo: stateLabel.topAnchor),
+            colorLabel.heightAnchor.constraint(equalTo: stateLabel.heightAnchor),
         ])
+        // All three are as wide as the cell, so no text that comes, goes or changes moves another. What
+        // the line says leaves room for both of its ends (`CellCaption`).
+        for part in [nameLabel, stateLabel, colorLabel] {
+            // A text field is a little wider than its constraints say.
+            let inset = ThumbnailGridMetrics.textInset + part.alignmentRectInsets.left
+            NSLayoutConstraint.activate([
+                part.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+                part.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            ])
+        }
         self.view = root
     }
 
@@ -660,7 +655,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         if let videoPill, contains(videoPill) {
             return videoPill.tooltipText
         }
-        if let labelTooltip, captionToolTipArea.contains(stateLabel.convert(point, from: view)) {
+        if let labelTooltip, labelToolTipArea.contains(colorLabel.convert(point, from: view)) {
             return labelTooltip
         }
         guard let configuredItem else {
@@ -676,13 +671,22 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         guard let captionLabel else {
             return nil
         }
-        let isShown = stateLabel.stringValue.contains(configuredLabels.name(for: captionLabel))
+        let isShown = colorLabel.stringValue.contains(configuredLabels.name(for: captionLabel))
         return isShown ? configuredLabels.tooltip(for: captionLabel) : configuredLabels.labelText(for: captionLabel)
     }
 
-    /// The part of the line that is below the photo, in the grid as in the filmstrip. Beside it, the
-    /// tooltip is that of the photo.
-    private var captionToolTipArea: NSRect { stateLabel.bounds.insetBy(dx: captionBeyondPhoto, dy: 0) }
+    /// Where the color label is, at the right end of its text field. Zero without one. Everywhere else in
+    /// the line, the tooltip is that of the photo.
+    private var labelToolTipArea: NSRect {
+        guard captionLabel != nil else {
+            return .zero
+        }
+        let width = min(labelWidth + Self.besideText, colorLabel.bounds.width)
+        return NSRect(x: colorLabel.bounds.maxX - width, y: 0, width: width, height: colorLabel.bounds.height)
+    }
+
+    /// What a text field keeps free at either end.
+    private static let besideText: CGFloat = 2
 
     /// AppKit offers a larger frame for a text that it cuts off. This measures the name, so it is
     /// only for when the mouse rests on the photo.
@@ -700,19 +704,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
         configuredLayout = layout
         nameLabel.isHidden = !showsName
-        nameHeightConstraint?.constant = showsName ? ThumbnailGridMetrics.nameHeight : 0
-        captionHeightConstraint?.constant = showsName
-            ? ThumbnailGridMetrics.captionHeight
-            : ThumbnailGridMetrics.filmstripCaptionHeight
-        captionLeading?.constant = -captionBeyondPhoto
-        captionTrailing?.constant = captionBeyondPhoto
-    }
-
-    /// How far the line below the photo goes beyond the photo on both sides: to the edges of the
-    /// cell. A text field is a little wider than its constraints say. In the filmstrip, the line
-    /// is filled below the active photo, and stays as wide as the photo.
-    private var captionBeyondPhoto: CGFloat {
-        showsName ? ThumbnailGridMetrics.margin - stateLabel.alignmentRectInsets.left : 0
+        aboveThumbnail?.constant = ThumbnailGridMetrics.aboveThumbnail(layout)
+        captionHeight?.constant = showsName
+            ? ThumbnailGridMetrics.captionHeight : ThumbnailGridMetrics.filmstripCaptionHeight
     }
 
     /// Whether the user waits for the photo: a plain area is in its place.
@@ -729,7 +723,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
     }
 
-    /// Shows a plain square until the item's details arrive, and says nothing about it. Remembers its
+    /// Shows a plain area until the item's details arrive, and says nothing about it. Remembers its
     /// ID all the same.
     func configurePlaceholder(
         itemID: Int64,
@@ -913,30 +907,34 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         if captionLabel != nil || captionRating != .unrated, stateLabel.bounds.width != captionWidth {
             updateCaption()
         }
-        // A tooltip changes on the way from the photo to the line only if the line has one of its
-        // own. AppKit keeps its area when the line gets another size.
-        let area = captionToolTipArea
-        if captionToolTip?.area != area {
-            (captionToolTip?.tag).map(stateLabel.removeToolTip)
-            captionToolTip = (stateLabel.addToolTip(area, owner: view, userData: nil), area)
+        updateLabelToolTip()
+    }
+
+    /// A tooltip changes on the way from the photo to the label only if the label has an area of its own.
+    private func updateLabelToolTip() {
+        let area = labelToolTipArea
+        guard labelToolTip?.area ?? .zero != area else {
+            return
         }
+        (labelToolTip?.tag).map(colorLabel.removeToolTip)
+        labelToolTip = area.isEmpty ? nil : (colorLabel.addToolTip(area, owner: view, userData: nil), area)
     }
 
     private func updateCaption() {
         captionWidth = stateLabel.bounds.width
-        // A text field keeps 4 points free at either end. That of a new cell is as wide as an empty
-        // text, and gets its line again as soon as it is laid out.
-        let room = captionWidth - 8
-        let lineWidth = room > 0 ? room : .infinity
-        let label = captionLabel.map { LabelInCaption($0, configuredLabels) }
-        stateLabel.attributedStringValue = showsName
-            ? CellCaption.text(detail: captionDetail, label: label, rating: captionRating, lineWidth: lineWidth)
-            : FilmstripCaption.text(
-                detail: captionDetail,
-                label: label,
-                rating: captionRating,
-                fill: selectionState != .active ? .none : isEmphasized ? .blue : .gray,
-                lineWidth: lineWidth
-            )
+        // That of a new cell is as wide as an empty text, and gets its line again as soon as it is laid out.
+        let room = captionWidth - 2 * Self.besideText
+        let texts = CellCaption.texts(
+            detail: captionDetail,
+            label: captionLabel.map { LabelInCaption($0, configuredLabels) },
+            rating: captionRating,
+            layout: configuredLayout,
+            fill: showsName || selectionState != .active ? .none : isEmphasized ? .blue : .gray,
+            lineWidth: room > 0 ? room : .infinity
+        )
+        stateLabel.attributedStringValue = texts.ratingAndState
+        colorLabel.attributedStringValue = texts.label
+        labelWidth = texts.labelWidth
+        updateLabelToolTip()
     }
 }

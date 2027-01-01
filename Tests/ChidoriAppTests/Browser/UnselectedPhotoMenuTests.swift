@@ -229,8 +229,12 @@ extension WindowTests {
         await app.settle()
         let view = try app.list(place)
         let clip = try #require(view.enclosingScrollView).contentView
-        // The last one in view can be cut off.
-        let index = try #require(view.indexPathsForVisibleItems().map(\.item).max()) - 2
+        // The last ones in view can be cut off, or under the toolbar of the grid.
+        let area = place == .filmstrip ? view.convert(view.visibleRect, to: nil) : try app.uncoveredGridFrame()
+        let whole = try view.indexPathsForVisibleItems().map(\.item).filter {
+            area.contains(try app.cellFrame(ofItem: $0, in: view))
+        }
+        let index = try #require(whole.max())
         let name = "photo-\(index + 1).jpg"
         let menu = try app.menu(of: name, in: place)
         let origin = clip.bounds.origin

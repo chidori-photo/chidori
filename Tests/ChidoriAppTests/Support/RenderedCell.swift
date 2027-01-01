@@ -125,8 +125,31 @@ extension ThumbnailCollectionItem {
     /// Whether the photo is taking the place of the plain area right now.
     var isFadingIn: Bool { pictureView?.layer?.animation(forKey: kCATransition) != nil }
 
-    /// The line below the photo, with rating, label and state.
-    var line: NSTextField? { view.subviews.compactMap { $0 as? NSTextField }.last }
+    /// Above the photo the name, and below it the rating with the state at the left, and the color label
+    /// at the right.
+    var texts: [NSTextField] { view.subviews.compactMap { $0 as? NSTextField } }
+    /// The left end of the line below the photo, with rating and state.
+    var line: NSTextField? { texts.dropFirst().first }
+    /// The right end of it, with the color label.
+    var labelText: NSTextField? { texts.last }
+
+    /// Whether the line has no room for both of its ends, so that one lies over the other or AppKit cuts
+    /// it off: then it offers a larger frame.
+    var isLineCutOff: Bool {
+        view.layoutSubtreeIfNeeded()
+        let ends = texts.dropFirst()
+        let width = ends.reduce(0) { $0 + $1.attributedStringValue.size().width }
+        return ends.contains {
+            width > $0.bounds.width - 4 + 0.01 || $0.cell?.expansionFrame(withFrame: $0.bounds, in: $0) != .zero
+        }
+    }
+
+    /// The tooltip over the last letters of the color label.
+    func tooltipOverLabel() throws -> String {
+        view.layoutSubtreeIfNeeded()
+        let field = try #require(labelText)
+        return tooltip(at: view.convert(NSPoint(x: field.bounds.maxX - 8, y: field.bounds.midY), from: field))
+    }
 }
 
 /// A real cell with the size that the grid or filmstrip gives it, in a window
@@ -161,11 +184,18 @@ final class CellOnScreen {
         window.appearance = NSAppearance(named: appearance)
     }
 
-    /// Where the photo's name is, in points from the cell's top left corner.
-    var nameFrame: CGRect {
-        CGRect(
-            x: 4, y: 4 + place.side + ThumbnailGridMetrics.margin,
-            width: place.side, height: ThumbnailGridMetrics.nameHeight)
+    /// Where the text is that is filled for the active photo: its name, or the only line in the
+    /// filmstrip. In points from the cell's top left corner.
+    var filledText: CGRect {
+        let isGrid = place.layout == .grid
+        return CGRect(
+            x: 5, y: isGrid ? 3 : thumbnail.maxY + ThumbnailGridMetrics.margin, width: place.cellSize.width - 10,
+            height: isGrid ? ThumbnailGridMetrics.nameHeight : ThumbnailGridMetrics.filmstripCaptionHeight)
+    }
+
+    /// The square with the photo, in points from the cell's top left corner.
+    var thumbnail: CGRect {
+        CGRect(x: 10, y: ThumbnailGridMetrics.aboveThumbnail(place.layout), width: place.side, height: place.side)
     }
 
     /// As after the user has waited for a second.
@@ -204,7 +234,7 @@ final class CellOnScreen {
         }
         context.fill(CGRect(origin: .zero, size: size))
         try #require(content.layer).render(in: context)
-        return CellPicture(bitmap: bitmap, side: place.side)
+        return CellPicture(bitmap: bitmap, thumbnail: thumbnail)
     }
 }
 
@@ -254,14 +284,19 @@ struct CellPicture {
     }
 
     let bitmap: NSBitmapImageRep
-    let side: Double
+    /// The square with the thumbnail.
+    let thumbnail: CGRect
 
-    /// The square with the thumbnail: 4 points from the top and sides.
-    var thumbnail: CGRect { CGRect(x: 4, y: 4, width: side, height: side) }
+    /// The color of the cell, beside its name or its photo.
+    var cell: Pixel { self[1, 2] }
+    /// All of the cell inside of the hairline around it.
+    var inside: CGRect {
+        CGRect(x: 0, y: 0, width: Double(bitmap.pixelsWide) / 2, height: Double(bitmap.pixelsHigh) / 2)
+            .insetBy(dx: 0.5, dy: 0.5)
+    }
     /// Everything below the thumbnail and the space around it.
     var captions: CGRect {
-        CGRect(x: 0, y: 8 + side, width: Double(bitmap.pixelsWide) / 2,
-               height: Double(bitmap.pixelsHigh) / 2 - 8 - side)
+        CGRect(x: inside.minX, y: thumbnail.maxY + 4, width: inside.width, height: inside.maxY - thumbnail.maxY - 4)
     }
 
     subscript(x: Double, y: Double) -> Pixel {
@@ -277,11 +312,11 @@ struct CellPicture {
     }
 
     /// The part of the thumbnail above the row where badges are.
-    var aboveBadges: CGRect { CGRect(x: 4, y: 4, width: side, height: side - 20) }
+    var aboveBadges: CGRect { CGRect(x: thumbnail.minX, y: thumbnail.minY, width: thumbnail.width, height: thumbnail.height - 20) }
 
     /// Whether every pixel in the thumbnail's square is the same, or in all of it above the badges.
     func showsSameThumbnail(as other: CellPicture, aboveBadges isAboveBadges: Bool = false) -> Bool {
-        guard side == other.side, let mine = bitmap.bitmapData, let theirs = other.bitmap.bitmapData else {
+        guard thumbnail == other.thumbnail, let mine = bitmap.bitmapData, let theirs = other.bitmap.bitmapData else {
             return false
         }
         let start = Int(thumbnail.minX) * 2 * 4
@@ -289,7 +324,7 @@ struct CellPicture {
         return (Int(area.minY) * 2..<Int(area.maxY) * 2).allSatisfy { row in
             memcmp(mine + row * bitmap.bytesPerRow + start,
                    theirs + row * other.bitmap.bytesPerRow + start,
-                   Int(side) * 2 * 4) == 0
+                   Int(thumbnail.width) * 2 * 4) == 0
         }
     }
 

@@ -3,7 +3,7 @@ import AppKit
 /// What tells a video from a photo: a white play triangle and the length on a dark pill, over the
 /// lower left corner of the thumbnail (The Badge Rule in docs/design/grid.md).
 ///
-/// Without room for the length, or if nobody knows it, it is a square with only the triangle. That
+/// Without room for the length, or if nobody knows it, it is a disk with only the triangle. That
 /// stays in the same place when the length comes.
 final class VideoPill: ThumbnailBadge, NSViewToolTipOwner {
     /// A length with its triangle, drawn once for all videos that are as long. A class, because
@@ -61,11 +61,6 @@ final class VideoPill: ThumbnailBadge, NSViewToolTipOwner {
     }
 
     // MARK: - Drawing
-
-    override func updateLayer() {
-        super.updateLayer()
-        layer?.cornerRadius = showsLength ? Self.side / 2 : 0
-    }
 
     override var picture: Any? { lengthPicture?.contents ?? super.picture }
 

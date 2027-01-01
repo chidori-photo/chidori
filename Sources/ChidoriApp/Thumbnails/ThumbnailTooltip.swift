@@ -7,7 +7,7 @@ import ChidoriServices
 /// Everything in it is known already. Nothing is put together before the mouse rests on a photo.
 enum ThumbnailTooltip {
     /// - Parameters:
-    ///   - isNameShown: Whether all of the name can be read below the photo.
+    ///   - isNameShown: Whether all of the name can be read above the photo.
     ///   - problem: What `problem(with:_:failure:)` says.
     /// - Returns: An empty text if there is nothing to say. macOS shows no tooltip then.
     static func text(name: String, isNameShown: Bool, problem: String?) -> String {

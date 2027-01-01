@@ -15,13 +15,6 @@ private func isColored(_ pixel: CellPicture.Pixel) -> Bool {
 }
 
 @MainActor
-private func texts(of cell: ThumbnailCollectionItem) throws -> (name: NSTextField, caption: NSTextField) {
-    let fields = cell.view.subviews.compactMap { $0 as? NSTextField }
-    try #require(fields.count == 2)
-    return (fields[0], fields[1])
-}
-
-@MainActor
 @Test(arguments: CellPlace.allCases)
 func squarePhotosAreShownUpToTheirCorners(place: CellPlace) throws {
     let shown = CellOnScreen(place)
@@ -38,7 +31,7 @@ func squarePhotosAreShownUpToTheirCorners(place: CellPlace) throws {
 
 @MainActor
 @Test(arguments: CellPlace.allCases, PhotoShape.allCases)
-func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) throws {
+func labelIsAtTheRightBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
     let state = try loadedThumbnail(shape)
@@ -55,15 +48,15 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
         // Large enough to tell its color, and as wide as it is high.
         #expect(dot.width >= 5 && abs(dot.width - dot.height) <= 1, "\(label): \(dot)")
         // The name begins right after it, on the same line.
-        let background = picture[0, dot.midY]
+        let background = picture.cell
         let afterDot = CGRect(x: dot.maxX + 1, y: dot.minY, width: 7, height: dot.height)
         #expect(picture.bounds(in: afterDot) { $0.contrast(to: background) > 2 } != nil, "\(label)")
-        // Dot and name are centered together.
-        let line = CGRect(x: 0, y: dot.minY, width: place.cellSize.width, height: dot.height)
+        // Nothing is at the left, and the name ends near the edge of the cell.
+        let line = CGRect(x: 1, y: dot.minY, width: place.cellSize.width - 2, height: dot.height)
         let words = try #require(picture.bounds(in: line) { $0.contrast(to: background) > 1.3 })
-        #expect(abs(words.midX - place.cellSize.width / 2) <= 2, "\(label): \(words)")
-        let caption = try texts(of: shown.cell).caption
-        #expect(caption.stringValue.contains(ColorLabelText.colors.name(for: label)))
+        #expect(words.minX >= dot.minX - 1, "\(label): \(words)")
+        #expect((4...8).contains(place.cellSize.width - words.maxX), "\(label): \(words)")
+        #expect(shown.cell.labelText?.stringValue == "● \(ColorLabelText.colors.name(for: label))")
     }
 }
 
@@ -71,29 +64,17 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
 @Test func labelNameIsReadableAtTheSmallestSize() throws {
     let shown = CellOnScreen(.smallestInGrid)
     defer { shown.close() }
-    let caption = try texts(of: shown.cell).caption
-    /// Whether the text is cut off: AppKit then offers a larger frame for it.
-    func isCutOff() throws -> Bool {
-        _ = try shown.picture()
-        let cell = try #require(caption.cell)
-        return cell.expansionFrame(withFrame: caption.bounds, in: caption) != .zero
-    }
     for label in ChidoriDomain.Label.allCases {
         let name = ColorLabelText.colors.name(for: label)
         shown.show(try cellItem(label: label), try loadedThumbnail(.square))
-        #expect(try !isCutOff(), "\(caption.stringValue)")
+        #expect(shown.cell.labelText?.stringValue == "● \(name)" && !shown.cell.isLineCutOff)
         shown.show(try cellItem(isMissing: true, label: label))
-        #expect(try !isCutOff(), "\(caption.stringValue)")
+        #expect(shown.cell.labelText?.stringValue == "● \(name)" && !shown.cell.isLineCutOff)
+        #expect(shown.cell.line?.stringValue == "Missing")
+        // Beside a longer state, as much of the name as fits.
         shown.show(try cellItem(kind: .unsupported, label: label))
-        let text = caption.stringValue
-        let nameRange = try #require(text.range(of: "\(name.prefix(1))…"))
-        let stateRange = try #require(text.range(of: "Unsupported"))
-        #expect(nameRange.upperBound < stateRange.lowerBound, "\(text)")
-        // As much of the state as fits is shown, not just the label.
-        let picture = try shown.picture()
-        let line = CGRect(x: 0, y: CellPlace.smallestInGrid.cellSize.height - 11, width: 104, height: 11)
-        let words = try #require(picture.bounds(in: line) { $0.contrast(to: picture[0, 0]) > 1.3 })
-        #expect(words.width > 80, "\(text): \(words)")
+        #expect(shown.cell.line?.stringValue == "Unsupported" && !shown.cell.isLineCutOff)
+        #expect(shown.cell.labelText?.stringValue.hasPrefix("● \(name.prefix(1))") == true)
     }
 }
 
@@ -103,11 +84,11 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
     defer { shown.close() }
     for item in [try cellItem(label: .red), try cellItem(isMissing: true)] {
         shown.show(item, .loading)
-        let text = try texts(of: shown.cell).caption.attributedStringValue
+        let text = try #require(shown.cell.texts.last { !$0.stringValue.isEmpty }).attributedStringValue
         // The dot is first and has the label's color, so this looks at the last letter.
         let color = try #require(
             text.attribute(.foregroundColor, at: text.length - 1, effectiveRange: nil) as? NSColor)
-        for (appearance, white) in zip(appearances, [1, 0.12, 1, 0.12]) {
+        for (appearance, white) in zip(appearances, [0.85, 0.22, 0.85, 0.22]) {
             #expect(try contrast(of: color, onWhite: white, in: appearance) >= 4.5, "\(text.string), \(appearance.rawValue)")
         }
     }
@@ -118,21 +99,21 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
 func cellsKeepTheirSizeAndTheirTextsInPlace(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
-    let (name, caption) = try texts(of: shown.cell)
+    let texts = shown.cell.texts
     let thumbnail = try #require(shown.cell.view.subviews.first { $0 is NSImageView })
     shown.show(try cellItem(), try loadedThumbnail(.landscape))
     _ = try shown.picture()
-    let expected = [thumbnail.frame, name.frame, caption.frame]
+    let expected = [thumbnail.frame] + texts.map(\.frame)
 
     func check(_ what: String) throws {
         let picture = try shown.picture()
         #expect(shown.cell.view.frame.size == place.cellSize, "\(what)")
-        #expect([thumbnail.frame, name.frame, caption.frame] == expected, "\(what)")
+        #expect([thumbnail.frame] + texts.map(\.frame) == expected, "\(what)")
         for view in shown.cell.view.subviews {
             #expect(shown.cell.view.bounds.contains(view.frame), "\(what): \(view.frame)")
         }
-        // The last row of pixels is empty, so no text is cut off there.
-        let last = CGRect(x: 0, y: place.cellSize.height - 0.5, width: place.cellSize.width, height: 0.5)
+        // The last row of pixels above the hairline is empty, so no text is cut off there.
+        let last = CGRect(x: 1, y: place.cellSize.height - 1, width: place.cellSize.width - 2, height: 0.5)
         #expect(picture.colors(in: last).count == 1, "\(what)")
     }
 
@@ -143,8 +124,8 @@ func cellsKeepTheirSizeAndTheirTextsInPlace(place: CellPlace) throws {
     ] {
         shown.show(try cellItem(named: file), try loadedThumbnail(.portrait))
         try check(file)
-        // The name has one line. Emoji may hang into the space above the next.
-        let below = CGRect(x: 0, y: place.cellSize.height - 11, width: place.cellSize.width, height: 11)
+        // The name has one line. Emoji may hang into the space above the photo.
+        let below = CGRect(x: 1, y: place.cellSize.height - 14, width: place.cellSize.width - 2, height: 13)
         #expect(try shown.picture().colors(in: below).count == 1, "\(file)")
     }
     for label in ChidoriDomain.Label.allCases.map(Optional.some) + [nil] {
@@ -192,7 +173,7 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
     // How strong the text below a photo is. Not every case has one.
     shown.show(try cellItem(isMissing: true), .unavailable)
     let text = try shown.picture()
-    let textContrast = text.colors(in: text.captions).map { $0.contrast(to: text[0, 0]) }.max() ?? 1
+    let textContrast = text.colors(in: text.captions).map { $0.contrast(to: text.cell) }.max() ?? 1
     for (what, show) in cases {
         try show()
         let picture = try shown.picture()
@@ -200,7 +181,9 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
         // The badge of a video isn't quiet.
         let symbolArea = what == "loading video" ? picture.aboveBadges : area
         let square = picture[area.minX + 4, area.minY + 4]
-        #expect(square.contrast(to: picture[0, 0]) > 1.05, "\(what): the square can't be seen")
+        // Only a photo that is still to come has an area of its own.
+        let isWaiting = what.contains("loading") || what.contains("not read")
+        #expect((square != picture.cell) == isWaiting, "\(what)")
 
         // WCAG asks for 3:1 for symbols.
         let symbol = try #require(picture.bounds(in: symbolArea) { $0.contrast(to: square) >= 3 }, "\(what)")
@@ -269,8 +252,7 @@ func aFailedThumbnailLooksDifferentFromOneThatIsLoading(place: CellPlace) throws
         shown.use(appearance)
         let changed = try shown.picture()
         let square = changed[changed.thumbnail.minX + 6, changed.thumbnail.minY + 6]
-        // The space around the photo has the color of the selection.
-        let background = changed[0, changed.captions.maxY - 1]
+        let background = changed.cell
         let isDark = [.darkAqua, .accessibilityHighContrastDarkAqua].contains(appearance)
         #expect(square.contrast(to: background) > 1.05, "\(appearance.rawValue)")
         #expect(isDark == (square.luminance > background.luminance), "\(appearance.rawValue)")
@@ -281,7 +263,8 @@ func aFailedThumbnailLooksDifferentFromOneThatIsLoading(place: CellPlace) throws
         new.cell.selectionState = .selected
         let expected = try new.picture()
         #expect(changed.showsSameThumbnail(as: expected), "\(appearance.rawValue)")
-        #expect(changed[1, 1] == expected[1, 1], "the outline, \(appearance.rawValue)")
+        #expect(changed.cell == expected.cell, "\(appearance.rawValue)")
+        #expect(changed[8, 60] == expected[8, 60], "the outline, \(appearance.rawValue)")
     }
 }
 
@@ -299,11 +282,11 @@ func theActivePhotoHasAFilledName(place: CellPlace) throws {
         let active = try shown.picture()
         #expect(active.showsSameThumbnail(as: selected), "nothing more covers the photo")
 
-        let name = shown.nameFrame
+        let name = shown.filledText
         let background = active[name.minX + 1, name.minY + 1]
         #expect(background != selected[name.minX + 1, name.minY + 1], "\(appearance.rawValue)")
         #expect(active[name.maxX - 1, name.maxY - 1] == background, "a plain rectangle")
-        let text = active.colors(in: name).max { $0.contrast(to: background) < $1.contrast(to: background) }
+        let text = active.colors(in: name.insetBy(dx: 1, dy: 1)).max { $0.contrast(to: background) < $1.contrast(to: background) }
         #expect(try #require(text).contrast(to: background) >= 4.5, "\(appearance.rawValue)")
 
         // A recycled cell shows the next photo without it.
@@ -336,7 +319,7 @@ func selectionIsAnOutlineAndTheBlueLabelADot(place: CellPlace) throws {
 func theSpaceAroundASelectedPhotoIsFilled(place: CellPlace, appearance: NSAppearance.Name) throws {
     let shown = CellOnScreen(place, appearance: appearance)
     defer { shown.close() }
-    // The square beside a photo that isn't square keeps its gray too.
+    // What is free beside a photo that isn't square stays as it is too.
     for (shape, color) in [(PhotoShape.square, NSColor.white), (.square, .black), (.square, .systemBlue), (.landscape, .gray)] {
         shown.show(try cellItem(), try loadedThumbnail(shape, color: color))
         shown.cell.selectionState = .none
@@ -349,19 +332,20 @@ func theSpaceAroundASelectedPhotoIsFilled(place: CellPlace, appearance: NSAppear
             #expect(selected.showsSameThumbnail(as: plain), "nothing lies over the photo")
             #expect(selected.colors(in: selected.captions) == plain.colors(in: selected.captions))
             let sides = [
-                CGRect(x: 0, y: 0, width: photo.maxX + 4, height: 4),
-                CGRect(x: 0, y: photo.maxY, width: photo.maxX + 4, height: 4),
-                CGRect(x: 0, y: 0, width: 4, height: photo.maxY + 4),
-                CGRect(x: photo.maxX, y: 0, width: 4, height: photo.maxY + 4),
+                CGRect(x: photo.minX - 4, y: photo.minY - 4, width: photo.width + 8, height: 4),
+                CGRect(x: photo.minX - 4, y: photo.maxY, width: photo.width + 8, height: 4),
+                CGRect(x: photo.minX - 4, y: photo.minY - 4, width: 4, height: photo.height + 8),
+                CGRect(x: photo.maxX, y: photo.minY - 4, width: 4, height: photo.height + 8),
             ]
-            let outline = selected[0, 0]
+            let outline = selected[photo.minX - 1, photo.midY]
             #expect(sides.allSatisfy { selected.colors(in: $0) == [outline] }, "one color all around")
             #expect(isColored(outline) == isEmphasized)
-            #expect(outline.contrast(to: plain[0, 0]) >= 3, "\(outline)")
+            #expect(outline.contrast(to: plain.cell) >= 2.5, "\(outline)")
         }
         // A recycled cell shows the next photo without it.
         shown.cell.selectionState = .none
-        #expect(try shown.picture()[0, 0] == plain[0, 0])
+        let (x, y) = (plain.thumbnail.minX - 1, plain.thumbnail.midY)
+        #expect(try shown.picture()[x, y] == plain.cell)
     }
 }
 
@@ -372,7 +356,7 @@ func theActivePhotoStillDiffersInAGraySelection(place: CellPlace, appearance: NS
     let shown = CellOnScreen(place, appearance: appearance)
     defer { shown.close() }
     shown.cell.isEmphasized = false
-    let name = shown.nameFrame
+    let name = shown.filledText
     for label in ChidoriDomain.Label.allCases.map(Optional.some) + [nil] {
         shown.show(try cellItem(label: label), try loadedThumbnail(.square))
         shown.cell.selectionState = .selected
@@ -382,7 +366,7 @@ func theActivePhotoStillDiffersInAGraySelection(place: CellPlace, appearance: NS
         let fill = active[name.minX + 1, name.minY + 1]
         #expect(fill != selected[name.minX + 1, name.minY + 1])
         #expect(!isColored(fill))
-        let strongest = active.colors(in: name).map { $0.contrast(to: fill) }.max() ?? 1
+        let strongest = active.colors(in: name.insetBy(dx: 1, dy: 1)).map { $0.contrast(to: fill) }.max() ?? 1
         #expect(strongest >= 4.5, "\(strongest)")
         // As after the keys come back.
         shown.cell.isEmphasized = true
@@ -401,10 +385,10 @@ func theOutlineForAMenuIsDashedAroundThePhoto(place: CellPlace, appearance: NSAp
     shown.show(try cellItem(), try loadedThumbnail(.square))
     let plain = try shown.picture()
     /// Along the upper edge, beside the photo: whether each half point differs from the background.
-    func line(_ picture: CellPicture) -> [Bool] {
+    func line(_ picture: CellPicture, contrast: Double = 3) -> [Bool] {
         let area = picture.thumbnail
         return stride(from: area.minX, to: area.maxX, by: 0.5).map {
-            picture[$0, area.minY - 2].contrast(to: plain[0, 0]) >= 3
+            picture[$0, area.minY - 2].contrast(to: plain.cell) >= contrast
         }
     }
     #expect(!line(plain).contains(true))
@@ -416,12 +400,12 @@ func theOutlineForAMenuIsDashedAroundThePhoto(place: CellPlace, appearance: NSAp
     #expect(dashes >= 5 && marks.contains(true) && marks.contains(false), "\(dashes) dashes")
     #expect(picture.showsSameThumbnail(as: plain), "nothing covers the photo")
     #expect(picture.bounds(in: CGRect(origin: .zero, size: place.cellSize), of: isColored) == nil)
-    let below = CGRect(
-        x: 0, y: picture.thumbnail.maxY + 4, width: place.cellSize.width,
-        height: place.cellSize.height - picture.thumbnail.maxY - 4)
-    #expect(picture.colors(in: below) == plain.colors(in: below), "nor its name")
+    let name = CGRect(x: 0, y: 0, width: place.cellSize.width, height: picture.thumbnail.minY - 4)
+    for texts in [picture.captions, name] {
+        #expect(picture.colors(in: texts) == plain.colors(in: texts), "nor its texts")
+    }
     shown.cell.selectionState = .selected
     shown.cell.isOutlinedForMenu = false
     let selected = try shown.picture()
-    #expect(!line(selected).contains(false), "the outline of a selected photo has no gaps")
+    #expect(!line(selected, contrast: 2.5).contains(false), "the outline of a selected photo has no gaps")
 }

@@ -415,7 +415,7 @@ private func brightnessOfSymbol(in cell: ThumbnailCollectionItem) throws -> CGFl
             let cell = cells[0]
             cell.view.appearance = NSAppearance(named: name)
             cell.configureUnavailable(itemID: 2)
-            cell.view.frame = NSRect(x: 0, y: 0, width: side + 8, height: side + 38)
+            cell.view.frame = NSRect(origin: .zero, size: ThumbnailGridMetrics.gridCellSize(side: side))
             cell.view.layoutSubtreeIfNeeded()
             #expect(cell.pictureView?.image === symbol)
             let brightness = try #require(try brightnessOfSymbol(in: cell))

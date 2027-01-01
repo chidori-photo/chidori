@@ -116,7 +116,7 @@ Feature: My own names for the color labels
   Scenario: A photo with a long name on its label is missing
     Given a missing photo whose label has a long name
     When I look at it in the grid at any size
-    Then I read "Missing" in full below it, and as much of the label's name as fits before that
+    Then I read "Missing" in full below it, and as much of the label's name as fits beside it
 
   @ui
   Scenario: A photo with a long name on its label has five stars

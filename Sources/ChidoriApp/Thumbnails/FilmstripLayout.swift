@@ -20,8 +20,6 @@ final class FilmstripLayout: NSCollectionViewFlowLayout {
 
     private var itemCount = 0
     private var cellSize: CGSize { ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: side) }
-    /// From the start of one cell to the start of the next.
-    private var pitch: CGFloat { cellSize.width + ThumbnailGridMetrics.gap }
 
     init(side: Double) {
         self.side = side
@@ -40,9 +38,8 @@ final class FilmstripLayout: NSCollectionViewFlowLayout {
     }
 
     override var collectionViewContentSize: NSSize {
-        let width = itemCount == 0 ? 0 : CGFloat(itemCount) * pitch - ThumbnailGridMetrics.gap
-        return NSSize(
-            width: width + 2 * ThumbnailGridMetrics.gridInset,
+        NSSize(
+            width: CGFloat(itemCount) * cellSize.width + 2 * ThumbnailGridMetrics.gridInset,
             height: cellSize.height + 2 * ThumbnailGridMetrics.filmstripInset)
     }
 
@@ -53,7 +50,7 @@ final class FilmstripLayout: NSCollectionViewFlowLayout {
         let attributes = NSCollectionViewLayoutAttributes(forItemWith: indexPath)
         attributes.frame = NSRect(
             origin: NSPoint(
-                x: ThumbnailGridMetrics.gridInset + CGFloat(indexPath.item) * pitch,
+                x: ThumbnailGridMetrics.gridInset + CGFloat(indexPath.item) * cellSize.width,
                 y: ThumbnailGridMetrics.filmstripInset),
             size: cellSize)
         return attributes
@@ -71,7 +68,7 @@ final class FilmstripLayout: NSCollectionViewFlowLayout {
     /// The photo at this place, or the nearest one before it. Only if there are photos.
     private func item(at x: CGFloat) -> Int {
         // Limited before the conversion, because `Int` can't hold every `CGFloat`.
-        Int(min(max((x - ThumbnailGridMetrics.gridInset) / pitch, 0), CGFloat(itemCount - 1)))
+        Int(min(max((x - ThumbnailGridMetrics.gridInset) / cellSize.width, 0), CGFloat(itemCount - 1)))
     }
 
     /// Neither scrolling nor another size of the window moves a cell.

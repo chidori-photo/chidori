@@ -12,10 +12,10 @@ Feature: Filmstrip
     And I see at least one full row of the grid above it
 
   @ui
-  Scenario: No names below the photos
+  Scenario: No names in the filmstrip
     Given the filmstrip shows photos and videos
     When I look at it at its shortest or its tallest
-    Then there is no name below them
+    Then they have no names
     And VoiceOver still reads name, kind, state and color label
 
   @ui

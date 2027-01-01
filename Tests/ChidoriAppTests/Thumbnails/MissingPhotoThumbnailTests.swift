@@ -12,7 +12,7 @@ import TestSupport
 @MainActor
 private extension CellOnScreen {
     var caption: String {
-        cell.view.subviews.compactMap { $0 as? NSTextField }.last?.stringValue ?? ""
+        cell.line?.stringValue ?? ""
     }
 }
 
@@ -32,7 +32,7 @@ func aMissingPhotoIsPalerAndSaysSo(place: CellPlace, appearance: NSAppearance.Na
         #expect(shown.cell.missingBadge == nil)
         shown.show(try cellItem(kind: kind, isMissing: true), photo)
         let pale = try middle()
-        let background = try shown.picture()[0, 0]
+        let background = try shown.picture().cell
         #expect(pale.saturation > 0.1, "\(kind): its colors can still be told")
         #expect(pale.contrast(to: background) < strong.contrast(to: background) / 1.5, "\(kind): paler")
         #expect(shown.caption.hasSuffix("Missing"))
@@ -131,8 +131,8 @@ func bothBadgesOfAPanoramaStayWithItsThumbnail(place: CellPlace) throws {
     let missing = try #require(try shown.frame { $0.missingBadge })
     let row = keywords.union(missing)
     #expect(!keywords.intersects(missing))
-    #expect(abs(row.midX - (4 + place.side / 2)) <= 1, "\(row)")
-    #expect(CGRect(x: 4, y: 4, width: place.side, height: place.side).contains(row), "\(row)")
+    #expect(abs(row.midX - shown.thumbnail.midX) <= 1, "\(row)")
+    #expect(shown.thumbnail.contains(row), "\(row)")
 }
 
 @MainActor
@@ -153,7 +153,7 @@ func badgesAndSelectionOfAMissingPhotoAreAsStrongAsOthers(
             let badge = try #require(badge)
             let symbol = try #require(picture.colors(in: badge).max { $0.luminance < $1.luminance })
             #expect(symbol.luminance > 0.99, "white, and not dimmed")
-            #expect(symbol.contrast(to: picture[badge.minX + 0.5, badge.minY + 0.5]) >= 3)
+            #expect(symbol.contrast(to: picture[badge.midX, badge.minY + 1]) >= 3)
         }
         shown.cell.selectionState = .selected
         let missing = try shown.picture()

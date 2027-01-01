@@ -16,12 +16,10 @@ private let sizes = Array(stride(from: 96.0, through: 320, by: 16))
         var problems: [String] = []
         for width in stride(from: 404.0, through: 3_000, by: 1) {
             let row = ThumbnailGridMetrics.gridRow(width: width, requested: requested)
-            let used = Double(row.columns) * (row.side + 8) + Double(row.columns - 1) * 12
-            let left = width - 32 - used
+            let left = width - 20 - Double(row.columns) * (row.side + 20)
             let isInRange = (96...320).contains(row.side)
             // Another column comes only when it fits, or at the slider's end.
-            let grows = row.side >= requested || (width - 32 - Double(row.columns - 2) * 12)
-                / Double(row.columns - 1) - 8 >= 320
+            let grows = row.side >= requested || (width - 20) / Double(row.columns - 1) - 20 >= 320
             let isSmooth = last.map { $0.columns != row.columns || (0...1).contains(row.side - $0.side) } ?? true
             if left < 0 || left >= Double(row.columns) || row.side != row.side.rounded()
                 || !isInRange || !grows || !isSmooth {
@@ -125,7 +123,7 @@ private let sizes = Array(stride(from: 96.0, through: 320, by: 16))
     window.setContentSize(NSSize(width: 900, height: 600))
     window.layoutIfNeeded()
     #expect(widths.last == 900)
-    #expect(try #require(layout.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.width == 208)
+    #expect(try #require(layout.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.width == 220)
 }
 
 private final class PhotoCount: NSObject, NSCollectionViewDataSource {
@@ -171,7 +169,7 @@ private extension HostedApp {
     func waitForColumns(_ columns: Int) async {
         await waitUntil {
             self.window.layoutIfNeeded()
-            guard (try? self.drawnColumns()) == columns, let side = try? self.frame(0).width - 8 else {
+            guard (try? self.drawnColumns()) == columns, let side = try? self.frame(0).width - 20 else {
                 return false
             }
             guard let slider = try? self.slider() else {
@@ -334,7 +332,7 @@ extension WindowTests {
     }
 
     /// The window of 1440 by 900 points has 848 below its toolbar.
-    @Test func theGapsStayNarrowInEveryWindow() async throws {
+    @Test func theCellsTouchInEveryWindow() async throws {
         for (size, showsPanel, columns, whole) in [
             (HostedApp.size(width: 1_440, height: 848), false, 6, 18),
             (HostedApp.smallest, false, 3, 3), (HostedApp.smallest, true, 2, 2),
@@ -350,29 +348,29 @@ extension WindowTests {
             let first = try app.frame(0)
             for index in 0..<count {
                 let cell = try app.frame(index)
-                #expect(cell.minX == first.minX + CGFloat(index % columns) * (first.width + 12), "\(index) in \(size)")
-                #expect(cell.minY == first.minY + CGFloat(index / columns) * (first.height + 12), "\(index) in \(size)")
+                #expect(cell.minX == first.minX + CGFloat(index % columns) * first.width, "\(index) in \(size)")
+                #expect(cell.minY == first.minY + CGFloat(index / columns) * first.height, "\(index) in \(size)")
                 #expect(cell.size == first.size, "\(index) in \(size)")
             }
             #expect(first == first.integral)
-            #expect(first.minX == 16)
+            #expect(first.minX == 10)
             let end = try app.grid().bounds.width - app.frame(columns - 1).maxX
-            #expect((16..<16 + CGFloat(columns) + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
+            #expect((10..<10 + CGFloat(columns) + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
                 .contains(end), "\(end) in \(size)")
             #expect(try app.showsFullRow(), "in \(size)")
 
-            // The photo itself fills its cell, and the names are below it.
+            // The photo itself fills its cell, and the texts are above and below it.
             let grid = try app.grid()
             let cell = try #require(grid.item(at: IndexPath(item: 0, section: 0)))
             let picture = try #require(cell.view.subviews.first { $0 is NSImageView })
-            #expect(picture.frame.size == NSSize(width: first.width - 8, height: first.width - 8))
+            #expect(picture.frame.size == NSSize(width: first.width - 20, height: first.width - 20))
             #expect(cell.view.subviews.allSatisfy { cell.view.bounds.contains($0.frame) })
 
             let area = try app.uncoveredGridFrame()
             let inView = try grid.indexPathsForVisibleItems().filter { path in
                 let cell = try app.cellFrame(ofItem: path.item)
                 return area.contains(NSRect(
-                    x: cell.minX + 4, y: cell.maxY - cell.width + 4, width: cell.width - 8, height: cell.width - 8))
+                    x: cell.minX + 10, y: cell.maxY - 23 - (cell.width - 20), width: cell.width - 20, height: cell.width - 20))
             }
             #expect(inView.count >= whole, "in \(size)")
         }

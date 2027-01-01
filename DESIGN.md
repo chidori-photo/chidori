@@ -134,11 +134,13 @@ Exact spacing rhythm is **[to be resolved during implementation]**.
 
 **The One Symbol Rule.** Symbols are Apple's SF Symbols, each with one meaning in the whole app and each meaning with one symbol. ([in full](docs/design/window.md#the-one-symbol-rule))
 
+**The One Cell Rule.** Each photo has one matte cell with its name, rating, state and label in the corners, and the cells touch, with a hairline between them. ([in full](docs/design/grid.md#the-one-cell-rule))
+
 **The Active Photo Rule.** Every selected photo has the same outline, and among several, the active one also has a filled name, or in the filmstrip a filled line. ([in full](docs/design/grid.md#the-active-photo-rule))
 
 **The Badge Rule.** A badge is a small symbol over a lower corner of a thumbnail that says what can't be seen in it: keywords or a missing photo at the right, and at the left a video, with its length. ([in full](docs/design/grid.md#the-badge-rule))
 
-**The Rating Rule.** The rating is the first thing in the line below a photo, and a rejected photo is also dimmed in the grid and the filmstrip, but never in Loupe view. ([in full](docs/design/grid.md#the-rating-rule))
+**The Rating Rule.** The rating is at the left below a photo, and a rejected photo is also dimmed in the grid and the filmstrip, but never in Loupe view. ([in full](docs/design/grid.md#the-rating-rule))
 
 **The Full Line Rule.** Where the line below a photo has no room for everything, the stars, the spaces and the name of the label give way before the state does. ([in full](docs/design/grid.md#the-full-line-rule))
 
@@ -146,7 +148,7 @@ Exact spacing rhythm is **[to be resolved during implementation]**.
 
 **The Calm Loading Rule.** Until a photo is there, it has a plain gray area in its shape, and only after a second of waiting a small symbol. ([in full](docs/design/grid.md#the-calm-loading-rule))
 
-**The Thumbnail Tooltip Rule.** The tooltip of a thumbnail has the full name where it can't be read below the photo, and the reason if the photo can't be shown. ([in full](docs/design/grid.md#the-thumbnail-tooltip-rule))
+**The Thumbnail Tooltip Rule.** The tooltip of a thumbnail has the full name where it can't be read above the photo, and the reason if the photo can't be shown. ([in full](docs/design/grid.md#the-thumbnail-tooltip-rule))
 
 **The Fixed Cell Rule.** Every thumbnail cell keeps one fixed footprint and caption position, whatever its name, label, rating or load state. ([in full](docs/design/grid.md#the-fixed-cell-rule))
 

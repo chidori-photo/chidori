@@ -55,10 +55,9 @@ func aPhotoWithKeywordsHasABadgeOverItsLowerRightCorner(place: CellPlace, shape:
     shown.show(try cellItem(), try loadedThumbnail(shape))
     #expect(try shown.badgeFrame() == nil)
 
-    let square = CGRect(x: 4, y: 4, width: place.side, height: place.side)
     let (width, height) = (Double(shape.pixels.width), Double(shape.pixels.height))
     let scale = place.side / max(width, height)
-    let photo = square.insetBy(dx: (place.side - width * scale) / 2, dy: (place.side - height * scale) / 2)
+    let photo = shown.thumbnail.insetBy(dx: (place.side - width * scale) / 2, dy: (place.side - height * scale) / 2)
     shown.show(try cellItem(hasKeywords: true), try loadedThumbnail(shape))
     let badge = try #require(try shown.badgeFrame())
     #expect(photo.contains(badge), "\(badge) in \(photo)")
@@ -80,10 +79,10 @@ func aPhotoWithKeywordsHasABadgeOverItsLowerRightCorner(place: CellPlace, shape:
 /// The symbol of the badge against the edges around it, which the symbol leaves free.
 func badgeContrast(in badge: CGRect, of picture: CellPicture) throws -> (symbol: Double, contrast: Double) {
     let symbol = try #require(picture.colors(in: badge).max { $0.luminance < $1.luminance })
-    // The ends of a pill with a length are round, and the photo is beside them.
-    let inner = badge.width > 16 ? badge.insetBy(dx: 8, dy: 0) : badge
-    let edges = picture.colors(in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: 1.5))
-        .union(picture.colors(in: CGRect(x: inner.minX, y: inner.maxY - 1.5, width: inner.width, height: 1.5)))
+    // The ends are round, and the photo is beside them.
+    let inner = badge.insetBy(dx: 7, dy: 1)
+    let edges = picture.colors(in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: 1))
+        .union(picture.colors(in: CGRect(x: inner.minX, y: inner.maxY - 1, width: inner.width, height: 1)))
     return (symbol.luminance, edges.map(symbol.contrast).min() ?? 1)
 }
 
@@ -96,11 +95,11 @@ func theBadgeOfAPanoramaStaysWithItsThumbnail(place: CellPlace, shortSide: Int) 
             defer { shown.close() }
             shown.show(try cellItem(hasKeywords: true), try busyThumbnail(width: width, height: height))
             let badge = try #require(try shown.badgeFrame())
-            #expect(CGRect(x: 4, y: 4, width: place.side, height: place.side).contains(badge), "\(badge)")
+            #expect(shown.thumbnail.contains(badge), "\(badge)")
             // From the photo's edges to those of the badge.
-            func expectPlace(_ start: CGFloat, _ end: CGFloat, length: Int, _ axis: String) {
+            func expectPlace(_ start: CGFloat, _ end: CGFloat, in square: CGFloat, length: Int, _ axis: String) {
                 let drawn = place.side * Double(length) / 512
-                let first = 4 + (place.side - drawn) / 2
+                let first = square + (place.side - drawn) / 2
                 let (before, after) = (start - first, first + drawn - end)
                 if drawn < 24 {
                     #expect(abs(before - after) <= 1, "\(axis): in the middle, \(before) and \(after)")
@@ -108,8 +107,8 @@ func theBadgeOfAPanoramaStaysWithItsThumbnail(place: CellPlace, shortSide: Int) 
                     #expect(abs(after - 4) <= 0.5, "\(axis): in the corner, \(after)")
                 }
             }
-            expectPlace(badge.minX, badge.maxX, length: width, "x")
-            expectPlace(badge.minY, badge.maxY, length: height, "y")
+            expectPlace(badge.minX, badge.maxX, in: shown.thumbnail.minX, length: width, "x")
+            expectPlace(badge.minY, badge.maxY, in: shown.thumbnail.minY, length: height, "y")
             let (symbol, contrast) = try badgeContrast(in: badge, of: shown.picture())
             #expect(symbol > 0.99 && contrast >= 3, "\(contrast)")
         }
@@ -121,7 +120,7 @@ func theBadgeOfAPanoramaStaysWithItsThumbnail(place: CellPlace, shortSide: Int) 
 func filesWithoutAThumbnailHaveTheBadgeToo(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
-    let corner = CGRect(x: 4 + place.side - 20, y: 4 + place.side - 20, width: 16, height: 16)
+    let corner = CGRect(x: shown.thumbnail.maxX - 20, y: shown.thumbnail.maxY - 20, width: 16, height: 16)
     for (kind, isMissing, state) in [
         (MediaKind.photo, false, ThumbnailState.loading), (.video, false, .unavailable), (.photo, true, nil), (.unsupported, false, nil),
     ] as [(MediaKind, Bool, ThumbnailState?)] {

@@ -61,7 +61,7 @@ extension WindowTests {
         }
     }
 
-    /// The thumbnails grow with the width, and so does the height of a row, up to 287
+    /// The thumbnails grow with the width, and so does the height of a row, up to 293
     /// points. These widths include the largest rows and those just before another
     /// column fits.
     @Test func aFullRowStaysAtEveryWidthOfALowWindow() async throws {
@@ -95,7 +95,7 @@ extension WindowTests {
         for width in [960.0, 981, 1_001] {
             try await check(width, "without")
         }
-        #expect(highest == 287, "the highest row was among them")
+        #expect(highest == 293, "the highest row was among them")
     }
 
     @Test func aFullRowStaysHoweverManyMessagesThereAre() async throws {

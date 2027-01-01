@@ -74,13 +74,11 @@ private func many() -> PhotosToChange {
 
 // MARK: - Below photos
 
-/// The line below a photo, and whether AppKit cuts it off: then it offers a larger frame.
+/// Both ends of the line below a photo, and whether they have no room.
 @MainActor
-private func caption(of shown: CellOnScreen) throws -> (field: NSTextField, isCutOff: Bool) {
-    _ = try shown.picture()
-    let field = try #require(shown.cell.view.subviews.compactMap { $0 as? NSTextField }.last)
-    let cell = try #require(field.cell)
-    return (field, cell.expansionFrame(withFrame: field.bounds, in: field) != .zero)
+private func caption(of shown: CellOnScreen) throws -> (state: String, label: String, isCutOff: Bool) {
+    let isCutOff = shown.cell.isLineCutOff
+    return (try #require(shown.cell.line).stringValue, try #require(shown.cell.labelText).stringValue, isCutOff)
 }
 
 @MainActor
@@ -101,17 +99,16 @@ func aLongNameOfALabelLeavesTheCellAsItIs(place: CellPlace) throws {
             _ = try shown.picture()
             #expect(shown.cell.view.frame.size == place.cellSize)
             #expect(shown.cell.view.subviews.map(\.frame) == frames)
-            let field = try caption(of: shown).field
-            // Something after the dot, so that nobody has only the color.
-            let afterDot = try #require(field.stringValue.split(separator: "● ").last)
-            // Before a state, the smallest filmstrip has only room for the number.
-            #expect(afterDot.hasPrefix(item.isMissing ? "3" : "3 P"), "\(field.stringValue)")
-            #expect(shown.cell.tooltip(over: field) == "\(text.name(for: .blue)) (blue label)")
+            // Something after the dot, so that nobody has only the color. Beside a state, the smallest
+            // filmstrip has only room for the number.
+            let label = try caption(of: shown).label
+            #expect(label.hasPrefix(item.isMissing ? "● 3" : "● 3 P"), "\(label)")
+            #expect(try shown.cell.tooltipOverLabel() == "\(text.name(for: .blue)) (blue label)")
         }
     }
     // Used again for another photo.
     shown.show(try cellItem(label: .red), try loadedThumbnail(.square))
-    #expect(!shown.cell.tooltip(over: try caption(of: shown).field).contains("label"))
+    #expect(try !shown.cell.tooltipOverLabel().contains("label"))
 }
 
 @MainActor
@@ -121,44 +118,37 @@ func aMissingPhotoSaysSoAfterTheLongNameOfItsLabel(place: CellPlace) throws {
     defer { shown.close() }
     let text = try labels(longNames)
     shown.show(try cellItem(isMissing: true, label: .blue), labels: text)
-    let (field, isCutOff) = try caption(of: shown)
-    #expect(!isCutOff, "\(field.stringValue)")
+    let (state, label, isCutOff) = try caption(of: shown)
+    #expect(state == "Missing" && !isCutOff, "\(label)")
     if place == .largestInGrid {
-        #expect(field.stringValue == "● \(longNames[3].1) · Missing", "it has room for all of it")
+        #expect(label == "● \(longNames[3].1)", "it has room for all of it")
     } else {
-        #expect(field.stringValue.hasSuffix("… · Missing"), "\(field.stringValue)")
         // As much of the name as fits: with a few more letters, it wouldn't.
+        let field = try #require(shown.cell.labelText)
         let line = NSMutableAttributedString(attributedString: field.attributedStringValue)
         let end = (line.string as NSString).range(of: "…")
-        try #require(end.location != NSNotFound)
+        try #require(end.location != NSNotFound, "\(label)")
         line.replaceCharacters(in: end, with: "mm…")
-        #expect(line.size().width > field.bounds.width - 8, "\(field.stringValue)")
+        let besideIt = try #require(shown.cell.line).attributedStringValue.size().width
+        #expect(besideIt + line.size().width > field.bounds.width - 4, "\(label)")
     }
 
     // A short one stays whole, and so do the colors.
     shown.show(try cellItem(isMissing: true, label: .blue), labels: try labels([(.blue, "Done")]))
-    #expect(try caption(of: shown).field.stringValue == "● Done · Missing")
+    #expect(try caption(of: shown) == ("Missing", "● Done", false))
     shown.show(try cellItem(isMissing: true, label: .purple), labels: text)
-    #expect(try caption(of: shown).field.stringValue.contains("Missing"))
+    #expect(try caption(of: shown).state == "Missing")
     shown.show(try cellItem(isMissing: true, label: .purple))
-    #expect(try caption(of: shown).field.stringValue == "● Purple · Missing")
+    #expect(try caption(of: shown) == ("Missing", "● Purple", false))
 }
 
-/// The smallest filmstrip has no room for the whole state, not even beside a color. There, a name
-/// takes no more from it than the color of the same label. Everywhere else, the state is whole
-/// unless the color cuts it off too.
+/// The name gives way before the state does, as far as its first letter. Only beside a rating in the smallest
+/// filmstrip is that not enough.
 @MainActor
 @Test(arguments: CellPlace.allCases)
-func aNameOfALabelTakesNoMoreFromAStateThanItsColor(place: CellPlace) throws {
+func aNameOfALabelTakesNothingFromAState(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
-    /// How far the state is from the start of the line.
-    func start(_ field: NSTextField) throws -> CGFloat {
-        let line = field.attributedStringValue
-        let state = (line.string as NSString).range(of: "Missing")
-        try #require(state.location != NSNotFound, "\(line.string)")
-        return line.attributedSubstring(from: NSRange(location: 0, length: state.location)).size().width
-    }
     for (kind, rating, selection) in [
         (MediaKind.photo, Rating.unrated, ThumbnailCollectionItem.SelectionState.none),
         (.photo, .stars(.five), .active), (.video, .rejected, .none),
@@ -166,44 +156,44 @@ func aNameOfALabelTakesNoMoreFromAStateThanItsColor(place: CellPlace) throws {
         shown.cell.selectionState = selection
         for label in ChidoriDomain.Label.allCases {
             let item = try cellItem(kind: kind, isMissing: true, label: label, rating: rating)
-            shown.show(item)
-            let besideColor = try start(try caption(of: shown).field)
             for name in [longName, "Done", "WWW"] {
                 shown.show(item, labels: try labels([(label, name)]))
-                let (field, isCutOff) = try caption(of: shown)
-                let besideName = try start(field)
-                #expect(!isCutOff || besideName <= besideColor + 0.5, "\(field.stringValue), \(label)")
+                let (state, text, isCutOff) = try caption(of: shown)
+                #expect(!isCutOff, "\(state), \(text)")
+                #expect(text.hasPrefix("● \(name.prefix(1))"), "\(text)")
+                let isShortest = place == .filmstrip && rating != .unrated && text == "● \(name.prefix(1))…"
+                #expect(state.hasSuffix("Missing") || isShortest, "\(state), \(text)")
             }
         }
     }
 }
 
 @MainActor
-@Test func theSmallestFilmstripHasAsMuchOfANameAsOfAColor() throws {
+@Test func theSmallestFilmstripHasTheBeginningOfAName() throws {
     let shown = CellOnScreen(.filmstrip)
     defer { shown.close() }
-    func line(_ label: ChidoriDomain.Label, _ name: String) throws -> (text: String, isCutOff: Bool) {
+    func label(_ label: ChidoriDomain.Label, _ name: String) throws -> String {
         shown.show(try cellItem(isMissing: true, label: label), labels: try labels([(label, name)]))
-        let (field, isCutOff) = try caption(of: shown)
-        return (field.stringValue, isCutOff)
+        let (state, text, isCutOff) = try caption(of: shown)
+        #expect(state == "Missing" && !isCutOff, "\(text)")
+        return text
     }
-    // No wider than "Purple", so it stays whole.
-    #expect(try line(.purple, "Done").text == "● Done · Missing")
-    let long = try line(.purple, longName).text
-    #expect(long.hasPrefix("● Pr") && long.hasSuffix("… · Missing"), "\(long)")
-    // Not even the first picture is as narrow as "Red". It stays, because a label is never only a color.
-    #expect(try line(.red, "🖼️🖼️🖼️").text == "● 🖼️… · Missing")
-    #expect(shown.cell.tooltip(over: shown.cell.line) == "🖼️🖼️🖼️ (red label)")
+    #expect(try label(.purple, "OK") == "● OK")
+    let long = try label(.purple, longName)
+    #expect(long.hasPrefix("● Pr") && long.hasSuffix("…"), "\(long)")
+    // A label is never only a color.
+    #expect(try label(.red, "🖼️🖼️🖼️") == "● 🖼️…")
+    #expect(try shown.cell.tooltipOverLabel() == "🖼️🖼️🖼️ (red label)")
     #expect(shown.cell.view.accessibilityLabel()?.contains("🖼️🖼️🖼️ (red label)") == true)
 }
 
 /// A long name before a state is another text at every width that a cell can have.
 @MainActor
 @Test func theLinesBelowPhotosAreMadeOnceAndNotKeptWithoutALimit() {
-    var lines = CaptionCache<Int>()
+    var lines = CaptionCache<Int, NSAttributedString>()
     var madeCount = 0
     var mostKept = 0
-    for width in 0..<3 * CaptionCache<Int>.limit {
+    for width in 0..<3 * CaptionCache<Int, NSAttributedString>.limit {
         for _ in 0..<2 {
             let line = lines.text(for: width) {
                 madeCount += 1
@@ -213,8 +203,8 @@ func aNameOfALabelTakesNoMoreFromAStateThanItsColor(place: CellPlace) throws {
         }
         mostKept = max(mostKept, lines.count)
     }
-    #expect(madeCount == 3 * CaptionCache<Int>.limit)
-    #expect(mostKept <= CaptionCache<Int>.limit)
+    #expect(madeCount == 3 * CaptionCache<Int, NSAttributedString>.limit)
+    #expect(mostKept <= CaptionCache<Int, NSAttributedString>.limit)
 }
 
 /// A cell gets its size only after its texts, and another one with the window.
@@ -224,13 +214,13 @@ func aNameOfALabelTakesNoMoreFromAStateThanItsColor(place: CellPlace) throws {
     defer { shown.close() }
     let item = try cellItem(isMissing: true, label: .blue)
     shown.show(item, labels: try labels(longNames))
-    let wide = try caption(of: shown).field.stringValue
+    let wide = try caption(of: shown).label
     shown.cell.view.frame.size.width = CellPlace.smallestInGrid.cellSize.width
-    let narrow = try caption(of: shown).field.stringValue
+    let narrow = try caption(of: shown).label
     #expect(narrow.count < wide.count, "\(narrow), \(wide)")
-    #expect(narrow.hasSuffix("… · Missing"))
+    #expect(narrow.hasSuffix("…"))
     shown.cell.view.frame.size.width = CellPlace.largestInGrid.cellSize.width
-    #expect(try caption(of: shown).field.stringValue == wide)
+    #expect(try caption(of: shown).label == wide)
 }
 
 // MARK: - The folder tree
@@ -287,7 +277,7 @@ extension WindowTests {
             (try? app.folderRow($0).toolTip)?.hasSuffix("\nRed label") == true
         })
         let grid = try app.grid()
-        #expect(app.labelLines(in: grid).contains("● Red label"))
+        #expect(app.labelLines(in: grid).contains("● Red"))
 
         await app.model.call(.red, "To print")
         await app.settle()
@@ -334,7 +324,7 @@ extension WindowTests {
         // And back.
         await app.model.call(.red, "  ")
         await app.settle()
-        #expect(app.labelLines(in: grid).contains("● Red label"))
+        #expect(app.labelLines(in: grid).contains("● Red"))
         #expect(try app.folderRow(labeledRow).toolTip?.hasSuffix("\nRed label") == true)
     }
 
@@ -435,7 +425,7 @@ extension WindowTests {
             func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
             return all(host).compactMap { ($0 as? NSTextField)?.stringValue }.filter { $0.contains("●") }
         }
-        #expect(await lines().contains("● Red label"))
+        #expect(await lines().contains("● Red"))
         await model.call(.red, "To print")
         #expect(await lines().contains("● To print"))
     }

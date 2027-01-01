@@ -73,7 +73,7 @@ func thePillIsAtTheLeftAndTheBadgesAreAtTheRight(place: CellPlace) throws {
             shown.show(try marks.item(), try loadedThumbnail(shape))
             let (width, height) = (Double(shape.pixels.width), Double(shape.pixels.height))
             let scale = place.side / max(width, height)
-            let photo = CGRect(x: 4, y: 4, width: place.side, height: place.side)
+            let photo = shown.thumbnail
                 .insetBy(dx: (place.side - width * scale) / 2, dy: (place.side - height * scale) / 2)
             // All three with their margins are wider than an upright one in the smallest filmstrip.
             // There they are in its middle.
@@ -104,7 +104,7 @@ func thePillIsAtTheLeftAndTheBadgesAreAtTheRight(place: CellPlace) throws {
 func aVideoHasItsPillWithoutAThumbnailToo(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
-    let corner = CGPoint(x: 8, y: 4 + place.side - 20)
+    let corner = CGPoint(x: shown.thumbnail.minX + 4, y: shown.thumbnail.maxY - 20)
     for state in [nil, .loading, .unavailable] as [ThumbnailState?] {
         for isMissing in [false, true] {
             shown.show(try cellItem(kind: .video, isMissing: isMissing), state)
@@ -225,9 +225,7 @@ func aVideoLooksDifferentFromAPhotoOnlyInItsPill(place: CellPlace, appearance: N
         let gray = photo[pill.midX, pill.midY]
         let covered = try #require(video.bounds(in: video.thumbnail) { $0 != gray })
         #expect(covered == pill, "\(covered)")
-        // Only that with the length is round.
-        let showsLength = shown.cell.videoPill?.showsLength == true
-        #expect((video[pill.minX, pill.minY] == gray) == showsLength)
+        #expect(video[pill.minX, pill.minY] == gray, "its ends are round")
         // What is white has room around it, so nothing is cut off.
         let white = try #require(video.bounds(in: pill) { $0.luminance > 0.5 })
         #expect(pill.insetBy(dx: 4, dy: 3).contains(white), "\(white) in \(pill)")
@@ -241,7 +239,7 @@ func aVideoLooksDifferentFromAPhotoOnlyInItsPill(place: CellPlace, appearance: N
 func allBadgesOfAPanoramaStayInItsSquare(place: CellPlace, shortSide: Int) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
-    let square = CGRect(x: 4, y: 4, width: place.side, height: place.side)
+    let square = shown.thumbnail
     for (width, height) in [(512, shortSide), (shortSide, 512)] {
         shown.show(
             try Marks(hasKeywords: true, isVideo: true, isMissing: true).item(),

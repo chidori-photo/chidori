@@ -16,18 +16,26 @@ enum ThumbnailGridMetrics {
     /// How much taller or shorter one step of the menu or VoiceOver makes them.
     static let filmstripStep: Double = 8
 
-    /// Space in a cell around the thumbnail. The outline of a selected photo fills it.
+    /// Space between the thumbnail and the texts above and below it. The outline of a selected photo
+    /// fills it.
     static let margin: Double = 4
-    /// The line with the name, and the one below it with label and state.
+    /// Space in a cell on both sides of the thumbnail.
+    static let besideThumbnail: Double = 10
+    /// Space between the texts and the cell's edges: above the name and below the last line, and on
+    /// both sides.
+    static let textInset: Double = 3
+    /// The line between two cells, of which each has half at all of its edges. Here it keeps the outline of a
+    /// photo in the filmstrip off the upper one.
+    static let hairline: Double = 1
+    /// The line with the name above the photo, and the one below it with rating, state and label.
     static let nameHeight: Double = 16
     static let captionHeight: Double = 14
-    /// The only line in the filmstrip, for rating, label and state. It is filled below the active photo.
-    static let filmstripCaptionHeight: Double = 16
+    /// The only line in the filmstrip, for rating, state and label. It is filled below the active photo.
+    static let filmstripCaptionHeight: Double = 15
 
-    /// Space around the grid's cells.
-    static let gridInset: Double = 16
-    /// Space between two cells.
-    static let gap: Double = 12
+    /// Space around the grid's cells, and before and after those of the filmstrip. The cells
+    /// themselves touch.
+    static let gridInset: Double = 10
     /// Space above and below the filmstrip's cells.
     static let filmstripInset: Double = 4
 
@@ -43,7 +51,7 @@ enum ThumbnailGridMetrics {
     private static func aroundFilmstripSide(scrollerStyle: NSScroller.Style) -> Double {
         let bar = scrollerStyle == .legacy
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        return 2 * margin + filmstripCaptionHeight + 2 * filmstripInset + bar
+        return aboveThumbnail(.filmstrip) + margin + filmstripCaptionHeight + 2 * filmstripInset + bar
     }
 
     /// The toolbar that floats over the lower edge of the grid.
@@ -78,7 +86,7 @@ enum ThumbnailGridMetrics {
     /// third. Every other number of columns leaves less to each. (With the right panel,
     /// the smallest window has room for two.)
     private static let largestDefaultSide: Double = {
-        let narrowest = 2 * gridInset + 3 * (defaultSide + 2 * margin) + 2 * gap
+        let narrowest = 2 * gridInset + 3 * (defaultSide + 2 * besideThumbnail)
         return gridRow(width: narrowest - 1, requested: defaultSide).side
     }()
 
@@ -91,11 +99,10 @@ enum ThumbnailGridMetrics {
     }
 
     /// What a column takes besides the thumbnail.
-    private static let aroundSide = 2 * margin + gap
+    private static let aroundSide = 2 * besideThumbnail
 
-    /// Each cell counts with the gap after it. The last one has none.
     private static func available(width: Double) -> Double {
-        (width - 2 * gridInset).rounded(.down) + gap
+        (width - 2 * gridInset).rounded(.down)
     }
 
     /// As many columns as have room at the requested size, which then grow to fill
@@ -162,17 +169,20 @@ enum ThumbnailGridMetrics {
         case .grid:
             return gridCellSize(side: side)
         case .filmstrip:
-            return cellSize(side: side, textHeight: filmstripCaptionHeight)
+            return CGSize(
+                width: side + 2 * besideThumbnail, height: aboveThumbnail(.filmstrip) + side + margin + filmstripCaptionHeight)
         }
     }
 
-    /// The thumbnail with its two lines of text.
+    /// The thumbnail with the name above it and a line of text below it.
     static func gridCellSize(side: Double) -> CGSize {
-        cellSize(side: side, textHeight: nameHeight + captionHeight)
+        CGSize(
+            width: side + 2 * besideThumbnail,
+            height: aboveThumbnail(.grid) + side + margin + captionHeight + textInset)
     }
 
-    /// The thumbnail with a margin on each side, and the text below it.
-    private static func cellSize(side: Double, textHeight: Double) -> CGSize {
-        CGSize(width: side + 2 * margin, height: side + 2 * margin + textHeight)
+    /// From the cell's upper edge to the thumbnail. The filmstrip has no names.
+    static func aboveThumbnail(_ layout: ThumbnailGridViewLayout) -> Double {
+        layout == .grid ? textInset + nameHeight + margin : hairline + margin
     }
 }

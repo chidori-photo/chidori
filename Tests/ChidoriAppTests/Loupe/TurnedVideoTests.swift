@@ -97,7 +97,7 @@ private func loupePicture(of video: MediaItem, _ thumbnail: ThumbnailState) asyn
         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
     bitmap.size = size
     host.cacheDisplay(in: host.bounds, to: bitmap)
-    return CellPicture(bitmap: bitmap, side: size.height)
+    return CellPicture(bitmap: bitmap, thumbnail: host.bounds)
 }
 
 extension WindowTests {

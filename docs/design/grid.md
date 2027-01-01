@@ -4,8 +4,17 @@ Part of [DESIGN.md](../../DESIGN.md#layout).
 
 ## Photos
 
-- **Photos:** a dense uniform thumbnail grid with gaps of 12 points, later with subfolder tiles before media items, or one large photo in Loupe view.
+- **Photos:** a dense grid of equal cells that touch (The One Cell Rule), later with subfolder tiles before media items, or one large photo in Loupe view.
   That lies between the toolbars, so nothing covers it at fit, and a line below it says why a photo can't be shown.
+
+## The One Cell Rule
+
+Each photo has one matte cell, as in Lightroom Classic, which holds all that chidori says about it: the name at the top left, the photo in the middle, the rating and the state at the bottom left, and the color label at the bottom right.
+The cells touch, with a hairline of one point in the color of the window's background between them, and the photo has no other square.
+A cell is darker than the window's background in light mode, 85 percent white, and lighter in dark mode, 22 percent white, so that a white or a black photo can be told from it.
+Nothing moves when something comes or goes in another corner. Only the state makes room for a rating at its left.
+A click anywhere in the cell is a click on its photo.
+The filmstrip has the same cells without names.
 
 ## New photos above
 
@@ -27,7 +36,7 @@ The filmstrip and Loupe view have none.
 At first its thumbnails are 72 points wide and high, about half as large as the grid's, and the strip has 32 points more than they do; a scroll bar that is always visible comes on top.
 The user changes that by dragging the strip's upper edge, or with Taller Filmstrip and Shorter Filmstrip in View > Panel Sizes, in steps of 8 points; chidori remembers it.
 It has no names at any size.
-The one line below a photo or video has the rating as a star with the number or the symbol for rejected, the color label as a dot with its name, and the state in a word, such as Missing.
+The one line below a photo or video has the rating as a star with the number or the symbol for rejected, the state in a word, such as Missing, and at the right the color label as a dot with its name.
 The user can hide it, which chidori remembers.
 In a low window it is shorter for the time being, so that a full row of photos of the default size stays in view, and it gives way when even its smallest thumbnails leave no room for that.
 
@@ -66,8 +75,8 @@ The photos have the keyboard if the button had it.
 ## The Active Photo Rule
 
 Every selected photo has the same outline.
-It fills the space of 4 points around the photo, so it covers nothing of the photo, and no cell changes its size.
-It is blue where the keys go and gray elsewhere, both with a contrast of about 4:1 to the background in light and dark.
+It fills 4 points around the square that the photo fits into, so it covers nothing of the photo, and no cell changes its size.
+It is blue where the keys go and gray elsewhere, both with a contrast of 2.8:1 to 3:1 to the cell in light and dark.
 Among several, the active one also has a filled name, as selected files do in Finder, in the system's blue or gray for selections.
 In the filmstrip, which has no names, the line below the photo is filled instead, with a small triangle if it has nothing else to say, and on blue with a white edge around the label's dot.
 So it differs by shape and not only by color.
@@ -81,18 +90,18 @@ A badge is a small symbol over a lower corner of a thumbnail, as in Lightroom Cl
 It says what can't be seen in the thumbnail: at the right what the photo has, and at the left that it is a video, which is another kind of thing.
 A photo without any of that has no badge.
 There is one for keywords ([#757](https://github.com/chidori-photo/chidori/issues/757)), one for videos ([#1194](https://github.com/chidori-photo/chidori/issues/1194)) and one for a missing photo; cropping and the automatic fixes get theirs later.
-Rating, color label, name and state stay below the photo, where they are read as text.
+Rating, color label, name and state stay above and below the photo, where they are read as text.
 Missing is the only state that has a badge as well ([#793](https://github.com/chidori-photo/chidori/issues/793)): the thumbnail alone would look as if the photo were there, and in the smallest cells the word below can be cut off after a rating and a label.
 Those at the right stand in one row in a fixed order, from the corner to the left: keywords, missing.
 One that isn't there leaves no gap.
-Each is white on a dark, matte shape of its own, so that its contrast is at least 4.5:1 over any photo, as text needs; it is opaque with Increase Contrast.
+Each is white on a dark, matte shape of its own with round ends, so that one without a text is a disk. Its contrast is at least 4.5:1 over any photo, as text needs; it is opaque with Increase Contrast.
 They are in the grid and the filmstrip, never on the large photo in Loupe view, and never change the size of a cell.
 One exception to the corner: where a photo is too narrow or too low for its badges and their margins, as a panorama in the filmstrip, all of them, that of a video too, are one row in the middle of that side and reach as far beyond the photo on both sides, but never out of the thumbnail's square.
 Its tooltip says in words what it stands for, and VoiceOver says that with the photo, never the badge on its own.
 A click on the badge for keywords goes to them; a click on any other does what a click on the photo does.
 The badge of a video is a pill, as high as the others, with a filled play triangle and the length, such as 0:42, 12:05 or 1:02:33: 11 points in the grid and 10 in the filmstrip, with digits of equal width.
 It is there also while there is no thumbnail and when the video is missing.
-Without a known length it is a square with only the triangle, which stays in its place when the length comes.
+Without a known length it is a disk with only the triangle, which stays in its place when the length comes.
 So it is where its own length has no room beside one badge at the right, with margins of 4 points.
 That room is kept free whether the video has such a badge or not, so a keyword changes nothing.
 Only with both, keywords and missing, does a length give way that would have room beside one.
@@ -108,20 +117,21 @@ The tooltip names the keywords.
 
 ## The Rating Rule
 
-The rating is the first thing in the line below a photo, in the color of text: in the grid as many stars as it has, in the filmstrip, where five have no room, a star with the number.
-A rejected photo has `xmark.square.fill` there, with the word "Rejected" if it has no label.
-It is also dimmed with 65 percent of the window's background color, so that it recedes in light and dark, but its outline, the words and the symbols that stand in for a photo stay as strong as others.
+The rating is at the left below a photo, in the color of text: in the grid as many stars as it has, in the filmstrip, where five have no room, a star with the number.
+A rejected photo has `xmark.square.fill` there, with the word "Rejected" if there is room.
+It is also dimmed with 65 percent of the color of the cell, so that it recedes into it in light and dark, but its outline, the words and the symbols that stand in for a photo stay as strong as others.
 It keeps its place until the user filters.
 Loupe view shows the rating in the menu of its toolbar and never dims the large photo, because there the user judges it.
 
 ## The Full Line Rule
 
-Where the line below a photo in the grid has no room for everything, this gives way, in this order, until it fits: several stars become a star with their number, and “Rejected” its symbol alone; the spaces between the parts get narrower; the name of the label gets shorter with an ellipsis, down to its first letter; and only then is the state cut off.
+Where the line below a photo in the grid has no room for everything, this gives way, in this order, until it fits: several stars become a star with their number, and “Rejected” its symbol alone; the spaces between the parts get narrower, also the one between the state and the label; the name of the label gets shorter with an ellipsis, down to its first letter; and only then is the state cut off.
 “Missing” is whole at every size with every rating and label.
+The filmstrip's line gives way in the same order; at its smallest size, “Missing” is cut off beside both stars and a label.
 Every other state is whole wherever the first three steps leave enough room ([#799](https://github.com/chidori-photo/chidori/issues/799)).
 A photo or video that couldn't be loaded says why in a word or two ([#1087](https://github.com/chidori-photo/chidori/issues/1087)): Damaged, Too slow, Too large, Unreadable, NAS away, No memory, Unsupported, or No FFmpeg for a video.
 “Unavailable” is only there if nobody knows why, as when the details couldn't be read.
-None of these words is wider than “Unsupported”, which just fits below the smallest photo of the filmstrip; “FFmpeg missing” doesn't.
+None of these words is wider than “Unsupported”, which just fits beside the first letter of a color label in the smallest grid; “FFmpeg missing” doesn't.
 The line never says that a photo is loading, so it is the same before and after (The Calm Loading Rule).
 
 ## The Missing Photo Rule
@@ -135,8 +145,8 @@ Loupe view never dims it and says below it that the file is missing.
 
 ## The Calm Loading Rule
 
-Until a photo in the grid or the filmstrip is there, it has a plain gray area in its shape as it is seen, one step from the gray of the square behind it, and with its badges where they will be ([#1086](https://github.com/chidori-photo/chidori/issues/1086)).
-If nobody knows the shape yet, the area fills the square, and without the details there is no name either.
+Until a photo in the grid or the filmstrip is there, it has a plain gray area in its shape as it is seen, one step from the gray of its cell, and with its badges where they will be ([#1086](https://github.com/chidori-photo/chidori/issues/1086)).
+If nobody knows the shape yet, the area is the square that any photo fits into, and without the details there is no name either.
 Nothing says “Loading”.
 Only after a second of waiting does a small symbol appear in the middle, that of a photo or a video, for all that have waited long enough together; where a badge is in the way, it is above that.
 A photo that the user waited for fades in within 100 ms.
@@ -144,12 +154,12 @@ It is there at once while the user scrolls, after a refresh, when it was loaded 
 
 ## The Thumbnail Tooltip Rule
 
-The tooltip of a thumbnail has the full name where it can't be read below the photo: in the filmstrip always, in the grid if it is cut off.
+The tooltip of a thumbnail has the full name where it can't be read above the photo: in the filmstrip always, in the grid if it is cut off.
 If the photo can't be shown, the name is there in any case, and on the next line the reason in the words of Loupe view, with what helps if something does.
 The same goes for a photo that has been loading for more than a second: “The photo is still loading.”
 Where the same file could load the next time, it names [Try Again](menus.md#photos) in the context menu, which the mouse is on already.
 Without any of that, there is no tooltip.
-The badges for keywords and for videos keep theirs, and so does a color label if it has a name of the user's own or is cut off.
+The badges for keywords and for videos keep theirs, and so does a color label, over its own text, if it has a name of the user's own or is cut off.
 VoiceOver has the reason as the help of the photo.
 Nothing is read or measured for a tooltip before the mouse rests on the photo.
 
@@ -157,6 +167,7 @@ Nothing is read or measured for a tooltip before the mouse rests on the photo.
 
 Every thumbnail cell of the grid, and every one of the filmstrip, keeps one fixed footprint and caption position regardless of filename length, label, rating or load state.
 When a photo arrives, its badges, its name and the line below it stay as they are.
+A cell of the grid is 20 points wider than its thumbnails and 44 higher, and one of the filmstrip 20 wider and 24 higher.
 Only the width of the grid and the chosen size change the grid's, for all cells at once: as many columns as have room at that size, which then grow to fill the row, at most to 320 points.
 A size at which they would grow beyond that gets one more column.
 All sizes are whole points.
@@ -165,7 +176,7 @@ In the filmstrip, only its height changes the size.
 ## The Filmstrip Size Rule
 
 The filmstrip's thumbnails have between 72 and 144 points.
-Below 72, the words for a state no longer fit under them (Unsupported needs 71), and next to a color label nothing is left of them.
+Below 72, “Missing” would soon no longer fit beside the whole name of each color label: at 72 it just does, and at 68 it doesn't.
 144 is twice that and less than the 160 that the grid's have at first: larger ones would compete with the grid.
 In a window of 1440 by 848 points, the grid still shows two whole rows then and nearly all of the photos in a third.
 The thumbnails also have enough pixels for it on a Retina display.

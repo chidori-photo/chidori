@@ -28,7 +28,7 @@ Feature: Photos that are still loading
   Scenario: Details that aren't loaded yet
     Given a photo whose details aren't loaded yet
     When I look at it in the grid
-    Then there is no name below it until they are
+    Then there is no name above it until they are
 
   @ui
   Scenario: A symbol after a second

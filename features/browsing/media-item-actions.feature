@@ -154,7 +154,7 @@ Feature: Media item browser actions
   @ui
   Scenario: A right-click beside the photos
     Given several photos are selected
-    When I right-click the space between photos in the grid or the filmstrip
+    When I right-click the space beside the photos in the grid or the filmstrip
     Then no menu opens, and my selection stays
 
   @ui

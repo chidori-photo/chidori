@@ -65,7 +65,7 @@ Feature: Badges over thumbnails
   @ui
   Scenario: Without room for the length, there is only the triangle
     Given a video that is too narrow for its length beside one badge at the right
-    Then it has a square with only the triangle, whether it has such a badge or not
+    Then it has a disk with only the triangle, whether it has such a badge or not
     And where there is room, it has its whole length
 
   @ui
@@ -79,12 +79,12 @@ Feature: Badges over thumbnails
   Scenario: Both badges at the right can take the room of the length
     Given a narrow video whose length has room beside one badge at the right
     When it has keywords and is missing, and its length no longer has room
-    Then it has a square with only the triangle
+    Then it has a disk with only the triangle
 
   @ui
   Scenario: The triangle stays when the length comes
     Given a video whose length isn't known yet
-    Then it has a square with only the triangle
+    Then it has a disk with only the triangle
     When its length is known
     Then the triangle is still in the same place
 
