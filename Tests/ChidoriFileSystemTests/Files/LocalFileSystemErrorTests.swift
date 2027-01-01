@@ -60,11 +60,18 @@ func otherErrorsAreNotADisconnectByThemselves(code: Int32) {
     )
 }
 
-@Test func epochMillisecondsRejectsNonFiniteAndOutOfRangeDates() {
-    #expect(LocalFileSystem.epochMilliseconds(from: Date(timeIntervalSince1970: .nan)) == nil)
-    #expect(LocalFileSystem.epochMilliseconds(from: Date(timeIntervalSince1970: .infinity)) == nil)
-    #expect(LocalFileSystem.epochMilliseconds(from: Date(timeIntervalSince1970: 1e30)) == nil)
-    #expect(LocalFileSystem.epochMilliseconds(from: Date(timeIntervalSince1970: 1.5)) == 1500)
+@Test func aDateThatIsNotFiniteOrDoesNotFitIsNoFileTime() {
+    #expect(FileTime.milliseconds(Date(timeIntervalSince1970: .nan)) == nil)
+    #expect(FileTime.milliseconds(Date(timeIntervalSince1970: .infinity)) == nil)
+    #expect(FileTime.milliseconds(Date(timeIntervalSince1970: 1e30)) == nil)
+    #expect(FileTime.milliseconds(Date(timeIntervalSince1970: 1.5)) == 1500)
+}
+
+/// As the times that the catalog has already. Rounded down, this one would be in the second before, and its photo
+/// would count as changed.
+@Test func aFileTimeIsRoundedToTheNearestMillisecond() {
+    #expect(FileTime.milliseconds(Date(timeIntervalSince1970: 1.9996)) == 2_000)
+    #expect(FileTime.milliseconds(timespec(tv_sec: 1, tv_nsec: 999_600_000)) == 2_000)
 }
 
 @Test func localFileSystemMapsPermissionDeniedWhenParentCannotBeTraversed() throws {

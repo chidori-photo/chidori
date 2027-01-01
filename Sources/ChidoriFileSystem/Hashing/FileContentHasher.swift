@@ -47,7 +47,7 @@ public struct FileContentHasher: ContentHasher, Sendable {
         }
         /// Whether the file is still the one that the caller means.
         func isExpected(_ info: stat) -> Bool {
-            Int64(info.st_size) == size && LocalFileSystem.modificationTime(of: info).map {
+            Int64(info.st_size) == size && FileTime.milliseconds(info.st_mtimespec).map {
                 KnownFile.isSameTime($0, modifiedAt)
             } == true
         }

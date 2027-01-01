@@ -134,7 +134,7 @@ struct SystemNameCalls: NameCalls {
             name: String(path.split(separator: "/").last ?? ""),
             kind: kind,
             fileSize: kind == .regularFile ? Int64(info.st_size) : nil,
-            modifiedAt: LocalFileSystem.modificationTime(of: info)
+            modifiedAt: FileTime.milliseconds(info.st_mtimespec)
         )
     }
 }
