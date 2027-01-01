@@ -13,6 +13,11 @@ enum LoupeText {
         )
     }
 
+    /// Where a photo is among all that the view shows, from 1.
+    static func position(_ position: Int, of total: Int) -> String {
+        "\(position.formatted()) of \(total.formatted())"
+    }
+
     /// For VoiceOver, as the value of the photo and when that changes.
     static func zoom(_ level: ZoomLevel) -> String {
         level == .fit ? "Zoomed to fit" : "Zoomed to \(short(level))"

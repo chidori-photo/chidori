@@ -386,3 +386,12 @@ func aRangeGoesOnWhileItsItemsStayTogether(new: [Int64], shorter: Set<Int64>) {
     #expect(first.next == 7 && first.previous == nil)
     #expect(MediaSelection(99).neighbors(in: order, withinSelection: false) == (nil, nil))
 }
+
+@Test func theNeighborsOfAPlaceArePlacesToo() {
+    let several = MediaSelection([10, 30, 50], activeID: 30)
+    let order: [Int64] = [10, 20, 30, 40, 50]
+    #expect(several.neighborIndices(of: 2, in: order, withinSelection: false) == (3, 1))
+    #expect(several.neighborIndices(of: 2, in: order, withinSelection: true) == (4, 0))
+    #expect(several.neighborIndices(of: 0, in: order, withinSelection: true) == (2, nil))
+    #expect(several.neighborIndices(of: 4, in: order, withinSelection: false) == (nil, 3))
+}

@@ -22,6 +22,8 @@ struct ThumbnailSizeSlider: View {
             in: -Double(max(choices.upperBound, choices.lowerBound + 1))...(-Double(choices.lowerBound)),
             step: 1
         )
+        // Blue belongs to the selection and the suggested action (The Single Live Blue Rule).
+        .tint(.gray)
         .disabled(!model.canChooseThumbnailSize)
         .help("Thumbnail size")
         .accessibilityLabel("Thumbnail size")

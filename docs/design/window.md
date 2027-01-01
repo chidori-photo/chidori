@@ -106,13 +106,15 @@ The switch is at the left end, where nothing before it can change its place.
 While it is on, its symbol is filled and has a frame, as the labels and the rating in the filter bar have while one is chosen; it is never blue, because it is neither a selection nor the suggested action.
 All of it stays in place without a selection.
 The rating, the label and the thumbnail size follow from the width of the grid alone, so no sort order moves them.
+The slider for the thumbnail size is gray, because it is neither a selection nor the suggested action (The Single Live Blue Rule).
 
 ## What the grid toolbar shows with less room
 
 **The rating** is a menu before the label, as in the line below a photo ([#1072](https://github.com/chidori-photo/chidori/issues/1072)): its title has the stars, “Rejected” after its symbol, or “No rating”, and its items are those of the Photo menu.
 With less room, in a narrower window or beside the right panel, the stars become one with their number first, “No rating” the outline of a star and “Rejected” its symbol; then the word Sort: goes, because the symbol says it too, and then the name of the strategy, which leaves its symbol.
 In a narrow place, as in the smallest window with the right panel, Random goes too, because the symbol for the shuffle is beside it.
-In the narrowest place, 419 points between the sides, the color label is Red instead of Red label, while No label stays, another sort order has only its name without the symbol, and of a selection only the number is left: “12 of 240 selected” becomes “12 selected” and then “12”.
+In the narrowest place, 419 points between the sides, the color label is Red instead of Red label, while No label stays, another sort order has only its name without the symbol, and of a selection only the number is left: “12 of 240 selected” becomes “12 selected” and then “✓ 12”.
+The check mark says what the number counts, which could also be a rating.
 VoiceOver still says all of it.
 The tooltips say what went: Sort: with the order, Shuffle: with the strategy and what it balances (“Weighted by folder”), that the color is a label, and what the number counts.
 The frame that shows the keyboard focus has room around the symbol of Reshuffle, as around the titles of the menus.
@@ -125,10 +127,20 @@ With several photos selected, it says right before the rating how many of all in
 Only the empty middle is before the number, so nothing moves when it comes, changes or goes.
 A rating or label chosen there goes to all that were selected when the menu opened.
 When photos of subfolders are shown, it also says where the active one is: at the left of the middle, with a symbol if the window is wide enough, whatever is selected.
-In Loupe view it also names the photo shown, at the left of the middle, and the zoom takes the place of the thumbnail size.
-The number is there too, because a rating, label or keyword goes to all selected photos, and most of them can be out of sight.
-Where there isn't room for both, the name is cut off or goes, and the number stays.
-For a video, that is the button that opens the external player.
+
+## What the grid toolbar says in Loupe view
+
+At the left of the middle, it says which photo is shown and its name: “3 of 240 beach.jpg” ([#1381](https://github.com/chidori-photo/chidori/issues/1381)).
+It counts what the folder shows, as the window's subtitle does, so with a filter only the photos that are left.
+Both numbers are tabular and have the room that the last photo needs, and the subfolder begins halfway between the position and what comes next, so nothing moves on the way to the next photo.
+While the details of a photo are loading, its name is missing and the position is there already.
+With several photos selected, their number is there too, because a rating, label or keyword goes to all of them, and most can be out of sight.
+Where room is scarce, the name is cut off first and then goes, then the position goes, and the number of selected photos stays.
+If a single photo is selected and there is no room for the position, as with a long sort order or many thousands of photos in the narrowest place, as much of the name as fits is there instead.
+The tooltip of either has both.
+The zoom takes the place of the thumbnail size.
+With less room, “Zoom to 100%” becomes “100%”, always with its magnifier, because the number alone would look like the present zoom.
+For a video, the button that opens the external player is there.
 
 ## The Closed Window Rule
 

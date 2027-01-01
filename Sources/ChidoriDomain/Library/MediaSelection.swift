@@ -94,10 +94,19 @@ public struct MediaSelection: Equatable, Sendable {
         guard let activeID, let index = order.firstIndex(of: activeID) else {
             return (nil, nil)
         }
+        let (next, previous) = neighborIndices(of: index, in: order, withinSelection: withinSelection)
+        return (next.map { order[$0] }, previous.map { order[$0] })
+    }
+
+    /// Where the items after and before the one at `index` are. Whoever keeps them knows where the active
+    /// item is after the next step, without looking for it in the whole order.
+    public func neighborIndices(
+        of index: Int, in order: [Int64], withinSelection: Bool
+    ) -> (next: Int?, previous: Int?) {
         func isWanted(_ itemID: Int64) -> Bool { !withinSelection || contains(itemID) }
         return (
-            order[(index + 1)...].first(where: isWanted),
-            order[..<index].last(where: isWanted)
+            order[(index + 1)...].firstIndex(where: isWanted),
+            order[..<index].lastIndex(where: isWanted)
         )
     }
 
