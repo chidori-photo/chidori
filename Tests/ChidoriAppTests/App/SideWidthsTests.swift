@@ -94,7 +94,7 @@ extension WindowTests {
         try app.expectWidths([320, 619, 500])
         #expect(app.window.frame.width == 1_440)
         // Opening something or a new status updates the views around them.
-        app.model.isRescanning = true
+        app.model.libraryWork.begin(.rescanningFolder)
         try await app.select("clip.mkv")
         try app.expectWidths([320, 619, 500])
     }

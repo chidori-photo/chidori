@@ -210,11 +210,13 @@ extension AppModel {
     /// cannot open a second panel or start a parallel add. Cancelling leaves
     /// any prior error untouched.
     func addRootFolder() async {
-        guard !isAddingRootFolder, !isIndexing, !isChoosingIndexFolders, !isRescanning, let environment else {
+        guard let environment else {
             return
         }
-        isAddingRootFolder = true
-        defer { isAddingRootFolder = false }
+        guard libraryWork.begin(.addingRootFolder) else {
+            return
+        }
+        defer { libraryWork.end(.addingRootFolder) }
         guard let selectedURL = folderPicker.chooseFolder() else {
             return
         }

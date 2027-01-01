@@ -55,7 +55,7 @@ private let damaged = CatalogBackupStatus(folder: nil, isCatalogDamaged: true)
     ])
 
     let indexing = PreviewFixtures.makeNotIndexedModel(job: .running)
-    indexing.isIndexing = true
+    indexing.libraryWork.begin(.indexing)
     indexing.labelError = .failed
     let texts = try spokenMessages(indexing)
     // One line for the folder, also while it has to wait.

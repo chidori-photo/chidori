@@ -37,6 +37,7 @@ These are the parts that `AppModel` holds, as of 2026-12-27, by the code and its
 | `SeenPhotos` | No | When the details of photos that the user selected without seeing them are read (`UnseenSelection`). What pictures showed, which large photo is shown, and which photos were active, is tested without it |
 | `WaitingFolderChecks` | Yes | |
 | `ShownCheck` | Yes | |
+| `LibraryWork` | Yes | |
 | `CollectionCounts` | Yes | |
 | `ProblemState` | No | When a failure is news for VoiceOver, and that asking for the details again opens them again. Dismissing messages is tested without it |
 | `FilterState` | No | When to search again and what ends a filter are in `AppModel+Filter.swift`. Only when the row above the photos is there, and which filter it names, is tested without it |

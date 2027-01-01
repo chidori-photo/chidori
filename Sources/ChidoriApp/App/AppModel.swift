@@ -33,40 +33,46 @@ public final class AppModel {
     var openingText: OpeningText?
     @ObservationIgnored var isUpgradingCatalog = false
     var libraryState: LibraryState = .loading
-    var isAddingRootFolder = false
-    var rootFolderError: RootFolderActionError?
-    var isIndexing = false {
+    /// What the library is busy with. The flags below are computed from this value.
+    var libraryWork = LibraryWork() {
         didSet {
-            updateWorkActivity()
-            updateDockProgress()
-            updateCollectionCounting()
+            let indexingChanged = oldValue.isIndexing != libraryWork.isIndexing
+            let workChanged = indexingChanged
+                || oldValue.isRescanning != libraryWork.isRescanning
+                || oldValue.isCheckingFolders != libraryWork.isCheckingFolders
+            if indexingChanged {
+                updateDockProgress()
+                updateCollectionCounting()
+            }
+            if workChanged {
+                updateWorkActivity()
+            }
         }
     }
+    var isAddingRootFolder: Bool { libraryWork.isAddingRootFolder }
+    var rootFolderError: RootFolderActionError?
+    var isIndexing: Bool { libraryWork.isIndexing }
     /// How far the running job is, or nil before its first update.
     var indexProgress: IndexProgress?
     /// The job that just finished. It stays until the user dismisses it or
     /// starts another one.
     var finishedIndexing: IndexingReport?
-    var isChoosingIndexFolders = false
+    var isChoosingIndexFolders: Bool { libraryWork.isChoosingIndexFolders }
     /// Whether a folder that the user opened is being checked for changes, or the folder of a photo whose
     /// picture showed another file.
-    var isRescanning = false {
-        didSet { updateWorkActivity() }
-    }
+    var isRescanning: Bool { libraryWork.isRescanning }
     /// What the check of all indexed folders was doing when it last said something. Only
     /// for showing it: `ChangeChecks` decides what may run.
-    var checkStatus = ChangeChecks.Status.idle {
-        didSet { updateWorkActivity() }
-    }
+    var checkStatus: ChangeChecks.Status { libraryWork.check }
     /// Whether there is such a check, also while it has made way for something else and
     /// waits to go on.
-    var isCheckingFolders: Bool { checkStatus != .idle }
+    var isCheckingFolders: Bool { libraryWork.isCheckingFolders }
     /// Which check that is, and what the last one of chosen folders found.
     let shownCheck = ShownCheck()
     /// The check that is going on, or nil.
     var folderCheck: FolderCheck? { isCheckingFolders ? shownCheck.kind : nil }
     /// Whether it is running now.
-    var isScheduledRescanning: Bool { checkStatus == .running }
+    var isScheduledRescanning: Bool { libraryWork.isScheduledRescanning }
     /// Why indexing stopped or couldn't start. It stays until the user dismisses
     /// it or starts or resumes indexing. Only `.volumeUnavailable` also goes
     /// away once the volume is back, because it says no more than that.

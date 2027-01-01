@@ -26,7 +26,7 @@ extension AppModel {
     /// (`ChangeChecks`). Returns false if it couldn't start or lost the volume.
     @discardableResult
     func rescanIndexedFolders() async -> Bool {
-        guard !isBusyWithIndexing, hasVolumeToCheck, let changeChecks else {
+        guard libraryWork.allows(.checkAllFolders), hasVolumeToCheck, let changeChecks else {
             return false
         }
         // The folder that the user sees comes first.
@@ -92,8 +92,8 @@ extension AppModel {
         if shownCheck.folders != folders {
             shownCheck.folders = folders
         }
-        if checkStatus != status {
-            checkStatus = status
+        if libraryWork.check != status {
+            libraryWork.updateCheck(status)
         }
         switch event {
         case .started(let isAutomatic, let looksForChanges):
@@ -285,7 +285,9 @@ extension AppModel {
         from firstCheck: OpenedFolderCheck,
         using environment: AppEnvironment
     ) async {
-        isRescanning = true
+        guard libraryWork.begin(.rescanningFolder) else {
+            return
+        }
         var nextCheck: OpenedFolderCheck? = firstCheck
         while let check = nextCheck {
             nextCheck = nil
@@ -342,7 +344,7 @@ extension AppModel {
             }
             nextCheck = waitingFolderChecks.takeNext()
         }
-        isRescanning = false
+        libraryWork.end(.rescanningFolder)
         shownCheck.rescannedFolderID = nil
     }
 
@@ -353,7 +355,7 @@ extension AppModel {
     }
 
     private var canRescanOpenedFolder: Bool {
-        hasVolumeToCheck && !isIndexing && !isChoosingIndexFolders && !isAddingRootFolder
+        hasVolumeToCheck && libraryWork.allows(.checkOpenedFolder)
     }
 
     /// Shows what a check of all folders found, and the coverage. Only the parts

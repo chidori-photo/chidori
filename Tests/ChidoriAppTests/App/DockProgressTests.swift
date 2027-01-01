@@ -291,9 +291,9 @@ struct IndexingInTheDockTests {
         let snapshot = model.currentSnapshot
         #expect(snapshot?.coverage?.activeJob?.status == .running)
         model.indexProgress = nil
-        model.isIndexing = false
+        model.libraryWork.end(.indexing)
         #expect(library.icon.bars.last == bar(50), "an old snapshot doesn't take the bar away")
-        model.isIndexing = true
+        model.libraryWork.begin(.indexing)
         #expect(library.icon.bars.last == bar(50))
         model.indexProgress = IndexProgress(
             finishedFolderCount: 1, foundFolderCount: 10, finishedShare: 0.1, mediaCount: 0)
