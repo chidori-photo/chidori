@@ -103,12 +103,7 @@ final class PlaceKeeper: NSObject {
         (scrollView.contentView as? ThumbnailClipView)?.limits = { [weak self] in self?.gridLimits(height: $0) }
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollView.postsFrameChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(clipViewBoundsDidChange(_:)),
-            name: NSView.boundsDidChangeNotification,
-            object: scrollView.contentView
-        )
+        observeScrollAfterList()
         // Unlike the first one, this isn't about what the app scrolls or AppKit lays out.
         NotificationCenter.default.addObserver(
             self,
@@ -130,6 +125,24 @@ final class PlaceKeeper: NSObject {
             name: NSView.frameDidChangeNotification,
             object: scrollView
         )
+    }
+
+    /// Hears of each scroll only once the list has heard of it. Call it when the list has come to
+    /// another window, because it then asks anew to be told.
+    ///
+    /// macOS tells observers in the order in which they came. What happens here can lay out the list, and
+    /// a list that doesn't know yet where it is makes the cells for the place before. `NSCollectionView`
+    /// then makes none for the new place either, nor for others nearby, because it takes the photos
+    /// around it for prepared. So the filmstrip was empty after photos had gone (#1096).
+    func observeScrollAfterList() {
+        guard let clip = scrollView?.contentView else {
+            return
+        }
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip)
+        center.addObserver(
+            self, selector: #selector(clipViewBoundsDidChange(_:)), name: NSView.boundsDidChangeNotification,
+            object: clip)
     }
 
     /// Bars cover so much of the grid's upper edge from now on. No photo moves: a message

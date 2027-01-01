@@ -32,6 +32,7 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
                 name: NSWindow.didChangeOcclusionStateNotification, object: window)
         }
         if window != nil {
+            coordinator?.place.observeScrollAfterList()
             coordinator?.photosCame()
         }
     }

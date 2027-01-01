@@ -64,12 +64,16 @@ final class PretendWindow: NSWindow {
         orderFrontRegardless()
     }
 
-    /// SwiftUI shows a sheet of its own only over an open window. macOS puts that sheet onto the
-    /// screen, however far away this window is, so `beginSheet` makes it invisible.
-    func openForSheets() {
+    /// Opens it where no screen is. For tests of what macOS does only with an open window: it then
+    /// lays out the window by itself, and prepares the photos around those in view for scrolling.
+    func openFarAway() {
         setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         openUnseen()
     }
+
+    /// SwiftUI shows a sheet of its own only over an open window. macOS puts that sheet onto the
+    /// screen, however far away this window is, so `beginSheet` makes it invisible.
+    func openForSheets() { openFarAway() }
 
     override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
         sheet.alphaValue = 0

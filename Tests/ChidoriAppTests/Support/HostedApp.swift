@@ -191,6 +191,35 @@ final class HostedApp {
         try #require(try gridFrame().width == width, sourceLocation: sourceLocation)
     }
 
+    /// The grid, if it is shown, and the filmstrip.
+    var lists: [ThumbnailCollectionView] { views(ThumbnailCollectionView.self) }
+
+    /// Fails for each list that doesn't draw every photo that should be in view, at its place. Where a
+    /// list is scrolled to, and what its layout says, can both be right while it is empty (#1096).
+    /// macOS then does so only in an open window (`PretendWindow.openFarAway`).
+    @discardableResult
+    func expectCellsInView(
+        _ comment: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> [ThumbnailCollectionItem] {
+        let photos = try #require(model.openContents, sourceLocation: sourceLocation).snapshot.itemIDs
+        return try lists.flatMap { list in
+            let clip = try #require(list.enclosingScrollView, sourceLocation: sourceLocation).contentView
+            let places = list.collectionViewLayout?.layoutAttributesForElements(in: clip.bounds) ?? []
+            try #require(!places.isEmpty, sourceLocation: sourceLocation)
+            let cells = places.compactMap { place -> ThumbnailCollectionItem? in
+                guard let path = place.indexPath, let cell = list.item(at: path) as? ThumbnailCollectionItem,
+                      cell.representedItemID == photos[path.item], cell.view.frame == place.frame,
+                      !cell.view.isHiddenOrHasHiddenAncestor else { return nil }
+                return cell
+            }
+            let name = list.coordinator?.layout == .grid ? "grid" : "filmstrip"
+            // Required, because without cells there is no picture to wait for.
+            try #require(
+                cells.count == places.count, "\(name) \(comment.map { "\($0)" } ?? "")", sourceLocation: sourceLocation)
+            return cells
+        }
+    }
+
     /// Lets SwiftUI apply changes of the model and lay out the window. Returns once the
     /// main thread has nothing left to do and that no longer moves any view.
     ///
