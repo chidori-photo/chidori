@@ -110,7 +110,12 @@ final class CollectionListState {
         editor != nil || filterToSave != nil || naming != nil || toReplaceRules != nil || toDelete != nil
             || folderToDelete != nil
     }
-    var error: CollectionActionError?
+    var error: CollectionActionError? {
+        // It belongs to one message. Whoever shows that sets it afterward.
+        didSet { openEditorAgain = nil }
+    }
+    /// Opens the sheet that `error` says couldn't be opened, if that can work the next time.
+    var openEditorAgain: (@MainActor () async -> Void)?
     /// Whether the photos of the open one still fit.
     let comparison = PhotoComparison()
     /// How many photos each one has.

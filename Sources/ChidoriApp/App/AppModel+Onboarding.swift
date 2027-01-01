@@ -172,7 +172,7 @@ extension AppModel {
             case .gone:
                 browserStateWriter.clear()
             case .found(let folderID) where folderContents?.source == .folder(folderID):
-                if failedFolderID == folderID {
+                if tryAgain.folderID == folderID {
                     // It couldn't be read before, but is there now. A message about another
                     // folder, which the user tried to open, stays.
                     browserError = nil

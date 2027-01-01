@@ -170,7 +170,7 @@ extension AppModel {
     }
 
     /// The same without a question whether something is different, after the user saved other rules
-    /// for the open one.
+    /// for the open one, or after an error.
     func showNewRules() async {
         guard !comparison.isUpdating else {
             comparison.hasNewRules = true

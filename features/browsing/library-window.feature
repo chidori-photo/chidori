@@ -411,7 +411,24 @@ Feature: The library window
         | a folder couldn't be loaded                              | Try Again, Dismiss |
         | a folder can't be the backup folder                      | Dismiss            |
         | the folder I chose is no longer there                    | Dismiss            |
-        | a label or a sort order couldn't be set                  | Dismiss            |
+        | a label couldn't be set                                  | Dismiss            |
+        | the photos couldn't be sorted or shuffled                | Try Again, Dismiss |
+        | a photo or folder couldn't be opened or shown in Finder  | Try Again, Dismiss |
+        | the rules of a smart collection couldn't be read         | Try Again, Dismiss |
+        | a smart collection couldn't be updated                   | Try Again, Dismiss |
+
+    @ui
+    Scenario: Try Again repeats what failed
+      Given the photos couldn't be sorted or shuffled, or a photo couldn't be shown in Finder
+      When I choose Try Again
+      Then the same is tried, for the same folder or photo
+      And if it fails again, I read that again
+
+    @ui
+    Scenario: Try Again is never about something that I left
+      Given a photo couldn't be shown in Finder
+      When I select another photo
+      Then the message is still there, but without Try Again
 
     @ui
     Scenario: Escape in Loupe view goes back to the grid first

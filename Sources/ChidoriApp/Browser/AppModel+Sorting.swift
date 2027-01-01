@@ -53,7 +53,27 @@ extension AppModel {
         }
     }
 
+    /// What Try Again beside `sortError` shows, or nil if it can't help.
+    var orderToTryAgain: TryAgain.Order? {
+        sortError == nil || sortError == .folderNotFound ? nil : tryAgain.order
+    }
+
     // MARK: - What the user does
+
+    /// Shows the order that failed, with the settings and the seed from then. Opening something else or
+    /// choosing another order takes the message away, so this is never about a folder that the user has left.
+    func tryOrderAgain() async {
+        guard let order = orderToTryAgain else {
+            return
+        }
+        if openSource == order.source {
+            await change(
+                to: order.choice, seed: order.seed, turnsOnSubfolders: order.turnsOnSubfolders, isAgain: true)
+        } else if let folderID = order.source.folderID {
+            // It couldn't be opened, and the one from before is still there.
+            await selectFolder(folderID, again: order)
+        }
+    }
 
     /// Sorts the photos of every folder in this way, or shuffles them with the settings
     /// used last.
@@ -209,8 +229,11 @@ extension AppModel {
 
     /// Shows the open folder in this way and makes it the choice for all folders, once
     /// its photos are there. The newest call counts.
+    ///
+    /// - Parameter isAgain: Whether it failed before. Then it isn't left out if it is the choice already,
+    ///   as when the order of the open folder couldn't be worked out anew.
     private func change(
-        to choice: OrderChoice, seed: SeedChoice = .kept, turnsOnSubfolders: Bool = false
+        to choice: OrderChoice, seed: SeedChoice = .kept, turnsOnSubfolders: Bool = false, isAgain: Bool = false
     ) async {
         guard !isUpdatingSort else {
             return
@@ -224,7 +247,7 @@ extension AppModel {
             sortError = nil
             return
         }
-        guard choice != requestedChoice || seed != .kept else {
+        guard isAgain || choice != requestedChoice || seed != .kept else {
             pendingOrder?.turnsOnSubfolders = turnsOnSubfolders
             sortError = nil
             return

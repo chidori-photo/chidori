@@ -63,7 +63,7 @@ extension AppModel {
         guard whyMediaActionIsOff == nil, let item = item ?? selectedItem, isStillThere(item) else {
             return
         }
-        await runMediaAction(about: item) {
+        await runMediaAction(.item(item, action), about: item) {
             let found = try await $0.execute(itemID: item.id, action: action)
             // The catalog can know it before the window does.
             guard !found.item.isAnotherPhoto(than: item) else {
@@ -164,7 +164,7 @@ extension AppModel {
 
     /// Shows a folder of the tree in Finder.
     func revealFolder(_ folderID: Int64) async {
-        await runMediaAction(about: nil) {
+        await runMediaAction(.folder(folderID), about: nil) {
             .folder(path: try await $0.findFolder(id: folderID))
         } name: {
             folderList.known([folderID]).first?.displayName
@@ -178,9 +178,11 @@ extension AppModel {
     /// another photo or folder meanwhile, `mediaActionRevision` changes and this does
     /// nothing more.
     /// - Parameters:
+    ///   - action: What Try Again repeats if it fails.
     ///   - item: The photo or video as the user saw it. Nil for a folder.
     ///   - name: What the message calls the photo, video or folder if it fails.
     private func runMediaAction(
+        _ action: TryAgain.MediaAction,
         about item: MediaItem?,
         _ find: @escaping @Sendable (ResolveMediaItemAction) async throws -> MediaActionTarget,
         name: () -> String?
@@ -222,6 +224,7 @@ extension AppModel {
                 return
             }
             setMediaActionError(error as? MediaItemActionError ?? .actionFailed, itemName: name())
+            tryAgain.mediaAction = action
         }
     }
 
@@ -244,6 +247,23 @@ extension AppModel {
         mediaActionError.map { error in
             let message = Self.mediaActionMessage(for: error)
             return mediaActionErrorItemName.map { "“\($0)”: \(message)" } ?? message
+        }
+    }
+
+    /// What Try Again beside that message repeats, or nil if it can't help or the user went on.
+    var mediaActionToTryAgain: TryAgain.MediaAction? {
+        mediaActionError?.canTryAgain == true ? tryAgain.mediaAction : nil
+    }
+
+    func tryMediaActionAgain() async {
+        guard whyMediaActionIsOff == nil, let action = mediaActionToTryAgain else {
+            return
+        }
+        // So that a second failure is a new message.
+        mediaActionError = nil
+        switch action {
+        case .item(let item, let action): await performMediaItemAction(action, of: item)
+        case .folder(let id): await revealFolder(id)
         }
     }
 

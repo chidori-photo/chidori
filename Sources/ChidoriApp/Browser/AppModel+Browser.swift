@@ -59,15 +59,15 @@ extension AppModel {
 
     /// - Parameter folderID: The folder that couldn't be opened or loaded.
     func setBrowserError(_ error: BrowserError, folderID: Int64?) {
-        failedFolderID = folderID
+        tryAgain.folderID = folderID
         browserError = error
         browserErrorSequence += 1
     }
 
     /// Opens the folder again that couldn't be loaded.
     func loadFailedFolderAgain() async {
-        if let failedFolderID {
-            await selectFolder(failedFolderID)
+        if let folderID = tryAgain.folderID {
+            await selectFolder(folderID)
         } else {
             await refreshLibrary()
         }
@@ -82,8 +82,11 @@ extension AppModel {
     ///   for only this one.
     /// - Parameter seen: A photo to select there, as the user saw it, unless it is gone from the
     ///   folder or its item stands for another one by then.
+    /// - Parameter order: The order in which it couldn't be opened before, or nil for the one that the
+    ///   user chose last.
     func selectFolder(
-        _ folderID: Int64, among selection: [Int64]? = nil, activating seen: MediaItem? = nil
+        _ folderID: Int64, among selection: [Int64]? = nil, activating seen: MediaItem? = nil,
+        again order: TryAgain.Order? = nil
     ) async {
         guard let environment else {
             return
@@ -92,8 +95,11 @@ extension AppModel {
         selectedFolderIDs = selection ?? [folderID]
         selectedSource = .folder(folderID)
         collections.highlighted = nil
-        let turnsOnSubfolders = pendingOrder?.turnsOnSubfolders == true
-        if await showOrder(of: .folder(folderID), requestedChoice, turnsOnSubfolders: turnsOnSubfolders) {
+        let turnsOnSubfolders = order?.turnsOnSubfolders ?? (pendingOrder?.turnsOnSubfolders == true)
+        if await showOrder(
+            of: .folder(folderID), order?.choice ?? requestedChoice, seed: order?.seed ?? .kept,
+            turnsOnSubfolders: turnsOnSubfolders
+        ) {
             // Before the check of the folder, which can wait for the NAS.
             if let seen, shows(seen.id, as: seen) {
                 // Until it is read, what the user saw stands in for it. `showReadItems` then

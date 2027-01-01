@@ -291,6 +291,14 @@ struct LibraryMessages: View {
                     Button("Try Again") { model.compareCollectionAgain() }
                         .accessibilityLabel("Try Again to Compare the Smart Collection")
                 }
+                if case .couldNotUpdate = error {
+                    Button("Try Again") { Task { await model.showNewRules() } }
+                        .accessibilityLabel("Try Again to Update the Smart Collection")
+                }
+                if let openEditorAgain = model.collections.openEditorAgain {
+                    Button("Try Again") { Task { await openEditorAgain() } }
+                        .accessibilityLabel("Try Again to Read the Rules")
+                }
                 dismissButton("Dismiss Smart Collection Message") { model.collections.error = nil }
             }
         }
@@ -301,11 +309,19 @@ struct LibraryMessages: View {
         }
         if let error = model.sortError {
             LibraryMessage(.problem, error.userMessage) {
+                if model.orderToTryAgain != nil {
+                    Button("Try Again") { Task { await model.tryOrderAgain() } }
+                        .accessibilityLabel("Try Again to Sort the Photos")
+                }
                 dismissButton("Dismiss Sort Message") { model.sortError = nil }
             }
         }
         if let message = model.mediaActionMessage {
             LibraryMessage(.problem, message) {
+                if model.mediaActionToTryAgain != nil {
+                    Button("Try Again") { Task { await model.tryMediaActionAgain() } }
+                        .accessibilityLabel("Try Again to Open the Item")
+                }
                 dismissButton("Dismiss Photo Message") { model.dismissMediaActionError() }
             }
         }

@@ -64,6 +64,18 @@ struct FilterKeywordList: View {
                 if let hint {
                     Text(hint)
                 }
+                if model.keywordTree == nil, model.keywordList.couldNotRead {
+                    Button("Try Again") {
+                        Task {
+                            await model.readKeywordTree()
+                            // The same text stays, so nothing else tells that it failed again.
+                            if model.keywordTree == nil, model.keywordList.couldNotRead {
+                                Announcement.post(KeywordText.notRead)
+                            }
+                        }
+                    }
+                    .accessibilityLabel("Try Again to Read the Keywords")
+                }
             } else {
                 list(suggestions)
             }
@@ -87,8 +99,7 @@ struct FilterKeywordList: View {
     /// Why there is nothing to choose from.
     private var hint: String? {
         guard let keywords = model.keywordTree else {
-            return model.keywordList.couldNotRead
-                ? "Couldn't read the keywords. Close this list and open it again." : nil
+            return model.keywordList.couldNotRead ? KeywordText.notRead : nil
         }
         if keywords.keywords.isEmpty {
             return "There are no keywords yet."
