@@ -307,15 +307,42 @@ private func statusDuringACheck(
         == [.start(.chooseFolders)])
 }
 
-@Test func statusWithoutTheVolumeOffersToCheckAgain() throws {
+@Test func statusWithoutTheVolumeOffersToConnectIt() throws {
     let idle = status(try coverage(), volume: .unavailable)
-    #expect(idle.controls == [.checkVolume])
+    #expect(idle.controls == [.connect])
     #expect(idle.more.isEmpty)
-    #expect(idle.text.contains("Mount it in Finder"))
+    #expect(idle.text == "Volume unavailable. Choose Connect to connect it.")
 
     // Abandoning only changes the catalog, so it works without the volume.
     let paused = status(try coverage(job: .interrupted), volume: .unavailable)
-    #expect(paused.controls == [.checkVolume, .abandon])
+    #expect(paused.controls == [.connect, .abandon])
+    #expect(paused.text == "Indexing is paused. Connect the volume to resume it.")
+}
+
+@Test func aDriveThatIsAwayHasNoConnect() throws {
+    let local = LibraryStatus(
+        coverage: try coverage(), volume: .unavailable, isIndexing: false, isRescanning: false,
+        volumeKind: .local)
+    #expect(local.controls == [.checkVolume])
+    #expect(local.text == "Volume unavailable. Connect the drive.")
+}
+
+@Test(arguments: [
+    (VolumeConnecting.connecting, "Connecting to the volume. macOS may ask for your password."),
+    (.failed(.mount(.noAnswer)), "Couldn't connect. The server didn't answer. Choose Connect to try again."),
+    (.failed(.mount(.serverNotReached)), "Couldn't connect. The server can't be reached. Choose Connect to try again."),
+    (.failed(.mount(.notAllowed)), "Couldn't connect. The server didn't accept the user name or password. Choose Connect to try again."),
+    (.failed(.mount(.shareNotFound)), "Couldn't connect. The server has no such share. Choose Connect to try again."),
+    (.failed(.mount(.other(-6600))), "Couldn't connect. macOS gave error -6600. Choose Connect to try again."),
+    (.failed(.libraryNotFound), "Couldn't connect. macOS connected a share, but chidori can't find your library on it. Choose Connect to try again."),
+])
+func theStatusSaysHowConnectingGoes(connecting: VolumeConnecting, text: String) throws {
+    for isIndexing in [false, true] {
+        let shown = LibraryStatus(
+            coverage: try coverage(), volume: .unavailable, isIndexing: isIndexing, isRescanning: false,
+            connecting: connecting)
+        #expect(shown.text.hasSuffix(text))
+    }
 }
 
 @Test func statusWithoutTheVolumeStillMentionsTheJob() throws {
@@ -489,7 +516,7 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
         defer { window.close() }
         return window.spokenNames(.button)
     }
-    #expect(try buttons(PreviewFixtures.makeNotIndexedModel(volume: .unavailable)).contains("Check Volume Again"))
+    #expect(try buttons(PreviewFixtures.makeNotIndexedModel(volume: .unavailable)).contains("Connect"))
 
     let unloaded = PreviewFixtures.makeModel()
     unloaded.browserError = .loadFailed
@@ -639,7 +666,7 @@ func tryAgainIsThereOnlyWhenItWorks(isIndexing: Bool, chance: IndexChance) throw
         rootFolder: snapshot.rootFolder, coverage: snapshot.coverage,
         volumeStatus: VolumeStatus(volumeID: status.volumeID, identity: status.identity, availability: .unavailable)
     )
-    #expect(try messageWindow(failed).spokenNames(.button) == ["Check Volume Again", dismiss])
+    #expect(try messageWindow(failed).spokenNames(.button) == ["Connect", dismiss])
     #expect(try !texts(failed).contains { $0.contains("try again") })
 }
 

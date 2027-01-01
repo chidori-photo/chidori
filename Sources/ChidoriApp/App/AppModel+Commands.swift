@@ -100,6 +100,8 @@ extension AppModel {
             return false
         }
         switch control {
+        case .connect:
+            return false
         case .pause, .checkVolume, .stopRescan, .stopFolderCheck, .stopReading:
             return status.controls.contains(control)
         case .resume, .abandon:
@@ -158,6 +160,9 @@ extension AppModel {
             }
         case .checkVolume:
             Task { await checkVolume() }
+        case .connect:
+            // At once, so that it can't be chosen twice.
+            Task.immediate { await connectVolume() }
         case .retryFailed:
             Task { await retryFailedFolders() }
         case .start(let action) where action.needsConfirmation && !isConfirmed:
@@ -398,7 +403,7 @@ extension LibraryStatusControl {
     /// Whether it asks something in the window, or is about what is selected there.
     var needsWindow: Bool {
         switch self {
-        case .pause, .resume, .stopRescan, .stopFolderCheck, .stopReading, .checkVolume, .retryFailed,
+        case .pause, .resume, .stopRescan, .stopFolderCheck, .stopReading, .checkVolume, .connect, .retryFailed,
              .start(.checkForChanges): false
         case .abandon, .start: true
         }
@@ -412,6 +417,7 @@ extension LibraryStatusControl {
         case .stopReading: return "Stop Reading Photos"
         case .abandon: return "Abandon Indexing…"
         case .checkVolume: return "Check Volume Again"
+        case .connect: return "Connect"
         case .retryFailed: return "Try Failed Folders Again"
         case .start(let action): return action.title
         }
@@ -426,7 +432,7 @@ extension LibraryStatusControl {
         case .stopRescan: return "Stop checking folders and photos (⌘.)"
         case .stopFolderCheck: return "Stop checking what you chose (⌘.)"
         case .stopReading: return "Stop reading photos until folders are checked again (⌘.)"
-        case .pause, .resume, .checkVolume, .start: return nil
+        case .pause, .resume, .checkVolume, .connect, .start: return nil
         }
     }
 
@@ -446,6 +452,8 @@ extension LibraryStatusControl {
             return "Removes the queued or paused index job so that you can index other folders. What is already indexed stays."
         case .checkVolume:
             return "Reloads whether the root volume is mounted."
+        case .connect:
+            return "Lets macOS connect the share that the library is on."
         case .retryFailed:
             return "Indexes the folders that couldn't be read, and their subfolders."
         case .start(let action):

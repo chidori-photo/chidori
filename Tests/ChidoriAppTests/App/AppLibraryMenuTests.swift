@@ -230,7 +230,7 @@ private struct TreeLibrary {
     library.mountResolver.setPath(nil)
     await model.refreshLibrary()
     #expect(try !index().isEnabled)
-    #expect(try index().help == "The volume isn't mounted. Mount it in Finder, then try again.")
+    #expect(try index().help == "The volume isn't mounted. Connect it, then try again.")
 }
 
 @MainActor
@@ -407,7 +407,7 @@ private struct TreeLibrary {
 
     library.mountResolver.setPath(nil)
     await model.refreshLibrary()
-    #expect(library.enabledTitles == ["Abandon Indexing…", "Check Volume Again"])
+    #expect(library.enabledTitles == ["Abandon Indexing…", "Connect"])
     model.perform(.abandon)
     #expect(model.isConfirmingAbandon)
     #expect(model.currentSnapshot?.coverage?.activeJob != nil)

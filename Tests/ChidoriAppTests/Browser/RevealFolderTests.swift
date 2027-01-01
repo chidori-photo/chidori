@@ -10,7 +10,7 @@ import TestSupport
 @testable import ChidoriServices
 @testable import ChidoriApp
 
-private let volumeMessage = "The volume isn't mounted. Mount it in Finder, then try again."
+private let volumeMessage = "The volume isn't mounted. Connect it, then try again."
 private let stallMessage = "The NAS doesn't answer. Try again later."
 private let goneMessage =
     "This folder is no longer where it was. Choose Check for Changes, or check that the volume is mounted."

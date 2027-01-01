@@ -287,8 +287,8 @@ import TestSupport
 
 @Test func volumeAndRootFolderTextSaysWhatToDo() {
     #expect(LibrarySummaryText.volumeText(.available) == "Volume available")
-    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Mount it in Finder"))
-    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Check Volume Again"))
+    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Choose Connect"))
+    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Volume unavailable"))
     #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
     #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))

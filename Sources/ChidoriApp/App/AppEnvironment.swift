@@ -203,6 +203,8 @@ struct AppEnvironment: Sendable {
     var observeMemoryPressure: (@Sendable (@escaping @Sendable () -> Void) -> any Sendable)?
     /// Reports that volumes were mounted or unmounted. Nil in previews.
     var volumeMonitor: (any VolumeMonitor)?
+    /// Connects the share of a network volume. Nil in previews.
+    var volumeMounter: (any VolumeMounter)?
     /// Tells macOS that chidori is at work. Nil in previews.
     var workActivity: (any WorkActivity)?
     /// Nil in a development build, which never backs up its catalog. A `var`, so
@@ -229,6 +231,7 @@ struct AppEnvironment: Sendable {
         mountResolver: any VolumeMountResolver = SystemVolumeMountResolver(),
         connection: (any VolumeConnection)? = nil,
         volumeMonitor: any VolumeMonitor = SystemVolumeMonitor(),
+        volumeMounter: any VolumeMounter = SystemVolumeMounter(),
         workActivity: any WorkActivity = SystemWorkActivity(),
         contentHasher: any ContentHasher = FileContentHasher(),
         userWaits: UserWaits = UserWaits(),
@@ -397,6 +400,7 @@ struct AppEnvironment: Sendable {
             },
             observeMemoryPressure: observeMemoryPressure,
             volumeMonitor: volumeMonitor,
+            volumeMounter: volumeMounter,
             workActivity: workActivity,
             catalogBackups: backupStores.map {
                 makeCatalogBackups(

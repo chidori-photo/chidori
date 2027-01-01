@@ -19,6 +19,9 @@ extension AppModel {
         }
     }
 
+    /// Lets macOS connect the share of the library's volume.
+    func connectVolume() async {}
+
     /// Looks whether the volume is there, and refreshes the library if that has changed.
     /// This can take as long as the NAS doesn't answer, so nothing should wait for it.
     func lookAtVolume() async {

@@ -12,6 +12,8 @@ enum LibraryStatusControl: Hashable {
     case stopReading
     case abandon
     case checkVolume
+    /// Lets macOS connect the share of a network volume that isn't mounted.
+    case connect
     case retryFailed
     case start(LibraryIndexAction)
 }
@@ -34,6 +36,20 @@ enum FolderCheck: Equatable {
         case .onlyReadingPhotos: .stopReading
         }
     }
+}
+
+/// Why connecting the volume didn't work.
+enum ConnectFailure: Equatable {
+    case mount(VolumeMountFailure)
+    /// macOS says that the share is mounted, but the library's volume still isn't there.
+    case libraryNotFound
+}
+
+/// What came of choosing Connect, as long as the volume is away.
+enum VolumeConnecting: Equatable {
+    case idle
+    case connecting
+    case failed(ConnectFailure)
 }
 
 /// Whether the user can start an index job now, and what has to happen before.
@@ -95,7 +111,9 @@ struct LibraryStatus: Equatable {
         progress: IndexProgress? = nil,
         selection: LibraryIndexAction? = nil,
         check: FolderCheck? = nil,
-        rescannedFolder: String = "the open folder"
+        rescannedFolder: String = "the open folder",
+        volumeKind: VolumeIdentity.Kind = .network,
+        connecting: VolumeConnecting = .idle
     ) {
         let job = coverage.activeJob
         let stop = check.map { [$0.stop] } ?? []

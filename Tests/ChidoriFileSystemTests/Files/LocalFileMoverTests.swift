@@ -19,7 +19,7 @@ private final class OutcomeBox: @unchecked Sendable {
 
 private struct WaitTimedOut: Error {}
 
-private func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {
+func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {
     let deadline = ContinuousClock.now + hangLimit
     while !condition() {
         guard ContinuousClock.now < deadline else {

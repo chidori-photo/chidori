@@ -204,7 +204,7 @@ import TestSupport
     await unmountedModel.start()
     await unmountedModel.indexEverything()
     #expect(unmountedModel.indexingError == .volumeUnavailable)
-    #expect(unmountedModel.indexingError?.userMessage.contains("Mount it in Finder") == true)
+    #expect(unmountedModel.indexingError?.userMessage.contains("Connect it") == true)
     guard case .ready(let queued) = unmountedModel.libraryState else {
         Issue.record("expected queued job snapshot after unavailable volume")
         return
@@ -253,7 +253,7 @@ import TestSupport
     await locationModel.start()
     await locationModel.chooseFoldersToIndex()
     #expect(locationModel.indexingError == .folderLocation(.volumeNotMounted))
-    #expect(locationModel.indexingError?.userMessage.contains("Mount it in Finder") == true)
+    #expect(locationModel.indexingError?.userMessage.contains("Connect it") == true)
 }
 
 @MainActor

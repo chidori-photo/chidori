@@ -143,7 +143,7 @@ extension WindowTests {
         }
         let said = await volume.said()
         #expect(said.count == 1)
-        #expect(said.joined().components(separatedBy: "Mount it in Finder").count == 2, "\(said)")
+        #expect(said.joined().components(separatedBy: "Connect it").count == 2, "\(said)")
     }
 
     @Test func voiceOverSaysOnlyHowTheVolumeIsAfterAQuickChange() async throws {

@@ -132,7 +132,7 @@ Feature: Start and control indexing
       | what I chose is indexed, but not the rest  | Choose Folders…    | blue  |
       | the whole library is indexed               | nothing            | blue  |
       | indexing runs                              | Pause Indexing     | plain |
-      | the volume isn't mounted                   | Check Volume Again | plain |
+      | the volume isn't mounted                   | Connect            | plain |
 
   @ui
   Scenario: The whole library is never suggested
@@ -290,7 +290,7 @@ Feature: Start and control indexing
     Given the root volume is not mounted
     When the user starts indexing
     Then the job is not started
-    And a message explains how to mount the volume and try again
+    And a message explains how to connect the volume and try again
 
   @ui
   Scenario Outline: Every indexing action works from the menu bar
@@ -305,7 +305,7 @@ Feature: Start and control indexing
       | some folders are indexed                    | the same with Index Remaining…, Reindex Everything… and Check for Changes  |
       | indexing runs                               | Pause Indexing                                                              |
       | indexing that I started is paused           | Resume Indexing, Abandon Indexing…                                          |
-      | indexing is paused and the volume is gone   | Abandon Indexing… and Check Volume Again                                    |
+      | indexing is paused and the volume is gone   | Abandon Indexing… and Connect                                               |
       | a folder couldn't be read                   | also Try Failed Folders Again                                               |
       | chidori checks for changes                  | nothing                                                                     |
 

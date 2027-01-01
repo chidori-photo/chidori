@@ -231,7 +231,7 @@ func withoutTheVolumeTheCheckSaysWhyItIsOff() async throws {
     await model.refreshLibrary()
     let item = try #require(try library.item("Library/Italy"))
     #expect(!item.isEnabled)
-    #expect(item.help == "The volume isn't mounted. Mount it in Finder, then try again.")
+    #expect(item.help == "The volume isn't mounted. Connect it, then try again.")
 }
 
 /// Nobody looked at them, so the message doesn't say that nothing changed there.

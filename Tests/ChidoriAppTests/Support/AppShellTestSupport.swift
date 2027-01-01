@@ -310,6 +310,7 @@ func makeTestEnvironment(
     connection: (any VolumeConnection)? = nil,
     slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
     volumeMonitor: any VolumeMonitor = FakeVolumeMonitor(),
+    volumeMounter: any VolumeMounter = FakeVolumeMounter(),
     workActivity: any WorkActivity = FakeWorkActivity(),
     hasher: (any ContentHasher)? = nil,
     // Without it, indexing never makes way, so that nothing a test holds slows it down.
@@ -347,6 +348,7 @@ func makeTestEnvironment(
         mountResolver: mountResolver,
         connection: connection ?? FakeVolumeConnection(mountResolver: mountResolver),
         volumeMonitor: volumeMonitor,
+        volumeMounter: volumeMounter,
         workActivity: workActivity,
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint, fileSystem: fileSystem),
         // A read that a test holds must not fail after a minute.

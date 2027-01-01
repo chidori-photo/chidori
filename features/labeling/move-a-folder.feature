@@ -195,7 +195,7 @@ Feature: Moving or renaming a folder outside chidori
     Given an open folder with labeled photos that weren't read yet
     And the volume isn't mounted
     When I open the details
-    Then Read Them Now is gray, and beside it stands that I have to mount the volume
+    Then Read Them Now is gray, and beside it stands that I have to connect the volume
 
   @persistence @ui
   Scenario: Finding out never holds me up

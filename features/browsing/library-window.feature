@@ -414,7 +414,7 @@ Feature: The library window
 
       Examples:
         | problem                                                  | action             |
-        | the volume isn't mounted                                 | Check Volume Again |
+        | the volume isn't mounted                                 | Connect            |
         | a folder couldn't be loaded                              | Try Again, Dismiss |
         | a folder can't be the backup folder                      | Dismiss            |
         | the folder I chose is no longer there                    | Dismiss            |

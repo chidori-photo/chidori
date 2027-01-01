@@ -97,6 +97,7 @@ public final class AppModel {
     @ObservationIgnored var volumeObserver: (any Sendable)?
     /// What `lookAtVolume` found, until the library shows it.
     @ObservationIgnored var foundVolume: VolumeAvailability?
+    var volumeConnecting = VolumeConnecting.idle
     /// Goes up whenever VoiceOver should say `volumeAvailability`.
     var volumeNewsSequence = 0
     /// An action that waits for the user's confirmation, because it may read the
