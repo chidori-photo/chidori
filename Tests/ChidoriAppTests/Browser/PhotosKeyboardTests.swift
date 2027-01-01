@@ -96,7 +96,7 @@ extension WindowTests {
         let app = await HostedApp.open(browser)
         if isLoupe { browser.model.openLoupe() }
         await app.settle()
-        app.closeForGood()
+        if hasSameViews { app.close() } else { app.closeForGood() }
         await app.settle()
         let next = hasSameViews ? app : await HostedApp.open(browser)
         defer { next.closeForGood() }

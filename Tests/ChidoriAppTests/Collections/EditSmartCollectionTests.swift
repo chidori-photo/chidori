@@ -1390,7 +1390,7 @@ extension WindowTests {
         #expect(model.collections.editor === editor && app.window.attachedSheet === sheet, "chidori asks first")
 
         // Nor does a window that goes away take the changes with it.
-        app.closeForGood()
+        app.close()
         await app.settle()
         #expect(model.collections.editor === editor && editor.name == "Rome")
     }
@@ -1413,7 +1413,7 @@ extension WindowTests {
         model.saveEditedCollection()
         try #require(editor.saving == .waiting)
         if window == "closes" {
-            app.closeForGood()
+            app.close()
         } else {
             // As in `macOSCanQuitWhileTheSheetIsOpen`.
             _ = sheet.perform(NSSelectorFromString("_dismissModalForTerminate"))

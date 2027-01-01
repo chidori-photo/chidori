@@ -1040,7 +1040,7 @@ extension WindowTests {
         defer { launched.quit() }
         await waitUntil { model.isCatalogOpen && model.hasLibrary }
         #expect(await model.backUpCatalog())
-        app.closeForGood()
+        app.close()
         await waitUntilMainThreadIsIdle()
         _ = await announcements.said(in: app)
 
@@ -1049,9 +1049,9 @@ extension WindowTests {
         let status = try #require(model.catalogBackupStatus)
         let reason = CatalogBackupText.failureText(.notConnected, status)
         #expect(await announcements.said(in: app) == ["Problem: \(reason)"])
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        #expect(await announcements.said(in: next) == [])
+        await app.reopen()
+        defer { app.closeForGood() }
+        #expect(await announcements.said(in: app) == [])
         #expect(model.libraryProblems(in: model.currentSnapshot).backups == reason)
     }
 }
@@ -1086,13 +1086,13 @@ extension WindowTests {
         defer { announcements.stop() }
         await model.start()
         let app = await HostedApp(model)
-        app.closeForGood()
+        app.close()
         _ = await announcements.said(in: app)
         await model.backUpCatalogFromMenu()
         #expect(await announcements.said(in: app) == [CatalogBackupText.backedUp])
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        #expect(await announcements.said(in: next) == [])
+        await app.reopen()
+        defer { app.closeForGood() }
+        #expect(await announcements.said(in: app) == [])
     }
 
     /// What can answer while the window is closed. With an overdue backup, the window has the
@@ -1114,7 +1114,7 @@ extension WindowTests {
         await model.start()
         await model.refreshCatalogBackupStatus()
         let app = await HostedApp(model)
-        app.closeForGood()
+        app.close()
         _ = await announcements.said(in: app)
         let settings = OffscreenWindow(BackupSettings(model: model))
         defer { settings.close() }
@@ -1141,9 +1141,9 @@ extension WindowTests {
         #expect(said == ["Problem: \(reason)"])
         try #require(!model.catalogBackupProblems.isEmpty)
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
-        #expect(await announcements.said(in: next) == [])
+        await app.reopen()
+        defer { app.closeForGood() }
+        #expect(await announcements.said(in: app) == [])
     }
 
     @Test(.timeLimit(.minutes(5))) func voiceOverSaysOnlyWhyTheBackupsAreNotShown() async throws {

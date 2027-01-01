@@ -1066,7 +1066,7 @@ extension WindowTests {
         if isUpdate {
             error = .couldNotUpdate(name: "Italy")
             let update = try await browser.startHeld { await $0.updatePhotos() }
-            app.closeForGood()
+            app.close()
             await app.settle()
             browser.catalog.setOrderFailure(CatalogError.storageFailure)
             browser.catalog.release()
@@ -1074,7 +1074,7 @@ extension WindowTests {
             try #require(model.collections.error == error)
         } else {
             error = .couldNotCompare(name: "Italy")
-            app.closeForGood()
+            app.close()
             await app.settle()
             catalog.setFails(true)
             await browser.setLabel(.blue, of: shown[2])
@@ -1083,10 +1083,10 @@ extension WindowTests {
         }
         #expect(await announcements.said(in: app) == [], "nobody could read it")
 
-        let next = await HostedApp(model)
-        defer { next.closeForGood() }
+        await app.reopen()
+        defer { app.closeForGood() }
         await browser.finishComparing()
-        let said = await announcements.said(in: next)
+        let said = await announcements.said(in: app)
         #expect(model.collections.error == error)
         #expect(said.count { $0.contains(error.userMessage) } == 1)
     }

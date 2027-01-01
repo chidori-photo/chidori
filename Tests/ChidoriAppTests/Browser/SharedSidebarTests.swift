@@ -604,7 +604,7 @@ extension WindowTests {
             try await app.pressHeading("Hide Collections")
             try await app.pressHeading("Show Collections")
         default:
-            app.closeForGood()
+            app.close()
             await app.reopen()
         }
         app.model.folderList = try folderList(rows: 9)

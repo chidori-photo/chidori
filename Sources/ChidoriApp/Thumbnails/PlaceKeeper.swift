@@ -47,7 +47,14 @@ final class PlaceKeeper: NSObject {
     /// How far down the grid was scrolled when it was last scrolled in any direction.
     private var lastScrollHeight: CGFloat?
     /// The noted place that the model wants shown.
-    var scrollRestore: BrowserScrollRestore?
+    var scrollRestore: BrowserScrollRestore? {
+        didSet {
+            // Used while the window was closed, when the model keeps it for a view that may be new.
+            if let scrollRestore, scrollRestore.token == lastScrollRestoreToken {
+                consumeRestoreInModel(token: scrollRestore.token)
+            }
+        }
+    }
     /// The last one that this view showed.
     private var lastScrollRestoreToken: Int?
     /// How wide the rows were (`rowWidth`) when the last scroll anchor was noted or

@@ -271,7 +271,7 @@ extension WindowTests {
             app.window.toggleToolbarShown(nil)
             await app.settle()
         }
-        app.closeForGood()
+        app.close()
         await waitUntilMainThreadIsIdle()
         try #require(model.isWindowClosed)
         var openedCount = 0
@@ -306,7 +306,7 @@ extension WindowTests {
             await app.settle()
         }
         try #require((app.window.childWindows?.isEmpty == false) == couldOpen)
-        app.closeForGood()
+        app.close()
         await waitUntilMainThreadIsIdle()
         try #require(model.isWindowClosed)
 
@@ -314,7 +314,7 @@ extension WindowTests {
         app.window.openForSheets()
         await app.settle()
         #expect(app.window.childWindows?.isEmpty != false)
-        #expect(app.window.toolbar?.isVisible == couldOpen)
+        #expect(app.window.toolbar?.isVisible == true, "SwiftUI makes a new one")
 
         model.showDetails()
         try #require(app.window.toolbar?.isVisible == true)

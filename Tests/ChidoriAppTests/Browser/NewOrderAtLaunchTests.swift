@@ -266,12 +266,11 @@ extension WindowTests {
         defer { browser.remove() }
         let (seed, order) = (await browser.seedInUse, browser.shown)
         let app = await HostedApp(browser.model)
-        app.closeForGood()
+        app.close()
         await app.settle()
         try #require(browser.model.isWindowClosed)
-        let next = await HostedApp(browser.model)
-        defer { next.closeForGood() }
-        await next.settle()
+        await app.reopen()
+        defer { app.closeForGood() }
         #expect(await browser.seedInUse == seed)
         #expect(browser.shown == order)
     }
