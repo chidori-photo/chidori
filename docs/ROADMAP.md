@@ -8,7 +8,7 @@ What each version of chidori promises, when it is done, the risks, and the decis
 
 ### Steps only the maintainer can do
 - Try each new part of the window by hand.
-- Look through the whole window, then use chidori every day for two weeks ([#267](https://github.com/nledford/chidori/issues/267)). The promise of 0.3 needs this.
+- Use chidori and say what is wrong or missing ([#267](https://github.com/nledford/chidori/issues/267)). No version waits for that.
 
 ## Summary
 
@@ -24,6 +24,7 @@ What each version of chidori promises, when it is done, the risks, and the decis
 | **0.6** | I can move safely |
 | **0.7** | Photos look right |
 | **0.8** | I can crop |
+| **1.0** | All of it, and I trust it |
 
 **Why this order:** once LightCraft is gone, keywords and labels exist only in chidori, so protecting them comes before finding more with them. Files on the NAS change only after that, and first by renaming, which needs the same safety as moving but can break less. Editing is the most self-contained part, so it comes last. The issues of each version are in [GitHub's milestones](https://github.com/chidori-photo/chidori/milestones).
 
@@ -35,7 +36,7 @@ What each version of chidori promises, when it is done, the risks, and the decis
 **Goal:** use chidori every day to give photos keywords and find them again, without fear of losing that work. (done)
 
 Released as 0.1.0 on 2026-12-24. Since then, the whole library was indexed, a backup was restored ([#70](https://github.com/nledford/chidori/issues/70)), and keywords can be renamed, moved and deleted. Still open:
-- Two weeks of daily use ([#267](https://github.com/nledford/chidori/issues/267)), now part of [0.3](#03-what-i-add-stays-whatever-happens-outside). In that time, macOS records no hang over 2 seconds, `PRAGMA integrity_check` passes, and the numbers of labels and keywords only change between backups as the maintainer changed them.
+- Feedback from daily use ([#267](https://github.com/nledford/chidori/issues/267)), which holds up no version.
 - Small things in keywords, undo and the filter ([#323](https://github.com/nledford/chidori/issues/323)).
 
 Until 2026-12-23 the plan had the milestones M0 to M5, which older documents still name. The issues of each version are in [GitHub's milestones](https://github.com/nledford/chidori/milestones), and [Up next](https://github.com/nledford/chidori/issues/243) has the order of work. Benchmarks are in [docs/benchmarks/](benchmarks/).
@@ -59,12 +60,12 @@ Until 2026-12-23 the plan had the milestones M0 to M5, which older documents sti
 - An event log says what chidori did ([#1150](https://github.com/nledford/chidori/issues/1150); built for labels, ratings, keywords and changed folders, checks and backups are still missing).
 - Changes outside chidori are noticed soon, also the first ones of a check ([#1180](https://github.com/nledford/chidori/issues/1180)), and I can say which folder to check first ([#630](https://github.com/chidori-photo/chidori/issues/630), [#637](https://github.com/chidori-photo/chidori/issues/637), done).
 - The rest about outages of the NAS ([#113](https://github.com/chidori-photo/chidori/issues/113), [#395](https://github.com/chidori-photo/chidori/issues/395), [#535](https://github.com/chidori-photo/chidori/issues/535)).
-- **Exit:** renamed folders and replaced files in a test folder on the NAS lose nothing. A changed folder is noticed within minutes. A real outage and a stall cause no hang and no false "missing". Two weeks of daily use without lost work ([#267](https://github.com/chidori-photo/chidori/issues/267)).
+- **Exit:** renamed folders and replaced files in a test folder on the NAS lose nothing. A changed folder is noticed within minutes. A real outage and a stall cause no hang and no false "missing".
 
 ## After 0.3: deleting
 In the versions between 0.3 and 0.4, decided by the maintainer on 2026-12-30 ([#1226](https://github.com/nledford/chidori/issues/1226), [decision 0032](decisions/0032-deleting-photos-and-folders.md)).
 - Delete the rejected photos of a view from the NAS and from the catalog, then selected photos, and folders last.
-- It waits for the protection of labels in 0.3, because both change how checks work, and not for the two weeks of daily use.
+- It waits for the protection of labels in 0.3, because both change how checks work.
 - **Exit:** in thousands of random orders with crashes, outages and replaced files, no file goes that wasn't ordered, and the catalog matches the NAS or says what is in doubt.
 
 ## 0.4: I find anything
@@ -107,6 +108,11 @@ In the versions between 0.3 and 0.4, decided by the maintainer on 2026-12-30 ([#
 - Crop as a mode in Loupe view, with straightening and reset, in the same Quick Develop section.
 - **Exit:** as in 0.7.
 
+## 1.0: all of it, and I trust it
+**Goal:** everything from 0.3 to 0.8 works together, one-click fixes and cropping included. No new features.
+- The steps back to full rigor in [decision 0029](decisions/0029-two-lanes-until-1-0.md#back-to-full-rigor).
+- **Exit:** as that decision says.
+
 ## Later (not scheduled)
 - Find exact copies ([#546](https://github.com/chidori-photo/chidori/issues/546)). All files stay in place.
 - **Analyzing photos on the Mac,** with Apple's Vision framework and never in the cloud. chidori only suggests; it saves nothing the user hasn't accepted. In this order:
@@ -135,6 +141,7 @@ In the versions between 0.3 and 0.4, decided by the maintainer on 2026-12-30 ([#
 ## Decisions
 
 ### Made
+- 1.0 comes after 0.8 and includes one-click fixes and cropping, and no version waits for two weeks of daily use, by the maintainer on 2027-01-01 ([#1417](https://github.com/nledford/chidori/issues/1417)).
 - Compiler warnings fail the build, and `swift format lint` stays out of the checks, by the agent on 2026-12-31 finishing [#86](https://github.com/nledford/chidori/issues/86): [decision 0034](decisions/0034-warnings-as-errors-and-swift-format.md).
 - Mutation testing stays a check the author runs by hand, not part of `just merge`, by the agent on 2026-12-31 finishing [#13](https://github.com/nledford/chidori/issues/13): [decision 0033](decisions/0033-mutants-stay-by-hand.md).
 - chidori gets commands that delete photos, videos and folders, from the NAS and from the catalog, by the maintainer on 2026-12-30: right after 0.3: [decision 0032](decisions/0032-deleting-photos-and-folders.md). Until then S1 said that it never deletes any.
