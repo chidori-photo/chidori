@@ -18,7 +18,7 @@ private func addCoverageRoot(
 }
 
 @Test func grdbCatalogSatisfiesCoverageContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     #expect(try catalog.folderIndexStateCounts().isEmpty)
     #expect(throws: CatalogError.rootFolderNotFound) {
         _ = try GetIndexCoverage(store: catalog).execute()

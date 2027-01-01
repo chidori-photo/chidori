@@ -26,7 +26,7 @@ private struct Library {
 
     init() throws {
         // Closures can't use `self.catalog` before all properties have a value.
-        let catalog = try CatalogDatabase(path: ":memory:")
+        let catalog = try CatalogDatabase(path: contractCatalogPath())
         self.catalog = catalog
         let root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
@@ -222,7 +222,7 @@ private func captured(_ from: Int64?, _ before: Int64?) throws -> CollectionRule
     ("%", "50%_a"), ("_", "50%_a"), ("é/50%_A", "50%_a"), ("Win%er", ""), ("W_nter", ""), ("*", ""), ("[a-z]", ""),
 ])
 func aTextInThePathFindsItsPhotosAndNotFindsAllOthers(example: (typed: String, found: String)) async throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Nas/E\u{301}te\u{301}"))).id
@@ -494,7 +494,7 @@ private struct RandomLibrary {
     }
 
     init(seed: UInt64) throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
         random = SplitMix64(seed: seed)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         var folders: [(id: Int64, path: String)] = [(1, "Nas/Été")]

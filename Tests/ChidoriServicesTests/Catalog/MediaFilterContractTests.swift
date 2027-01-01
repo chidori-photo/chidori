@@ -21,7 +21,7 @@ private struct Library {
     let keywords: [String: Int64]
 
     init() throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")

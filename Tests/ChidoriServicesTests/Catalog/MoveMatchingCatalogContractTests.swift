@@ -13,7 +13,7 @@ private struct MatchCatalog {
     let folders: [String: Folder]
 
     init() throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))

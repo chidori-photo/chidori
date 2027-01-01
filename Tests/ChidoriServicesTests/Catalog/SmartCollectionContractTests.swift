@@ -10,7 +10,7 @@ private struct Library {
     let red = CollectionRule.label(.red)
 
     init() throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")

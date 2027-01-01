@@ -25,7 +25,7 @@ private struct MadeUpLibrary {
     let folders: [Folder]
 
     init(seed: UInt64) throws {
-        let catalog = try CatalogDatabase(path: ":memory:")
+        let catalog = try CatalogDatabase(path: contractCatalogPath())
         self.catalog = catalog
         let root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),

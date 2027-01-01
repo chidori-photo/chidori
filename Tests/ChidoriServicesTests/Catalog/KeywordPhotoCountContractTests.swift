@@ -5,7 +5,7 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 @Test func aKeywordCountsThePhotosAndVideosThatAreThere() async throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let keywords = PhotoKeywords(catalog: catalog, writer: catalog)
     let count = CountPhotosOfKeywords(catalog: catalog)
     #expect(try await count.execute().isEmpty)

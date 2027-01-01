@@ -27,7 +27,7 @@ private func makeAdoptionDraft(
 }
 
 @Test func grdbCatalogSatisfiesRenameMoveAdoptionContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -132,7 +132,7 @@ private func makeAdoptionDraft(
 /// A check found the match, and until it was saved, another photo took the place of the missing item.
 /// The two are no longer the same photo, so the label stays where it is.
 @Test func grdbCatalogDoesNotAdoptAnItemThatStandsForAnotherPhotoByNow() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -172,7 +172,7 @@ private func makeAdoptionDraft(
 }
 
 @Test func grdbCatalogAdoptsOverAProvisionalItemInAnotherSpelling() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))

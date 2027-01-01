@@ -24,7 +24,7 @@ private func draft(
 }
 
 @Test func statisticsCountWhatTheSidebarCountsAndIgnoreMissingFiles() async throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")
@@ -105,7 +105,7 @@ private func draft(
 }
 
 @Test func statisticsWithoutPhotosHaveNoCharts() async throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     _ = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")

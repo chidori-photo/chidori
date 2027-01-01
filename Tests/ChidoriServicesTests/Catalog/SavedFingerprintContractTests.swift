@@ -45,7 +45,7 @@ private struct Shelf {
 }
 
 @Test func databaseSavesFingerprintsOnlyForTheFileThatWasRead() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let shelf = try Shelf(catalog)
     let path = "Library/A/a.jpg"
     try shelf.save(path)
@@ -81,7 +81,7 @@ private struct Shelf {
 }
 
 @Test func databaseFindsLabeledItemsWithoutFingerprint() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let shelf = try Shelf(catalog)
     let paths = ["A/labeled", "A/plain", "A/hashed", "A/missing", "B/labeled", "A/keyword", "A/both", "A/hashed keyword"].map { "Library/\($0).jpg" }
     for path in paths { try shelf.save(path) }

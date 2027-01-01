@@ -36,7 +36,7 @@ private func makeMissingDraft(
 }
 
 @Test func grdbCatalogSatisfiesMissingStateContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try addMissingRoot(to: catalog)
     let child = try catalog.upsertFolder(
         volumeID: root.volumeID,

@@ -107,7 +107,7 @@ In the data lane:
 
 **Tests**
 
-- Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter. The catalog has no fake: open the real one in memory.
+- Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter. The catalog has no fake: open the real one in a file for contracts, and in memory for other tests.
 - Wait for a signal or a condition, never for a fixed time, and for exactly what the next line looks at: something near it, such as the end of a search, can come a moment earlier. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
 - **In the data lane, remove each new rule once** ([mutants](docs/CI.md#mutants)). In `Sources/ChidoriDomain`, run `just changed-mutants`. For all other code, and for a clean-up or another whole statement left out, which that never tries, write one list of at most 15 for `just mutants`. First come the rules that protect labels, ratings, keywords and files, then the others and forgotten clean-up. For scripts, remove the rules by hand.
 - **For each, name the one or two test files closest to the changed line,** and window tests only if nothing smaller can notice it.

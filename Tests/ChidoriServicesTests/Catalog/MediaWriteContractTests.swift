@@ -12,7 +12,7 @@ private func addRoot(to catalog: any CatalogWriter) throws -> RootFolder {
 }
 
 @Test func grdbCatalogSatisfiesFolderUpsertContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try addRoot(to: catalog)
     let rootVolume = try #require(try catalog.volume(id: root.volumeID))
     #expect(rootVolume.identity.kind == .network)
@@ -145,7 +145,7 @@ private func makePhotoDraft(
 }
 
 @Test func grdbCatalogSatisfiesMediaUpsertContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try addRoot(to: catalog)
     let child = try catalog.upsertFolder(
         volumeID: root.volumeID,

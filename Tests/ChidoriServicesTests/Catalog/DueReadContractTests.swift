@@ -11,7 +11,7 @@ private struct Shelf {
     let folder: Folder
 
     init() throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         let root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -173,11 +173,13 @@ private func anyOtherLabeledItemLeavesItsPlaceToAnotherPhoto(why: WhyNot) throws
 
 /// Nothing about it is stored.
 @Test func quittingForgetsThatAReadIsDue() async throws {
-    let library = try MoveLibrary()
+    // Quitting and opening the catalog again only makes sense in a file.
+    let path = try contractCatalogPath()
+    let library = try MoveLibrary(catalog: try makeCatalog(path: path))
     library.nas.addFile("Library/a.jpg", size: 200)
     try await library.indexEverything()
     try library.label("Library/a.jpg")
     let id = try library.item("Library/a.jpg").id
     #expect(try library.catalog.database.itemIDsWithDueRead(among: [id]) == [id])
-    #expect(try library.reopened().catalog.database.itemIDsWithDueRead(among: [id]).isEmpty)
+    #expect(try library.reopened(path: path).catalog.database.itemIDsWithDueRead(among: [id]).isEmpty)
 }
