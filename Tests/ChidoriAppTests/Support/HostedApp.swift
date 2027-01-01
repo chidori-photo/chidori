@@ -484,7 +484,7 @@ final class HostedApp {
         await waitUntil {
             self.window.layoutIfNeeded()
             let cell = (try? self.grid()).flatMap { Self.cell(0, of: $0) }
-            return cell?.width == self.model.gridRow.side + 8
+            return cell?.width == self.model.gridRow.side + 2 * ThumbnailGridMetrics.besideThumbnail
         }
     }
 
@@ -504,11 +504,13 @@ final class HostedApp {
             let cell = try cellFrame(ofItem: index, in: view)
             point = NSPoint(x: cell.midX, y: cell.midY)
         } else {
-            // The gap after a photo in the middle of the view.
-            let area = view.convert(view.visibleRect, to: nil).insetBy(dx: 20, dy: 0)
+            // The cells touch, so this is the edge of the view: below a photo in the filmstrip, and in
+            // the grid before the first one of a row in the middle.
+            let area = view.convert(view.visibleRect, to: nil)
             let cells = try view.indexPathsForVisibleItems().map { try cellFrame(ofItem: $0.item, in: view) }
-            let cell = try #require(cells.first { area.contains($0.insetBy(dx: 0, dy: $0.height / 3)) })
-            point = NSPoint(x: cell.maxX + 4, y: cell.midY)
+            let cell = try #require(cells.filter { area.contains($0.insetBy(dx: 0, dy: $0.height / 3)) }.min { $0.minX < $1.minX })
+            point = view.collectionViewLayout is FilmstripLayout
+                ? NSPoint(x: cell.midX, y: cell.minY - 2) : NSPoint(x: cell.minX - 5, y: cell.midY)
         }
         let event = try #require(NSEvent.mouseEvent(
             with: .leftMouseDown, location: point, modifierFlags: modifiers, timestamp: 0,

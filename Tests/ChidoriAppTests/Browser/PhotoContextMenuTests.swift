@@ -122,10 +122,11 @@ extension WindowTests {
         let selection = model.selection
         let view = try app.photos(in: place)
         let cell = try app.cellFrame(ofItem: 0, in: view)
-        let gap = NSPoint(x: cell.maxX + 2, y: cell.midY)
-        let hit = try #require(app.window.contentView?.superview?.hitTest(gap))
-        try #require(hit === view, "a place between two photos")
-        #expect(try app.menu(onRightClickAt: gap) == nil)
+        // The cells touch, so only the edge of the view belongs to no photo.
+        let edge = NSPoint(x: cell.minX - 5, y: cell.midY)
+        let hit = try #require(app.window.contentView?.superview?.hitTest(edge))
+        try #require(hit === view, "a place beside the first photo")
+        #expect(try app.menu(onRightClickAt: edge) == nil)
         #expect(model.selection == selection)
     }
 

@@ -55,14 +55,14 @@ func thePlainAreaHasTheShapeOfThePhotoAsItIsSeen(place: CellPlace, appearance: N
             #expect(abs(edge - expectedEdge) <= 0.5, "\(seen): \(area), not \(expected)")
         }
         #expect(gray.saturation < 0.05)
-        // One gray for the area and one for the square: no symbol and no word.
+        // One gray for the area and one for the cell: no symbol and no word.
         #expect(plain.colors(in: square).count == (seen.width == seen.height ? 1 : 2), "\(seen)")
         #expect(shown.cell.line?.stringValue == "")
 
         shown.show(item, try thumbnail(of: seen))
         let photo = try shown.picture()
         if area.minY > square.minY + 1 {
-            #expect(photo[square.midX, square.minY] == plain[square.midX, square.minY], "the square stays as it is")
+            #expect(photo[square.midX, square.minY] == plain[square.midX, square.minY], "the cell stays as it is")
         }
     }
 }
@@ -86,7 +86,7 @@ func withoutItsSizeAPhotoHasThePlainSquare(place: CellPlace) throws {
     }
     // The last one has no name yet either, and doesn't say so.
     let texts = shown.cell.view.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
-    #expect(texts == ["", ""])
+    #expect(texts == ["", "", ""])
 }
 
 /// The thumbnail has whole pixels, so its shape differs a little from the photo's.
@@ -123,12 +123,12 @@ func theSymbolOfAPhotoThatLoadsIsBesideTheBadges(place: CellPlace) throws {
         let symbol = try #require(try shown.frame { cell in
             cell.pictureView?.subviews.first { ($0 as? NSImageView)?.image === PlaceholderSymbol.video.image }
         })
-        #expect(abs(symbol.midX - (4 + place.side / 2)) <= 1)
-        #expect(CGRect(x: 4, y: 4, width: place.side, height: place.side).contains(symbol), "\(symbol)")
+        #expect(abs(symbol.midX - shown.thumbnail.midX) <= 1)
+        #expect(shown.thumbnail.contains(symbol), "\(symbol)")
         let badges = [try shown.frame { $0.keywordBadge }, try shown.frame { $0.videoPill }].compactMap(\.self)
         #expect(badges.count == 2 && badges.allSatisfy { !$0.intersects(symbol) }, "\(symbol) and \(badges)")
         if place == .largestInGrid {
-            #expect(abs(symbol.midY - (4 + place.side / 2)) <= 1, "in the middle, where there is room")
+            #expect(abs(symbol.midY - shown.thumbnail.midY) <= 1, "in the middle, where there is room")
         }
     }
 }

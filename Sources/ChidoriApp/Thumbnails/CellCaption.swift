@@ -1,132 +1,189 @@
 import AppKit
 import ChidoriDomain
 
-/// The line below a photo's name: the rating, a dot in the label's color, the label's name,
-/// and then the state.
+/// What the line below a photo has at its two ends.
+struct CellTexts {
+    /// At the left: the rating, and then the state.
+    let ratingAndState: NSAttributedString
+    /// At the right: a dot in the color of the label, and its name. Empty without a label.
+    let label: NSAttributedString
+    /// How wide that is.
+    let labelWidth: CGFloat
+}
+
+/// The line below a photo, in the grid and in the filmstrip: at the left the rating and the state, and
+/// at the right the color label.
 ///
 /// Stars and dot are characters of the text, so they always stay next to the name and
 /// need no view of their own. Each text is put together once, and all cells share
-/// it (`CaptionCache`).
+/// it (`CaptionCache`). The badge over the thumbnail tells a video from a photo, so it takes no room here.
 ///
 /// Where that has no room, this gives way, in this order, until it fits:
-/// 1. Several stars become a star with their number, and "Rejected" its symbol alone.
+/// 1. Several stars become a star with their number, and "Rejected" its symbol alone. The filmstrip
+///    never has more than one star.
 /// 2. The spaces between the parts get narrower, so that few names lose a letter.
 /// 3. The label's name gets shorter, down to its first letter. A color without one would be a
 ///    label by color alone. The tooltip and VoiceOver have the whole name.
-/// 4. The state is cut off, by the text field. "Missing" never comes to that, because beside a
+/// 4. The state is cut off. In the grid, "Missing" never comes to that, because beside a
 ///    single letter the spaces may get narrower still.
 @MainActor
 enum CellCaption {
+    /// What is behind the line: nothing, or the color of the selection below the active photo of the
+    /// filmstrip, which has no name to fill.
+    enum Fill {
+        case none
+        case blue
+        /// While the keys go elsewhere.
+        case gray
+    }
+
     private struct Key: Hashable {
         let detail: String
         let label: LabelInCaption?
         let rating: Rating
+        let layout: ThumbnailGridViewLayout
+        let fill: Fill
         /// How much room the line has. Nil if it looks the same at every width.
         let lineWidth: CGFloat?
+
+        var role: TextRole { layout == .grid ? .small : .smallest }
     }
 
-    private static let role = TextRole.small
-    /// How much narrower each space may get, of the 3.2 points that it has. Below the smallest
-    /// photos, stars, "Red" and "Missing" fit with this.
+    /// How much narrower each space may get, of the 3.2 points that it has in the grid.
     private static let narrower: CGFloat = 2.3
-    /// Beside a single letter, all of it, because each dot has some room of its own. "Missing" fits
-    /// with this below the smallest photo, also beside an emoji, which is wider than most letters.
+    /// Beside a single letter, all of it, because each dot has some room of its own.
     private static let gone: CGFloat = 3.2
+    /// What is free between the two ends at least, before it gets narrower like a space.
+    private static let gap: CGFloat = 6
 
-    private static var made = CaptionCache<Key>()
+    private static var made = CaptionCache<Key, CellTexts>()
 
-    /// - Parameter lineWidth: How much room the text has.
-    static func text(
-        detail: String, label: LabelInCaption?, rating: Rating, lineWidth: CGFloat
-    ) -> NSAttributedString {
+    /// - Parameter lineWidth: How much room both ends have together.
+    static func texts(
+        detail: String, label: LabelInCaption?, rating: Rating, layout: ThumbnailGridViewLayout,
+        fill: Fill = .none, lineWidth: CGFloat
+    ) -> CellTexts {
         // A rating, a color or a state that is alone has room below every photo.
         let partCount = [rating != .unrated, label != nil, !detail.isEmpty].count(where: \.self)
         let key = Key(
-            detail: detail, label: label, rating: rating,
+            detail: detail, label: label, rating: rating, layout: layout, fill: fill,
             lineWidth: partCount > 1 || label?.isOwn == true ? lineWidth : nil)
         return made.text(for: key) { fitting(key) }
     }
 
-    private static func fitting(_ key: Key) -> NSAttributedString {
-        let whole = line(key, key.label, isShort: false).text
-        guard let lineWidth = key.lineWidth, whole.size().width > lineWidth else {
-            return whole
+    /// Both ends while they are put together.
+    @MainActor
+    private struct Ends {
+        let start: CaptionLine
+        let end: CaptionLine
+        /// What is free between them.
+        let gap: CGFloat
+
+        var spaceCount: Int { start.spaceCount + end.spaceCount + (gap > 0 ? 1 : 0) }
+        var width: CGFloat { start.text.size().width + gap + end.text.size().width }
+
+        var texts: CellTexts {
+            // Not the ones that were put together piece by piece: a text field makes a copy of a text
+            // that could still change.
+            CellTexts(
+                ratingAndState: NSAttributedString(attributedString: start.text),
+                label: NSAttributedString(attributedString: end.text), labelWidth: end.text.size().width)
         }
-        /// The line with spaces that are only as much narrower as necessary. Nil if it has no room.
-        func text(_ label: LabelInCaption?, spacesNarrowerUpTo limit: CGFloat) -> NSAttributedString? {
+    }
+
+    private static func fitting(_ key: Key) -> CellTexts {
+        let whole = ends(key, key.label, isShort: false)
+        guard let lineWidth = key.lineWidth, whole.width > lineWidth else {
+            return whole.texts
+        }
+        /// Both with spaces that are only as much narrower as necessary. Nil if they have no room.
+        func fit(_ label: LabelInCaption?, spacesNarrowerUpTo limit: CGFloat) -> CellTexts? {
             var change: CGFloat = 0
             while change <= limit {
-                let line = line(key, label, isShort: true, narrowerBy: change)
-                let excess = line.text.size().width - lineWidth
+                let ends = ends(key, label, isShort: true, narrowerBy: change)
+                let excess = ends.width - lineWidth
                 guard excess > 0 else {
-                    return line.text
+                    return ends.texts
                 }
                 // Measured again, because some scripts lose room of their own beside such a space.
-                change += excess / CGFloat(max(line.spaceCount, 1)) + 0.01
+                change += excess / CGFloat(max(ends.spaceCount, 1)) + 0.01
             }
             return nil
         }
-        if let line = text(key.label, spacesNarrowerUpTo: narrower) {
-            return line
+        if let texts = fit(key.label, spacesNarrowerUpTo: narrower) {
+            return texts
         }
         // The name has at most 50 characters, and each result is kept.
         for count in (1..<max(key.label?.name.count ?? 1, 1)).reversed() {
-            if let line = text(key.label?.shortened(to: count), spacesNarrowerUpTo: narrower) {
-                return line
+            if let texts = fit(key.label?.shortened(to: count), spacesNarrowerUpTo: narrower) {
+                return texts
             }
         }
         // "O…" is wider than "OK".
         let narrowest = [key.label, key.label?.shortened(to: 1)].min {
-            line(key, $0, isShort: true).text.size().width < line(key, $1, isShort: true).text.size().width
+            ends(key, $0, isShort: true).width < ends(key, $1, isShort: true).width
         } ?? nil
+        if let texts = fit(narrowest, spacesNarrowerUpTo: gone) {
+            return texts
+        }
         // Where even that wouldn't show all of the state, the rest stays easier to read.
-        return text(narrowest, spacesNarrowerUpTo: gone)
-            ?? line(key, narrowest, isShort: true, narrowerBy: narrower).text
+        var cutOff = ends(key, narrowest, isShort: true, narrowerBy: narrower)
+        for count in (1..<max(key.detail.count, 1)).reversed() where cutOff.width > lineWidth {
+            cutOff = ends(key, narrowest, state: key.detail.prefix(count) + "…", isShort: true, narrowerBy: narrower)
+        }
+        return cutOff.texts
     }
 
     /// - Parameters:
     ///   - label: The one of the key, or with less of its name.
+    ///   - state: With fewer letters, or nil for all of it.
     ///   - isShort: Whether the rating has as little room as in the filmstrip.
-    private static func line(
-        _ key: Key, _ label: LabelInCaption?, isShort: Bool, narrowerBy change: CGFloat = 0
-    ) -> CaptionLine {
-        let line = CaptionLine(color: .labelColor, role, spacesNarrowerBy: change)
-        // One star is narrower than a star with the number.
-        line.addRating(key.rating, isShort: isShort && key.rating != .stars(.one), isAlone: label == nil && !isShort)
-        if let label {
-            // Only the dot has the label's color.
-            line.addPart("●", [.foregroundColor: label.label.nsColor])
-            line.addSpace()
-            // A color that is alone has room for the word "label".
-            let isAlone = key.detail.isEmpty && key.rating == .unrated && !label.isOwn
-            line.add(isAlone ? "\(label.name) label" : label.name)
-        }
+    private static func ends(
+        _ key: Key, _ label: LabelInCaption?, state: String? = nil, isShort: Bool, narrowerBy change: CGFloat = 0
+    ) -> Ends {
+        let color = key.fill == .blue ? NSColor.alternateSelectedControlTextColor : .labelColor
+        let start = CaptionLine(color: color, key.role, spacesNarrowerBy: change)
+        let end = CaptionLine(color: color, key.role, alignment: .right, spacesNarrowerBy: change)
+        // One star is narrower than a star with the number, which only the filmstrip has.
+        start.addRating(
+            key.rating, hasNumber: key.layout == .filmstrip || isShort && key.rating != .stars(.one), hasWord: !isShort)
         if !key.detail.isEmpty {
-            line.addState(key.detail)
+            start.addState(state ?? key.detail)
         }
-        return line
+        if let label {
+            // Only the dot has the label's color. On blue, a white edge keeps it apart, also a blue one. A
+            // negative width, in percent of the font size, means edge and filling.
+            end.add("●", key.fill == .blue
+                ? [.foregroundColor: label.label.nsColor, .strokeColor: color, .strokeWidth: -12]
+                : [.foregroundColor: label.label.nsColor])
+            end.addSpace()
+            end.add(label.name)
+        } else if start.text.length == 0, key.fill != .none {
+            // An empty line that is filled could pass for a part of the photo.
+            start.add("▲")
+        }
+        let hasBoth = start.text.length > 0 && end.text.length > 0
+        return Ends(start: start, end: end, gap: hasBoth ? gap - change : 0)
     }
 }
 
 /// The texts of one kind of line, each put together once. While the user scrolls, all cells take
 /// them from here, and nothing is measured again.
-struct CaptionCache<Key: Hashable> {
+struct CaptionCache<Key: Hashable, Text> {
     /// There are fewer combinations of ratings, labels, states and so on at any one width. But
     /// lines in which something may have to give way are kept for each width, and a window can
     /// have any.
     static var limit: Int { 1_000 }
 
-    private var texts: [Key: NSAttributedString] = [:]
+    private var texts: [Key: Text] = [:]
 
     var count: Int { texts.count }
 
-    mutating func text(for key: Key, _ make: () -> NSAttributedString) -> NSAttributedString {
+    mutating func text(for key: Key, _ make: () -> Text) -> Text {
         if let text = texts[key] {
             return text
         }
-        // Not the one that was put together piece by piece: a text field makes a copy of a text that
-        // could still change.
-        let text = NSAttributedString(attributedString: make())
+        let text = make()
         if texts.count >= Self.limit {
             // Those in view are made again when they are needed.
             texts.removeAll(keepingCapacity: true)
@@ -157,7 +214,7 @@ struct LabelInCaption: Hashable {
     }
 }
 
-/// Puts the line below a photo together, in the grid and in the filmstrip.
+/// Puts one end of the line below a photo together.
 @MainActor
 final class CaptionLine {
     let text = NSMutableAttributedString()
@@ -174,13 +231,15 @@ final class CaptionLine {
     ///
     /// The system's secondary color would have a contrast of only 4:1 on white, too
     /// little for small text. The size already sets the line back behind the name.
-    init(color: NSColor, _ role: TextRole, spacesNarrowerBy change: CGFloat = 0) {
+    init(
+        color: NSColor, _ role: TextRole, alignment: NSTextAlignment = .left, spacesNarrowerBy change: CGFloat = 0
+    ) {
         self.color = color
         self.role = role
         // A text with attributes ignores the alignment and line break mode of the
         // text field that shows it.
         let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
+        paragraph.alignment = alignment
         paragraph.lineBreakMode = .byTruncatingTail
         attributes = [
             .font: NSFont.role(role),
@@ -219,13 +278,13 @@ final class CaptionLine {
     /// Stars, or the symbol for rejected.
     ///
     /// - Parameters:
-    ///   - isShort: Whether there is only room for the number of stars.
-    ///   - isAlone: Whether there is room for the word "Rejected" as well.
-    func addRating(_ rating: Rating, isShort: Bool = false, isAlone: Bool) {
+    ///   - hasNumber: Whether there is only room for the number of stars.
+    ///   - hasWord: Whether there is room for the word "Rejected" as well.
+    func addRating(_ rating: Rating, hasNumber: Bool, hasWord: Bool) {
         switch rating {
         case .unrated:
             break
-        case .stars(let stars) where isShort:
+        case .stars(let stars) where hasNumber:
             // In the grid as close as the stars are.
             addPart("★", role == .smallest ? [:] : [.kern: -1])
             add(String(RatingText.short(stars).dropFirst()))
@@ -235,7 +294,7 @@ final class CaptionLine {
             add("★")
         case .rejected:
             add(role == .smallest ? .rejectedInSmallestText : .rejectedInText)
-            if isAlone { add(" \(RatingText.name(for: rating))") }
+            if hasWord { add(" \(RatingText.name(for: rating))") }
         }
     }
 

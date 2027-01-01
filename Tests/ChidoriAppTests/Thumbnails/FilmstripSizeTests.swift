@@ -32,7 +32,7 @@ private extension HostedApp {
     /// The size of the thumbnails that are drawn.
     func stripSide() throws -> CGFloat {
         let cells = try strip().visibleItems()
-        let sides = Set(cells.map { $0.view.frame.width - 2 * CGFloat(ThumbnailGridMetrics.margin) })
+        let sides = Set(cells.map { $0.view.frame.width - 2 * CGFloat(ThumbnailGridMetrics.besideThumbnail) })
         #expect(sides.count == 1)
         return try #require(sides.first)
     }
@@ -294,7 +294,7 @@ extension WindowTests {
         second.close()
     }
 
-    /// 500 points leave 137 for the strip, 32 of them for what is around the thumbnails.
+    /// 500 points leave 143 for the strip, 32 of them for what is around the thumbnails.
     @Test func aLowWindowMakesTheFilmstripLowerForTheTimeBeing() async throws {
         let app = try await openApp()
         defer { app.close() }
@@ -302,11 +302,11 @@ extension WindowTests {
         await app.resize(to: HostedApp.smallest)
         let bar = NSScroller.preferredScrollerStyle == .legacy
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        #expect(try app.stripSide() == 105 - bar)
+        #expect(try app.stripSide() == 111 - bar)
         #expect(try app.showsFullRow())
         #expect(try app.isWhole(2))
         #expect(try !app.isEnabled(taller), "it couldn't be seen")
-        #expect(try app.edgeForVoiceOver().accessibilityMaxValue() as? Double == Double(105 - bar))
+        #expect(try app.edgeForVoiceOver().accessibilityMaxValue() as? Double == Double(111 - bar))
 
         // Trying to make it taller, or going back to where the drag began, chooses nothing.
         try await app.dragEdge(to: [30])
@@ -317,9 +317,9 @@ extension WindowTests {
         // From what can be seen there, and not from what was chosen.
         await app.resize(to: HostedApp.smallest)
         try await app.choose(shorter)
-        #expect(try app.stripSide() == 97 - bar)
+        #expect(try app.stripSide() == 103 - bar)
         await app.resize(to: wholeWindow)
-        #expect(try app.stripSide() == 97 - bar)
+        #expect(try app.stripSide() == 103 - bar)
     }
 
     @Test func aMessageTakesRoomFromTheFilmstripOnlyForTheTimeBeing() async throws {
@@ -428,7 +428,7 @@ extension WindowTests {
         }
         strip.layoutSubtreeIfNeeded()
         #expect(strip.numberOfItems(inSection: 0) == 20)
-        #expect(strip.layoutAttributesForItem(at: IndexPath(item: 19, section: 0))?.frame.width == 88)
+        #expect(strip.layoutAttributesForItem(at: IndexPath(item: 19, section: 0))?.frame.width == 100)
     }
 
     /// A new active photo comes into view as always.

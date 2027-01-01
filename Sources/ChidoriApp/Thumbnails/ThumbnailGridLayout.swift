@@ -30,8 +30,7 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
 
     private var cellSize: CGSize { ThumbnailGridMetrics.gridCellSize(side: row.side) }
     /// From the top of one row to the top of the next.
-    var rowHeight: CGFloat { cellSize.height + ThumbnailGridMetrics.gap }
-    private var columnWidth: CGFloat { cellSize.width + ThumbnailGridMetrics.gap }
+    var rowHeight: CGFloat { cellSize.height }
 
     /// AppKit calls this before it uses the layout for the first time, and again
     /// after `invalidateLayout`.
@@ -59,8 +58,7 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
 
     override var collectionViewContentSize: NSSize {
         let rows = (itemCount + row.columns - 1) / row.columns
-        let height = rows == 0 ? 0 : CGFloat(rows) * rowHeight - ThumbnailGridMetrics.gap
-        return NSSize(width: width, height: height + 2 * ThumbnailGridMetrics.gridInset)
+        return NSSize(width: width, height: CGFloat(rows) * rowHeight + 2 * ThumbnailGridMetrics.gridInset)
     }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> NSCollectionViewLayoutAttributes? {
@@ -70,7 +68,7 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
         let place = indexPath.item.quotientAndRemainder(dividingBy: row.columns)
         let attributes = NSCollectionViewLayoutAttributes(forItemWith: indexPath)
         attributes.frame = NSRect(
-            x: ThumbnailGridMetrics.gridInset + CGFloat(place.remainder) * columnWidth,
+            x: ThumbnailGridMetrics.gridInset + CGFloat(place.remainder) * cellSize.width,
             y: ThumbnailGridMetrics.gridInset + CGFloat(place.quotient) * rowHeight,
             width: cellSize.width,
             height: cellSize.height

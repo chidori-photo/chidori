@@ -1,5 +1,5 @@
 Feature: Tooltips of thumbnails
-  Long names are cut off below the thumbnails, and the filmstrip has none. The tooltip has the full
+  Long names are cut off above the thumbnails, and the filmstrip has none. The tooltip has the full
   name, and says why a photo can't be shown and what helps.
 
   @ui

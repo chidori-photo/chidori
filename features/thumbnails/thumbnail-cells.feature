@@ -1,6 +1,7 @@
 Feature: Thumbnail cells
   The grid and the filmstrip show photos as plain rectangles. Everything that
-  chidori says about a photo is below it, and stands back behind the photos.
+  chidori says about a photo is above or below it in the same cell, and stands back
+  behind the photos.
 
   @ui
   Scenario: Photos are plain rectangles
@@ -13,7 +14,7 @@ Feature: Thumbnail cells
     Given landscape, portrait and square photos with a color label
     When I look at them at the smallest and the largest size, and in the filmstrip
     Then nothing of the label is on the photo
-    And the label's colored dot is below the photo, next to the label's name
+    And the label's colored dot is at the right below the photo, next to the label's name
 
   @ui
   Scenario: The label's name can be read at the smallest size
@@ -56,7 +57,7 @@ Feature: Thumbnail cells
   @ui
   Scenario: The whole name of a label that got shorter
     Given a missing photo with five stars and the purple label, in the grid with the smallest thumbnails
-    When I hold the mouse still over the line below it
+    When I hold the mouse still over the label below it
     Then the tooltip says "Purple label"
     And VoiceOver says that too
 
@@ -64,7 +65,7 @@ Feature: Thumbnail cells
   Scenario: Labels and states are easy to read
     Given photos with a color label, and one that is missing
     When I look at them in light or dark mode, with or without increased contrast
-    Then the text below their names has a contrast of at least 4.5 to 1
+    Then the text below them has a contrast of at least 4.5 to 1
 
   @ui
   Scenario: Cells never change their size
@@ -76,7 +77,7 @@ Feature: Thumbnail cells
   Scenario: Symbols are quieter than photos
     Given items that are missing, unsupported or unavailable, or that I have waited for longer than a second
     When I look at them in light or dark mode, with or without increased contrast
-    Then each shows a small symbol in the middle of a neutral square
+    Then each shows a small symbol in the middle of its cell
     And I can still make out the symbol
 
   @ui
@@ -93,7 +94,7 @@ Feature: Thumbnail cells
   Scenario: Cells follow a change between light and dark
     Given the grid shows photos and symbols
     When macOS changes between light and dark
-    Then the squares behind them change too
+    Then the cells behind them change too
 
   @ui
   Scenario: The selected photo doesn't look like one with the blue label

@@ -160,7 +160,7 @@ func theDotsOfTheFiveLabelsStayApart(appearance: NSAppearance.Name, background: 
     let texts = cell.view.subviews
         .compactMap { $0 as? NSTextField }
         .map(\.stringValue)
-    #expect(texts.contains("● Blue label"))
+    #expect(texts.contains("● Blue"))
 
     let missing = try MediaItem(
         id: 2,

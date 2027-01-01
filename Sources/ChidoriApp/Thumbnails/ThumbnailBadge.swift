@@ -1,6 +1,6 @@
 import AppKit
 
-/// A badge over a lower corner of a photo: a white symbol on a dark square (The Badge Rule in
+/// A badge over a lower corner of a photo: a white symbol on a dark, round shape (The Badge Rule in
 /// docs/design/grid.md). Keywords and missing are at the right, and the one of a video at the left
 /// (`VideoPill`).
 ///
@@ -35,6 +35,7 @@ class ThumbnailBadge: NSView {
         // Over a white photo, the lighter one still has a contrast of 7:1 to the symbol.
         layer?.backgroundColor = NSColor.black.withAlphaComponent(CountStyle.increasesContrast() ? 1 : 0.65).cgColor
         layer?.contents = picture
+        layer?.cornerRadius = Self.side / 2
     }
 
     /// White, without the dark behind it.

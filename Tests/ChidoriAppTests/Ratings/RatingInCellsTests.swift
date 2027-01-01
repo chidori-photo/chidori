@@ -9,32 +9,33 @@ private let appearances: [NSAppearance.Name] = [
     .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
 ]
 
-@MainActor
-private func caption(of cell: ThumbnailCollectionItem) throws -> NSTextField {
-    try #require(cell.view.subviews.compactMap { $0 as? NSTextField }.last)
-}
-
 /// A picture in a text is this character.
 private let picture = "\u{FFFC}"
 
 @MainActor
 @Test(arguments: CellPlace.allCases)
-func eachCellShowsItsRatingBeforeItsLabel(place: CellPlace) throws {
+func eachCellShowsItsRatingAtTheLeftAndItsLabelAtTheRight(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
     let isGrid = place.layout == .grid
     func text(_ rating: Rating, label: ChidoriDomain.Label? = nil, kind: MediaKind = .photo, isMissing: Bool = false) throws -> String {
         shown.show(
             try cellItem(kind: kind, isMissing: isMissing, label: label, rating: rating), try loadedThumbnail(.square))
-        return try caption(of: shown.cell).stringValue
+        // Both are as wide as the cell, so only this puts them at its two ends.
+        for (field, side) in zip(shown.cell.texts.dropFirst(), [NSTextAlignment.left, .right])
+        where !field.stringValue.isEmpty {
+            let style = field.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
+            #expect((style as? NSParagraphStyle)?.alignment == side, "\(field.stringValue)")
+        }
+        return shown.cell.texts.dropFirst().map(\.stringValue).filter { !$0.isEmpty }.joined(separator: " | ")
     }
     #expect(try text(.unrated) == "")
     #expect(try text(.stars(.three)) == (isGrid ? "★★★" : "★3"))
-    #expect(try text(.stars(.five), label: .red) == (isGrid ? "★★★★★ ● Red" : "★5 ● Red"))
-    #expect(try text(.stars(.one), label: .red, isMissing: true) == (isGrid ? "★ ● Red · Missing" : "★1 ● Red · Missing"))
+    #expect(try text(.stars(.five), label: .red) == (isGrid ? "★★★★★ | ● Red" : "★5 | ● Red"))
+    #expect(try text(.stars(.one), label: .red, isMissing: true) == (isGrid ? "★ · Missing | ● Red" : "★1 · Missing | ● Red"))
     #expect(try text(.stars(.two), isMissing: true) == (isGrid ? "★★ · Missing" : "★2 · Missing"))
     #expect(try text(.rejected) == "\(picture) Rejected")
-    #expect(try text(.rejected, label: .blue) == "\(picture) ● Blue")
+    #expect(try text(.rejected, label: .blue) == "\(picture) Rejected | ● Blue")
     #expect(try text(.stars(.four), kind: .video) == (isGrid ? "★★★★" : "★4"))
     // The same cell for the next photo.
     #expect(try text(.unrated) == "")
@@ -54,8 +55,8 @@ func aRatingChangesNoSize(place: CellPlace) throws {
             shown.show(try cellItem(label: label, rating: rating), try loadedThumbnail(.landscape))
             let picture = try shown.picture()
             #expect(frames() == expected, "\(rating)")
-            // The last row of pixels is empty, so nothing is cut off there.
-            let last = CGRect(x: 0, y: place.cellSize.height - 0.5, width: place.cellSize.width, height: 0.5)
+            // The last row of pixels above the hairline is empty, so nothing is cut off there.
+            let last = CGRect(x: 1, y: place.cellSize.height - 1, width: place.cellSize.width - 2, height: 0.5)
             #expect(picture.colors(in: last).count == 1, "\(rating)")
         }
     }
@@ -67,14 +68,13 @@ func aRatingChangesNoSize(place: CellPlace) throws {
 func ratingAndLabelFitBelowTheSmallestPhotoOrVideo(place: CellPlace) throws {
     let shown = CellOnScreen(place)
     defer { shown.close() }
-    let field = try caption(of: shown.cell)
+    let fields = shown.cell.texts
     for (kind, rating) in [MediaKind.photo, .video].flatMap({ kind in ratings.map { (kind, $0) } }) {
         for label in ChidoriDomain.Label.allCases.map(Optional.some) + [nil] {
             shown.show(try cellItem(kind: kind, label: label, rating: rating), try loadedThumbnail(.square))
             _ = try shown.picture()
-            let cell = try #require(field.cell)
-            // AppKit offers a larger frame for a text that is cut off.
-            #expect(cell.expansionFrame(withFrame: field.bounds, in: field) == .zero, "\(kind): \(field.stringValue)")
+            #expect(!shown.cell.isLineCutOff, "\(kind): \(fields.map(\.stringValue))")
+            #expect(label.map { fields[2].stringValue.contains(ColorLabelText.colors.name(for: $0)) } ?? true)
         }
     }
 }
@@ -90,7 +90,7 @@ func aRatingIsEasyToRead(place: CellPlace, appearance: NSAppearance.Name) throws
             shown.cell.selectionState = state
             let picture = try shown.picture()
             let line = CGRect(
-                x: 4, y: place.cellSize.height - 12, width: place.side, height: 10)
+                x: 4, y: place.cellSize.height - 14, width: place.side, height: 11)
             let background = picture[line.minX + 1, line.minY + 1]
             let contrast = picture.colors(in: line).map { $0.contrast(to: background) }.max() ?? 1
             #expect(contrast >= 4.5, "\(rating), \(state): \(contrast)")
@@ -114,7 +114,7 @@ func onlyThePhotoOfARejectedItemIsDimmed(place: CellPlace, appearance: NSAppeara
         return (picture[area.midX, area.midY], picture[area.minX - 1, area.midY])
     }
     let (plain, _) = try middle(.unrated)
-    let background = try shown.picture()[0, 0]
+    let background = try shown.picture().cell
     #expect(try middle(.stars(.one)).photo == plain)
     let dimmed = try middle(.rejected).photo
     #expect(dimmed.contrast(to: background) < plain.contrast(to: background) * 0.75, "\(dimmed), \(plain)")
@@ -162,11 +162,11 @@ extension WindowTests {
         await app.settle()
         let filmstrip = try #require(app.filmstrip)
         let grid = try app.grid()
-        // The name and the label too, but not the line with the rating.
+        // The name too, but not the line with the rating.
         let first = try app.cellFrame(ofItem: 0)
-        let name = NSRect(x: first.minX, y: first.minY + 16, width: first.width, height: 14)
+        let name = NSRect(x: first.minX, y: first.maxY - 19, width: first.width, height: 19)
         let photo = NSRect(x: first.midX - 20, y: first.midY, width: 40, height: 40)
-        var others = [name, NSRect(x: first.minX, y: first.minY - 200, width: first.width, height: 180)]
+        var others = [name, NSRect(x: first.minX, y: first.minY - 200, width: first.width, height: 200)]
         for index in 1..<5 {
             others.append(try app.cellFrame(ofItem: index, in: grid))
             others.append(try app.cellFrame(ofItem: index, in: filmstrip))

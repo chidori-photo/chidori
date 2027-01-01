@@ -20,20 +20,20 @@ import ChidoriServices
 @Test func thumbnailGridMetricsMapSliderSideToGridAndFilmstripCells() {
     #expect(ThumbnailGridMetrics.thumbnailSide(layout: .grid, requested: 160) == 160)
     let grid = ThumbnailGridMetrics.cellSize(layout: .grid, requested: 160)
-    #expect(grid.width == 168)
-    #expect(grid.height == 198)
+    #expect(grid.width == 180)
+    #expect(grid.height == 204)
 
     let small = ThumbnailGridMetrics.cellSize(layout: .grid, requested: 10)
-    #expect(small.width == 104)
-    #expect(small.height == 134)
+    #expect(small.width == 116)
+    #expect(small.height == 140)
 
     let large = ThumbnailGridMetrics.cellSize(layout: .grid, requested: 999)
-    #expect(large.width == 328)
-    #expect(large.height == 358)
+    #expect(large.width == 340)
+    #expect(large.height == 364)
 
     // One line of text at any size, also where the grid has two.
-    #expect(ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 72) == CGSize(width: 80, height: 96))
-    #expect(ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 120) == CGSize(width: 128, height: 144))
+    #expect(ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 72) == CGSize(width: 92, height: 96))
+    #expect(ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 120) == CGSize(width: 140, height: 144))
 }
 
 // features/browsing/smallest-window.feature. The window itself is tested in

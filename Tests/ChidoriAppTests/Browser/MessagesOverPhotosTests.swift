@@ -529,7 +529,10 @@ extension WindowTests {
             BarChange.nothing.apply(to: app.model)
         } else {
             try await app.scrollGrid(toEnd: true)
-            BarChange.oneMessage.apply(to: app.model)
+            // One message alone leaves room for the filmstrip.
+            BarChange.threeMessages.apply(to: app.model)
+            await app.settle()
+            try #require(app.filmstrip == nil)
         }
         await app.settle()
         let clip = try app.gridClip()
@@ -800,8 +803,8 @@ extension WindowTests {
         #expect(try app.places(of: photos) == before)
     }
 
-    /// The last photos stay above the space of the filmstrip that gave way to a message. That
-    /// is still their place if another message comes while smaller ones all fit.
+    /// The last photos stay above the space of the filmstrip that gave way to messages. That
+    /// is still their place if the filter row comes while smaller ones all fit.
     @Test func thePlaceAtTheEndIsKeptWhileAllPhotosFit() async throws {
         let app = try await HostedApp.open(WindowKind.all[0], photos: 6)
         defer { app.close() }
@@ -810,7 +813,7 @@ extension WindowTests {
         let size = app.model.thumbnailSize
         let photos = try app.photosInArea()
         let before = try app.places(of: photos)
-        BarChange.oneMessage.apply(to: app.model)
+        BarChange.threeMessages.apply(to: app.model)
         await app.settle()
         try #require(app.filmstrip == nil)
         app.model.thumbnailSize = ThumbnailGridMetrics.minimumSide

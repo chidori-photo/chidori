@@ -1,6 +1,6 @@
 import AppKit
 
-/// The badge of a photo that has keywords: a white tag on a dark square.
+/// The badge of a photo that has keywords: a white tag on a dark disk.
 final class KeywordBadge: ThumbnailBadge, NSViewToolTipOwner {
     /// The photo that it belongs to. Nil while the badge is hidden.
     var itemID: Int64? {
