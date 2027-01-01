@@ -7,6 +7,7 @@ import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let gigabyte = ThumbnailCacheSettings.gigabyte

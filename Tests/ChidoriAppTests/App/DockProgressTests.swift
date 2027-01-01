@@ -4,6 +4,7 @@ import SQLite3
 import Testing
 import ChidoriServices
 import ChidoriDomain
+import TestSupport
 @testable import ChidoriApp
 
 /// The seconds between two changes of the icon, which end when the test says so.

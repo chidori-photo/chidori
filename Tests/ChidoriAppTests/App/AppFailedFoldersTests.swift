@@ -5,6 +5,7 @@ import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private let rootPath = "/Volumes/Test/Library"

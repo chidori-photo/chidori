@@ -4,6 +4,7 @@ import SQLite3
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// A catalog and a thumbnail cache in temporary folders beside each other.

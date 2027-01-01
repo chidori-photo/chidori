@@ -4,6 +4,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// An open folder with 100 photos in a grid, on a NAS that can go away.

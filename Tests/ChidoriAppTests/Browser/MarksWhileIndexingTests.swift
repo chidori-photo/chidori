@@ -7,6 +7,7 @@ import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// A window with the folders 00 to 39. "20" contains "New" and "Other", and "New"

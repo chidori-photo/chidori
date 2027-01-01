@@ -6,6 +6,7 @@ import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 /// Everything that chidori adds to the menu bar, by menu.

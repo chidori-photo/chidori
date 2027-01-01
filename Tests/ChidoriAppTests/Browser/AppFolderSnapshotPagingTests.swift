@@ -7,6 +7,7 @@ import Testing
 import CatalogDefaults
 import ChidoriDomain
 import ChidoriServices
+import TestSupport
 @testable import ChidoriApp
 
 private func indexedFiveItemFolder() async throws -> (AppEnvironment, Folder, URL) {
