@@ -17,7 +17,7 @@ import ChidoriDomain
 ///
 /// Nothing asks for the second where a new photo only becomes an ordinary one. So if a labeled photo is deleted
 /// after its lookup, its new copy can be compared by the old answer, and the label stays with the missing photo
-/// (docs/decisions/0017-folder-states-and-missing-files.md#deleted-while-making-way).
+/// (docs/decisions/0017/matching.md#deleted-while-making-way).
 ///
 /// What nobody notices is a photo from a place that chidori doesn't know, in the place of one that was
 /// looked up. So nothing is kept for longer than one check needs it: it is forgotten once matching

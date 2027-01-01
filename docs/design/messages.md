@@ -152,7 +152,7 @@ Then come how much is indexed and the buttons for what can be done, also the one
 Below the open folder, the details say whether it can be moved or renamed outside chidori without losing labels, ratings or keywords ([#1055](https://github.com/chidori-photo/chidori/issues/1055)).
 There are no badges for that on thumbnails, because fingerprints are chidori's own bookkeeping.
 
-- **It says "Safe" only if that is certain** for every labeled photo in the folder and everything inside it ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#safe-to-move)).
+- **It says "Safe" only if that is certain** for every labeled photo in the folder and everything inside it ([decision 0017](../decisions/0017/safe-to-move.md#safe-to-move)).
   Otherwise it says "Don't move or rename it yet", and what is missing, with a number.
   "Yet" is left out if waiting and reading don't help. Then only the reasons for that are there, and no button.
 - **"Safe" says its limits:** within the library, or within the indexed folders if some aren't indexed, when the folder was last checked, and what doesn't move along: color labels of folders, and the rules of smart collections about the folder.

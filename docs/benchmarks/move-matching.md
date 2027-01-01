@@ -1,6 +1,6 @@
 # Matching moved files
 
-Measured on 2026-12-24 at `97d7fe33` on an Apple M5 Pro with macOS 27.4, in a release build. `just bench-move-matching` makes catalogs with 350,000 and 3,500,000 photos in a temporary folder, and removes them afterwards. All photos are provisional and 50,000 have a fingerprint, as after a first index ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#4-recognizing-moved-and-renamed-files), [#455](https://github.com/chidori-photo/chidori/issues/455)). One in seven has the same size, so that one step after the other goes through a very long list, and 1,000 were moved.
+Measured on 2026-12-24 at `97d7fe33` on an Apple M5 Pro with macOS 27.4, in a release build. `just bench-move-matching` makes catalogs with 350,000 and 3,500,000 photos in a temporary folder, and removes them afterwards. All photos are provisional and 50,000 have a fingerprint, as after a first index ([decision 0017](../decisions/0017/matching.md#4-recognizing-moved-and-renamed-files), [#455](https://github.com/chidori-photo/chidori/issues/455)). One in seven has the same size, so that one step after the other goes through a very long list, and 1,000 were moved.
 
 It needs all three build slots and a Mac that does nothing else, so indexing must not run.
 
@@ -19,7 +19,7 @@ All goals are met:
 
 ## Sizes that have to wait
 
-Measured on 2026-12-29 on the same Mac while other builds ran, so the times are rough. `just bench-blocked-sizes` makes a catalog in which each file size has one new photo with a fingerprint and two unread ones, as in a library that got its first index not long ago. Nothing about them can be decided, but every check begins with going through them ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#waiting-sizes), [#1166](https://github.com/chidori-photo/chidori/issues/1166)).
+Measured on 2026-12-29 on the same Mac while other builds ran, so the times are rough. `just bench-blocked-sizes` makes a catalog in which each file size has one new photo with a fingerprint and two unread ones, as in a library that got its first index not long ago. Nothing about them can be decided, but every check begins with going through them ([decision 0017](../decisions/0017/matching.md#waiting-sizes), [#1166](https://github.com/chidori-photo/chidori/issues/1166)).
 
 | 300,000 sizes, 900,000 photos | Before | After |
 |---|---:|---:|
@@ -31,7 +31,7 @@ Measured on 2026-12-29 on the same Mac while other builds ran, so the times are 
 
 ## Searching for twins
 
-Measured on 2026-12-25 on the same Mac, by the same command. Each scheduled rescan looks for labeled photos that share their size and modification time with another one ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#twins), [#513](https://github.com/chidori-photo/chidori/issues/513)). Every 50th photo has a label, every tenth of those has a twin, and 1,000 of them are missing. One photo in seven has the same size.
+Measured on 2026-12-25 on the same Mac, by the same command. Each scheduled rescan looks for labeled photos that share their size and modification time with another one ([decision 0017](../decisions/0017/twins.md#twins), [#513](https://github.com/chidori-photo/chidori/issues/513)). Every 50th photo has a label, every tenth of those has a twin, and 1,000 of them are missing. One photo in seven has the same size.
 
 | | 350,000 photos | 3,500,000 photos |
 |---|---:|---:|
@@ -46,7 +46,7 @@ Measured on 2026-12-25 on the same Mac, by the same command. Each scheduled resc
 
 ## Finding photos without a fingerprint
 
-Measured on 2026-12-26 on the same Mac, by the same command. Between checks, chidori reads the photos that have no fingerprint yet ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#two-kinds-of-checks), [#633](https://github.com/chidori-photo/chidori/issues/633)). First come those with the size of a missing photo, or of a new one that waits to be compared. The catalog has one connection, so the longest step is also how long somebody waits who wants to write. The goal is 100 ms, as above.
+Measured on 2026-12-26 on the same Mac, by the same command. Between checks, chidori reads the photos that have no fingerprint yet ([decision 0017](../decisions/0017/checks.md#two-kinds-of-checks), [#633](https://github.com/chidori-photo/chidori/issues/633)). First come those with the size of a missing photo, or of a new one that waits to be compared. The catalog has one connection, so the longest step is also how long somebody waits who wants to write. The goal is 100 ms, as above.
 
 | | 350,000 photos | 3,500,000 photos |
 |---|---:|---:|
@@ -63,7 +63,7 @@ Measured on 2026-12-26 on the same Mac, by the same command. Between checks, chi
 
 ## Finding photos that can be copies
 
-Measured on 2026-12-26 on the same Mac, but with a temporary test in a debug build while other builds ran, so a release build should be faster. `just bench-move-matching` times the same search since then, and hasn't been run for this table yet. Before all others, chidori reads the photos that share their size and dimensions with another one ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#copies-first), [#547](https://github.com/chidori-photo/chidori/issues/547)). The goal is 100 ms for the longest step, as above.
+Measured on 2026-12-26 on the same Mac, but with a temporary test in a debug build while other builds ran, so a release build should be faster. `just bench-move-matching` times the same search since then, and hasn't been run for this table yet. Before all others, chidori reads the photos that share their size and dimensions with another one ([decision 0017](../decisions/0017/checks.md#copies-first), [#547](https://github.com/chidori-photo/chidori/issues/547)). The goal is 100 ms for the longest step, as above.
 
 3,500,000 photos of two dimensions, 50,000 of them with a fingerprint, in steps of 5,000:
 
@@ -80,7 +80,7 @@ Measured on 2026-12-26 on the same Mac, but with a temporary test in a debug bui
 
 ## Between two parts of reading
 
-Measured on 2026-12-31 on the same Mac, by `just bench-reading-left`. chidori reads photos without a fingerprint 50,000 at a time and matches after each part ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#a-moment-later), [#1053](https://github.com/nledford/chidori/issues/1053)). The made-up library has 3,500,000 photos in 48,000 folders. A quarter has a label, and every 20th is a copy of another one. The NAS answers at once.
+Measured on 2026-12-31 on the same Mac, by `just bench-reading-left`. chidori reads photos without a fingerprint 50,000 at a time and matches after each part ([decision 0017](../decisions/0017/checks.md#a-moment-later), [#1053](https://github.com/nledford/chidori/issues/1053)). The made-up library has 3,500,000 photos in 48,000 folders. A quarter has a label, and every 20th is a copy of another one. The NAS answers at once.
 
 | Photos without a fingerprint | Finding what to read | Matching | Names looked up |
 |---|---:|---:|---:|
@@ -103,7 +103,7 @@ Measured on 2026-12-31 on the same Mac, by `just bench-reading-left`. chidori re
 
 ## Whether a folder can be moved
 
-Measured on 2026-12-29 on the same Mac, by the same command. The details of the toolbar button ask this for the open folder, again and again while they are open ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#safe-to-move), [#1055](https://github.com/chidori-photo/chidori/issues/1055)). All photos have a fingerprint, about every fourth has a label, and one in seven has the same size.
+Measured on 2026-12-29 on the same Mac, by the same command. The details of the toolbar button ask this for the open folder, again and again while they are open ([decision 0017](../decisions/0017/safe-to-move.md#safe-to-move), [#1055](https://github.com/chidori-photo/chidori/issues/1055)). All photos have a fingerprint, about every fourth has a label, and one in seven has the same size.
 
 | | 350,000 photos | 3,500,000 photos |
 |---|---:|---:|

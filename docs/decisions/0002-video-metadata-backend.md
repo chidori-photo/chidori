@@ -23,7 +23,7 @@ If the app is ever distributed beyond the maintainer's Mac, bundling and licensi
 
 *Added 2026-12-27 ([#948](https://github.com/chidori-photo/chidori/issues/948)).* Phones store an upright video lying on its side, with a note to turn it. `ffprobe` is asked for that turn too, and at 90 or 270 degrees chidori swaps width and height, as ffmpeg does for the still picture. Only the upright size is saved, not the turn. Any other turn, or one that can't be read, leaves the size as it is.
 
-A video that was indexed before keeps its old size until its file is read again. Checks for changes don't read a file that hasn't changed, so choose Reindex Folder for its folder. Labels, ratings and keywords stay. Until then, a copy of such a video that is indexed now has another size in the catalog, so the two aren't read before other photos [as possible copies](0017-folder-states-and-missing-files.md#copies-first), but with the rest.
+A video that was indexed before keeps its old size until its file is read again. Checks for changes don't read a file that hasn't changed, so choose Reindex Folder for its folder. Labels, ratings and keywords stay. Until then, a copy of such a video that is indexed now has another size in the catalog, so the two aren't read before other photos [as possible copies](0017/checks.md#copies-first), but with the rest.
 
 ## Why
 

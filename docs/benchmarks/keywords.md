@@ -116,7 +116,7 @@ Neither typing nor going to another photo reads all keywords from the catalog.
 
 ## Rescans
 
-**Each scheduled rescan looks for photos with a label or keywords but no fingerprint** ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#fingerprints-for-labeled-and-keyworded-photos)). This was measured in a second catalog with 3,500,000 photos in 3,900 folders, where only one in 34 has a fingerprint, as in a library that was indexed lately. A call that waits for the indexer, such as opening a folder, can wait as long as one step takes.
+**Each scheduled rescan looks for photos with a label or keywords but no fingerprint** ([decision 0017](../decisions/0017/fingerprints.md#fingerprints-for-labeled-and-keyworded-photos)). This was measured in a second catalog with 3,500,000 photos in 3,900 folders, where only one in 34 has a fingerprint, as in a library that was indexed lately. A call that waits for the indexer, such as opening a folder, can wait as long as one step takes.
 
 | Whole library | Folders per step | Median | Longest step |
 |---|---:|---:|---:|

@@ -1,6 +1,6 @@
 # Times of folders
 
-What a folder's own modification time says, and how long it takes to ask for it ([#638](https://github.com/chidori-photo/chidori/issues/638), [decision 0017](../decisions/0017-folder-states-and-missing-files.md#changed-folders)). The numbers from the NAS are the maintainer's, taken from the issue.
+What a folder's own modification time says, and how long it takes to ask for it ([#638](https://github.com/chidori-photo/chidori/issues/638), [decision 0017](../decisions/0017/changed-folders.md#changed-folders)). The numbers from the NAS are the maintainer's, taken from the issue.
 
 ## What changes the time
 

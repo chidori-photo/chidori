@@ -1,6 +1,6 @@
 # Labels while a large folder goes missing or gets another name
 
-How long a label waits while chidori marks a folder that is gone from the NAS as missing, with everything inside it ([#903](https://github.com/nledford/chidori/issues/903), [decision 0017](../decisions/0017-folder-states-and-missing-files.md#missing-in-steps)). Measured on 2026-12-31 with `just bench-missing-folders`: release build, 58,000 made-up folders and 850,000 photos in a temporary folder, most of them in [the shape of a real library](../../Tests/LibraryShape/LibraryShape.swift). Apple M5 Pro, macOS 27.4, one run before and one after the change, right after each other. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle.
+How long a label waits while chidori marks a folder that is gone from the NAS as missing, with everything inside it ([#903](https://github.com/nledford/chidori/issues/903), [decision 0017](../decisions/0017/missing-files.md#missing-in-steps)). Measured on 2026-12-31 with `just bench-missing-folders`: release build, 58,000 made-up folders and 850,000 photos in a temporary folder, most of them in [the shape of a real library](../../Tests/LibraryShape/LibraryShape.swift). Apple M5 Pro, macOS 27.4, one run before and one after the change, right after each other. No builds or tests ran meanwhile, but the Mac wasn't otherwise idle.
 
 A thread changes the label of one photo again and again meanwhile. The goal is less than 100 ms for the longest of these changes, in five runs of each.
 
