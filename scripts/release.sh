@@ -253,7 +253,7 @@ if passed_already; then
   echo "Left out just check: just merge passed it on $passed for the same files, with the same tools and without skipped tests."
 else
   # A missing ffmpeg must fail the video tests, never skip them.
-  CHIDORI_REQUIRE_FFMPEG=1 just check
+  CHIDORI_NICE=0 CHIDORI_REQUIRE_FFMPEG=1 just check
 fi
 
 # --- 2. Build and sign ------------------------------------------------------
