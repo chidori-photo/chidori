@@ -123,6 +123,7 @@ private struct TripLibrary {
         #expect(changes.hasFolderChanges && changes.itemFolderIDs == changedIDs, sourceLocation: sourceLocation)
         #expect(try self.places { $0 } == places, sourceLocation: sourceLocation)
         try expectMarksOnTheirPhotos(in: Array(names.values), sourceLocation: sourceLocation)
+        #expect(await library.indexer.comparedFolders.isEmpty, sourceLocation: sourceLocation)
     }
 
     /// Each item, and whether it is missing, by its ID.
@@ -140,6 +141,8 @@ private struct TripLibrary {
         #expect(found == (hasToWait ? nil : []), sourceLocation: sourceLocation)
         #expect(changes.isEmpty, sourceLocation: sourceLocation)
         #expect(try rows() == before, sourceLocation: sourceLocation)
+        // What was compared is only kept for another look.
+        if !hasToWait { #expect(await library.indexer.comparedFolders.isEmpty, sourceLocation: sourceLocation) }
     }
 
     /// - Parameter folders: Where all photos have to be that aren't missing. The others can be gone.
