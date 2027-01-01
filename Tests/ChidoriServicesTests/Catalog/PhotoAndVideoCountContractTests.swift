@@ -6,7 +6,7 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 @Test func databaseCountsPhotosAndVideos() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library")))

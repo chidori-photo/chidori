@@ -29,7 +29,7 @@ struct UndoTest {
     let newlyAnnotated = NewlyAnnotated()
 
     init(eventLog: EventLog? = nil) throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
         changes = UndoableChanges(
             keywords: catalog, writer: catalog, eventLog: eventLog, newlyAnnotated: newlyAnnotated.add)

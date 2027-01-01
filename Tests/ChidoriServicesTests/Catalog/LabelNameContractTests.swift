@@ -5,7 +5,7 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 @Test func grdbCatalogSatisfiesLabelNameContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let names = ColorLabelNames(catalog: catalog, writer: catalog)
     #expect(try names.all() == LabelNames())
 

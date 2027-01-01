@@ -13,7 +13,7 @@ private struct UnsupportedKeywordTest {
     let changes: UndoableChanges
 
     init() throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
         changes = UndoableChanges(keywords: catalog, writer: catalog, eventLog: nil, newlyAnnotated: { _ in })
         root = try catalog.addRootFolder(AddRootFolderCommand(

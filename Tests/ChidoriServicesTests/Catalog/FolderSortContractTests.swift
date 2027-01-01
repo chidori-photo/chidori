@@ -104,7 +104,7 @@ private func makeSortFixture(
 }
 
 @Test func grdbCatalogSatisfiesFolderSortContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let fixture = try makeSortFixture(catalog)
     let ids = fixture.rootItemIDs
     #expect(ids.count == 6)

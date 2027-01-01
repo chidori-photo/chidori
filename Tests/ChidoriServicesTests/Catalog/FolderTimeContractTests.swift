@@ -6,7 +6,7 @@ import ChidoriServices
 
 /// Whatever makes a folder another one than indexed has the next check list it.
 @Test func aFolderKeepsItsTimeOnlyWhileItIsIndexed() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")))
@@ -35,7 +35,7 @@ import ChidoriServices
 }
 
 @Test func theCatalogKnowsWhenTheLastCompleteCheckEnded() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")))

@@ -1,3 +1,4 @@
+import Foundation
 import GRDB
 import Testing
 import ChidoriDomain
@@ -112,5 +113,40 @@ extension MediaItem {
             hasKeywords: hasKeywords,
             otherName: otherName
         )
+    }
+}
+
+
+// MARK: - Catalogs in a file
+
+private let contractCatalogLock = NSLock()
+nonisolated(unsafe) private var contractCatalogDirectory: URL?
+
+/// Removes the folder with the contract catalogs when the test process ends.
+private func removeContractCatalogs() {
+    guard let directory = contractCatalogDirectory else { return }
+    try? FileManager.default.removeItem(at: directory)
+}
+
+private let contractCatalogCleanup: Void = {
+    atexit { removeContractCatalogs() }
+}()
+
+/// The path of a new catalog in a file, because the app opens a file with several connections,
+/// unlike the in-memory catalog that has only one. All files of one process live in one temporary
+/// folder, which is removed when the process ends.
+func contractCatalogPath() throws -> String {
+    _ = contractCatalogCleanup
+    return try contractCatalogLock.withLock {
+        let directory: URL
+        if let existing = contractCatalogDirectory {
+            directory = existing
+        } else {
+            directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("chidori-contracts-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            contractCatalogDirectory = directory
+        }
+        return directory.appendingPathComponent("catalog-\(UUID().uuidString).sqlite").path
     }
 }

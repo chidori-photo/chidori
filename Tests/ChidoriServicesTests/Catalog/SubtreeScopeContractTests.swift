@@ -11,7 +11,7 @@ private func makeRoot(_ catalog: CatalogDatabase, path: String = "Library") thro
 }
 
 @Test func grdbCatalogSatisfiesSubtreeScopeContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try makeRoot(catalog)
     let year = try RelativePath("Library/2024")
     let trip = try RelativePath("Library/2024/Trip")
@@ -43,7 +43,7 @@ private func makeRoot(_ catalog: CatalogDatabase, path: String = "Library") thro
 }
 
 @Test func subtreeScopeRejectsActiveJobWithoutChanges() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try makeRoot(catalog)
     _ = try ChooseIndexScope(store: catalog, writer: catalog).execute(.everything)
     let before = try catalog.folders()
@@ -66,7 +66,7 @@ private func makeRoot(_ catalog: CatalogDatabase, path: String = "Library") thro
 }
 
 @Test func subtreeScopeRollsBackMidWriteFailure() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try makeRoot(catalog)
     let before = try catalog.folders()
     #expect(throws: CatalogError.invalidStoredData) {

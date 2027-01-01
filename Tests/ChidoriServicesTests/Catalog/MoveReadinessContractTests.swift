@@ -5,7 +5,7 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 @Test func aCatalogFindsWhatStandsInTheWayOfAMove() async throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")
@@ -88,7 +88,7 @@ import ChidoriServices
 }
 
 @Test func aCatalogFindsTheSmartCollectionsThatAMoveConcerns() async throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try catalog.addRootFolder(AddRootFolderCommand(
         volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
         rootPath: try RelativePath("Library")

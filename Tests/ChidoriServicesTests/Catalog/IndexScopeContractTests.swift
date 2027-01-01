@@ -9,7 +9,7 @@ private func state(of folderID: Int64, in catalog: any CatalogStore) throws -> I
 }
 
 @Test func grdbCatalogSatisfiesIndexScopeContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let choose = ChooseIndexScope(store: catalog, writer: catalog)
     #expect(throws: CatalogError.rootFolderNotFound) {
         _ = try choose.execute(.everything)
@@ -83,7 +83,7 @@ private func state(of folderID: Int64, in catalog: any CatalogStore) throws -> I
 }
 
 @Test func grdbCatalogPlanConflictRollsBack() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -113,7 +113,7 @@ private func state(of folderID: Int64, in catalog: any CatalogStore) throws -> I
 }
 
 @Test func grdbCatalogRejectsIllegalPlanTransition() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
@@ -132,7 +132,7 @@ private func state(of folderID: Int64, in catalog: any CatalogStore) throws -> I
 }
 
 @Test func grdbCatalogUsesTransitionErrorPrecedence() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let missingIllegal = IndexScopePlan(
         coveredFolderIDs: [999],
         changes: [
@@ -161,7 +161,7 @@ private func state(of folderID: Int64, in catalog: any CatalogStore) throws -> I
 }
 
 @Test func grdbCatalogRejectsMalformedPlans() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try catalog.addRootFolder(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))

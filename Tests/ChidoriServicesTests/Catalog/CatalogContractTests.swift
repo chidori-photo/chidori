@@ -15,7 +15,7 @@ private func makeCommand(
 }
 
 @Test func grdbCatalogSatisfiesContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     #expect(try catalog.rootFolder() == nil)
     let command = try makeCommand()
     #expect(try catalog.volume(id: 1) == nil)
@@ -49,7 +49,7 @@ private func makeCommand(
 }
 
 @Test func grdbCatalogLocalVolumeSatisfiesContract() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let uuid = "A1B2C3D4-E5F6-4789-9ABC-DEF012345678"
     let identity = try #require(VolumeIdentity(localUUID: uuid))
     let root = try catalog.addRootFolder(

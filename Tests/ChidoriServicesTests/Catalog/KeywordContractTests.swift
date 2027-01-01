@@ -11,7 +11,7 @@ private struct KeywordCatalogTest {
     let keywords: PhotoKeywords
 
     init() throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
         keywords = PhotoKeywords(catalog: catalog, writer: catalog)
         root = try catalog.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),

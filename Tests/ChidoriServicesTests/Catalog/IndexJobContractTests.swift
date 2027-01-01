@@ -16,7 +16,7 @@ private func addRoot(to catalog: any CatalogWriter, path: String = "Library") th
 }
 
 @Test func grdbCatalogSatisfiesQueueLifecycle() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     #expect(try catalog.activeIndexJob() == nil)
     #expect(try catalog.startNextIndexJob() == nil)
     #expect(try catalog.interruptActiveIndexJob() == nil)
@@ -83,7 +83,7 @@ private func addRoot(to catalog: any CatalogWriter, path: String = "Library") th
 }
 
 @Test func grdbCatalogInterruptsAndResumesJob() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
     let grandchild = try catalog.seedFolder(parentID: child.id, path: "Library/A/B", indexState: .notIndexed)
@@ -126,7 +126,7 @@ private func addRoot(to catalog: any CatalogWriter, path: String = "Library") th
 }
 
 @Test func grdbCatalogRejectsInvalidFolderIndexMark() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
 
@@ -140,7 +140,7 @@ private func addRoot(to catalog: any CatalogWriter, path: String = "Library") th
 }
 
 @Test func grdbCatalogRejectsScopeOutsidePlan() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
     let sibling = try catalog.seedFolder(parentID: root.id, path: "Library/B", indexState: .notIndexed)
@@ -209,7 +209,7 @@ private func addRoot(to catalog: any CatalogWriter, path: String = "Library") th
 }
 
 @Test func grdbCatalogResumeIndexesNewDescendants() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
+    let catalog = try CatalogDatabase(path: contractCatalogPath())
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
 

@@ -16,7 +16,7 @@ private struct Library {
     let red = CollectionRule.label(.red)
 
     init() throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
     }
 
     func folder(_ name: String, in parentID: Int64? = nil) throws -> CollectionFolder {

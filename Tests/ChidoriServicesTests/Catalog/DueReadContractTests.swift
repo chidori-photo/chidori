@@ -11,7 +11,7 @@ private struct Shelf {
     let folder: Folder
 
     init() throws {
-        catalog = try CatalogDatabase(path: ":memory:")
+        catalog = try CatalogDatabase(path: contractCatalogPath())
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         let root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
