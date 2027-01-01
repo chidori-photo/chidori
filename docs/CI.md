@@ -127,16 +127,26 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 So at most six processes run tests at once: one run of all tests and one of chosen tests. Only `just changed-mutants` runs up to four in its slot, each with the tests of the core, which are small. Who waits gets free slots in this order, however long the others have waited; what already runs finishes:
 
-1. what `just merge` and `just local-check` start,
-2. a benchmark; until these two have their slots, nobody after them gets one,
+1. what `just merge`, `just local-check` and `just release` start,
+2. a benchmark, but [not while a merge or release is under way](#a-benchmark-makes-way); until these two have their slots, nobody after them gets one,
 3. a run of all tests,
 4. everything else. While a run of all tests waits, only the third slot is open to it.
 
 A command that needs several slots keeps those it has while it waits for the rest, and gives them back when one before it in this list comes. A merge check and a benchmark take whichever slots are free. A run of all tests waits for the first two, so if a merge check has the others, it can keep the first one unused until that ends. A merge check therefore waits only for what runs already: at most one run of all tests, or a benchmark.
 
-While it waits, a command says at once and then every minute who goes first and who runs, as far as it knows, such as `Waiting for a build slot: a benchmark in worktrees/example has waited for 9 minutes and goes first.` So nobody has to look for the reason in the list of processes, or to touch the files in `/tmp/chidori-slots-<user id>`: whoever locks one writes into it who that is, but only the lock counts ([#1016](https://github.com/chidori-photo/chidori/issues/1016)).
+While it waits, a command says at once and then every minute who goes first and who runs, as far as it knows, such as `Waiting for a build slot: a benchmark in worktrees/example has waited for 9 minutes and goes first.` So nobody has to look for the reason in the list of processes, or to touch the files in `/tmp/chidori-slots-<user id>`: whoever locks one writes into it who that is. The lock decides who has a slot; the name is only for these messages, and for benchmarks to recognize a merge or release ([#1016](https://github.com/chidori-photo/chidori/issues/1016)).
 
-A command waits up to 15 minutes for a slot and then ends with status 75. What one `just merge` or `just local-check` starts waits up to an hour, red-first and the check together, because it goes first anyway and only a slot is missing. The time limits for the work itself don't include the wait. Everything but benchmarks runs with a low priority, so that the Mac stays usable, except what `just merge` and `just local-check` start: on a busy Mac they came to their time limit, and everybody waited for them. After its time limit it is stopped with every process it started, and ends with status 124. If it ran the tests, the output first names those that had failed and those still running; if any had failed, or a test process had crashed, the status is 1 instead. `just red-first` stays at 124, because its tests are meant to fail. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
+A command waits up to 15 minutes for a slot and then ends with status 75. What one `just merge` or `just local-check` starts waits up to an hour, red-first and the check together, because it goes first anyway and only a slot is missing. The time limits for the work itself don't include the wait. Everything but benchmarks runs with a low priority, so that the Mac stays usable, except what `just merge`, `just local-check` and `just release` start: on a busy Mac the checks of merges came to their time limit, and everybody waited for them. After its time limit it is stopped with every process it started, and ends with status 124. If it ran the tests, the output first names those that had failed and those still running; if any had failed, or a test process had crashed, the status is 1 instead. `just red-first` stays at 124, because its tests are meant to fail. In a terminal and on hosted CI nothing waits and there is no limit; `just merge` always waits and has the limits, because its output goes to a file.
+
+### A benchmark makes way
+
+A benchmark needs all three slots, so while a merge or release check ran, it would only keep the free ones unused. While such a check waits or runs, it therefore has no turn and no slot, and all others go past it. While it waits, it says so ([#1378](https://github.com/chidori-photo/chidori/issues/1378)).
+
+- **How it sees one:** by the name that the check writes into its files, and by the lock that `just merge` has from its start to its end, also between two checks. Once it has looked twice, a second apart, and seen neither, it is second in the list again.
+- **Its 15 minutes** don't include this time, but after an hour in all it gives up too.
+- **What it doesn't see:** `just local-check` while that tests the scripts, which takes no slot, and a release in a terminal.
+- **Between two steps of a merge,** such as red-first and the check, builds that went past it can take a slot, as when no benchmark waits.
+- **One that runs already** goes on, and the merge waits for it.
 
 ## Additional checks
 

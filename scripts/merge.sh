@@ -26,11 +26,12 @@ fi
 # One at a time: two would test on top of a main that the other one changes. As
 # in slot.sh, the lock belongs to the open file and ends with this process. A
 # second call refuses instead of waiting: the first may need over an hour, and agents'
-# tools give up earlier.
+# tools give up earlier. It tries for two seconds, because a benchmark that waits looks at
+# this lock for a moment (slot.sh).
 work=$merge_dir
 mkdir -p "$work"
 exec 9>>"$work/lock"
-if [[ -x /usr/bin/lockf ]]; then lock=(/usr/bin/lockf -s -t 0 9); else lock=(flock -n 9); fi
+if [[ -x /usr/bin/lockf ]]; then lock=(/usr/bin/lockf -s -t 2 9); else lock=(flock -w 2 9); fi
 if ! "${lock[@]}"; then
   echo "Another just merge runs: $(cat "$work/lock"). Call again when it is done." >&2
   exit 75

@@ -34,6 +34,7 @@ fake() { cat > "$work/fakes/$1"; chmod +x "$work/fakes/$1"; }
 # `just check` runs $WORK/during-check, to change things during a release.
 fake just <<'SH'
 #!/usr/bin/env bash
+echo "$1 nice=${CHIDORI_NICE:-}" >> "$WORK/nice"
 case $1 in
   check) if [[ -e "$WORK/during-check" ]]; then . "$WORK/during-check"; fi ;;
   build-release)
@@ -678,6 +679,9 @@ check_left_out() {
     kept 0.0.1 && is_released 0.0.2 && nothing_left
 }
 check "the files that just merge has tested aren't checked again, but all else is done" check_left_out
+# Both then get the next build slots, and a benchmark makes way for them (slot.sh).
+check "the check and the build go before others that wait for a slot" \
+  test "$(sort -u "$work/nice" | paste -sd ' ' -)" = "build-release nice=0 check nice=0"
 
 checked() { [[ $status == 0 && "$output" != *"Left out"* ]] && called "just check" && is_installed "$1"; }
 # checks_after NAME CODE — runs the code after a note that fits, and then the check

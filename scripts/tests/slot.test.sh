@@ -9,7 +9,8 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
-export CHIDORI_SLOT_DIR="$work/slots" WORK="$work"
+export CHIDORI_SLOT_DIR="$work/slots" CHIDORI_MERGE_DIR="$work/merge" WORK="$work"
+mkdir "$work/merge"
 unset GITHUB_ACTIONS CHIDORI_SLOT CHIDORI_TEST_LOG CHIDORI_NICE CHIDORI_WAITED
 # Agents' shells set it too, so it must not let their commands through at once.
 export CI=1
@@ -280,7 +281,7 @@ check "also if it needs as many slots itself" grep -Fq \
 CHIDORI_NICE=0 begin merge --two
 begin last --all
 check "that a merge check goes first" grep -Fq \
-  "slot: a merge check has waited for $now and goes first; a " "$work/says.last"
+  "slot: a merge or release check has waited for $now and goes first; a " "$work/says.last"
 touch "$work/go"
 wait
 
@@ -301,7 +302,7 @@ wait 2>/dev/null || true
 # Names a process that still runs, as if a new one had got the number.
 reset
 hold 2
-for file in 1 3 first queue two; do echo "$$ 0 an old one in worktrees/gone" > "$work/slots/$file"; done
+for file in 1 3 first queue two; do echo "$$ 0 a merge or release check" > "$work/slots/$file"; done
 begin benchmark --all
 check "an old text in a file that nobody holds isn't shown" says_exactly benchmark "Waiting for a build slot..."
 begin tests --two
@@ -329,6 +330,122 @@ for turn in first queue; do
   wait 2>/dev/null || true
 done
 
+# --- A benchmark makes way for a merge or release ---
+# says_it_makes_way NAME — whether the benchmark has said that it lets others go first.
+says_it_makes_way() { grep -qs "A benchmark lets others go first while a merge or release is under way." "$work/says.$1"; }
+says_nothing_of_it() { ! says_it_makes_way "$1"; }
+has_turn() { [[ "$(cat "$work/slots/queue")" == "$(cat "$work/pid.$1") "* ]]; }
+
+# Each command that waits tries every second whether a merge check does, and locks the file
+# for a moment. A benchmark that took this for one would lose its turn again and again.
+reset
+: > "$work/slots/first"
+hold first
+begin benchmark --all
+check "somebody who only tries that lock is no merge check" says_nothing_of_it benchmark
+let_go
+check "so the benchmark still gets its turn" until_true runs benchmark
+touch "$work/go"
+wait 2>/dev/null || true
+
+reset
+CHIDORI_NICE=0 begin merge
+begin benchmark --all
+check "a benchmark says that it makes way for a merge check that runs" says_it_makes_way benchmark
+begin one
+begin two
+check "others go past it, into each free slot" until_true running 3
+check "it waits" waits benchmark
+end merge
+check "once no check runs, it is its turn" until_true has_turn benchmark
+begin later
+end one
+check "nobody goes past it then" waits later
+end two
+check "so that it runs next" until_true runs benchmark
+touch "$work/go"
+wait
+
+# It had its turn already, and the last slot, when the merge check came.
+reset
+begin first
+begin second
+begin benchmark --all
+check "without a merge, it says nothing of one" says_nothing_of_it benchmark
+CHIDORI_NICE=0 begin merge
+check "a merge check gets the slot that a benchmark kept" until_true runs merge
+end second
+begin other
+check "so that others go past it" until_true runs other
+touch "$work/go"
+wait
+check "and all have run" all_done 5
+
+reset
+hold first 65 "a merge or release check"
+begin benchmark --all
+check "it also makes way for a check that waits" says_it_makes_way benchmark
+let_go
+check "it runs once nobody waits" until_true runs benchmark
+touch "$work/go"
+wait 2>/dev/null || true
+
+# A check that needs one slot takes the last one that is free.
+reset
+begin other
+check "an ordinary build has the last slot" until_true runs other
+CHIDORI_NICE=0 begin merge
+check "so a release build gets the one before" until_true runs merge
+begin benchmark --all
+check "and the benchmark sees it there" says_it_makes_way benchmark
+touch "$work/go"
+wait
+
+reset
+hold 1 65 "a merge check"
+begin benchmark --all
+check "and for one that an older slot.sh runs" says_it_makes_way benchmark
+let_go
+touch "$work/go"
+wait 2>/dev/null || true
+
+# Between two of its checks, `just merge` has no slot and waits for none. merge_by PROCESS —
+# what merge.sh writes into the file that it keeps locked.
+merge_by() { echo "process $1, since 09:12, with #12 #14" > "$work/merge/lock"; }
+reset
+hold ../merge/lock
+merge_by "${holders[0]}"
+begin benchmark --all
+check "it makes way for a merge that has no slot just then" says_it_makes_way benchmark
+begin other
+check "others go past it meanwhile" until_true runs other
+let_go
+check "once the merge has ended, it is its turn" until_true has_turn benchmark
+end other
+check "and it runs" until_true runs benchmark
+touch "$work/go"
+wait 2>/dev/null || true
+
+# As if a new process had got the number of an old merge.
+reset
+merge_by $$
+begin benchmark --all
+check "it doesn't wait for a merge that has ended" until_true runs benchmark
+rm "$work/merge/lock"
+touch "$work/go"
+wait
+# merge.sh gives up if somebody else has the lock, even for a moment.
+reset
+hold ../merge/lock
+( : ) &
+merge_by $!
+wait $!
+begin benchmark --all
+check "nor does it try the lock of one whose process is gone" until_true runs benchmark
+let_go
+touch "$work/go"
+wait 2>/dev/null || true
+
 # Seconds go by at once here.
 reset
 mkdir "$work/quick"
@@ -347,6 +464,30 @@ PATH="$work/quick:$PATH" CHIDORI_NICE=0 CHIDORI_WAITED="$work/waited" \
 check "a merge gives up after an hour in all" test "$status $(tail -n 1 "$work/says.log")" = "75 No build slot was free for 60 minutes."
 check "it says separately what it waits for" says_exactly merge "Waiting for a build slot..."
 let_go
+wait 2>/dev/null || true
+# A benchmark that makes way holds nobody up, so that time is on top of the 15 minutes.
+# `head` ends one that never gives up.
+hold 1 65 "a merge or release check"
+patient=$({ PATH="$work/quick:$PATH" bash "$root/scripts/slot.sh" --all 60 true 2>&1 || echo "status $?"; } | head -n 70 | tail -n 2 | paste -sd ' ' -) || true
+check "a benchmark makes way for up to an hour" test "$patient" = "No build slot was free for 60 minutes. status 75"
+let_go
+wait 2>/dev/null || true
+# This one ends the check in the first second. Only the loop that waits for a slot sleeps for 1.
+mkdir "$work/ends"
+cat > "$work/ends/sleep" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 != 1 ]]; then exec /bin/sleep "$1"; fi
+echo >> "$WORK/seconds"
+kill "$(cat "$WORK/check")" 2>/dev/null
+until lock_16; do /bin/sleep 0.1; done 16>>"$WORK/slots/1"
+SH
+chmod +x "$work/ends/sleep"
+export -f lock_16
+hold 1 65 "a merge or release check"
+echo "${holders[0]}" > "$work/check"
+PATH="$work/ends:$PATH" slot --all 60 true
+check "it looks twice before its turn, because the build of a release follows the check" test "$(wc -l < "$work/seconds")" -eq 2
+holders=()
 wait 2>/dev/null || true
 # Something that outlives the command would keep the output of the merge open.
 check "the command doesn't get that descriptor" \

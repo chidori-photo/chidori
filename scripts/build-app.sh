@@ -30,7 +30,8 @@ if [[ -z "$known" || "$known" != "$used" ]]; then
   exit 1
 fi
 
-just build-release
+# As in release.sh, others that wait for a build slot let it go first (slot.sh).
+CHIDORI_NICE=0 just build-release
 products=$(swift build -c release --show-bin-path)
 # The catalog number comes from the migrations in this very build.
 number=$("$products/CatalogNumber")

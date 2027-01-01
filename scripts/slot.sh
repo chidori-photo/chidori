@@ -10,9 +10,12 @@
 # benchmark. Once a minute it says whom it waits for. After SECONDS it stops the command,
 # with every process it started: ending `swift test` alone leaves its tests running. It
 # ends with 124 then, or with 1 if a test had failed before.
-# What checks.sh starts has CHIDORI_NICE=0: everybody waits for a merge, and on a busy
-# Mac it ran out of time. So it gets the next slots, and a normal priority, which
-# benchmarks have too. All others run with a low one.
+# What checks.sh, release.sh and build-app.sh start has CHIDORI_NICE=0: everybody waits for
+# a merge or release, and on a busy Mac a merge ran out of time. So it gets the next slots,
+# and a normal priority, which benchmarks have too. All others run with a low one.
+# While a merge or release waits or runs, a benchmark lets all others go first, because it
+# would only keep slots unused until that ends. This time is on top of its 15 minutes, up
+# to an hour in all.
 # checks.sh also names a file in CHIDORI_WAITED, with the seconds that its commands have
 # waited so far: together they may wait for an hour. Descriptor 8 is then where to say
 # whom it waits for, because the other output of a merge goes to a log.
@@ -60,6 +63,9 @@ hold_none
 lock() {
   if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 "$1"; else flock -n "$1"; fi
 }
+# Where `just merge` notes its process, and the lock it has until it ends (merge.sh). The
+# folder is that of checks.sh.
+merge_lock=${CHIDORI_MERGE_DIR:-/tmp/chidori-merge-$UID}/lock
 
 # Who goes first: a merge check, then a benchmark, then a command that needs two
 # slots, then the others. Each of the first three kinds has a file, which one of its
@@ -76,7 +82,7 @@ is_locked() { ! lock 15 15>>"$slots/$1"; }
 place="${PWD%/*}"
 place=" in ${place##*/}/${PWD##*/}"
 case $rank in
-  0) me="a merge check" ;;
+  0) me="a merge or release check" ;;
   1) me="a benchmark$place" ;;
   2) me="a run of all tests$place" ;;
   *) me="a build or test$place" ;;
@@ -97,6 +103,20 @@ who() {
   esac
   echo "$name $2 for $minutes"
 }
+# merge_goes_on — whether a merge or release waits for a slot or runs. Only a name counts:
+# each command that waits also locks `first` for a moment, to try it. That file comes
+# before the slots, because what waited writes its name there before it leaves this one.
+merge_goes_on() {
+  local file pid
+  for file in first 1 2 3; do
+    # An older slot.sh says "a merge check".
+    if [[ "$(who "$file" "is there")" == "a merge "* ]]; then return 0; fi
+  done
+  # Between two checks, `just merge` has no slot. Another `just merge` gives up if somebody
+  # else has the lock even for a moment, so this only tries it while the process is there.
+  read -r _ pid _ 2>/dev/null < "$merge_lock" && kill -0 "${pid%,}" 2>/dev/null && ! lock 15 15>>"$merge_lock"
+}
+makes_way="" # Set while a benchmark lets others go first.
 # explain — says whom this command waits for: first who goes before it, then who runs.
 explain() {
   local i text all=""
@@ -107,7 +127,8 @@ explain() {
     # A run of all tests has two slots.
     if text=$(who "$i" "has run") && [[ "$all;" != *"; $text;"* ]]; then all="$all; $text"; fi
   done
-  if [[ -n "$all" ]]; then echo "Waiting for a build slot: ${all#; }."; else echo "Waiting for a build slot..."; fi
+  if [[ -n "$all" ]]; then all=": ${all#; }."; else all="..."; fi
+  echo "Waiting for a build slot$all${makes_way:+ A benchmark lets others go first while a merge or release is under way.}"
 }
 
 # take_slots — takes what is free, and succeeds once this command has all it needs.
@@ -115,10 +136,23 @@ explain() {
 # A command that needs several keeps what it has and waits for the rest. No two wait for
 # each other, because only the one whose turn it is collects them, and it gives its slots
 # back as soon as another goes first. A command that needs one begins at the other end: the last
-# slot stays open to it while a run of all tests waits for the first two.
+# slot stays open to it while a run of all tests waits for the first two. While a merge or
+# release is under way, a benchmark doesn't even take its turn, so that others get past it.
 take_slots() {
   local i slot order="11 12 13"
   if ((need == 1)); then order="13 12 11"; fi
+  if ((rank == 1)); then
+    if merge_goes_on; then
+      # If it was its turn, it no longer is.
+      exec 14>>"$slots/queue"
+      hold_none
+      makes_way=yes
+      return 1
+    fi
+    # It looks once more a second later: for a moment between its check and its build,
+    # a release has no slot and waits for none.
+    if [[ -n "$makes_way" ]]; then makes_way=""; return 1; fi
+  fi
   for ((i = 0; i < rank; i++)); do
     if ! is_locked "${turns[i]}"; then continue; fi
     if ((rank < 3)) || [[ ${turns[i]} != two ]]; then
@@ -164,6 +198,7 @@ for ((tries = 0; ; tries++)); do
   fi
   sleep 1
   waited=$((waited + 1))
+  if [[ -n "$makes_way" ]] && ((longest < 3600)); then longest=$((longest + 1)); fi
 done
 if [[ -n "${CHIDORI_WAITED:-}" ]]; then echo "$waited" > "$CHIDORI_WAITED"; fi
 for slot in $held; do echo "$$ $(date +%s) $me" > "$slots/$((slot - 10))"; done
