@@ -143,6 +143,13 @@ Feature: Missing files and folders
     Then the old name is missing and keeps its color labels
     And the new name is shown as not indexed
 
+  @ui
+  Scenario: The open folder gets its new name in place
+    Given an open folder with a selected photo
+    When it gets another name outside chidori, and I open it again
+    Then it has the new name soon, and the photo is still selected
+    And it is open again after I quit and open chidori
+
   @services
   Scenario: A file has the name of a folder, or the other way round
     Given an indexed folder and an indexed photo
