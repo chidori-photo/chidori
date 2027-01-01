@@ -1443,11 +1443,14 @@ extension WindowTests {
 
         gate.open()
         try await #require(model.catalogCheck).value
-        let danger = "Urgent: \(CatalogBackupText.damaged(try #require(model.catalogBackupStatus)))"
+        let status = try #require(model.catalogBackupStatus)
+        let danger = "Urgent: \(CatalogBackupText.damaged(status))"
+        // In place of the library, nobody can go on.
+        let shown = isInSettings ? danger : "Urgent: \(CatalogBackupText.startupMessage(.catalogDamaged, status))"
         var said: [String] = []
         await waitUntil {
             said += announcements.said()
-            return !said.isEmpty && window.spokenNames(.staticText).contains(danger)
+            return !said.isEmpty && window.spokenNames(.staticText).contains(shown)
         }
         #expect(said == [danger])
         #expect(window.spokenNames(.button).filter(restoreButtons.contains) == restoreButtons)

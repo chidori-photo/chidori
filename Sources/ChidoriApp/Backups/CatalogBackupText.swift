@@ -235,22 +235,26 @@ enum CatalogBackupText {
         string: "https://github.com/chidori-photo/chidori/blob/main/docs/RELEASING.md#restore-a-backup-from-the-nas"
     )!
 
-    /// Said once for both places, because neither gets a backup of a damaged catalog.
+    /// Said once for both places, because neither gets a backup of a damaged catalog. Without a
+    /// library, the window has `startupMessage` instead.
     static func damaged(_ status: CatalogBackupStatus) -> String {
         "The catalog is damaged. Restore the newest backup before you go on, because it won't have what you add now."
             + (status.newestBackup.map { " chidori made it on \(dateText($0))." } ?? "")
     }
 
-    /// Why chidori can't start. If the catalog is gone, also what to do about it, with the time
-    /// of the newest backup if it is known.
+    /// Why chidori can't start. If a backup brings back what was in the catalog, also that, with the
+    /// time of the newest one if it is known.
     static func startupMessage(_ error: AppStartupError, _ status: CatalogBackupStatus?) -> String {
-        guard error.isCatalogGone else {
-            return error.userMessage
+        let lost: String
+        switch error {
+        case .catalogMissing, .catalogEmpty: lost = "them"
+        case .catalogDamaged: lost = "your labels and keywords"
+        default: return error.userMessage
         }
         guard let newest = status?.newestBackup else {
-            return "\(error.userMessage) If you have a backup, restore it to get them back."
+            return "\(error.userMessage) If you have a backup, restore it to get \(lost) back."
         }
-        return "\(error.userMessage) Restore the newest backup to get them back. chidori made it on \(dateText(newest))."
+        return "\(error.userMessage) Restore the newest backup to get \(lost) back. chidori made it on \(dateText(newest))."
     }
 
     /// Next to the button that does it.

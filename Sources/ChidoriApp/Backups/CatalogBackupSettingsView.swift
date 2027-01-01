@@ -313,10 +313,13 @@ struct CatalogBackupNoticeButtons: View {
 /// would be.
 struct DamagedCatalogMessage: View {
     let model: AppModel
+    var isInPlaceOfLibrary = false
 
     var body: some View {
         if let status = model.catalogBackupStatus, status.isCatalogDamaged {
-            LibraryMessage(.danger, model.damageNotice(status)) { RestoreBackupButtons(model: model) }
+            LibraryMessage(.danger, model.damageNotice(status, isInPlaceOfLibrary: isInPlaceOfLibrary)) {
+                RestoreBackupButtons(model: model)
+            }
         }
     }
 }

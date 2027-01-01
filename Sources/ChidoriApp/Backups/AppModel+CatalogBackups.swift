@@ -68,8 +68,12 @@ extension AppModel {
 
     /// The message about a damaged catalog, in the window and in the settings. It also says
     /// why the backups can't be shown.
-    func damageNotice(_ status: CatalogBackupStatus) -> String {
-        [CatalogBackupText.damaged(status), backupsNotShown].compactMap(\.self).joined(separator: " ")
+    ///
+    /// - Parameter isInPlaceOfLibrary: Nobody can add anything to the catalog there.
+    func damageNotice(_ status: CatalogBackupStatus, isInPlaceOfLibrary: Bool = false) -> String {
+        let text = isInPlaceOfLibrary
+            ? CatalogBackupText.startupMessage(.catalogDamaged, status) : CatalogBackupText.damaged(status)
+        return [text, backupsNotShown].compactMap(\.self).joined(separator: " ")
     }
 
     /// Whether the window says that the catalog is damaged. It can be too damaged for a library.

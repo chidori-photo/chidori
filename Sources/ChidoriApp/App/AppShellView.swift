@@ -549,7 +549,7 @@ private struct StartupErrorView: View {
         VStack(spacing: 8) {
             if model.isCatalogDamaged {
                 heading
-                DamagedCatalogMessage(model: model)
+                DamagedCatalogMessage(model: model, isInPlaceOfLibrary: true)
             } else {
                 VStack(spacing: 8) {
                     heading
@@ -573,6 +573,9 @@ private struct StartupErrorView: View {
                 }
             }
         }
+        // With a second long text below the stack inside, SwiftUI cuts off the first one, however
+        // high the window is. This gives each text all its lines.
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: 420)
         .padding(32)
     }
