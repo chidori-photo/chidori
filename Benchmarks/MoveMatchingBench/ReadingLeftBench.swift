@@ -208,7 +208,7 @@ func measureReadingLeft(in directory: URL) async throws {
         // Its own indexer, as after opening chidori. The check of all folders comes first and isn't shown.
         let indexer = CatalogIndexer(
             store: catalog, writer: catalog, fileSystem: nas, decoder: nas, connection: nas,
-            contentHasher: nas, clock: SystemCatalogClock(), randomSeed: 7)
+            contentHasher: nas, clock: SystemCatalogClock(), randomSeed: 7, eventLog: nil)
         let left = try count("quick_hash IS NULL", in: path)
         print("\n\(name): \(left) of \(photoCount) photos without a fingerprint\n")
         await measureParts(indexer, catalog, nas)

@@ -325,7 +325,8 @@ struct MoveMatchingBench {
         let nas = EmptyNAS()
         let indexer = CatalogIndexer(
             store: catalog, writer: catalog, fileSystem: nas, decoder: nas, connection: nas,
-            contentHasher: nas, clock: SystemCatalogClock(), randomSeed: 7
+            contentHasher: nas, clock: SystemCatalogClock(), randomSeed: 7,
+            eventLog: nil
         )
         print("\n\(photoCount) provisional photos, \(hashedCount) with a fingerprint\n")
         print("| Matching | Time | Longest step | Memory before | Most memory |\n|---|---:|---:|---:|---:|")

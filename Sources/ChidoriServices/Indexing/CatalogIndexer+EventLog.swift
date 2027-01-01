@@ -13,33 +13,42 @@ struct IndexJobEntry {
     private let log: EventLog
     private let work: LoggedWork
     private var details: LoggedIndexJob
+    private let clock: any CatalogClock
+    /// By the time the Mac was awake, so that sleep and a clock that is set don't count.
+    private let began: Duration
 
     /// Begins the entry, which then says that it runs.
     ///
-    /// - Parameter folders: All folders of the catalog, only asked for if the user chose some.
-    init(in log: EventLog, of job: IndexJob, isResumed: Bool, folders: () throws -> [Folder]) {
+    /// - Parameter folders: All folders of the catalog.
+    init(in log: EventLog, clock: any CatalogClock, of job: IndexJob, isResumed: Bool, folders: [Folder]) {
         var details = LoggedIndexJob(isResumed: isResumed, isAutomatic: job.isAutomatic)
-        if !job.scope.isEverything, let all = try? folders() {
+        if !job.scope.isEverything {
             // The chosen folder, or the one that all of them are in or below.
-            let chosen = all.filter { job.scope.selectedFolderIDs.contains($0.id) }
+            let chosen = folders.filter { job.scope.selectedFolderIDs.contains($0.id) }
                 .map { CommonFolder(id: $0.id, path: $0.path) }
             let shared = chosen.dropFirst().reduce(chosen.first) { common, next in common?.shared(with: next) }
             details.folder = shared.map(LoggedFolder.init)
         }
         self.log = log
+        self.clock = clock
+        began = clock.awakeTime()
         self.details = details
         work = log.begin(.indexJob(details))
     }
 
     /// Notes how far the run has come. It is only written when the run ends.
-    mutating func count(_ job: IndexJobWork, photoCount: Int) {
+    ///
+    /// - Parameter indexedCount: The folders that were read, not those that failed, are gone or are
+    ///   inside one of those.
+    mutating func count(_ job: IndexJobWork, indexedCount: Int, photoCount: Int) {
         details.folderCount = job.foundFolderCount
-        details.finishedCount = job.finishedFolderCount
+        details.indexedCount = indexedCount
         details.failedCount = job.failedFolderCount
         details.photoCount = photoCount
     }
 
-    func end(_ state: EventState) {
+    mutating func end(_ state: EventState) {
+        details.seconds = (clock.awakeTime() - began) / .seconds(1)
         log.end(work, state, .indexJob(details))
     }
 

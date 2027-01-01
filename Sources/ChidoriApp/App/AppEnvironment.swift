@@ -330,6 +330,7 @@ struct AppEnvironment: Sendable {
             reader: indexingReader ?? makeIndexingReader(makingWayFor: userWaits),
             slowFolderStore: slowFolderStore,
             waitingFolderStore: waitingFolderStore,
+            eventLog: eventLog,
             forgetPictures: { item in
                 await thumbnailService.forgetThumbnail(of: item)
                 await largePhotos.forget(item)

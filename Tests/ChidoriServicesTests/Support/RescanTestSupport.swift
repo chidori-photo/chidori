@@ -172,7 +172,8 @@ func makeRescanIndexer(
         clock: FakeClock(),
         randomSeed: 7,
         batchSize: batchSize,
-        reader: reader
+        reader: reader,
+        eventLog: nil
     )
 }
 

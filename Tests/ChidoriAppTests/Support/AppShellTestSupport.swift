@@ -330,7 +330,8 @@ func makeTestEnvironment(
     catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
     folderPageSize: Int = 512,
     mediaItemFileProbe: any MediaItemFileProbing = AlwaysPresentMediaFileProbe(),
-    mediaItemActionPerformer: any MediaItemActionPerforming = FakeMediaItemActionPerformer()
+    mediaItemActionPerformer: any MediaItemActionPerforming = FakeMediaItemActionPerformer(),
+    eventLog: EventLog? = nil
 ) throws -> AppEnvironment {
     let fingerprint = try ContentFingerprint(
         fileSize: 100,
@@ -371,7 +372,8 @@ func makeTestEnvironment(
         folderPageSize: folderPageSize,
         mediaItemFileProbe: mediaItemFileProbe,
         mediaItemActionPerformer: mediaItemActionPerformer,
-        catalogBackupSettings: catalogBackupSettings
+        catalogBackupSettings: catalogBackupSettings,
+        eventLog: eventLog
     )
 }
 

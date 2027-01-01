@@ -40,7 +40,7 @@ extension PreviewFixtures {
             event(0, "chidori.opened", #"{"catalog":15,"version":"0.2.2"}"#),
             event(9, "changes.labels", changed(#""label":"red","name":"set-label""#, 240)),
             event(11, "changes.undo", #"{"action":{"label":"red","name":"set-label"},"change":1,"changedNothing":false,"leftOut":2,"photos":238,\#(harbor)}"#),
-            event(15, for: 4, "check.index", #"{"automatic":false,"done":212,"failed":0,"folders":212,"photos":18400,"resumed":false}"#),
+            event(15, for: 4, "check.index", #"{"automatic":false,"done":212,"failed":0,"folders":212,"photos":18400,"resumed":false,"seconds":252}"#),
             event(30, for: 12, "changes.ratings", changed(nil, 214, 219)),
             event(70, "changes.keywords", changed(#""count":2,"name":"add-keywords""#, 36)),
             event(74, "changes.keywords", changed(#""name":"rename-keyword""#, 0, 1, #""keyword":"Lake","newName":"Sea""#)),
@@ -48,7 +48,7 @@ extension PreviewFixtures {
             event(1_500, "chidori.opened", #"{"catalog":16,"updatedFrom":"0.2.2","version":"0.3.0"}"#),
             event(1_510, for: 95, "changes.labels", changed(#""label":"green","name":"set-label""#, 61, 61)),
             event(
-                1_530, for: 2, "check.index", #"{"automatic":false,"cause":"volumeDisconnected","done":5,"failed":0,\#(harbor),"folders":12,"photos":640,"resumed":true}"#,
+                1_530, for: 2, "check.index", #"{"automatic":false,"cause":"volumeDisconnected","done":5,"failed":0,\#(harbor),"folders":12,"photos":640,"resumed":true,"seconds":121}"#,
                 .warning, .failed),
             event(1_620, "chidori.entries-missing", #"{"count":3}"#, .warning),
             event(1_640, "chidori.catalog-error", #"{"cause":"SQLite error 11 (SQLITE_CORRUPT_INDEX) in idx_media_items_folder_name while the photos of this folder were read: row 2841 missing from index. The same happened when it was read once more after a second, and the check of the catalog says: wrong # of entries in index idx_media_items_folder_name, non-unique entry in index idx_media_items_canonical, Page 81233: btreeInitPage() returns error code 11. Nothing was changed.","folder":"Library/Trips/Mountains in winter/Second week/Cable car and the way down"}"#, .error),

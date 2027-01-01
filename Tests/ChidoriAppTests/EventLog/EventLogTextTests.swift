@@ -126,17 +126,17 @@ private func undone(folders count: Int, of all: Int, leftOut: Int = 0) -> TakenB
     }
 
     @Test(arguments: [
-        (LoggedIndexJob(folderCount: 12, finishedCount: 12, photoCount: 3_400), 252, EventState.done,
+        (LoggedIndexJob(folderCount: 12, indexedCount: 12, photoCount: 3_400), 252, EventState.done,
          "Indexed 12 folders with 3,400 photos in 4 min, 12 sec."),
-        (LoggedIndexJob(folderCount: 12, finishedCount: 12, photoCount: 3_400, failedCount: 2), 252, .done,
-         "Indexed 12 folders with 3,400 photos in 4 min, 12 sec. 2 folders couldn't be read."),
-        (LoggedIndexJob(folderCount: 12, finishedCount: 5, photoCount: 900), 60, .stopped,
+        (LoggedIndexJob(folderCount: 12, indexedCount: 10, photoCount: 3_400, failedCount: 2), 252, .done,
+         "Indexed 10 of 12 folders with 3,400 photos in 4 min, 12 sec. 2 folders couldn't be read."),
+        (LoggedIndexJob(folderCount: 12, indexedCount: 5, photoCount: 900), 60, .stopped,
          "Indexed 5 of 12 folders with 900 photos in 1 min. Stopped."),
-        (LoggedIndexJob(folderCount: 2, finishedCount: 1, photoCount: 1, cause: "volumeDisconnected"), 0, .failed,
+        (LoggedIndexJob(folderCount: 2, indexedCount: 1, photoCount: 1, cause: "volumeDisconnected"), 0, .failed,
          "Indexed 1 of 2 folders with 1 photo. Failed: the volume disconnected."),
         (LoggedIndexJob(
-            folderCount: 13, finishedCount: 6, photoCount: 0, failedCount: 5, cause: "tooManyFailures"), 0, .failed,
-         "Indexed 6 of 13 folders with 0 photos. 5 folders couldn't be read. "
+            folderCount: 13, indexedCount: 1, photoCount: 0, failedCount: 5, cause: "tooManyFailures"), 0, .failed,
+         "Indexed 1 of 13 folders with 0 photos. 5 folders couldn't be read. "
             + "Failed: several folders in a row couldn't be read."),
         (LoggedIndexJob(folderCount: 1, cause: "other", error: "invalidStoredData"), 0, .failed,
          "Indexed 0 of 1 folder with 0 photos. Failed: invalidStoredData."),
@@ -145,14 +145,16 @@ private func undone(folders count: Int, of all: Int, leftOut: Int = 0) -> TakenB
          "Indexed 0 of 1 folder with 0 photos. Failed: cosmicRays."),
         (LoggedIndexJob(), 0, .running, "Indexing. Still running."),
         (LoggedIndexJob(), 0, .interrupted, "Indexing. chidori ended before it was done."),
-        (LoggedIndexJob(isResumed: true, folderCount: 1, finishedCount: 1, photoCount: 2), 0, .done,
+        (LoggedIndexJob(isResumed: true, folderCount: 1, indexedCount: 1, photoCount: 2), 0, .done,
          "Indexed 1 folder with 2 photos. It went on with an earlier job."),
-        (LoggedIndexJob(isAutomatic: true, folderCount: 1, finishedCount: 1, photoCount: 2), 0, .done,
+        (LoggedIndexJob(isAutomatic: true, folderCount: 1, indexedCount: 1, photoCount: 2), 0, .done,
          "Indexed 1 folder with 2 photos. chidori started it for new folders."),
     ] as [(LoggedIndexJob, Int64, EventState, String)])
     func anIndexJobSaysHowFarItCameAndHowLongItTook(
         job: LoggedIndexJob, seconds: Int64, state: EventState, text: String
     ) {
+        var job = job
+        job.seconds = Double(seconds)
         let entry = EventLogEntry(
             id: 1, startedAt: 0, endedAt: seconds * 1_000, lastAt: seconds * 1_000, state: state, severity: .routine,
             count: 1, contents: .known(.indexJob(job), others: [:]))

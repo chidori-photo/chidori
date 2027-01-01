@@ -19,7 +19,7 @@ struct EventLogText: Equatable, Sendable {
         case .known(let event, let others):
             parts = [text(for: event, duration: entry.lastAt - entry.startedAt)]
             if case .indexJob(let job) = event {
-                parts = [indexJobText(job, entry.state, duration: entry.lastAt - entry.startedAt)]
+                parts = [indexJobText(job, entry.state)]
                 cause = Self.causeText(of: job)
             }
             // Of a newer version.
@@ -158,16 +158,16 @@ struct EventLogText: Equatable, Sendable {
 
     // MARK: - chidori's work
 
-    private func indexJobText(_ job: LoggedIndexJob, _ state: EventState, duration: Int64) -> String {
+    private func indexJobText(_ job: LoggedIndexJob, _ state: EventState) -> String {
         var sentences: [String]
         if state == .running || state == .interrupted {
             // The numbers are only written when a run ends.
             sentences = ["Indexing."]
         } else {
             let folders = LibrarySummaryText.foldersText(job.folderCount)
-            let done = job.finishedCount == job.folderCount
-                ? folders : "\(job.finishedCount.formatted()) of \(folders)"
-            sentences = ["Indexed \(done) with \(Self.photos(job.photoCount))\(Self.took(duration))."]
+            let done = job.indexedCount == job.folderCount
+                ? folders : "\(job.indexedCount.formatted()) of \(folders)"
+            sentences = ["Indexed \(done) with \(Self.photos(job.photoCount))\(Self.took(job.seconds))."]
         }
         if job.failedCount > 0 {
             sentences.append("\(LibrarySummaryText.foldersText(job.failedCount)) couldn't be read.")
@@ -178,9 +178,9 @@ struct EventLogText: Equatable, Sendable {
     }
 
     /// " in 4 min, 12 sec", or nothing for less than a second.
-    private static func took(_ milliseconds: Int64) -> String {
-        guard milliseconds >= 1_000 else { return "" }
-        let duration = Duration.milliseconds(milliseconds).formatted(
+    private static func took(_ seconds: Double?) -> String {
+        guard let seconds, seconds >= 1 else { return "" }
+        let duration = Duration.seconds(seconds).formatted(
             .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
         return " in \(duration)"
     }

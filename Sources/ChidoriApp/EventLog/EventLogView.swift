@@ -130,7 +130,7 @@ private struct EventLogFilterRow: View {
     /// Whether the dates, or they and a folder, leave no room for the usual widths. The number doesn't matter, so
     /// that nothing changes its place while a search goes on.
     private var isTight: Bool {
-        browser.filter.when == .dates && width < (browser.filter.folder == nil ? 1_000 : 1_160)
+        browser.filter.when == .dates && width < (browser.filter.folder == nil ? 1_042 : 1_202)
     }
 
     var body: some View {
@@ -144,7 +144,7 @@ private struct EventLogFilterRow: View {
                     Toggle(EventLogText.name(of: category), isOn: isChosen(category))
                 }
             }
-            .modifier(MenuWidth(width: isTight ? nil : 132))
+            .modifier(MenuWidth(width: isTight ? nil : 174))
             .accessibilityLabel("Category")
             Menu(EventLogText.name(of: browser.filter.level)) {
                 choices("Level", $browser.filter.level, EventLogText.name(of:))

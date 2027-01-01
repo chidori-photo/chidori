@@ -214,7 +214,7 @@ public actor CatalogIndexer {
         repeatedCheckReader: NASReader = NASReader(maxReads: 1, maxThreads: 1),
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         waitingFolderStore: any WaitingFolderStore = EphemeralWaitingFolderStore(),
-        eventLog: EventLog? = nil,
+        eventLog: EventLog?,
         forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
     ) {
         self.store = store
@@ -453,11 +453,20 @@ public actor CatalogIndexer {
         let slowFolderIDs = rememberedSlowFolderIDs(of: job, isResumed: isResumed)
         var processedFolders = 0
         var mediaCount = 0
-        var entry = eventLog.map { IndexJobEntry(in: $0, of: job, isResumed: isResumed, folders: store.folders) }
+        var entry: IndexJobEntry?
         do {
-            var work = try IndexJobWork(of: job, folders: store.folders(), slowFolderIDs: slowFolderIDs)
+            // Read once, for the work and for the entry, which is there also if that fails.
+            let folders = Result { try store.folders() }
+            entry = eventLog.map {
+                IndexJobEntry(in: $0, clock: clock, of: job, isResumed: isResumed, folders: (try? folders.get()) ?? [])
+            }
+            var work = try IndexJobWork(of: job, folders: folders.get(), slowFolderIDs: slowFolderIDs)
             // Also when an error ends the run. This runs before the `catch` below.
-            defer { entry?.count(work, photoCount: (currentRun == run ? progress?.mediaCount : nil) ?? mediaCount) }
+            defer {
+                entry?.count(
+                    work, indexedCount: processedFolders,
+                    photoCount: (currentRun == run ? progress?.mediaCount : nil) ?? mediaCount)
+            }
             while let next = work.next() {
                 try Task.checkCancellation()
                 reportFolders(of: work, reading: next, isResumed: isResumed, run: run)
@@ -476,7 +485,7 @@ public actor CatalogIndexer {
             guard let completed = try currentWriter(for: run).completeActiveIndexJob() else {
                 throw CatalogError.storageFailure
             }
-            entry?.count(work, photoCount: progress?.mediaCount ?? mediaCount)
+            entry?.count(work, indexedCount: processedFolders, photoCount: progress?.mediaCount ?? mediaCount)
             entry?.end(.done)
             return IndexingReport(
                 jobID: completed.id,

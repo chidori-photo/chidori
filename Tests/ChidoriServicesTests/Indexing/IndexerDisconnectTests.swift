@@ -250,7 +250,8 @@ import TestSupport
             clock: FakeClock(),
             randomSeed: 7,
             // Non-positive batch sizes are clamped to 1.
-            batchSize: 0
+            batchSize: 0,
+            eventLog: nil
         )
         let report = try #require(try await indexer.runNextJob())
         #expect(report.processedFolderCount == 3)

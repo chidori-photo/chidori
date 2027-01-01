@@ -26,6 +26,8 @@ private struct Library {
     /// Holds up the listing of A until the test lets it go.
     let stalls = StalledReads()
     let resolver = FakeMountResolver(path: testMountPath)
+    /// The indexer's, which measures how long a run takes.
+    let clock = FakeClock()
 
     init(holdingA: Bool = false) throws {
         catalog = try makeCatalog()
@@ -40,7 +42,7 @@ private struct Library {
 
     func indexer(_ log: EventLog?) -> CatalogIndexer {
         makeIndexer(
-            catalog: catalog, fileSystem: fileSystem, decoder: FakeDecoder(), mountResolver: resolver, eventLog: log)
+            catalog: catalog, fileSystem: fileSystem, decoder: FakeDecoder(), mountResolver: resolver, clock: clock, eventLog: log)
     }
 
     func states() throws -> [String: IndexState] {
@@ -63,6 +65,7 @@ struct LoggedIndexJobTests {
         #expect(logged.map(\.took) == [nil])
 
         test.clock.advance(by: 90_000)
+        library.clock.advance(by: 90_000)
         library.stalls.open()
         _ = try await run.value
 
@@ -70,7 +73,7 @@ struct LoggedIndexJobTests {
         #expect(logged.map(\.state) == [.done])
         #expect(logged.map(\.severity) == [.routine])
         #expect(logged.map(\.took) == [90_000])
-        #expect(logged.map(\.details) == [LoggedIndexJob(folderCount: 2, finishedCount: 2, photoCount: 3)])
+        #expect(logged.map(\.details) == [LoggedIndexJob(folderCount: 2, indexedCount: 2, photoCount: 3, seconds: 90)])
     }
 
     @Test func theEntryOfChosenFoldersHasTheirFolder() async throws {
@@ -103,7 +106,7 @@ struct LoggedIndexJobTests {
         var logged = await jobs(in: test)
         #expect(logged.map(\.state) == [.stopped])
         #expect(logged.map(\.severity) == [.routine])
-        #expect(logged.map(\.details) == [LoggedIndexJob(folderCount: 2, finishedCount: 1, photoCount: 1)])
+        #expect(logged.map(\.details) == [LoggedIndexJob(folderCount: 2, indexedCount: 1, photoCount: 1, seconds: 0)])
 
         test.clock.advance(by: 3 * day)
         _ = try await indexer.runNextJob()
@@ -111,7 +114,7 @@ struct LoggedIndexJobTests {
         logged = await jobs(in: test)
         #expect(logged.map(\.state) == [.stopped, .done])
         #expect(logged.last?.details
-            == LoggedIndexJob(isResumed: true, folderCount: 1, finishedCount: 1, photoCount: 2))
+            == LoggedIndexJob(isResumed: true, folderCount: 1, indexedCount: 1, photoCount: 2, seconds: 0))
     }
 
     @Test func aJobThatTheNASBreaksOffHasFailedWithTheCause() async throws {
@@ -127,8 +130,25 @@ struct LoggedIndexJobTests {
         #expect(logged.map(\.severity) == [.warning])
         #expect(logged.map(\.details.cause) == [IndexJobCause.volumeDisconnected.rawValue])
         #expect(logged.map { $0.details.error?.hasPrefix("volumeDisconnected(folderID: ") } == [true])
-        #expect(logged.map(\.details.finishedCount) == [1])
+        #expect(logged.map(\.details.indexedCount) == [1])
         #expect(logged.map(\.details.photoCount) == [1])
+    }
+
+    /// The folders that chidori knows inside one that it can't read aren't indexed.
+    @Test func foldersInsideOneThatCantBeReadArentCountedAsIndexed() async throws {
+        let library = try Library()
+        library.fileSystem.set(absolute("Library/A"), [directory("B"), directory("C"), directory("D")])
+        for name in ["B", "C", "D"] { library.fileSystem.set(absolute("Library/A/" + name), []) }
+        _ = try queueEverything(library.catalog)
+        _ = try await library.indexer(nil).runNextJob()
+        library.fileSystem.fail(absolute("Library/A"), .permissionDenied)
+        let test = LogTest()
+        _ = try queueEverything(library.catalog)
+
+        _ = try await library.indexer(test.log).runNextJob()
+
+        #expect(await jobs(in: test).map(\.details)
+            == [LoggedIndexJob(folderCount: 5, indexedCount: 1, photoCount: 1, failedCount: 1, seconds: 0)])
     }
 
     @Test func aFolderThatCantBeReadIsCounted() async throws {
@@ -143,7 +163,7 @@ struct LoggedIndexJobTests {
         #expect(logged.map(\.state) == [.done])
         #expect(logged.map(\.severity) == [.warning])
         #expect(logged.map(\.details)
-            == [LoggedIndexJob(folderCount: 2, finishedCount: 2, photoCount: 1, failedCount: 1)])
+            == [LoggedIndexJob(folderCount: 2, indexedCount: 1, photoCount: 1, failedCount: 1, seconds: 0)])
     }
 
     @Test func aJobThatGivesUpCountsTheFoldersThatFailed() async throws {
@@ -163,7 +183,7 @@ struct LoggedIndexJobTests {
         #expect(logged.map(\.details.cause) == [IndexJobCause.tooManyFailures.rawValue])
         let failed = try #require(logged.first?.details.failedCount)
         #expect(failed == IndexJobWork.maxFailuresInARow)
-        #expect(logged.first?.details.finishedCount == failed + 1)
+        #expect(logged.first?.details.indexedCount == 1)
     }
 
     /// Nothing was started, so there is nothing to tell.

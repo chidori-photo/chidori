@@ -58,7 +58,8 @@ func measureBlockedSizes(_ sizeCount: Int, in directory: URL) async throws {
     let nas = EmptyNAS()
     let indexer = CatalogIndexer(
         store: catalog, writer: catalog, fileSystem: nas, decoder: nas, connection: nas,
-        contentHasher: nas, clock: SystemCatalogClock(), randomSeed: 7
+        contentHasher: nas, clock: SystemCatalogClock(), randomSeed: 7,
+        eventLog: nil
     )
     print("\n\(sizeCount) file sizes with a new photo, each with \(photosOfASize - 1) unread ones\n")
     print("| A round of matching | Time | Longest step |\n|---|---:|---:|")

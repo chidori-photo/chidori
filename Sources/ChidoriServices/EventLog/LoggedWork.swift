@@ -25,8 +25,8 @@ public struct LoggedIndexJob: EventDetails {
     public var isAutomatic: Bool
     /// The folders this run had to index, or 0 while that isn't known.
     public var folderCount: Int
-    /// How many of them are over with, whether they worked or failed.
-    public var finishedCount: Int
+    /// How many of them were indexed.
+    public var indexedCount: Int
     /// Photos and videos that were read in this run.
     public var photoCount: Int
     /// Folders that couldn't be read or took too long.
@@ -37,21 +37,24 @@ public struct LoggedIndexJob: EventDetails {
     public var cause: String?
     /// The error with its codes, as Swift writes it. Never a sentence, and no paths.
     public var error: String?
+    /// How long the run took, by the time the Mac was awake. Nil while it runs.
+    public var seconds: Double?
 
     public init(
-        isResumed: Bool = false, isAutomatic: Bool = false, folderCount: Int = 0, finishedCount: Int = 0,
+        isResumed: Bool = false, isAutomatic: Bool = false, folderCount: Int = 0, indexedCount: Int = 0,
         photoCount: Int = 0, failedCount: Int = 0, folder: LoggedFolder? = nil, cause: String? = nil,
-        error: String? = nil
+        error: String? = nil, seconds: Double? = nil
     ) {
         self.isResumed = isResumed
         self.isAutomatic = isAutomatic
         self.folderCount = folderCount
-        self.finishedCount = finishedCount
+        self.indexedCount = indexedCount
         self.photoCount = photoCount
         self.failedCount = failedCount
         self.folder = folder
         self.cause = cause
         self.error = error
+        self.seconds = seconds
     }
 
     /// A NAS that went away is normal, so that is only a warning, as are folders that failed.
@@ -64,11 +67,11 @@ public struct LoggedIndexJob: EventDetails {
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case folder, cause, error
+        case folder, cause, error, seconds
         case isResumed = "resumed"
         case isAutomatic = "automatic"
         case folderCount = "folders"
-        case finishedCount = "done"
+        case indexedCount = "done"
         case photoCount = "photos"
         case failedCount = "failed"
     }

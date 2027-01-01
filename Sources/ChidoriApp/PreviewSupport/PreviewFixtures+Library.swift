@@ -229,7 +229,8 @@ extension PreviewFixtures {
             connection: PreviewVolumeConnection(),
             contentHasher: hasher,
             clock: clock,
-            randomSeed: 1
+            randomSeed: 1,
+            eventLog: nil
         )
         return AppEnvironment(
             catalogStore: database,

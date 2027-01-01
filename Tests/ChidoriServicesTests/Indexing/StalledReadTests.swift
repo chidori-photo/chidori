@@ -38,7 +38,7 @@ struct StalledReadTests {
             store: catalog.database, writer: catalog.database, fileSystem: fileSystem, decoder: stall.decoder,
             connection: connection, contentHasher: NoopContentHasher(), clock: FakeClock(),
             randomSeed: 7,
-            repeatedCheckReader: NASReader(maxReads: 1, maxThreads: 1) { limit.schedule($0) })
+            repeatedCheckReader: NASReader(maxReads: 1, maxThreads: 1) { limit.schedule($0) }, eventLog: nil)
 
         for number in 1...3 {
             let check = Task { await indexer.nasAnswers() }
@@ -116,7 +116,8 @@ struct StalledReadTests {
             contentHasher: NoopContentHasher(),
             clock: FakeClock(),
             randomSeed: 7,
-            reader: reader
+            reader: reader,
+            eventLog: nil
         )
         _ = try queueEverything(catalog)
 

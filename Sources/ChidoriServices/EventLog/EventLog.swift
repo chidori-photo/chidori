@@ -173,8 +173,8 @@ public actor EventLog {
             do {
                 try await withStore { try await self.save(events, missing: missing, in: $0) }
             } catch {
-                // Nothing is tried again: if the disk is full, that would go on without end.
-                queue.addMissing(events.count + missing)
+                // Nothing is tried again at once: if the disk is full, that would go on without end.
+                queue.notSaved(events, missing: missing, entries: Set(works.keys))
                 growing = GrowingEntries()
                 failed(error)
                 continue
