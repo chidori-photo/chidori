@@ -81,7 +81,8 @@ extension AppModel {
     /// Saves the name for which the sheet asked, and closes it. If that is refused, the sheet stays.
     func saveName(_ typed: String, for naming: CollectionNaming) {
         // Pressing Return twice saves once.
-        guard !naming.isSaving, let service = environment?.smartCollections, let name = try? CollectionName(typed) else {
+        guard !naming.isSaving, let environment, let service = environment.smartCollections,
+              let name = try? CollectionName(typed) else {
             return
         }
         guard name.text != naming.nameBefore else {
@@ -97,13 +98,13 @@ extension AppModel {
             }
             let (renamed, parentID) = (naming.renamed, naming.folderID)
             do {
-                let row = try await Task.detached(priority: .userInitiated) {
-                    guard let renamed else {
-                        return CollectionRowID.folder(try service.createFolder(named: name, inFolder: parentID).id)
+                let row = try await model.changeCollections(renamed == nil ? .create : .rename, using: environment) {
+                    if let renamed {
+                        try service.rename(renamed, to: name)
+                    } else {
+                        try service.createFolder(named: name, inFolder: parentID)
                     }
-                    _ = try service.rename(renamed, to: name)
-                    return renamed.row
-                }.value
+                }.entry.row
                 await model.readCollections()
                 if model.collections.naming === naming {
                     model.collections.naming = nil
@@ -147,15 +148,15 @@ extension AppModel {
     /// Deletes the collection folder that the user was asked about, or asks again if anything else is
     /// in it by now.
     func delete(_ deletion: CollectionFolderDeletion) {
-        guard let service = environment?.smartCollections else {
+        guard let environment, let service = environment.smartCollections else {
             return
         }
         let (id, name) = (deletion.folder.id, CollectionText.name(deletion.folder.name))
         afterEarlierChanges(mayChangePhotos: false) { model in
             do {
-                _ = try await Task.detached(priority: .userInitiated) {
+                try await model.changeCollections(.delete, using: environment) {
                     try service.deleteFolder(id, expecting: deletion.contents)
-                }.value
+                }
                 await model.readCollections()
                 model.say(CollectionText.folderDeleted(name))
                 if case .collection(let openID) = model.selectedSource, deletion.contents.collectionIDs.contains(openID) {

@@ -1,6 +1,6 @@
 # 0023: Smart collections
 
-- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection), delete and [edit](#9-the-editor) one while it says how many photos fit, say [how many each has](#11-the-numbers-in-the-list), rename, duplicate and move them, and make and delete [folders](#10-folders-in-the-window) for them. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
+- **Status:** Accepted for the catalog — 2026-12-24. The window can save a filter as a smart collection, list all of them, [open, update](#8-an-open-collection), delete and [edit](#9-the-editor) one while it says how many photos fit, say [how many each has](#11-the-numbers-in-the-list), rename, duplicate and move them, make and delete [folders](#10-folders-in-the-window) for them, and [undo](#5-undo) all of that. What the maintainer has to decide is [at the end](#open-for-the-maintainer). Changed on the same day: collections go into [folders](#7-folders), and names are unique in each folder.
 - **Date:** 2026-12-24
 - **Decides:** which rules a smart collection can have, how they are stored, what keeps collections that use each other sound, and how folders hold them ([#300](https://github.com/chidori-photo/chidori/issues/300), [#468](https://github.com/chidori-photo/chidori/issues/468) for the text in the path, and [#469](https://github.com/chidori-photo/chidori/issues/469) for folders; domain invariants D15 and D20).
 
@@ -96,13 +96,27 @@ There is no table of the keywords and folders that rules name. SQLite doesn't ha
 
 ### 5. Undo
 
-Not part of this. It fits the history in memory ([decision 0021](0021-keywords-in-the-catalog.md#4-undo)) without a change to the catalog:
+Built for smart collections and their folders ([#1209](https://github.com/nledford/chidori/issues/1209), decided by the maintainer on 2026-12-30): new, duplicated, renamed, moved, edited and deleted. The color labels of folders follow. They share the one history in memory with photos and keywords ([decision 0021](0021-keywords-in-the-catalog.md#4-undo)), so ⌘Z always takes back what was done last, and the catalog needs no migration. One step (`CollectionChange`) holds:
 
-- **For a new collection:** the collection. Undo deletes it, unless another one uses it by now.
-- **For a new name, place or new rules:** those from before. Undo leaves them if they would make a loop by now, name a collection that is gone, or if the folder is gone or the name taken there.
-- **For a deleted collection:** its ID, name, folder and rules. It comes back with its ID.
-- **For a deleted folder:** the same for everything that was in it.
-- **For a new keyword:** undoing it deletes the keyword if no photo has it. A rule can name it by then, and redo brings it back with its ID, as in section 4.
+- **For something new:** all of it. Undo deletes it.
+- **For another name, place or other rules:** the smart collection or the folder before and after. What the editor saves is one step.
+- **For a deleted smart collection:** all of it. It comes back with its ID, so rules can name it again.
+- **For a deleted folder:** the same for everything that was in it. Each folder comes back after the one it is in, and each smart collection after those that it uses.
+
+**All of it is what the catalog stores, byte for byte,** and not what chidori reads in it. So a name or rules that this version can't read come back as they were, also after the editor replaced them.
+
+**Undo does all of a step or nothing.** `CollectionTree.checkUndo` decides that in the transaction that writes, with the rules that every change of the list follows. It refuses, and the message says why:
+
+- if anything in the step isn't exactly as the step left it, such as other rules, or is gone. So undo never deletes or replaces what something else has changed since;
+- if another smart collection uses one that would go, or there is something else in a folder that would go;
+- if the old name is taken, or the old place is gone or inside the folder itself;
+- if the rules from before would make a loop, or name a smart collection that is gone.
+
+**A keyword or folder that is gone is no reason,** because saved rules may name one ([section 4](#4-deleting-what-a-rule-names)). After deleting Rome, then the smart collection that names it, and undoing both, the smart collection comes back first and finds its photos once Rome is back.
+
+**As long as only chidori changes the catalog, none of these reasons comes up:** every change goes through the history, so what was there before always fits. A random test makes sure of that. They are for everything else, such as a change by hand. A refused step is used up, as everywhere in the history, so that those before it can still be undone.
+
+**In the window,** undo and redo open the list and scroll to the row, but what is highlighted stays so, because the user didn't go there. There is always a message with the name, because the row can be out of view. If the open smart collection gets its old rules back, it shows what fits those, as after saving. If it goes, the folder from before opens. One that comes back isn't opened again.
 
 ### 6. Finding the items
 

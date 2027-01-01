@@ -55,7 +55,7 @@ Feature: Undoing changes to smart collections and their folders
 
   Rule: Undo changes only what is still as my change left it
 
-    @domain @services @ui
+    @services @ui
     Scenario Outline: Undo that no longer fits
       Given I <change>
       When <since> without this history

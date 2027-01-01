@@ -47,4 +47,25 @@ public enum CollectionChange: Equatable, Sendable {
 
     public var entry: CollectionEntry { record.entry }
     public var id: Int64 { entry.id }
+
+    /// All that is there now because of it, or was before it was deleted, in the order in which it can
+    /// be put back.
+    public var records: [CollectionRecord] {
+        switch self {
+        case .added(let record, let inside), .deleted(let record, let inside): [record] + inside
+        case .changed(_, let record): [record]
+        }
+    }
+
+    /// Whether nothing was changed, such as by an undo that no longer fit.
+    public var isEmpty: Bool { if case .changed(let before, let after) = self { before == after } else { false } }
+
+    /// What undoing it does.
+    public var inverse: CollectionChange {
+        switch self {
+        case .added(let record, let inside): .deleted(record, inside: inside)
+        case .changed(let before, let after): .changed(from: after, to: before)
+        case .deleted(let record, let inside): .added(record, inside: inside)
+        }
+    }
 }

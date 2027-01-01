@@ -1,8 +1,8 @@
 import ChidoriDomain
 import ChidoriServices
 
-/// Changing the labels and keywords of photos so that it can be undone (decision 0021,
-/// section 4).
+/// Changing the labels and keywords of photos, and smart collections, so that it can be undone (decision
+/// 0021, section 4).
 extension AppModel {
     /// Runs one change after the other, in the order in which the user asked for them.
     /// Undo and redo wait here too, so ⌘Z takes back a change that is still running.
@@ -38,11 +38,12 @@ extension AppModel {
         return task
     }
 
-    /// Makes one change to the labels or keywords of photos. All of them go through here,
-    /// inside `afterEarlierChanges`, because only these can be undone.
+    /// Makes one change to the labels or keywords of photos, or to smart collections
+    /// (`changeCollections`). All of them go through here, inside `afterEarlierChanges`, because only
+    /// these can be undone.
     ///
     /// `isolated` runs the closure in the actor: away from the main thread, and nothing
-    /// else changes the photos meanwhile.
+    /// else changes any of them meanwhile.
     ///
     /// - Parameter isNew: False for undo and redo.
     func makeChange<Result: Sendable>(
@@ -85,7 +86,7 @@ extension AppModel {
         )
     }
 
-    /// Undoes the newest change to photos, or does the one again that was undone last.
+    /// Undoes the newest change, or does the one again that was undone last.
     ///
     /// While a change is running, the user means that one. If it fails or changes nothing,
     /// there is nothing to undo of it, and an older change that the user didn't mean stays.
@@ -152,7 +153,7 @@ extension AppModel {
             }
             await showChange(change, of: itemIDs, using: environment)
             let hasLeftOut = result.undone.leftOutCount > 0 || result.undone.takenName != nil
-                || !result.undone.newNames.isEmpty || !result.undone.notMoved.isEmpty
+                || !result.undone.newNames.isEmpty || !result.undone.notMoved.isEmpty || result.undone.refusal != nil
             report(UndoReport(
                 text: UndoText.report(result, direction, labels: labelText),
                 isShown: hasLeftOut || isAfterEmptyChange || visibleItemIDs.isDisjoint(with: itemIDs),
@@ -164,7 +165,7 @@ extension AppModel {
         }
     }
 
-    /// Shows what the photos have now. They can be anywhere in the library, so this only
+    /// Shows what the photos have now, or the smart collections. They can be anywhere in the library, so this only
     /// reads those that the open folder has details of. The others are read when a cell
     /// shows them.
     private func showChange(
@@ -191,6 +192,8 @@ extension AppModel {
             await showAgain(itemIDs, using: environment)
             // Also without any of them: they may fit the filter that hides them.
             await filterAfterChange(.labels)
+        case .collections(let change):
+            await showUndone(change)
         }
     }
 

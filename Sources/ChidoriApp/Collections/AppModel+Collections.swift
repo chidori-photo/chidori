@@ -131,15 +131,15 @@ extension AppModel {
 
     func saveFilter(_ filter: FilterToSave, as typed: String) {
         collections.filterToSave = nil
-        guard let service = environment?.smartCollections, let name = try? CollectionName(typed) else {
+        guard let environment, let service = environment.smartCollections, let name = try? CollectionName(typed) else {
             return
         }
         // Quitting waits for it here too.
         afterEarlierChanges(mayChangePhotos: false) { model in
             do {
-                let saved = try await Task.detached(priority: .userInitiated) {
+                let saved = try await model.changeCollections(.create, using: environment) {
                     try service.save(filter.rules, as: name, inFolder: filter.folderID)
-                }.value
+                }
                 await model.readCollections()
                 model.expandsCollections = true
                 model.collections.showNew(.collection(saved.id))
@@ -161,16 +161,16 @@ extension AppModel {
 
     /// Saves a copy beside it and shows its row. What is open stays open, as after saving a new one.
     func duplicate(_ collection: CollectionReference) {
-        guard !collections.isAsking, let service = environment?.smartCollections else {
+        guard !collections.isAsking, let environment, let service = environment.smartCollections else {
             return
         }
         collections.error = nil
         let name = CollectionText.name(collection.name)
         afterEarlierChanges(mayChangePhotos: false) { model in
             do {
-                let copy = try await Task.detached(priority: .userInitiated) {
+                let copy = try await model.changeCollections(.duplicate, using: environment) {
                     try service.duplicate(collection.id)
-                }.value
+                }
                 await model.readCollections()
                 model.expandsCollections = true
                 model.collections.showNew(.collection(copy.id))
@@ -199,13 +199,13 @@ extension AppModel {
 
     /// Deletes the smart collection that the user was asked about.
     func delete(_ collection: CollectionReference) {
-        guard let service = environment?.smartCollections else {
+        guard let environment, let service = environment.smartCollections else {
             return
         }
         let name = CollectionText.name(collection.name)
         afterEarlierChanges(mayChangePhotos: false) { model in
             do {
-                _ = try await Task.detached(priority: .userInitiated) { try service.delete(collection.id) }.value
+                try await model.changeCollections(.delete, using: environment) { try service.delete(collection.id) }
                 await model.readCollections()
                 model.say(CollectionText.deleted(name))
                 model.leaveDeletedCollection(collection.id)

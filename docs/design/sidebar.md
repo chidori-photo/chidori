@@ -186,4 +186,5 @@ Only one sheet or question about smart collections opens at a time.
 - **Saving a filter:** View > Save Filter as Smart Collection… makes one of the open folder and its filter.
   A sheet asks for the name, and says in words what goes into it and, if there are collection folders, where it will be.
   Delete… is in its context menu, and in the Library menu for the highlighted one or the highlighted collection folder.
-  It asks first, because it can't be undone.
+  It asks first, with how much goes, and says that it can be undone until chidori quits.
+- **After undo or redo,** the list opens and shows where the change was, but the highlight stays where it is ([decision 0023](../decisions/0023-smart-collections.md#5-undo)).

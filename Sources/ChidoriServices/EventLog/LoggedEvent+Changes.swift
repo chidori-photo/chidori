@@ -6,14 +6,17 @@ extension LoggedEvent {
     static func changed(
         _ action: UndoHistory.Action, _ change: UndoableChange, id: Int, in folder: CommonFolder?
     ) -> LoggedEvent {
-        let names = keywordNames(action, change)
-        let changed = ChangedPhotos(
-            action: LoggedAction(action), photoCount: change.photoCount, folder: folder.map(LoggedFolder.init),
-            firstChange: id, lastChange: id, keyword: names.keyword, newName: names.newName)
+        func photos() -> ChangedPhotos {
+            let names = keywordNames(action, change)
+            return ChangedPhotos(
+                action: LoggedAction(action), photoCount: change.photoCount, folder: folder.map(LoggedFolder.init),
+                firstChange: id, lastChange: id, keyword: names.keyword, newName: names.newName)
+        }
         return switch change {
-        case .colorLabels: .labels(changed)
-        case .ratings: .ratings(changed)
-        case .keywords, .rename: .keywords(changed)
+        case .colorLabels: .labels(photos())
+        case .ratings: .ratings(photos())
+        case .keywords, .rename: .keywords(photos())
+        case .collections(let change): .collections(ChangedCollection(action: LoggedAction(action), change, id: id))
         }
     }
 
@@ -36,15 +39,27 @@ extension LoggedEvent {
     }
 }
 
+private extension ChangedCollection {
+    init(action: LoggedAction, _ change: CollectionChange, id: Int) {
+        let name = change.entry.name?.text
+        if case .changed(let before, _) = change, before.entry.name?.text != name {
+            self.init(action: action, name: before.entry.name?.text, newName: name, change: id)
+        } else {
+            self.init(action: action, name: name, change: id)
+        }
+    }
+}
+
 private extension TakenBackChange {
     init(_ result: UndoHistory.Result) {
         let change = result.undone.change
+        let collection = if case .collections(let change) = change { change.entry.name?.text } else { String?.none }
         let names = LoggedEvent.keywordNames(result.action, change)
         self.init(
             action: LoggedAction(result.action), photoCount: change.photoCount,
             leftOutCount: result.undone.leftOutCount, changedNothing: change.isEmpty,
             folder: result.folder.map(LoggedFolder.init), change: result.changeID,
-            keyword: names.newName ?? names.keyword)
+            keyword: names.newName ?? names.keyword, collection: collection)
     }
 }
 
@@ -53,7 +68,7 @@ extension GrowingChange {
     init?(_ action: UndoHistory.Action, _ change: UndoableChange, view: PhotoSource?, folder: CommonFolder?) {
         guard (1...Self.mostPhotos).contains(change.photoCount) else { return nil }
         switch action {
-        case .renameKeyword, .deleteKeyword, .moveKeywords: return nil
+        case .renameKeyword, .deleteKeyword, .moveKeywords, .collections: return nil
         case .setLabel, .removeLabel, .rate, .addKeywords, .removeKeyword: break
         }
         self.init(view: view, itemIDs: change.itemIDs, folder: folder)

@@ -27,6 +27,14 @@ private let stored: [(LoggedEvent, kind: String, json: String)] = [
         keyword: "Lake", newName: "Sea")),
      "changes.keywords", #"{"action":{"name":"rename-keyword"},"changes":1,"firstChange":1,"keyword":"Lake","#
         + #""lastChange":1,"newName":"Sea","photos":0}"#),
+    (.collections(ChangedCollection(
+        action: LoggedAction(.collections(.rename, isFolder: true)), name: "Trips", newName: "Journeys", change: 2)),
+     "changes.collections", #"{"action":{"name":"rename-collection-folder"},"change":2,"name":"Trips","newName":"Journeys"}"#),
+    (.undo(TakenBackChange(
+        action: LoggedAction(.collections(.delete, isFolder: false)), photoCount: 0, leftOutCount: 0,
+        changedNothing: false, folder: nil, change: 3, collection: "Italy")),
+     "changes.undo", #"{"action":{"name":"delete-collection"},"change":3,"changedNothing":false,"#
+        + #""collection":"Italy","leftOut":0,"photos":0}"#),
     (.undo(TakenBackChange(
         action: LoggedAction(.rate(.rejected)), photoCount: 2, leftOutCount: 1, changedNothing: false,
         folder: LoggedFolder(path: "Library", id: nil), change: 3)),
@@ -54,6 +62,14 @@ private let stored: [(LoggedEvent, kind: String, json: String)] = [
         (.rate(.unrated), #""name":"rate","rating":0"#), (.rate(.stars(.five)), #""name":"rate","rating":5"#),
         (.moveKeywords(count: 3), #""count":3,"name":"move-keywords""#),
         (.removeKeyword, #""name":"remove-keyword""#), (.deleteKeyword, #""name":"delete-keyword""#),
+        (.collections(.create, isFolder: false), #""name":"create-collection""#),
+        (.collections(.duplicate, isFolder: false), #""name":"duplicate-collection""#),
+        (.collections(.rename, isFolder: false), #""name":"rename-collection""#),
+        (.collections(.move, isFolder: false), #""name":"move-collection""#),
+        (.collections(.edit, isFolder: false), #""name":"edit-collection""#),
+        (.collections(.create, isFolder: true), #""name":"create-collection-folder""#),
+        (.collections(.move, isFolder: true), #""name":"move-collection-folder""#),
+        (.collections(.delete, isFolder: true), #""name":"delete-collection-folder""#),
     ] as [(UndoHistory.Action, String)])
     func eachActionHasItsText(action: UndoHistory.Action, text: String) throws {
         let event = LoggedEvent.labels(ChangedPhotos(

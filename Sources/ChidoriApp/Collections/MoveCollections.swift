@@ -45,14 +45,14 @@ extension AppModel {
     /// The menus and dragging do the same.
     func move(_ row: CollectionRowID, to folderID: Int64?) {
         guard collections.canMove(row, to: folderID), let entry = collections.entry(row),
-              let service = environment?.smartCollections else {
+              let environment, let service = environment.smartCollections else {
             return
         }
         collections.error = nil
         let name = CollectionText.name(entry.name)
         afterEarlierChanges(mayChangePhotos: false) { model in
             do {
-                _ = try await Task.detached(priority: .userInitiated) { try service.move(entry, toFolder: folderID) }.value
+                try await model.changeCollections(.move, using: environment) { try service.move(entry, toFolder: folderID) }
                 await model.readCollections()
                 model.expandsCollections = true
                 model.collections.show(row)

@@ -59,12 +59,14 @@ public typealias ColorLabelChange = ValueChange<Label?>
 /// What rating photos, rejecting them or removing their ratings really changed.
 public typealias RatingChange = ValueChange<Rating>
 
-/// One change to labels, ratings or keywords, with everything that undoing it needs.
+/// One change to labels, ratings, keywords or smart collections, with everything that undoing it needs.
 public enum UndoableChange: Equatable, Sendable {
     case colorLabels(ColorLabelChange)
     case ratings(RatingChange)
     case keywords(KeywordChange)
     case rename(KeywordRename)
+    /// Also of their folders. It is about no photo.
+    case collections(CollectionChange)
 
     /// Whether nothing was changed, so there is nothing to undo.
     public var isEmpty: Bool {
@@ -73,6 +75,7 @@ public enum UndoableChange: Equatable, Sendable {
         case .ratings(let change): change.photos.isEmpty
         case .keywords(let change): change.isEmpty
         case .rename(let rename): rename.before == rename.after
+        case .collections(let change): change.isEmpty
         }
     }
 
@@ -81,11 +84,11 @@ public enum UndoableChange: Equatable, Sendable {
         case .colorLabels(let change): change.photos.count
         case .ratings(let change): change.photos.count
         case .keywords(let change): change.photos.count
-        case .rename: 0
+        case .rename, .collections: 0
         }
     }
 
-    /// How much this is for `CatalogWork`: its photos, or one if it is only about keywords.
+    /// How much this is for `CatalogWork`: its photos, or one if it is about none.
     public var workCount: Int { isEmpty ? 0 : max(1, photoCount) }
 
     /// How many of them are files that can't get keywords or ratings, after a change to those.
@@ -93,7 +96,7 @@ public enum UndoableChange: Equatable, Sendable {
         switch self {
         case .keywords(let change): change.otherCount
         case .ratings(let change): change.otherCount
-        case .colorLabels, .rename: 0
+        case .colorLabels, .rename, .collections: 0
         }
     }
 
@@ -103,7 +106,7 @@ public enum UndoableChange: Equatable, Sendable {
         case .colorLabels(let change): change.photos.map(\.itemID)
         case .ratings(let change): change.photos.map(\.itemID)
         case .keywords(let change): change.photos.map(\.itemID)
-        case .rename: []
+        case .rename, .collections: []
         }
     }
 
@@ -114,7 +117,7 @@ public enum UndoableChange: Equatable, Sendable {
         case .colorLabels(let change): change.photos.filter { $0.after != nil }.map(\.itemID)
         case .ratings(let change): change.photos.filter { $0.after != .unrated }.map(\.itemID)
         case .keywords(let change): change.kind == .added ? change.photos.map(\.itemID) : []
-        case .rename: []
+        case .rename, .collections: []
         }
     }
 }
@@ -139,10 +142,13 @@ public struct UndoneChange: Equatable, Sendable {
     /// Moved keywords that stay where they are. By now another keyword has their name in the
     /// place they came from, or that place is gone or inside them.
     public let notMoved: [KeywordName]
+    /// Why nothing was undone of a change to smart collections or their folders
+    /// (`CollectionTree.checkUndo`). Those are undone completely or not at all.
+    public let refusal: CatalogError?
 
     public init(
         change: UndoableChange, leftOutCount: Int, leftOutOtherCount: Int = 0, takenName: KeywordName? = nil,
-        newNames: [KeywordRename] = [], notMoved: [KeywordName] = []
+        newNames: [KeywordRename] = [], notMoved: [KeywordName] = [], refusal: CatalogError? = nil
     ) {
         self.change = change
         self.leftOutCount = leftOutCount
@@ -150,5 +156,6 @@ public struct UndoneChange: Equatable, Sendable {
         self.takenName = takenName
         self.newNames = newNames
         self.notMoved = notMoved
+        self.refusal = refusal
     }
 }

@@ -51,6 +51,7 @@ struct EventLogText: Equatable, Sendable {
             ratingText(changed) + Self.time(for: changed, duration) + "."
         case .keywords(let changed):
             keywordText(changed) + Self.time(for: changed, duration) + "."
+        case .collections(let changed): collectionText(changed)
         case .undo(let change): takenBack(change, .undo)
         case .redo(let change): takenBack(change, .redo)
         }
@@ -92,11 +93,28 @@ struct EventLogText: Equatable, Sendable {
         }
     }
 
+    private func collectionText(_ changed: ChangedCollection) -> String {
+        guard case .collections(let action, let isFolder) = changed.action.action else {
+            return "Changed a smart collection."
+        }
+        let verb = switch action {
+        case .create: "Made"
+        case .duplicate: "Duplicated a smart collection as"
+        case .rename: "Renamed"
+        case .move: "Moved"
+        case .edit: "Edited"
+        case .delete: "Deleted"
+        }
+        return verb + (action == .duplicate ? "" : " the \(isFolder ? "collection folder" : "smart collection")")
+            + (changed.name.map { " “\($0)”" } ?? "")
+            + (changed.newName.map { action == .edit ? ", now “\($0)”" : " to “\($0)”" } ?? "") + "."
+    }
+
     private func takenBack(_ change: TakenBackChange, _ direction: UndoDirection) -> String {
         // As in the Edit menu, but in quotes. A name inside it gets single ones.
         let name = UndoText.name(change.action.action, labels: labels)
             .replacing("“", with: "‘").replacing("”", with: "’")
-        let keyword = change.keyword.map { ", “\($0)”," } ?? ""
+        let keyword = (change.keyword ?? change.collection).map { ", “\($0)”," } ?? ""
         let start = if change.changedNothing {
             direction == .undo ? "Couldn't undo" : "Couldn't redo"
         } else {

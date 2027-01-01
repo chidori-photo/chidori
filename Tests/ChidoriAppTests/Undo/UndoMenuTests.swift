@@ -74,6 +74,24 @@ extension WindowTests {
         #expect(try app.menuTitle(redo) == "Redo Remove Label")
     }
 
+    /// features/collections/undo-collections.feature
+    @Test func theEditMenuUndoesADeletedSmartCollection() async throws {
+        let app = try await HostedApp.labeling(["beach.jpg"])
+        defer { app.close() }
+        let italy = try app.model.addCollection("Italy")
+        await app.model.readCollections()
+        app.model.delete(try #require(app.model.collections.collection(italy)))
+        await app.model.newestChange?.value
+        await app.settle()
+        #expect(app.model.collectionRows.isEmpty)
+        #expect(try app.menuTitle(undo) == "Undo Delete Smart Collection")
+        await app.choose(undo)
+        #expect(app.model.collectionRows == ["Italy"])
+        #expect(try app.label("beach.jpg") == .purple)
+        #expect(try app.menuTitle(undo) == "Undo Set Purple Label")
+        #expect(try app.menuTitle(redo) == "Redo Delete Smart Collection")
+    }
+
     @Test func undoBelongsToTheTextThatITypeIn() async throws {
         let app = try await HostedApp.labeling(["beach.jpg", "sunset.jpg"])
         defer { app.close() }

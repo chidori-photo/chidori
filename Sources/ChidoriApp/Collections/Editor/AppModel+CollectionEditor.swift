@@ -210,7 +210,7 @@ extension AppModel {
     /// stays with everything in it and says why.
     func saveEditedCollection() {
         guard let editor = collections.editor, !editor.isSaving, editor.whyNotSaved(in: collections.tree) == nil,
-              let service = environment?.smartCollections,
+              let environment, let service = environment.smartCollections,
               let name = try? CollectionName(editor.name), let rules = try? editor.draft.rules(in: editor.context) else {
             return
         }
@@ -226,13 +226,13 @@ extension AppModel {
                 return
             }
             do {
-                let saved = try await Task.detached(priority: .userInitiated) {
+                let saved = try await model.changeCollections(edited == nil ? .create : .edit, using: environment) {
                     if let edited {
                         try service.change(edited.id, to: name, movingTo: destination, rules: rules)
                     } else {
                         try service.save(rules, as: name, inFolder: folderID)
                     }
-                }.value
+                }
                 model.collections.counts.rulesChanged(of: saved.id)
                 await model.readCollections()
                 model.closeEditor(editor)

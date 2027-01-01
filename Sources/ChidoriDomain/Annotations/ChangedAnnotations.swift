@@ -33,8 +33,8 @@ public struct ChangedAnnotations: Equatable, Sendable {
             if !change.newKeywords.isEmpty || !change.deletedKeywords.isEmpty || !change.moves.isEmpty {
                 changesKeywordTree = true
             }
-        // Rules name keywords by their ID.
-        case .rename: break
+        // Rules name keywords by their ID. And a smart collection is no annotation.
+        case .rename, .collections: break
         }
     }
 }
