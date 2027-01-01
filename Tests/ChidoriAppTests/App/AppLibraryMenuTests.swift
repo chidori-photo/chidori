@@ -607,6 +607,8 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     let selection = shortcutsInMenu(SelectionMenuItems(model: model))
     #expect(selection.count == 3)
     shortcuts += selection
+    shortcuts += shortcutsInMenu(RepeatMenuItem(model: model))
+    #expect(shortcuts.contains(KeyboardShortcut("y")))
     let photo = shortcutsInMenu(PhotoMenuItems(model: model))
     let withoutCommand = photo.filter { !$0.modifiers.contains(.command) }
     #expect(withoutCommand.count == 26, "0 to 9, X, P and U, each also with Shift")

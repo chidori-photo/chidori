@@ -35,6 +35,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case noChosenKeyword
     /// The one for ⇧K would be new, but another keyword has this name by now.
     case chosenExistsElsewhere(String)
+    /// Repeat was pressed right after a key that then added no keyword.
+    case nothingToRepeat
     /// A keyword stays where it is.
     case notMoved(String, reason: String)
     /// The Mac's disk has no room for the change.
@@ -102,6 +104,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
             "No keyword is chosen for Shift-K. Choose one with Option-Shift-Command-K."
         case .chosenExistsElsewhere(let name):
             "A keyword called “\(name)” exists somewhere else by now. Choose again what Shift-K adds."
+        case .nothingToRepeat:
+            "Nothing was repeated, because the change before added no keyword."
         case .notMoved(let name, let reason):
             "“\(name)” wasn't moved. \(reason)"
         case .macFull:

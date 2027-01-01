@@ -296,6 +296,8 @@ public final class AppModel {
     @ObservationIgnored var quitting: Quitting?
     /// Set while the next change waits for the window (`unlessQuitting`).
     @ObservationIgnored var windowUpdate: CheckedContinuation<Void, Never>?
+    /// What the user gave to photos last.
+    let lastChange = LastChange()
     /// How many labels the user has chosen for folders. Each change to photos remembers how many
     /// there were (`UndoHistory`), so that the menu knows what came later.
     @ObservationIgnored var folderLabelCount = 0

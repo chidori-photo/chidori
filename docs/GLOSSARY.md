@@ -62,6 +62,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Statistics window | A window of its own, Library > Statistics, that calculates totals, charts of keywords and folders and file-size histograms from one read of the catalog. It stores nothing. |
 | Undo history | The changes to labels, ratings and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. A change that changed nothing is none. |
 | Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label, rating or keyword since. `UndoRule` decides it. Also said of an unsupported file in a selection that gets a keyword or rating. |
+| Repeat | Edit > Repeat gives the selected photos what the user gave to others last: a color label, a rating, or all keywords that he added at once. It remembers what he asked for, not what changed, until chidori quits (decision [0021](decisions/0021-keywords-in-the-catalog.md#6-grid-large-view-and-deleting)). |
 | Collection | (0.2) A saved set of items. |
 | Smart collection | (0.2) A saved rule tree with a name. Which items are in it is worked out when it is opened (decision [0023](decisions/0023-smart-collections.md)). |
 | Collection folder | (0.2) A folder for smart collections and other collection folders, made by the user in chidori. It never holds photos, isn't a folder on the NAS, and no rule names it (decision [0023](decisions/0023-smart-collections.md#7-folders)). |

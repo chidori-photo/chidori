@@ -172,6 +172,7 @@ extension AppModel {
     func addKeywordText(taking option: KeywordOption? = nil) { addKeywordText(taking: option, for: photosNow) }
     func addRecentKeyword(_ option: KeywordOption) { addRecentKeyword(option, to: photosNow) }
     func toggleChosenKeyword() { toggleChosenKeyword(of: photosNow) }
+    func repeatLastChange() { repeatLastChange(lastChange.change, for: photosNow) }
     func rateSelectedPhotos(_ rating: Rating, goesOn: Bool = false) {
         chooseRating(rating, for: photosNow, goesOn: goesOn)
     }
@@ -326,6 +327,7 @@ extension HostedApp {
         defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
         for menu in [
             NSHostingMenu(rootView: SelectionMenuItems(model: model)),
+            NSHostingMenu(rootView: RepeatMenuItem(model: model)),
             NSHostingMenu(rootView: GridMenuItems(model: model)),
             NSHostingMenu(rootView: KeywordMenuItems(model: model)),
         ] {
