@@ -12,7 +12,9 @@ private let writesFiles = [
     #"\bO_(WRONLY|RDWR|CREAT|TRUNC)\b"#,
 ]
 
-/// The files that may do so, because none of them gets the path of an original.
+/// The files that may do so. Except for `LocalFileMover`, none of them gets the path of an
+/// original; `LocalFileMover` does, because it is the rename-only port, and it can never replace
+/// or write a file.
 private let exceptions = [
     // The folders for the catalog and the thumbnails on the Mac.
     "ChidoriApp/App/AppEnvironment.swift",
@@ -22,6 +24,9 @@ private let exceptions = [
     // Backups of the catalog. On the NAS, only in the backup folder, which can't be in the library.
     "ChidoriFileSystem/Backups/SystemBackupFileStore.swift",
     "ChidoriFileSystem/Backups/SystemICloudCopyStore.swift",
+    // Renames originals, and never replaces them. It can only rename, and checks the volume and
+    // mounting first.
+    "ChidoriFileSystem/Files/LocalFileMover.swift",
     // Thumbnails on the Mac.
     "ChidoriFileSystem/Thumbnails/LocalThumbnailFileStore+StoredKeys.swift",
     "ChidoriFileSystem/Thumbnails/LocalThumbnailFileStore.swift",
