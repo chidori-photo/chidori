@@ -86,7 +86,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Filter | Keywords and color labels that hide all other photos of the open view, without changing their order. A photo that no longer fits after a change stays in view until the user updates it or asks for another filter or order. A photo needs all the keywords, its implied ones included, and any one of the labels, or none if "no label" is among them (decision [0021](decisions/0021-keywords-in-the-catalog.md#9-filtering-the-open-view)). |
 | Shuffle strategy | How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |
 | Grouping criterion | What a shuffle balances, such as folder, capture year, color label or kind. |
-| Stratum | The items of a population that share one value of the grouping criterion. Called a group in the app. |
+| Stratum | The items of a population that share one value of the grouping criterion. Called a group in the app, or by what it is, such as a folder or a year. |
 | Shuffle configuration | A strategy with its criterion and options. |
 | Shuffle settings | What the user chose for the whole app: a shuffle configuration. What was last chosen for the grouping criterion, the strength and the limit in a row is remembered beside it, for the next strategy that has them. |
 | Show Photos in Subfolders | The switch for the whole app that decides whether every folder also shows the photos of all folders below it, in any sort order (decision [0022](decisions/0022-photos-in-subfolders.md)). |

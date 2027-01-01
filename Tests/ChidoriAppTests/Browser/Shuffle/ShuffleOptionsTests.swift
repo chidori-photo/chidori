@@ -70,18 +70,40 @@ private func chosen(_ configurations: ShuffleConfiguration...) -> ShuffleOptions
 }
 
 /// It spaces them evenly, but a large group still has as many of the first photos as in Uniform.
-@Test func distributedDoesNotPromiseSmallGroupsMoreRoom() {
+@Test(arguments: ShuffleGrouping.allCases)
+func distributedDoesNotPromiseSmallGroupsMoreRoom(grouping: ShuffleGrouping) {
+    let isFolder = [.folder, .topLevelFolder].contains(grouping)
     for strategy in [ShuffleStrategy.uniform, .distributed] {
-        #expect(ShuffleText.explanation(strategy).contains("fill most of the view"))
+        #expect(ShuffleText.explanation(strategy, by: grouping)
+            .contains(isFolder ? "show up most" : "with more photos show up more"))
     }
-    #expect(ShuffleText.explanation(.distributed).contains("as with Uniform"))
-    // The tree starts elsewhere in a smart collection.
-    #expect(!ShuffleText.explanation(.hierarchical).contains("open folder"))
+}
+
+/// They are a group of their own, and often the largest.
+@Test func photosWithoutADateOrLabelGetTheirTurnToo() {
+    func text(_ grouping: ShuffleGrouping) -> String { ShuffleText.explanation(.stratified, by: grouping) }
+    for grouping in [ShuffleGrouping.captureYear, .captureMonth, .captureDay] {
+        #expect(text(grouping).contains("photos without a date"))
+    }
+    #expect(text(.colorLabel).contains("photos without a label"))
+    // Every photo has a folder and a kind.
+    for grouping in [ShuffleGrouping.folder, .topLevelFolder, .kind] {
+        #expect(!text(grouping).contains("without"))
+    }
+}
+
+/// Whatever the other strategies balance. The tree starts elsewhere in a smart collection.
+@Test func hierarchicalIsAlwaysAboutFolders() {
+    let texts = Set(ShuffleGrouping.allCases.map { ShuffleText.explanation(.hierarchical, by: $0) })
+    #expect(texts.count == 1)
+    #expect(texts.allSatisfy { $0.hasPrefix("Folders") && !$0.contains("open folder") })
 }
 
 @Test func theStrengthIsComparedWithTheOtherStrategies() {
-    #expect(ShuffleText.strengthExplanation.contains("like Uniform"))
-    #expect(ShuffleText.strengthExplanation.contains("nearly like Stratified"))
+    #expect(ShuffleText.strengthExplanation == "0% is like Uniform, and 100% nearly like Stratified.")
+    #expect(ShuffleText.weakest(by: .folder) == "Large folders more often")
+    #expect(ShuffleText.weakest(by: .captureYear) == "Years with many photos more often")
+    #expect(ShuffleText.strongest == "All equally often")
 }
 
 @Test func theLimitOnRunsSaysWhatItCosts() {

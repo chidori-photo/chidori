@@ -45,7 +45,7 @@ Feature: The toolbar below the photos
     @ui
     Scenario: What a strategy does
       When the pointer rests on a strategy in the menu
-      Then its tooltip says in one line what it does, in the words of the shuffle settings
+      Then its tooltip says what I will see, in the words of the shuffle settings
 
     @ui
     Scenario Outline: Choosing what is balanced

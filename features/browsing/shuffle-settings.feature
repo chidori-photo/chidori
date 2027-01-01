@@ -9,7 +9,7 @@ Feature: Shuffle settings
     Scenario Outline: Each strategy shows its own options
       Given I opened the shuffle settings
       When I choose the strategy <strategy>
-      Then I read in one line what it does
+      Then I read what I will see with it
       And the options I can set are <options>
 
       Examples:
@@ -22,13 +22,16 @@ Feature: Shuffle settings
 
     @ui
     Scenario: What a strategy doesn't change
+      Given photos are balanced by folder
       When I read what Distributed does
-      Then it says that large groups still fill most of the view, as with Uniform
+      Then it says that large folders show up most, as Uniform does
 
     @ui
     Scenario: What the ends of the strength mean
-      When I read about the strength of Weighted
-      Then it says that 0% is like Uniform, and 100% nearly like Stratified
+      Given photos are balanced by folder
+      When I look at the strength of Weighted
+      Then its ends say "Large folders more often" and "All equally often"
+      And I read that 0% is like Uniform, and 100% nearly like Stratified
 
     @ui
     Scenario Outline: What a top-level folder is
@@ -103,7 +106,7 @@ Feature: Shuffle settings
     Scenario Outline: Nothing to say about subfolders
       Given Show Photos in Subfolders is <state>
       When I choose <settings>
-      Then I read nothing about subfolders
+      Then I read nothing about turning on Show Photos in Subfolders
 
       Examples:
         | state | settings                    |

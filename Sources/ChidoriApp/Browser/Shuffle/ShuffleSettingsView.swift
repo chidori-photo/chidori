@@ -61,7 +61,7 @@ struct ShuffleSettingsView: View {
                 ForEach(ShuffleStrategy.allCases, id: \.self) { strategy in
                     VStack(alignment: .leading) {
                         Text(ShuffleText.name(strategy))
-                        note(ShuffleText.explanation(strategy))
+                        note(ShuffleText.explanation(strategy, by: draft.options.grouping))
                     }
                     .tag(strategy)
                 }
@@ -92,10 +92,24 @@ struct ShuffleSettingsView: View {
             if draft.strategy.hasStrength {
                 VStack(alignment: .leading) {
                     LabeledContent("Strength") {
-                        Slider(value: $draft.options.strengthPercent, in: 0...100, step: 10)
-                            .accessibilityLabel("Strength")
-                            .accessibilityValue("\(Int(draft.options.strengthPercent)) percent")
-                            .accessibilityHint(ShuffleText.strengthExplanation)
+                        VStack {
+                            Slider(value: $draft.options.strengthPercent, in: 0...100, step: 10)
+                                .accessibilityLabel("Strength")
+                                .accessibilityValue("\(Int(draft.options.strengthPercent)) percent")
+                                .accessibilityHint(ShuffleText.strengthExplanation)
+                            HStack(alignment: .top) {
+                                note(ShuffleText.weakest(by: draft.options.grouping))
+                                    .multilineTextAlignment(.leading)
+                                Spacer()
+                                note(ShuffleText.strongest)
+                                    .multilineTextAlignment(.trailing)
+                            }
+                            // macOS shows values in a paler gray, which is hard to read.
+                            .foregroundStyle(Color.primary)
+                        }
+                        // Room for the longest texts side by side. Without a width of its own,
+                        // the slider would change with them and squeeze the title.
+                        .frame(width: 300)
                         Text("\(Int(draft.options.strengthPercent))%")
                             .monospacedDigit()
                             // The slider gives way instead of the number.
