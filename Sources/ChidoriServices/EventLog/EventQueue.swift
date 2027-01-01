@@ -27,6 +27,10 @@ struct WaitingEvent: Sendable {
     var growing: GrowingChange? = nil
     /// Set if the entry is about work that has one from its start to its end.
     var work: WorkState? = nil
+
+    /// Not so while the work runs: its end brings the entry up to date, or makes it. So an entry
+    /// that is lost is counted once, with its end.
+    var countsAsMissing: Bool { work?.state != .running }
 }
 
 /// Which work an event is about, and how far that is with it.
@@ -86,7 +90,7 @@ final class EventQueue: Sendable {
                 }
                 if let work = leftOut.work, work.state != .running, state.open.contains(work.work.number) {
                     state.keptEnds.append(leftOut)
-                } else {
+                } else if leftOut.countsAsMissing {
                     state.missing += 1
                 }
             }
@@ -119,7 +123,7 @@ final class EventQueue: Sendable {
         return batch
     }
 
-    /// Takes back a batch that couldn't be saved. The next batch says how many events are missing.
+    /// Takes back a batch that couldn't be saved. The next batch says how many entries are missing.
     /// Only the end of work whose entry is there is kept for it instead. It doesn't start saving
     /// by itself, or a full disk would keep chidori trying.
     ///
@@ -128,12 +132,15 @@ final class EventQueue: Sendable {
         state.withLock { state in
             state.missing += missing
             for event in events {
-                if let work = event.work, work.state != .running, entries.contains(work.work.number) {
-                    state.keptEnds.append(event)
-                } else {
-                    state.missing += 1
-                    if let number = event.work?.work.number { state.open.remove(number) }
+                if let work = event.work {
+                    if !entries.contains(work.work.number) {
+                        state.open.remove(work.work.number)
+                    } else if work.state != .running {
+                        state.keptEnds.append(event)
+                        continue
+                    }
                 }
+                if event.countsAsMissing { state.missing += 1 }
             }
         }
     }

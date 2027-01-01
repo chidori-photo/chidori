@@ -66,6 +66,8 @@ struct LoggedIndexJobTests {
 
         test.clock.advance(by: 90_000)
         library.clock.advance(by: 90_000)
+        // Only the time the Mac was awake counts, not a clock that is set meanwhile.
+        library.clock.jump(bySeconds: 3_600)
         library.stalls.open()
         _ = try await run.value
 

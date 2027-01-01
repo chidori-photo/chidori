@@ -217,8 +217,39 @@ struct LogTest: Sendable {
         test.log.record(LogTest.labels(2))
 
         #expect(await test.events() == [
-            LogTest.labels(1), LogTest.labels(2), .entriesMissing(MissingEntries(count: 2)),
+            LogTest.labels(1), LogTest.labels(2), .entriesMissing(MissingEntries(count: 1)),
         ])
+    }
+
+    /// The end makes the entry then, so none is missing.
+    @Test func aStartThatCantBeSavedIsNotCountedAsAMissingEntry() async throws {
+        let test = LogTest()
+        test.first.setError(.failed(code: "SQLite 13"))
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        await test.log.waitUntilSaved()
+        test.first.setError(nil)
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+
+        #expect(await test.events() == [.indexJob(LoggedIndexJob(folderCount: 1))])
+    }
+
+    @Test func anEndThatWaitsAndMakesRoomForAWarningIsKept() async throws {
+        let test = LogTest(limits: .init(waitingEvents: 2))
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        await test.log.waitUntilSaved()
+        test.first.hang()
+        test.log.record(LogTest.labels(0))
+        await test.first.waitUntilItHangs()
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+        test.log.record(LogTest.labels(1))
+        let warning = LoggedEvent.notQuit(UnfinishedRun(lastHeardOf: 1))
+        test.log.record(warning)
+        test.first.goOn()
+
+        #expect(await test.events() == [
+            .indexJob(LoggedIndexJob(folderCount: 1)), LogTest.labels(0), LogTest.labels(1), warning,
+        ])
+        #expect(test.store.events.first?.state == .done)
     }
 
     @Test func theEndOfWorkIsKeptWhenNothingMoreCanWait() async throws {
