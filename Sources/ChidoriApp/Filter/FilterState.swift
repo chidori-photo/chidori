@@ -17,9 +17,12 @@ final class FilterState {
         didSet {
             if chosen != oldValue {
                 dismissedWarnings = []
+                choiceCount += 1
             }
         }
     }
+    /// How often that changed. The same filter again is another choice.
+    private(set) var choiceCount = 0
     /// The folders in which the user dismissed that this filter can't find everything yet.
     var dismissedWarnings: Set<Int64> = []
     /// Whether the list for choosing keywords is open.

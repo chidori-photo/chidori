@@ -9,7 +9,7 @@ struct TypedKeywordText: Sendable {
     /// What was in the field.
     let entry: KeywordEntry.Typed
     /// Nil while a keyword is chosen for ⇧K, which isn't about photos.
-    let photos: PhotosToChange?
+    fileprivate(set) var photos: PhotosToChange?
     /// Whether `chosen` can create a keyword whose name exists elsewhere by now.
     var asksAboutChosen = false
 
@@ -53,7 +53,7 @@ struct KeywordQuestions: Sendable {
         var spoken: String { hiddenCount == 0 ? text : "\(text) \(KeywordText.notOffered(hiddenCount))" }
     }
 
-    let text: TypedKeywordText
+    private(set) var text: TypedKeywordText
     /// All keywords, as they were when the user was asked.
     let tree: KeywordTree
     /// What comes along with each keyword that could be moved. Read at once, because one answer
@@ -89,6 +89,13 @@ struct KeywordQuestions: Sendable {
     }
 
     var photos: PhotosToChange? { text.photos }
+
+    /// The same answers for other photos. What the names mean doesn't depend on those.
+    func about(_ photos: PhotosToChange) -> KeywordQuestions {
+        var questions = self
+        questions.text.photos = photos
+        return questions
+    }
 
     /// The parts of the text that there are questions about, as typed.
     var names: [String] {

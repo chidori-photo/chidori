@@ -118,7 +118,7 @@ public struct AppShellView: View {
             announce(progress?.text)
         }
         .onNews(of: model.labelErrorSequence, in: model) { _, _ in
-            announceProblem(model.labelError?.userMessage)
+            announceProblem(model.labelErrorText)
         }
         .onNews(of: model.folderLabelErrorSequence, in: model) { _, _ in
             announceProblem(model.folderLabelError?.userMessage)

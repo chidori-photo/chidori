@@ -99,6 +99,9 @@ final class LastChange {
         }
     }
 
+    /// The user asks for these once more, such as for the photos that a refused change left.
+    func note(_ added: KeywordsToRepeat) { newest = .keywords(added) }
+
     /// The user adds keywords that are only known later.
     func startAdding() -> KeywordsToRepeat {
         let added = KeywordsToRepeat(before: change)

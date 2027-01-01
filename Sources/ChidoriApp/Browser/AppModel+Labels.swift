@@ -190,8 +190,10 @@ extension AppModel {
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             // Matching gave an item another place, or removed it because an older item belongs to
             // this photo.
-            await unlessQuitting { await $0.readRefusedItems(photos, known: details.items, using: environment) }
-            setLabelError(photos.count == 1 ? .itemMoved : .itemsMoved)
+            let read = await readAgain(photos, details, using: environment)
+            setLabelError(
+                photos.count == 1 ? .itemMoved : .itemsMoved,
+                refused: read.map { RefusedChange(change: .label(label), photos: $0) })
         } catch CatalogError.macFull {
             setLabelError(.macFull)
         } catch CatalogError.damaged {
@@ -329,7 +331,10 @@ extension AppModel {
 
     /// Records a failure, instead of what an earlier change did, and advances the
     /// announcement token so repeating the same failure is announced again.
-    private func setLabelError(_ error: LabelActionError) {
+    ///
+    /// - Parameter refused: What was refused, if the message can say for how many photos.
+    private func setLabelError(_ error: LabelActionError, refused: RefusedChange? = nil) {
+        refusedChanges.set(refused, for: \.label)
         labelError = error
         undoReport = nil
         keywordNotice = nil

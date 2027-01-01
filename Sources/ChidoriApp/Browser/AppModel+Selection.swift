@@ -32,7 +32,7 @@ extension AppModel {
     func chooseItem(_ itemID: Int64) {
         keepsSelectedItems = selection.contains(itemID)
         defer { keepsSelectedItems = false }
-        changeSelection { selection, _ in selection.choose(itemID) }
+        changeSelection(staysWithin: keepsSelectedItems) { selection, _ in selection.choose(itemID) }
     }
 
     func toggleItem(_ itemID: Int64) {
@@ -64,11 +64,18 @@ extension AppModel {
     ///   - byUser: Does nothing then while another folder opens.
     ///   - isLater: Whether the user asked for it a while ago, as with Go to Folder. Until he sees the
     ///     result, a key can't be about it (`SeenSelection`).
-    func changeSelection(byUser: Bool = true, isLater: Bool = false, _ change: (inout MediaSelection, [Int64]) -> Void) {
+    ///   - staysWithin: Whether the same photos stay selected, and only another one of them becomes active.
+    func changeSelection(
+        byUser: Bool = true, isLater: Bool = false, staysWithin: Bool = false,
+        _ change: (inout MediaSelection, [Int64]) -> Void
+    ) {
         guard !byUser || !isLeavingFolder else {
             return
         }
         let activeBefore = selection.activeID
+        if byUser, !staysWithin {
+            seenPhotos.goneOnCount += 1
+        }
         seenPhotos.selection.isByUser = byUser && !isLater
         change(&selection, folderContents?.snapshot.itemIDs ?? [])
         seenPhotos.selection.isByUser = false

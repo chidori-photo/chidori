@@ -248,8 +248,9 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Folder Label Message") { model.folderLabelError = nil }
             }
         }
-        if let error = model.labelError {
-            LibraryMessage(.problem, error.userMessage) {
+        if let text = model.labelErrorText {
+            LibraryMessage(.problem, text) {
+                OtherPhotosButton(model: model, refused: model.refusedLabel)
                 dismissButton("Dismiss Label Message") { model.labelError = nil }
             }
         }
@@ -260,13 +261,15 @@ struct LibraryMessages: View {
                 }
             }
         }
-        if let error = model.ratingError {
-            LibraryMessage(.problem, error.userMessage) {
+        if let text = model.ratingErrorText {
+            LibraryMessage(.problem, text) {
+                OtherPhotosButton(model: model, refused: model.refusedRating)
                 dismissButton("Dismiss Rating Message") { model.ratingError = nil }
             }
         }
-        if let error = model.keywordError {
-            LibraryMessage(.problem, error.userMessage) {
+        if let text = model.keywordErrorText {
+            LibraryMessage(.problem, text) {
+                OtherPhotosButton(model: model, refused: model.refusedChanges.keywords)
                 dismissButton("Dismiss Keyword Message") { model.keywordError = nil }
             }
         }

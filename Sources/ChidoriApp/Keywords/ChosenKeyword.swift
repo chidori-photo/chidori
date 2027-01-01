@@ -101,7 +101,7 @@ extension AppModel {
             setKeywordError(.noChosenKeyword)
             return
         }
-        guard let photos = takePhotosToKeyword(photos, orRefuse: setKeywordError) else {
+        guard let photos = takePhotosToKeyword(photos, orRefuse: { setKeywordError($0) }) else {
             return
         }
         let asked = lastChange.startAdding()

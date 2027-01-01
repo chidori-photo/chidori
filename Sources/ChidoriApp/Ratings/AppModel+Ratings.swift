@@ -189,8 +189,10 @@ extension AppModel {
             await filterAfterChange(.ratings)
             report(RatingText.changed(rating, change, of: photos.count), change)
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
-            await unlessQuitting { await $0.readRefusedItems(photos, known: details.items, using: environment) }
-            setRatingError(photos.count == 1 ? .itemMoved : .itemsMoved)
+            let read = await readAgain(photos, details, using: environment)
+            setRatingError(
+                photos.count == 1 ? .itemMoved : .itemsMoved,
+                refused: read.map { RefusedChange(change: .rating(rating), photos: $0) })
         } catch CatalogError.macFull {
             setRatingError(.macFull)
         } catch CatalogError.damaged {
@@ -215,10 +217,12 @@ extension AppModel {
         }
     }
 
-    private func setRatingError(_ error: RatingActionError) {
+    /// - Parameter refused: As for a label (`setLabelError`).
+    private func setRatingError(_ error: RatingActionError, refused: RefusedChange? = nil) {
+        refusedChanges.set(refused, for: \.rating)
         ratingError = error
         undoReport = nil
         keywordNotice = nil
-        sayProblem(error.userMessage, about: .ratings)
+        sayProblem(ratingErrorText ?? error.userMessage, about: .ratings)
     }
 }
