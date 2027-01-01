@@ -206,3 +206,58 @@ func theThumbnailOfAnotherPhotoIsShownButNotKept(
     #expect(!messages.isEmpty)
     #expect(messages.allSatisfy { $0.contains("notDirectory") && !$0.contains("secret-name") }, "\(messages)")
 }
+
+// MARK: - While the Mac still says what was there before
+
+/// A photo that the catalog knows with 100 bytes, on a NAS whose answers the Mac remembers for a while
+/// (docs/benchmarks/folder-times.md). Its pictures show what is in the file when they are made.
+private struct RememberedPhoto {
+    private static let path = "Library/a.jpg"
+
+    let request: ThumbnailRequest
+    let nas = FakeNAS()
+    let thumbnails: ThumbnailService
+
+    init(_ kind: MediaKind) throws {
+        request = try ThumbnailRequest(
+            itemID: 1, kind: kind, absolutePath: testMountPath + "/" + Self.path, volumeID: 1,
+            relativePath: RelativePath(Self.path), fileSize: 100, modifiedAt: 1_000, editVersion: 0)
+        nas.tellFolderTimes(by: FakeClock())
+        thumbnails = try makeThumbnails(nas)
+    }
+
+    func putKnown() { nas.addFile(Self.path, size: 100, modified: 1_000, content: "a") }
+    func putOther() { nas.addFile(Self.path, size: 200, modified: 2_000, content: "b") }
+    /// As after a listing of its folder.
+    func remember() throws { try nas.cacheLookup(of: Self.path) }
+}
+
+@Test(arguments: [MediaKind.photo, .video])
+func theThumbnailOfAnotherPhotoIsNotKeptAlthoughTheMacStillSaysTheOldSize(kind: MediaKind) async throws {
+    let photo = try RememberedPhoto(kind)
+    photo.putKnown()
+    try photo.remember()
+    photo.putOther()
+
+    let shown = try await photo.thumbnails.requestThumbnail(for: photo.request)
+
+    #expect(shown.data == jpeg(tag: UInt8(ascii: "b")))
+    #expect(shown.source == .anotherFile(.init(size: 200, modifiedAt: 2_000)))
+    // The next check finds out that the photo itself is gone.
+    #expect(try await photo.thumbnails.cachedThumbnail(for: missingItem(of: photo.request)) == nil)
+}
+
+/// The other way round: the photo is back after another one was there for a moment.
+@Test(arguments: [MediaKind.photo, .video])
+func aPhotoThatIsBackIsKnownAlthoughTheMacStillSaysTheSizeOfAnother(kind: MediaKind) async throws {
+    let photo = try RememberedPhoto(kind)
+    photo.putOther()
+    try photo.remember()
+    photo.putKnown()
+
+    let shown = try await photo.thumbnails.requestThumbnail(for: photo.request)
+
+    #expect(shown.source == .knownFile)
+    #expect(try await photo.thumbnails.cachedThumbnail(for: missingItem(of: photo.request))?.data
+        == jpeg(tag: UInt8(ascii: "a")))
+}

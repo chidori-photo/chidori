@@ -97,8 +97,15 @@ Feature: Thumbnails of missing photos
     But a thumbnail that it makes doesn't count as checked in this version
 
   @services
+  Scenario: The Mac still says the size of the earlier photo
+    Given another photo took the name of one that I haven't seen before
+    When I see that one's thumbnail under the old name, and the Mac still says the size of the earlier one
+    And the next check finds out
+    Then the missing photo has the triangle, and not the thumbnail of the other one
+
+  @services
   Scenario: The NAS doesn't say whether the file is still the same
-    Given a photo whose thumbnail was just made
+    Given a video whose thumbnail was just made
     When looking up its file fails
     Then I see the thumbnail, but it isn't kept
     And the log says so, without the name of the file or its folder

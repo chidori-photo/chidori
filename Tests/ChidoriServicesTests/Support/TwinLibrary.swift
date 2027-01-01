@@ -114,6 +114,7 @@ func makeThumbnails(_ nas: FakeNAS) throws -> ThumbnailService {
             let name = String(path.dropFirst(testMountPath.count + 1))
             return jpeg(tag: nas.content(name)?.asciiValue ?? 0)
         },
+        fileSystem: nas,
         fileStore: TestFileStore(),
         cacheIndex: TestCacheIndex(),
         clock: FakeClock(),

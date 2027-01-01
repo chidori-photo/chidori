@@ -32,7 +32,7 @@ struct LargePhotosTests {
     }
 
     private func makePhotos(
-        memoryLimit: Int = 1 << 20, userWaits: UserWaits? = nil, fileSystem: TestFileSystem? = nil
+        memoryLimit: Int = 1 << 20, userWaits: UserWaits? = nil, fileSystem: (any FileSystem)? = nil
     ) -> LargePhotos {
         LargePhotos(
             store: catalog.database,
@@ -162,6 +162,22 @@ struct LargePhotosTests {
         }
         #expect(loader.reads.count == reads + 1)
         #expect(lookups.value == loader.reads.count, "one for each time a photo is read")
+    }
+
+    /// The Mac still says the size and time of the photo that was in this place before.
+    @Test func aLargePhotoOfAnotherFileIsNotTakenForTheKnownOneAlthoughTheMacStillSaysTheOldSize() async throws {
+        let item = try addPhotos(1)[0]
+        let nas = FakeNAS()
+        nas.tellFolderTimes(by: FakeClock())
+        nas.addFile("Library/0.jpg", size: 100, modified: 1_000)
+        try nas.cacheLookup(of: "Library/0.jpg")
+        nas.addFile("Library/0.jpg", size: 200, modified: 2_000)
+        let photos = makePhotos(fileSystem: nas)
+
+        let photo = try await photos.show(item, fitting: Self.box)
+
+        #expect(photo.source == .anotherFile(.init(size: 200, modifiedAt: 2_000)))
+        #expect(await photos.cachedBytes == 0)
     }
 
     /// The files that are there one after the other, by their sizes. The catalog knows the one with 100 bytes.
