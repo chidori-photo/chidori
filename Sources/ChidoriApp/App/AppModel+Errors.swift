@@ -24,7 +24,7 @@ extension AppModel {
             case .folderLocation(.invalidFolderPath):
                 return "That folder path can't be used. Choose the folder again."
             case .failed:
-                return "Couldn't add that folder. Check that the folder is still available, disk space, and permissions, then try again."
+                return "Couldn't add that folder. Check that the folder is still available, disk space, and permissions, then choose it again."
             case .rootAlreadyExists:
                 return "A root folder is already added. The existing folder was kept and is shown below."
             }
@@ -56,9 +56,9 @@ extension AppModel {
             case .volumeUnavailable:
                 return "The volume isn't mounted. Mount it in Finder, then try again."
             case .volumeDisconnected:
-                return "The volume disconnected while indexing. Reconnect it in Finder, then resume indexing."
+                return "The volume disconnected while indexing. Reconnect it in Finder, then choose Resume Indexing."
             case .tooManyFolderFailures:
-                return "Indexing paused because several folders in a row couldn't be read or took too long. Check in Finder that the volume works, then resume. Indexing goes on with the other folders."
+                return "Indexing paused because several folders in a row couldn't be read or took too long. Check in Finder that the volume works, then choose Resume Indexing. It goes on with the other folders."
             case .folderLocation(.volumeNotMounted):
                 return "That volume isn't mounted. Mount it in Finder, then choose the folders again."
             case .folderLocation(.volumeRootSelected), .folderLocation(.invalidFolderPath), .invalidSelection:
@@ -72,15 +72,15 @@ extension AppModel {
             case .folderLocation(.unsupportedVolume):
                 return "This volume can't be used. Choose folders on the root folder's SMB share or local Mac volume."
             case .decoderUnavailable:
-                return "Videos can't be read because ffprobe is missing. Install FFmpeg with Homebrew, then resume indexing."
+                return "Videos can't be read because ffprobe is missing. Install FFmpeg with Homebrew, then choose Resume Indexing."
             case .interruptionFailed:
-                return "chidori couldn't pause indexing safely. Reopen the app and check coverage before continuing."
+                return "chidori couldn't pause indexing safely. Reopen chidori, then choose Resume Indexing."
             case .jobAlreadyActive:
                 return "Indexing is already queued or running."
             case .busy:
                 return "chidori is indexing or checking for changes. Try again when it's done."
             case .failed:
-                return "Indexing stopped unexpectedly. Check that the folder is still available, disk space, and permissions, then resume or try again."
+                return "Indexing stopped unexpectedly. Check that the folder is still available, disk space, and permissions, then choose Resume Indexing or start it again."
             }
         }
     }
@@ -108,13 +108,13 @@ extension AppModel {
         var userMessage: String {
             switch self {
             case .volumeUnavailable:
-                return "The volume isn't mounted. Mount it in Finder, then try again."
+                return "The volume isn't mounted. Mount it in Finder, then choose Check for Changes."
             case .volumeDisconnected:
-                return "The volume disconnected while checking for changes. Reconnect it in Finder, then try again."
+                return "The volume disconnected during the check. Reconnect it in Finder, then choose Check for Changes."
             case .decoderUnavailable:
                 return "Some videos couldn't be read because ffprobe is missing. Install FFmpeg with Homebrew, then choose Check for Changes."
             case .failed:
-                return "Couldn't check folders for changes. Check that the folder is still available, then try again."
+                return "Couldn't check folders for changes. Check that the folder is still available, then choose Check for Changes."
             }
         }
 

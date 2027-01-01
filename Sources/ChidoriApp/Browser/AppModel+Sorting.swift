@@ -28,7 +28,7 @@ extension AppModel {
             // Without a value in parentheses, a case stands for all that are left: sorting.
             switch self {
             case .folderNotFound:
-                return "This folder is no longer in the catalog. Refresh the library."
+                return "This folder is no longer in the catalog. Choose another folder."
             case .notChanged(.shuffling):
                 return "Couldn't shuffle the photos, so the order didn't change. Try again, or choose other shuffle settings."
             case .notChanged:

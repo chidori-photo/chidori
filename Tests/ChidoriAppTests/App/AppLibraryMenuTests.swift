@@ -225,7 +225,7 @@ private struct TreeLibrary {
     model.perform(.pause)
     await waitUntil { !model.isIndexing }
     #expect(try !index().isEnabled)
-    #expect(try index().help == "Indexing is paused. Resume or abandon it in the Library menu first.")
+    #expect(try index().help == "Indexing is paused. First choose Resume Indexing or Abandon Indexing in the Library menu.")
 
     library.mountResolver.setPath(nil)
     await model.refreshLibrary()
@@ -420,15 +420,15 @@ private struct TreeLibrary {
     defer { library.remove() }
     library.fileSystem.setFailure(.permissionDenied, at: libraryPath + "/B")
     try await library.select("Library/B", "Library/C")
-    #expect(!library.enabledTitles.contains("Retry Failed Folders"))
+    #expect(!library.enabledTitles.contains("Try Failed Folders Again"))
     try await library.perform(library.item("Index 2 Folders")?.control)
-    #expect(library.enabledTitles.contains("Retry Failed Folders"))
+    #expect(library.enabledTitles.contains("Try Failed Folders Again"))
 
     library.fileSystem.setFailure(nil, at: libraryPath + "/B")
     library.model.dismissFinishedIndexing()
-    try await library.perform(library.item("Retry Failed Folders")?.control)
+    try await library.perform(library.item("Try Failed Folders Again")?.control)
     #expect(library.indexed == ["Library/B", "Library/C"])
-    #expect(!library.enabledTitles.contains("Retry Failed Folders"))
+    #expect(!library.enabledTitles.contains("Try Failed Folders Again"))
 }
 
 @MainActor

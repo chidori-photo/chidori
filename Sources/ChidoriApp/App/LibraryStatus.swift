@@ -153,7 +153,7 @@ struct LibraryStatus: Equatable {
             }
             // No job runs right now, so a running one is left from a crash.
             obstacle = switch job?.status {
-            case .running: "The last indexing run didn't finish. Resume continues it safely."
+            case .running: "The last indexing run didn't finish. Resume Indexing continues it safely."
             case .interrupted: "Indexing is paused"
             case .queued: "Indexing is queued"
             case .completed, nil: nil

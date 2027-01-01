@@ -48,7 +48,7 @@ private func detailsWindow(_ model: AppModel, onShow: @escaping (Int64) -> Void 
     #expect(places == places.sorted())
     #expect(places.first == 0)
     #expect(window.spokenNames(.button).contains("Back Up Now"))
-    #expect(window.spokenNames(.button).contains("Retry Failed Folders"))
+    #expect(window.spokenNames(.button).contains("Try Failed Folders Again"))
 
     let fine = try detailsWindow(PreviewFixtures.makeModel())
     defer { fine.close() }
@@ -63,10 +63,10 @@ private func detailsWindow(_ model: AppModel, onShow: @escaping (Int64) -> Void 
     let window = try detailsWindow(model)
     defer { window.close() }
     #expect(window.spokenNames(.staticText).contains("You can try again once indexing is done."))
-    #expect(!window.spokenNames(.button).contains("Retry Failed Folders"))
+    #expect(!window.spokenNames(.button).contains("Try Failed Folders Again"))
     model.libraryWork.end(.indexing)
     #expect(!window.spokenNames(.staticText).contains("You can try again once indexing is done."))
-    #expect(window.spokenNames(.button).contains("Retry Failed Folders"))
+    #expect(window.spokenNames(.button).contains("Try Failed Folders Again"))
 }
 
 @MainActor

@@ -42,7 +42,7 @@ A paused index job doesn't block rescans; only a running one does. Folders that 
 - **A job completes** when no folder in its scope is still `indexing`. Failed folders don't hold it up.
 - **Missing folders are never in scope,** and neither is anything inside them. Queuing and resuming skip them, and they don't count as remaining or in a folder's mark (#158).
 - After five failed folders in a row, interrupt the job, even if the connection check passes. The five stay recorded as failed.
-- **Resuming skips failed folders.** Otherwise the same five would stop it every time. Queuing a job clears the failure of every folder in its scope first. Retry queues the failed folders, and is offered when no job of the user's is active.
+- **Resuming skips failed folders.** Otherwise the same five would stop it every time. Queuing a job clears the failure of every folder in its scope first. Try Failed Folders Again queues the failed folders, and is offered when no job of the user's is active.
 - Everything that isn't about one folder, such as a full disk or damaged catalog data, still interrupts the job.
 - **Abandoning a job deletes it.** Its folders follow the stop rule. Every folder in its scope that was never completely indexed is no longer chosen, whatever its state. Only a queued or interrupted job can be abandoned.
 - A folder found by a job is in its scope even if the tree already listed it as `notIndexed`, so the job indexes it too.
@@ -235,7 +235,7 @@ Decided and built on 2026-12-26 ([#633](https://github.com/chidori-photo/chidori
 
 <a id="after-an-outage"></a>**After an outage,** the open folder is checked by itself if it couldn't be when it was opened ([#113](https://github.com/chidori-photo/chidori/issues/113)). chidori repeats the connection check every 30 seconds, or at once when macOS reports the volume, until it passes. So this also works after a stall, when the volume stayed mounted. Only the open folder is checked, because others are when they are opened. If listing it says that the NAS is gone although the check passes, it is tried once more and not again. This check starts by itself, so [the rule about messages](#outage-message) holds for it too.
 
-**Opening a `stale` folder** checks it like an indexed one, unless an index job recorded why it couldn't be read. The window shows that reason, and every opening would only fail again with another message. Scheduled rescans and Retry Failed Folders try it again. While a job is paused, opening a `stale` folder doesn't check it either, because it may be waiting for that job, and finding out takes reading all folders.
+**Opening a `stale` folder** checks it like an indexed one, unless an index job recorded why it couldn't be read. The window shows that reason, and every opening would only fail again with another message. Scheduled rescans and Try Failed Folders Again try it again. While a job is paused, opening a `stale` folder doesn't check it either, because it may be waiting for that job, and finding out takes reading all folders.
 
 A rescan that gave way continues by itself, whether it was scheduled or started with Check for Changes. Only finishing, Stop Checking, quitting or losing the volume ends it.
 

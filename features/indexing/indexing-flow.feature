@@ -249,7 +249,7 @@ Feature: Start and control indexing
   Scenario: Failed folders are shown and can be retried
     Given indexing finished, but one folder couldn't be read
     Then the details show that folder and the reason
-    When I choose Retry Failed Folders in the Library menu, or Try Again in the details
+    When I choose Try Failed Folders Again in the Library menu, or Try Again in the details
     Then only that folder is read again
     And once it is indexed, it is no longer among the problems
 
@@ -299,7 +299,7 @@ Feature: Start and control indexing
       | indexing runs                               | Pause Indexing                                                              |
       | indexing that I started is paused           | Resume Indexing, Abandon Indexing…                                          |
       | indexing is paused and the volume is gone   | Abandon Indexing… and Check Volume Again                                    |
-      | a folder couldn't be read                   | also Retry Failed Folders                                                   |
+      | a folder couldn't be read                   | also Try Failed Folders Again                                               |
       | chidori checks for changes                  | nothing                                                                     |
 
   @ui
