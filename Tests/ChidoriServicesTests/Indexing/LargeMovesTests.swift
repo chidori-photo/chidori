@@ -1,5 +1,6 @@
 // Covers the scenarios from "A large move is recognized although I keep opening folders" to "Many twins
-// of one photo take nothing from the others" in features/labeling/labels-and-moves.feature.
+// of one photo take nothing from the others" in features/labeling/labels-and-moves.feature, and "Many new copies
+// of labeled photos don't wait for good" in features/app/changed-folders.feature.
 import Synchronization
 import Testing
 import ChidoriDomain
@@ -351,6 +352,53 @@ private extension MoveLibrary {
         #expect(try library.allItems().allSatisfy { $0.colorLabel == nil || !$0.path.displayPath.contains("/Stay/") })
     }
     for number in 0..<600 { #expect(try library.catalogLabel("Library/New/\(number).jpg") == .red) }
+}
+
+/// Each of 40 labeled photos is gone and has several new copies, and the NAS never says what is in the place of
+/// another photo. The copies wait for that in one check, which still gets to its end in small parts
+/// (issue #1335).
+@Test(arguments: [(2, 70), (5, 150)])
+func aCheckGetsToItsEndWhileManyNewCopiesWait(copyCount: Int, limit: Int) async throws {
+    let library = try MoveLibrary(batchSize: 20)
+    let nas = library.nas
+    let refused = "Library/Stay/refused.jpg"
+    nas.addFolders("Library/Old", "Library/Stay", "Library/New")
+    for number in 0..<40 { nas.addFile("Library/Old/\(number).jpg", size: 1_000 + Int64(number)) }
+    for number in 0..<10 { nas.addFile("Library/Stay/\(number).jpg", size: 3_000 + Int64(number)) }
+    nas.addFile(refused, size: 2_000)
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try library.labelAll("Library/Old")
+    try await library.indexer.fingerprintWhatIsLeft()
+    for number in 0..<40 {
+        nas.remove("Library/Old/\(number).jpg")
+        for copy in 0..<copyCount { nas.addFile("Library/New/\(number)-\(copy).jpg", size: 1_000 + Int64(number)) }
+    }
+    nas.addFile("Library/New/refused.jpg", size: 2_000)
+    nas.failLookup(of: refused, .permissionDenied)
+    try await library.open("Library/New")
+
+    func newCopyCount() throws -> Int {
+        try library.allItems().count { $0.isProvisional && $0.path.lastComponent.contains("-") }
+    }
+    var allPartCount = 0
+    for newCount in [40 * copyCount, 0] {
+        var rescan = ScheduledRescan()
+        var isDone = false
+        var partCount = 0
+        while !isDone {
+            partCount += 1
+            try #require(partCount <= 10)
+            (rescan, isDone) = try await library.run(rescan, lookups: limit)
+        }
+        #expect(try newCopyCount() == newCount)
+        allPartCount += partCount
+        // One more copy doesn't make the others wait again.
+        nas.addFile("Library/New/0-late.jpg", size: 1_000)
+        try await library.open("Library/New")
+    }
+    #expect(allPartCount > 2, "otherwise nothing was interrupted")
+    #expect(try library.allItems().filter { $0.colorLabel != nil }.allSatisfy(\.isMissing))
 }
 
 /// How chidori finds out that the labeled photo has left the second place that it was in.

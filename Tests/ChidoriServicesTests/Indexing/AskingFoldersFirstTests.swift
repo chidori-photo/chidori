@@ -880,6 +880,32 @@ private func aLabelWaitsIfAPlaceThatItsPhotoMayHaveTakenCannotBeLookedUp(_ answe
     #expect(try library.missingWithLabel() == [other])
 }
 
+/// Any of the three can be the labeled photo, also once only the third is left to compare (issue #1335).
+@Test func aLabelWaitsForAPlaceAlsoIfItsPhotoHasSeveralNewCopies() async throws {
+    let copies = try await CopyLibrary(waits: true)
+    let (library, nas) = (copies.library, copies.nas)
+    let newCopies = ["Library/Z/copy 1.jpg", "Library/Z/copy 2.jpg"]
+    try await library.labelAndRead(other)
+    copies.before(asking: "Library/C") {
+        $0.move(other, to: original)
+        for name in newCopies { $0.addFile(name, size: 700, content: "b") }
+        $0.failLookup(of: original, .permissionDenied)
+    }
+    try await copies.check()
+    #expect(try library.missingWithLabel() == [other])
+    for name in newCopies { #expect(try library.isNew(name), "or the next check would leave it out") }
+
+    nas.failLookup(of: original, nil)
+    for _ in 1...2 {
+        library.clock.advance(by: 10 * minute)
+        try await copies.check()
+        #expect(try library.item(original).fileSize == 700)
+        #expect(try library.presentWithLabel() == [])
+        #expect(try library.missingWithLabel() == [other])
+    }
+    for name in newCopies + [original] { #expect(try !library.isNew(name)) }
+}
+
 /// Minutes after the check, chidori reads the photos that are left. The other photo is like no new one, so
 /// that doesn't look up its place once more, and nobody knows yet what is there.
 @Test func aLabelStillWaitsForAPlaceWhileTheRestIsRead() async throws {
@@ -1125,7 +1151,8 @@ func aLabelWaitsForAPlaceAgainOnceItsPhotoWasFound(byOpening: Bool) async throws
 
 /// A check matches several times. Before a label moves, it asks the folders of the photos that it didn't look up
 /// once more, but not each time for one that waits anyway.
-@Test func foldersAreAskedAgainOnlyOnceForALabelThatWaits() async throws {
+@Test(arguments: [false, true])
+func foldersAreAskedAgainOnlyOnceForALabelThatWaits(hasSeveralCopies: Bool) async throws {
     let copies = try await CopyLibrary(waits: true)
     let (library, nas) = (copies.library, copies.nas)
     nas.addFile(second, size: 650, content: "f")
@@ -1137,6 +1164,7 @@ func aLabelWaitsForAPlaceAgainOnceItsPhotoWasFound(byOpening: Bool) async throws
     try await library.labelAndRead(second, other)
     nas.failLookup(of: second, .permissionDenied)
     nas.move(other, to: "Library/Z/moved.jpg")
+    if hasSeveralCopies { nas.addFile("Library/Z/copy.jpg", size: 700, content: "b") }
     let asked = nas.foldersAsked.count
     #expect(try await copies.check().count { $0 == second } > 2, "it matched several times")
     #expect(try library.missingWithLabel() == [other])

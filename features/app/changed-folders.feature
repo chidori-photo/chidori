@@ -183,6 +183,13 @@ Feature: Changed folders
       | the NAS doesn't say how large the file is                     |
 
   @services
+  Scenario: A place can't be looked up, and a labeled photo has several new copies
+    Given a labeled photo was moved over another photo, and two copies of it appeared elsewhere
+    When a check can't look up the place of that other photo
+    Then the label stays with the missing photo, and both copies stay new
+    And if the next check finds the labeled photo there, the label goes to none of the three
+
+  @services
   Scenario: A photo may be gone while a label is about to move
     Given a labeled photo that I moved
     When a check finds nothing in the place of another photo, and the NAS refuses to confirm that
@@ -207,6 +214,15 @@ Feature: Changed folders
       | problem              |
       | can't be looked up   |
       | can't be read        |
+
+  @services
+  Scenario: Many new copies of labeled photos don't wait for good
+    Given many labeled photos are gone, and each has several new copies
+    And the NAS always refuses to look up the place of another photo
+    When a check runs, and I keep opening folders
+    Then it gets to its end, and the copies stay new
+    When the next check runs in the same way, after one more copy appeared
+    Then that one gets to its end too, and all copies are ordinary photos
 
   @services
   Scenario: A label waits for places that can't be looked up in only one check

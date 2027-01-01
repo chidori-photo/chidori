@@ -11,8 +11,13 @@ import ChidoriDomain
 ///
 /// - **for new photos that were known before it was given.** Then the label would have moved to the
 ///   same one, had the round not been interrupted;
-/// - **as long as no photo has left its place since.** The missing one can have been in a place that
-///   wasn't looked up yet, and have moved on to one that was.
+/// - **before a label, rating or keyword moves, as long as no photo has left its place since**
+///   (`isRecentEnough`). The missing one can have been in a place that wasn't looked up yet, and have moved
+///   on to one that was.
+///
+/// Nothing asks for the second where a new photo only becomes an ordinary one. So if a labeled photo is deleted
+/// after its lookup, its new copy can be compared by the old answer, and the label stays with the missing photo
+/// (docs/decisions/0017-folder-states-and-missing-files.md#deleted-while-making-way).
 ///
 /// What nobody notices is a photo from a place that chidori doesn't know, in the place of one that was
 /// looked up. So nothing is kept for longer than one check needs it: it is forgotten once matching
@@ -115,6 +120,8 @@ struct RememberedLookups {
 
     /// The earlier round that looked up an item, or nil if it has to be looked up again: a new photo like
     /// it is known only since then, and could be this one. Or its size had to wait then and doesn't anymore.
+    ///
+    /// It doesn't ask whether a photo has left its place since, also not this one (`isRecentEnough`).
     func roundOfEarlierLookup(of item: MediaItem, readingFingerprint: Bool, sizeWaits: Bool) -> Int? {
         guard let lookup = lookups[item.id], lookup.fingerprint == item.contentFingerprint,
               lookup.readsFingerprint || !readingFingerprint,
