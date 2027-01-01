@@ -632,12 +632,10 @@ private func tree() throws -> KeywordTree {
 
 @Test func suggestionsShowWhereAKeywordBelongs() throws {
     let tree = try tree()
-    var search = KeywordSearch()
-    #expect(search.suggestions(in: tree, without: []).isEmpty)
-    search.typed = "rom"
-    let found = search.suggestions(in: tree, without: [])
-    #expect(found.map { FilterText.keyword($0, in: tree) } == ["Italy > Rome", "USA > Rome"])
-    #expect(search.suggestions(in: tree, without: [2]) == [5], "it is chosen already")
+    var search = KeywordSearch(typed: "rom")
+    let found = KeywordMatches(for: search.typed, in: tree).rows
+    #expect(found.map(\.path) == ["Italy > Rome", "USA > Rome"])
+    #expect(KeywordMatches(for: search.typed, in: tree, leavingOut: [2]).rows.map(\.keywordID) == [5], "it is chosen already")
     search.move(by: -1, in: found)
     #expect(search.index == 0)
     search.move(by: 1, in: found)
@@ -645,6 +643,22 @@ private func tree() throws -> KeywordTree {
     #expect(search.index == 1)
     search.typed = "r"
     #expect(search.index == 0, "other suggestions")
+}
+
+@Test func aLineSaysHowManyMoreKeywordsFitOrWhyNoneDoes() throws {
+    func line(_ text: String, _ keywords: KeywordTree?, without chosen: Set<Int64> = []) -> String? {
+        KeywordMatches(for: text, in: keywords, leavingOut: chosen).line
+    }
+    let tree = try tree()
+    #expect(line("", tree) == nil && line(" ", tree) == nil && line("rom", tree) == nil)
+    #expect(line("rom", nil) == nil, "not read yet")
+    #expect(line("", try KeywordTree([])) == "There are no keywords yet.")
+    #expect(line("xyz", tree) == "No keyword has this in its name.")
+    #expect(line("rom", tree, without: [2, 5]) == "No other keyword has this in its name.")
+    let boats = try KeywordTree((1...11).map { Keyword(id: $0, parentID: nil, name: try KeywordName("Boat \($0)")) })
+    #expect(KeywordMatches(for: "boat", in: boats).rows.count == 8)
+    #expect(line("boat", boats) == "3 more. Type more letters to find them.")
+    #expect(line("boat", boats, without: [1, 2, 3]) == nil, "exactly as many as there is room for")
 }
 
 @Test func theSummarySaysWhatIsFiltered() throws {

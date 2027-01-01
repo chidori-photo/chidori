@@ -80,9 +80,11 @@ A new key also goes into `KeyList`; a test fails if a menu item has a key that i
   `⌘⌫` deletes it after a question, and the next one is highlighted.
   Until the question is answered, `Return` changes no photo.
   Without a highlighted keyword, `⌘⌫` deletes text as in any field, and Delete in the menu shows no key.
+- **Where a keyword is found by typing,** in the filter, for a rule and in Move Keyword…, the first one that fits is highlighted, `↓` and `↑` go to the others, `Return` takes the highlighted one, and `Esc` closes the list.
+  Holding `Return` down does nothing.
+  While an input method is choosing characters, as for Japanese, these keys are its own, as in all fields for keywords.
 - **Move Keyword… opens a sheet,** because the place is chosen by typing, and the panel's fields have other uses for the same keys.
-  It has a field, and below it at most eight keywords that fit, each with those it is in.
-  Typing highlights the first one, `↓` and `↑` go to the others, `Return` moves the keyword, and `Esc` cancels.
+  `Return` moves the keyword to the highlighted place, and `Esc` cancels.
   Top Level is always above them, except for a keyword that is there.
   A place that the keyword can't get can be highlighted too, and the reason stands below, because the user would look for it otherwise.
   Afterwards the keyword is highlighted in the Keyword List, which has the keyboard and scrolls only if the keyword would be out of view.

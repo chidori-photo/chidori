@@ -76,7 +76,7 @@ private extension AppModel {
     #expect(model.targets.count == 9)
     #expect(model.targets.prefix(3) == ["Top Level", "Place 77 > Café 77", "Place 770 > Café 770"])
     #expect(model.keywordList.moving?.highlighted?.path == "Place 77 > Café 77")
-    #expect(model.keywordList.moving?.hiddenCount == 103)
+    #expect(model.keywordList.moving?.line == KeywordText.hidden(103))
     #expect(model.spokenText?.text == "Place 77 > Café 77, 2 of 9")
     model.moveInKeywordTargets(forward: true)
     #expect(model.keywordList.moving?.highlighted?.path == "Place 770 > Café 770")
@@ -84,7 +84,7 @@ private extension AppModel {
 
     model.typeKeywordTarget("place 4711 > c")
     #expect(model.targets == ["Top Level", "Place 4711 > Café 4711"])
-    #expect(model.keywordList.moving?.hiddenCount == 0)
+    #expect(model.keywordList.moving?.line == nil)
     model.typeKeywordTarget("xyz")
     #expect(model.targets == ["Top Level"] && model.keywordList.moving?.highlighted == nil)
     #expect(model.spokenText?.text == "No keyword has this in its name.")
@@ -162,7 +162,7 @@ func aPlaceThatAKeywordCannotGetSaysWhy(path: String, typed: String, target: Str
     #expect(model.keywordList.moving?.problem == nil)
     try model.createKeywords("Family > Rome")
     await model.readKeywordTree()
-    #expect(model.keywordList.moving?.highlighted?.parentID == family)
+    #expect(model.keywordList.moving?.highlighted?.keywordID == family)
     #expect(model.keywordList.moving?.problem?.contains("in “Family”") == true)
 }
 

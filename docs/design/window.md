@@ -83,7 +83,7 @@ View > Filter by Color Label has the same labels, with check marks, and leaves a
 The rating is a menu with one choice at a time: so many stars or more, no rating, rejected, or not rejected.
 It has a frame while one is chosen, keeps its width, and shows only a star with the number or a symbol in a narrow window, where the outline of rejected stands for "not rejected".
 View > Filter by Rating has the same choices.
-Keywords are chosen by typing in a popover, whose suggestions show the parents (`Italy > Rome`).
+Keywords are [found by typing](right-panel.md#finding-a-keyword) in a popover, and the next one can be typed at once.
 Each chosen one is a button that removes it; where they have no room, their number opens the popover, which lists them.
 **An active filter is always visible:** with the bar hidden, a row of the same height says in words what is filtered, with the number of photos, Update Photos and Clear Filter in the same place.
 If folders of the view aren't completely indexed, a message says that photos may be missing.

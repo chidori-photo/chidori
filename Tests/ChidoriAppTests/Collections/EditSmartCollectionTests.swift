@@ -1825,7 +1825,8 @@ extension WindowTests {
         let window = PretendWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: .titled, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: KeywordChoiceList(keywords: keywords) { chosen.append($0) })
+        window.contentView = NSHostingView(rootView: KeywordFinder(
+            keywords: keywords, fieldName: "Keyword for the rule", onChoose: { chosen.append($0) }, onClose: { chosen.append(nil) }))
         defer {
             window.contentView = nil
             window.close()
