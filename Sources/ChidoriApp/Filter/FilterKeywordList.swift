@@ -1,34 +1,6 @@
 import SwiftUI
 import ChidoriDomain
 
-/// What is typed to find a keyword, and which suggestion Return would choose.
-struct KeywordSearch: Equatable {
-    /// More than anybody reads. The rest is found by typing on.
-    static let limit = 50
-
-    var typed = "" {
-        didSet {
-            if typed != oldValue {
-                index = 0
-            }
-        }
-    }
-    private(set) var index = 0
-
-    /// The keywords to choose from, without those that are chosen already.
-    func suggestions(in keywords: KeywordTree?, without chosen: Set<Int64>) -> [Int64] {
-        Array(
-            (keywords?.suggestions(for: typed) ?? []).lazy
-                .map(\.id).filter { !chosen.contains($0) }.prefix(Self.limit)
-        )
-    }
-
-    /// The arrow keys stop at the first and the last one.
-    mutating func move(by step: Int, in suggestions: [Int64]) {
-        index = min(max(0, index + step), max(0, suggestions.count - 1))
-    }
-}
-
 /// The list for choosing keywords: those that are chosen, a field to type in, and
 /// suggestions that show where a nested one belongs.
 ///
@@ -42,7 +14,7 @@ struct FilterKeywordList: View {
 
     var body: some View {
         let chosen = model.filtering.chosen
-        let suggestions = search.suggestions(in: model.keywordTree, without: chosen.keywordIDs)
+        let suggestions = search.matches(in: model.keywordTree, leavingOut: chosen.keywordIDs).rows
         VStack(alignment: .leading, spacing: 8) {
             ForEach(FilterText.keywords(chosen, in: model.keywordTree), id: \.id) { keyword in
                 FilterKeywordButton(model: model, id: keyword.id, name: keyword.name)
@@ -107,18 +79,18 @@ struct FilterKeywordList: View {
         return search.typed.isEmpty ? nil : "No other keyword has this in its name."
     }
 
-    private func list(_ suggestions: [Int64]) -> some View {
+    private func list(_ suggestions: [KeywordFinderRow]) -> some View {
         ScrollViewReader { scrolling in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(suggestions.enumerated()), id: \.element) { index, id in
-                        row(id, isNext: index == search.index)
+                    ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
+                        row(suggestion, isNext: index == search.index)
                     }
                 }
             }
             .onChange(of: search.index) { _, index in
                 if index < suggestions.count {
-                    scrolling.scrollTo(suggestions[index])
+                    scrolling.scrollTo(suggestions[index].id)
                 }
             }
         }
@@ -127,12 +99,11 @@ struct FilterKeywordList: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func row(_ id: Int64, isNext: Bool) -> some View {
-        let name = FilterText.keyword(id, in: model.keywordTree)
-        return Button {
-            choose(id)
+    private func row(_ suggestion: KeywordFinderRow, isNext: Bool) -> some View {
+        Button {
+            choose(suggestion)
         } label: {
-            Text(name)
+            Text(suggestion.path)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
@@ -147,17 +118,17 @@ struct FilterKeywordList: View {
         .accessibilityAddTraits(isNext ? .isSelected : [])
     }
 
-    private func move(by step: Int, in suggestions: [Int64]) {
+    private func move(by step: Int, in suggestions: [KeywordFinderRow]) {
         search.move(by: step, in: suggestions)
         // The field keeps the keyboard, so VoiceOver doesn't go to the row by itself.
         if search.index < suggestions.count {
-            Announcement.post(FilterText.keyword(suggestions[search.index], in: model.keywordTree))
+            Announcement.post(suggestions[search.index].path)
         }
     }
 
     /// The field stays ready for the next keyword.
-    private func choose(_ id: Int64) {
-        model.toggleFilterKeyword(id)
+    private func choose(_ suggestion: KeywordFinderRow) {
+        suggestion.keywordID.map(model.toggleFilterKeyword)
         search.typed = ""
         isTyping = true
     }

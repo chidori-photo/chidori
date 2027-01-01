@@ -162,7 +162,7 @@ func aPlaceThatAKeywordCannotGetSaysWhy(path: String, typed: String, target: Str
     #expect(model.keywordList.moving?.problem == nil)
     try model.createKeywords("Family > Rome")
     await model.readKeywordTree()
-    #expect(model.keywordList.moving?.highlighted?.parentID == family)
+    #expect(model.keywordList.moving?.highlighted?.keywordID == family)
     #expect(model.keywordList.moving?.problem?.contains("in “Family”") == true)
 }
 

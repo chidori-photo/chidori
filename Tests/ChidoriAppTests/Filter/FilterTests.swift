@@ -633,11 +633,11 @@ private func tree() throws -> KeywordTree {
 @Test func suggestionsShowWhereAKeywordBelongs() throws {
     let tree = try tree()
     var search = KeywordSearch()
-    #expect(search.suggestions(in: tree, without: []).isEmpty)
+    #expect(search.matches(in: tree).rows.isEmpty)
     search.typed = "rom"
-    let found = search.suggestions(in: tree, without: [])
-    #expect(found.map { FilterText.keyword($0, in: tree) } == ["Italy > Rome", "USA > Rome"])
-    #expect(search.suggestions(in: tree, without: [2]) == [5], "it is chosen already")
+    let found = search.matches(in: tree).rows
+    #expect(found.map(\.path) == ["Italy > Rome", "USA > Rome"])
+    #expect(search.matches(in: tree, leavingOut: [2]).rows.map(\.keywordID) == [5], "it is chosen already")
     search.move(by: -1, in: found)
     #expect(search.index == 0)
     search.move(by: 1, in: found)

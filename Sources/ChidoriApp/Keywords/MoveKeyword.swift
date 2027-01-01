@@ -2,16 +2,6 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// Where a keyword can be put: into another one, or at the top level.
-struct KeywordTarget: Identifiable, Equatable {
-    /// Nil for the top level.
-    let parentID: Int64?
-    /// As in `Italy > Rome`.
-    let path: String
-
-    var id: Int64? { parentID }
-}
-
 /// What the sheet of Move Keyword… is about: the keyword, and the places to choose from. They
 /// come from the keywords in memory.
 struct KeywordMoving: Identifiable {
@@ -20,11 +10,11 @@ struct KeywordMoving: Identifiable {
     private(set) var text = ""
     /// The top level, unless the keyword is there, and then the keywords that fit the text.
     /// Those that the keyword can't go into are there too, or the user would look for them.
-    private(set) var targets: [KeywordTarget] = []
+    private(set) var targets: [KeywordFinderRow] = []
     /// How many other keywords fit the text.
     private(set) var hiddenCount = 0
     /// The one that Return and the button take.
-    var highlighted: KeywordTarget? {
+    var highlighted: KeywordFinderRow? {
         didSet {
             updateProblem()
         }
@@ -33,7 +23,7 @@ struct KeywordMoving: Identifiable {
     private(set) var problem: String?
 
     var id: Int64 { keywordID }
-    var finds: Bool { targets.contains { $0.parentID != nil } }
+    var finds: Bool { targets.contains { $0.keywordID != nil } }
     var hasText: Bool { !text.allSatisfy(\.isWhitespace) }
 
     init(_ keywordID: Int64, in tree: KeywordTree) {
@@ -47,7 +37,7 @@ struct KeywordMoving: Identifiable {
     mutating func type(_ text: String) {
         self.text = text
         updateTargets()
-        highlighted = targets.first { $0.parentID != nil }
+        highlighted = targets.first { $0.keywordID != nil }
     }
 
     /// Other changes can finish while the user is choosing.
@@ -58,17 +48,14 @@ struct KeywordMoving: Identifiable {
     }
 
     private mutating func updateTargets() {
-        let found = tree.suggestions(for: text)
+        let found = KeywordMatches(for: text, in: tree, limit: KeywordSuggestions.limit)
         let isAtTheTop = tree.keyword(id: keywordID)?.parentID == nil
-        targets = (isAtTheTop ? [] : [KeywordTarget(parentID: nil, path: KeywordText.topLevel)])
-            + found.prefix(KeywordSuggestions.limit).map {
-                KeywordTarget(parentID: $0.id, path: FilterText.keyword($0.id, in: tree))
-            }
-        hiddenCount = max(found.count - KeywordSuggestions.limit, 0)
+        targets = (isAtTheTop ? [] : [KeywordFinderRow(keywordID: nil, path: KeywordText.topLevel)]) + found.rows
+        hiddenCount = found.hiddenCount
     }
 
     private mutating func updateProblem() {
-        problem = highlighted.flatMap { KeywordText.whyNotMove(keywordID, into: $0.parentID, in: tree) }
+        problem = highlighted.flatMap { KeywordText.whyNotMove(keywordID, into: $0.keywordID, in: tree) }
     }
 
     /// What VoiceOver says about the highlighted place.
@@ -177,7 +164,7 @@ extension AppModel {
             return
         }
         keywordList.moving = nil
-        moveKeyword(moving.keywordID, into: target.parentID)
+        moveKeyword(moving.keywordID, into: target.keywordID)
     }
 
     /// Puts a keyword with everything inside it into another one, or at the top level for nil,
@@ -318,36 +305,13 @@ struct MoveKeywordView: View {
 /// The places to choose from. Always equally high.
 private struct KeywordTargetList: View {
     let moving: KeywordMoving
-    let onChoose: (KeywordTarget) -> Void
+    let onChoose: (KeywordFinderRow) -> Void
 
     var body: some View {
-        ScrollViewReader { scrolling in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(moving.targets) { target in
-                        let isHighlighted = target == moving.highlighted
-                        KeywordChoiceButton(
-                            path: target.path, isHighlighted: isHighlighted,
-                            takesReturn: isHighlighted && moving.problem == nil, spoken: target.path
-                        ) { onChoose(target) }
-                    }
-                    if let hint {
-                        Text(hint)
-                            .font(.role(.explanation))
-                            .monospacedDigit()
-                            .padding(.vertical, 3)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 7)
-                .padding(.horizontal, 10)
-            }
-            .onChange(of: moving.highlighted) { _, target in
-                if let target {
-                    scrolling.scrollTo(target.id)
-                }
-            }
-        }
+        KeywordFinderList(
+            rows: moving.targets, highlighted: moving.highlighted, takesReturn: moving.problem == nil, line: hint,
+            insets: EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10), onChoose: onChoose
+        )
         // Nine places and the line below them.
         .frame(height: 234)
         .background(Color(nsColor: .tertiarySystemFill), in: .rect(cornerRadius: 8))

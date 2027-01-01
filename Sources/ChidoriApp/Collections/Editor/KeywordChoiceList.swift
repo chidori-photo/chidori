@@ -12,7 +12,7 @@ struct KeywordChoiceList: View {
     @State private var field = KeywordFieldFocus()
 
     var body: some View {
-        let suggestions = search.suggestions(in: keywords, without: [])
+        let suggestions = search.matches(in: keywords).rows
         VStack(alignment: .leading, spacing: 8) {
             KeywordTextField(
                 text: search.typed, label: "Keyword for the rule",
@@ -21,12 +21,12 @@ struct KeywordChoiceList: View {
                 onMove: { forward in
                     search.move(by: forward ? 1 : -1, in: suggestions)
                     // The field keeps the keyboard, so VoiceOver doesn't go to the row by itself.
-                    if search.index < suggestions.count { Announcement.post(name(suggestions[search.index])) }
+                    if search.index < suggestions.count { Announcement.post(suggestions[search.index].path) }
                     return true
                 },
                 onReturn: {
                     if search.index < suggestions.count, !NSApplication.shared.isKeyHeldDown {
-                        onChoose(suggestions[search.index])
+                        onChoose(suggestions[search.index].keywordID)
                     }
                 },
                 onDelete: { false },
@@ -50,27 +50,13 @@ struct KeywordChoiceList: View {
             : search.typed.isEmpty ? "Type a part of its name." : KeywordText.noneFound
     }
 
-    private func name(_ id: Int64) -> String { FilterText.keyword(id, in: keywords) }
-
-    private func list(_ suggestions: [Int64]) -> some View {
-        ScrollViewReader { scrolling in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(suggestions.enumerated()), id: \.element) { index, id in
-                        KeywordChoiceButton(
-                            path: name(id), isHighlighted: index == search.index,
-                            takesReturn: index == search.index, spoken: name(id)
-                        ) { onChoose(id) }
-                    }
-                }
-            }
-            .onChange(of: search.index) { _, index in
-                if index < suggestions.count { scrolling.scrollTo(suggestions[index]) }
-            }
-        }
-        .frame(maxHeight: 220)
-        // As high as its rows, up to that.
-        .fixedSize(horizontal: false, vertical: true)
+    private func list(_ suggestions: [KeywordFinderRow]) -> some View {
+        KeywordFinderList(
+            rows: suggestions, highlighted: suggestions.indices.contains(search.index) ? suggestions[search.index] : nil
+        ) { onChoose($0.keywordID) }
+            .frame(maxHeight: 220)
+            // As high as its rows, up to that.
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
