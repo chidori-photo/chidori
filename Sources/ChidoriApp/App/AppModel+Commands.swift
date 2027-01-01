@@ -51,9 +51,10 @@ extension AppModel {
         problems.showDetails()
     }
 
-    /// Whether the NAS is being read for an index job, an opened folder or a check, but
-    /// not while a check only waits, or the catalog is being backed up.
-    var isWorking: Bool { libraryWork.isWorking || isBackingUpCatalog }
+    /// Whether the symbol of the details turns: while the NAS is being read for an index job,
+    /// an opened folder or a check for changes, or the catalog is being backed up
+    /// (`LibraryWork.isWorking`).
+    var isWorking: Bool { libraryWork.isWorking(on: folderCheck) || isBackingUpCatalog }
 
     /// Tells macOS whether chidori is at work, so that it isn't slowed down while nobody can see
     /// it (decision 0026). There is one activity for everything that goes on at the same time,

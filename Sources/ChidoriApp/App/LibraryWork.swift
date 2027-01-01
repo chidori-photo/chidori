@@ -39,7 +39,14 @@ struct LibraryWork: Equatable, Sendable {
 
     /// Whether the NAS is being read for an index job, an opened folder or a check,
     /// but not while a check only waits.
-    var isWorking: Bool { isIndexing || isRescanning || isScheduledRescanning }
+    ///
+    /// Nor while a check only reads photos. chidori does that by itself, for a day or more after a
+    /// first index, and a symbol that turns all day says nothing anymore.
+    ///
+    /// - Parameter check: The check that there is, if any.
+    func isWorking(on check: FolderCheck?) -> Bool {
+        isIndexing || isRescanning || (isScheduledRescanning && check != .onlyReadingPhotos)
+    }
 
     /// Whether macOS must be told that chidori is at work. That also holds while a
     /// check waits to go on.

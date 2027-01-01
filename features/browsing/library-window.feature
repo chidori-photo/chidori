@@ -121,10 +121,17 @@ Feature: The library window
       And the toolbar stays as wide as it was
 
       Examples:
-        | working              |
-        | indexing             |
-        | checking for changes |
-        | backing up           |
+        | working                                    |
+        | indexing                                   |
+        | checking for changes                       |
+        | reading photos after I chose Read Them Now |
+        | backing up                                 |
+
+    @ui
+    Scenario: The symbol stays still while chidori reads photos by itself
+      When chidori reads photos by itself
+      Then the symbol of the details doesn't move
+      And the details say that it reads photos
 
     @ui
     Scenario: The details open again
