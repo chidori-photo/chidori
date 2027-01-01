@@ -76,6 +76,21 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     }
 }
 
+/// Each connection has the setting for itself, and the triggers that keep labels, ratings and
+/// keywords need it for replaced rows (#1258): the one that writes, those that read, and the one
+/// that a backup is copied through.
+@Test func everyConnectionRunsTheTriggersOfReplacedRows() throws {
+    try withCatalogFile { path in
+        let catalog = try CatalogDatabase(path: path)
+        @Sendable func setting(_ db: Database) throws -> Int? { try Int.fetchOne(db, sql: "PRAGMA recursive_triggers") }
+        #expect(try catalog.write(setting) == 1)
+        #expect(try catalog.read(setting) == 1)
+        let ofCopy = Box<Int>()
+        _ = try catalog.copyCatalog(toFileAtPath: path + ".copy", preparingCopy: { ofCopy.value = try setting($0) })
+        #expect(ofCopy.value == 1)
+    }
+}
+
 /// A test can't cut the power, so this checks SQLite's setting: 2 is `FULL`.
 @Test func everyChangeIsOnTheDiskWhenItIsSaved() throws {
     try withCatalogFile { path in

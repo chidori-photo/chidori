@@ -73,6 +73,21 @@ Feature: Catalog schema
     And the root folder can never be missing
 
   @persistence
+  Scenario: A script can't put anything present inside a missing folder
+    Given a catalog with a missing folder
+    When a script adds a present item or folder to it, moves one into it, or marks one in it as present
+    And when it marks a folder as missing while something in it is present
+    Then the catalog refuses
+    But missing items and folders can be added to a missing folder
+
+  @persistence
+  Scenario: A script can't delete a photo that has keywords
+    Given a photo with a keyword and without a label or rating
+    And a connection that doesn't check foreign keys
+    When it deletes the photo
+    Then the catalog refuses, and the photo keeps its keyword
+
+  @persistence
   Scenario: Items for matching are found without reading all
     Given a catalog with media items
     Then finding new photos with a fingerprint and items by file size each use an index
@@ -128,6 +143,13 @@ Feature: Catalog schema
       | is         | result      |
       | is back    | there again |
       | isn't back | missing     |
+
+  @persistence
+  Scenario: An update leaves photos that look present inside a missing folder as they are
+    Given a catalog of release 0.2.40 with photos and folders that look present inside a missing folder
+    When I open it with this version of chidori
+    Then everything is unchanged
+    And those photos can still be labeled, rated and given keywords
 
   @persistence
   Scenario: Only a catalog of an older version is updated

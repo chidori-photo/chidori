@@ -6,7 +6,7 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private let itemRefusal = "a photo with a label or rating cannot be deleted"
+private let itemRefusal = "a photo with a label, rating or keywords cannot be deleted"
 private let folderRefusal = "a folder with a color label cannot be deleted"
 
 /// The root folder with items 1 to 3, and the empty folder 2 inside it.
@@ -85,6 +85,107 @@ func theCatalogRefusesToDeleteAFolderWithALabel(annotation: String, deletion: St
 
     #expect(error?.message == folderRefusal)
     #expect(try rows(catalog) == before)
+}
+
+private func addKeyword(_ db: Database) throws {
+    try db.execute(sql: """
+        INSERT INTO keywords (id, parent_id, name, canonical_name) VALUES (1, NULL, 'Rome', 'rome');
+        INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (2, 1);
+        """)
+}
+
+private func keywordLinks(_ db: Database) throws -> [Int64] {
+    try Int64.fetchAll(db, sql: "SELECT item_id FROM media_item_keywords")
+}
+
+private let replaceItem2 = """
+    INSERT OR REPLACE INTO media_items
+        (id, folder_id, kind, display_name, canonical_name, file_size, modified_at, date_added)
+    VALUES (2, 1, 'photo', 'new.jpg', 'new.jpg', 1, 1, 1)
+    """
+
+/// Replacing it would give the new photo the keywords, which foreign keys don't mind.
+@Test(arguments: ["DELETE FROM media_items WHERE id = 2", replaceItem2])
+func theCatalogRefusesToDeleteAPhotoThatHasOnlyKeywords(deletion: String) throws {
+    let catalog = try makeLibrary()
+    try catalog.write(addKeyword)
+    let before = try rows(catalog)
+
+    let error = #expect(throws: DatabaseError.self) { try catalog.write { try $0.execute(sql: deletion) } }
+
+    #expect(error?.message == itemRefusal)
+    #expect(try rows(catalog) == before)
+    #expect(try catalog.read(keywordLinks) == [2])
+}
+
+/// A connection to the catalog's file that chidori didn't open, such as one of a script.
+func withScriptConnection(
+    checkingForeignKeys: Bool = true, prepare: (Database) throws -> Void, _ body: (DatabaseQueue) throws -> Void
+) throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-script-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let path = directory.appendingPathComponent("catalog.sqlite").path
+    let catalog = try CatalogDatabase(path: path)
+    try catalog.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db, displayName: "1.jpg", canonicalName: "1.jpg")
+        try insertMediaItem(db, displayName: "2.jpg", canonicalName: "2.jpg")
+        try db.execute(sql: """
+            INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key)
+            VALUES (1, 1, 'A', 'Library/A', 'library/a')
+            """)
+        try prepare(db)
+    }
+    var configuration = Configuration()
+    configuration.foreignKeysEnabled = checkingForeignKeys
+    let script = try DatabaseQueue(path: path, configuration: configuration)
+    try body(script)
+}
+
+@Test func aScriptThatDoesNotCheckForeignKeysCannotDeleteAPhotoWithKeywords() throws {
+    try withScriptConnection(checkingForeignKeys: false, prepare: addKeyword) { script in
+        let error = #expect(throws: DatabaseError.self) {
+            try script.write { try $0.execute(sql: "DELETE FROM media_items WHERE id = 2") }
+        }
+        #expect(error?.message == itemRefusal)
+        let links = try script.read(keywordLinks)
+        #expect(links == [2])
+    }
+}
+
+/// SQLite runs the triggers for a replaced row only with `recursive_triggers`, which each connection
+/// turns on for itself. A script that doesn't still replaces a labeled photo or folder. A table and a
+/// few more triggers could stop that without stopping an upsert; chidori doesn't have them (#1258).
+@Test func aScriptCanReplaceALabeledPhotoOnlyWithoutRecursiveTriggers() throws {
+    try withScriptConnection(prepare: { db in
+        try db.execute(sql: """
+            UPDATE media_items SET color_label = 'red' WHERE id = 2;
+            UPDATE folders SET color_label = 'red' WHERE id = 2;
+            """)
+    }) { script in
+        let replaceFolder = """
+            INSERT OR REPLACE INTO folders (id, volume_id, parent_id, display_name, display_path, canonical_key)
+            VALUES (2, 1, 1, 'B', 'Library/B', 'library/b')
+            """
+        func setRecursiveTriggers(_ on: Bool) throws {
+            try script.writeWithoutTransaction { try $0.execute(sql: "PRAGMA recursive_triggers = \(on)") }
+        }
+        try setRecursiveTriggers(true)
+        for (statement, refusal) in [(replaceItem2, itemRefusal), (replaceFolder, folderRefusal)] {
+            let error = #expect(throws: DatabaseError.self) { try script.write { try $0.execute(sql: statement) } }
+            #expect(error?.message == refusal)
+        }
+        try setRecursiveTriggers(false)
+        // The known gap.
+        try script.write { try $0.execute(sql: replaceItem2) }
+        let label = try script.read {
+            try String.fetchOne($0, sql: "SELECT color_label FROM media_items WHERE id = 2")
+        }
+        #expect(label == nil)
+    }
 }
 
 /// Also once the user has taken the label or rating away again.

@@ -739,7 +739,7 @@ private func everything(_ db: Database) throws -> [String] {
                 try db.execute(sql: deletion)
             }
         }
-        #expect(error?.message == "a photo with a label or rating cannot be deleted", "\(deletion)")
+        #expect(error?.message == "a photo with a label, rating or keywords cannot be deleted", "\(deletion)")
     }
     #expect(try catalog.read(allTables) == before)
 
@@ -775,7 +775,7 @@ private func everything(_ db: Database) throws -> [String] {
 
     // Items 3 and 4 and folder 3 are missing.
     for (table, ids, refusal) in [
-        ("media_items", 1...4, "a photo with a label or rating cannot be deleted"),
+        ("media_items", 1...4, "a photo with a label, rating or keywords cannot be deleted"),
         ("folders", 2...3, "a folder with a color label cannot be deleted"),
     ] {
         for id in ids {
@@ -798,6 +798,43 @@ private func everything(_ db: Database) throws -> [String] {
     let items = try catalog.mediaItems(ids: [1, 2, 3, 4])
     #expect(try catalog.setMediaItemColorLabels(items, label: .green).items.map(\.colorLabel) == [.green, .green, .green, .green])
     try catalog.read(expectNewestAndSound)
+}
+
+/// Release 0.2.40 has catalog number 16. Migration 17 adds only triggers. They don't mind rows that
+/// already look present inside a missing folder, and what doesn't say where something is, such as a
+/// label, can still be saved on them.
+@Test func aCatalogWithNumber16KeepsEverythingAlsoWhatLooksPresentInAMissingFolder() throws {
+    let old = try OldCatalog(catalogNumber: 16, content: presentInsideMissingFolders)
+    defer { old.remove() }
+    func allTables(_ db: Database) throws -> [String] {
+        try ["volumes", "folders", "media_items", "keywords", "media_item_keywords", "index_jobs",
+             "index_job_folders", "sqlite_sequence"].flatMap { table in
+            try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { "\(table): \($0)" }
+        }
+    }
+    let before = try old.read(allTables)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(CatalogDatabase.catalogNumber > 16)
+    #expect(try catalog.read(allTables) == before)
+    try catalog.read(expectNewestAndSound)
+
+    // Folder 4 and items 12 and 14 look present in the missing folder 3. Naming where they are
+    // without changing it is no new mistake either.
+    try catalog.write { db in
+        try db.execute(sql: """
+            UPDATE media_items SET color_label = 'red', rating = 2, is_provisional = 1 WHERE id = 14;
+            UPDATE media_items SET is_missing = 0, folder_id = folder_id WHERE id = 12;
+            UPDATE folders SET color_label = 'red', is_missing = 0, parent_id = parent_id WHERE id = 4;
+            INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (14, 2) ON CONFLICT DO NOTHING;
+            """)
+    }
+    let items = try catalog.mediaItems(ids: [11, 12, 14])
+    #expect(try catalog.setMediaItemColorLabels(items, label: .blue).items.count == 3)
+
+    // Marking the folder missing once more also repairs what the walk reaches.
+    #expect(try catalog.markFolderMissing(folderID: 3))
+    #expect(try catalog.mediaItems(ids: [11, 12, 14]).map(\.isMissing) == [true, true, true])
 }
 
 /// Copies the catalog's files right before every commit, as a crash at that

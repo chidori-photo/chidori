@@ -53,13 +53,17 @@ func readingAPopulationOnlyReadsItsIndex(grouping: ShuffleGrouping?) throws {
 }
 
 /// Nothing saves a photo as present in a missing folder anymore, so this puts it there with
-/// SQL. Even then, a shuffle must not show it.
+/// SQL, without the triggers that refuse it. Even then, a shuffle must not show it.
 @Test(arguments: [nil] + ShuffleGrouping.allCases.map(Optional.some))
 func aPhotoInAMissingFolderIsNeverShuffled(grouping: ShuffleGrouping?) async throws {
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
         try insertRootFolder(db)
+        try db.execute(sql: """
+            DROP TRIGGER IF EXISTS prevent_present_item_in_missing_folder_insert;
+            DROP TRIGGER IF EXISTS prevent_present_folder_in_missing_folder_insert;
+            """)
         try db.execute(sql: presentInsideMissingFolders)
     }
     let configuration = grouping.map { ShuffleConfiguration.stratified(by: $0) } ?? .uniform
