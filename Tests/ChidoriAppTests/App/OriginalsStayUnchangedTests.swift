@@ -277,8 +277,8 @@ func originalsStayUnchangedWhateverChidoriDoesWithThem() async throws {
     try requireNoChange(after: "matching a moved photo")
 
     // Put together here, because a backup only goes to a network share, which no test has. So a
-    // stand-in says where the share is. The app's own would also clear the folder for temporary
-    // files, which the installed chidori uses too.
+    // stand-in says where the share is. The real folder for temporary files would be cleared too,
+    // which the installed chidori also uses.
     let backups = CatalogBackups(
         store: store, copier: try #require(store as? any CatalogCopier),
         files: SystemBackupFileStore(temporaryDirectory: nas.mac),

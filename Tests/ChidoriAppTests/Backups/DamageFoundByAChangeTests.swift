@@ -27,9 +27,9 @@ private let texts: [OwnChangeInTheApp: String] = [
 @MainActor
 private extension AppModel {
     /// As in the released app. A development build has no backups.
-    func useBackups(of catalog: CatalogDatabase) {
+    func useBackups(of catalog: CatalogDatabase, in directory: URL) {
         environment?.catalogBackups = AppEnvironment.makeCatalogBackups(
-            of: catalog, settings: EphemeralCatalogBackupSettingsStore())
+            of: catalog, in: .inside(directory), settings: EphemeralCatalogBackupSettingsStore())
     }
 }
 
@@ -43,7 +43,7 @@ private func withModelOnDisk(_ body: (AppModel, CatalogDatabase) async throws ->
     _ = try made.copyCatalog(toFileAtPath: url.path)
     let model = try PreviewFixtures.makeModel(using: makeTestEnvironment(databaseURL: url))
     let catalog = try #require(model.environment?.catalogStore as? CatalogDatabase)
-    model.useBackups(of: catalog)
+    model.useBackups(of: catalog, in: directory)
     try await body(model, catalog)
 }
 
@@ -224,7 +224,7 @@ func damageFoundWhileReadingPhotosOutOfViewIsNamed(change: OwnChangeInTheApp) as
     defer { browser.remove() }
     let model = browser.model
     let catalog = try #require(browser.store.base as? CatalogDatabase)
-    model.useBackups(of: catalog)
+    model.useBackups(of: catalog, in: browser.directory)
     let photo = try #require(browser.shown.last { model.folderContents?.loadedItems[$0] == nil })
     let before = try ownWork(catalog)
     let damage = try damage("media_items", of: catalog)

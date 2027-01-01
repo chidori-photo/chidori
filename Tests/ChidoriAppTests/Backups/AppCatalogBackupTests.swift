@@ -326,6 +326,7 @@ private final class LibraryFileManager: FileManager, @unchecked Sendable {
         try AppEnvironment.openDefault(
             build: build,
             thumbnailCacheSettingsStore: .ephemeral(),
+            backupStores: .inside(library),
             fileManager: LibraryFileManager(library: library)
         )
     }
@@ -335,8 +336,54 @@ private final class LibraryFileManager: FileManager, @unchecked Sendable {
     try #require(AppBuild.current == .development)
     #expect(try AppEnvironment.openDefault(
         thumbnailCacheSettingsStore: .ephemeral(),
+        backupStores: .inside(library),
         fileManager: LibraryFileManager(library: library)
     ).catalogBackups == nil)
+}
+
+/// The user would count on backups that nobody makes.
+@Test func aReleaseThatKnowsNoPlacesForBackupsDoesNotOpen() throws {
+    let library = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: library) }
+    #expect(throws: AppStartupError.unexpected) {
+        try AppEnvironment.openDefault(
+            build: .release, thumbnailCacheSettingsStore: .ephemeral(), backupStores: nil,
+            fileManager: LibraryFileManager(library: library))
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: library.path).isEmpty)
+}
+
+/// chidori deletes files in both places. If it chose one by itself, a test would delete the
+/// maintainer's own copies.
+@Test func backupsOnlyUseThePlacesThatTheCallerNames() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let drive = directory.appendingPathComponent("icloud")
+    let leftover = directory.appendingPathComponent("chidori-catalog-backup-old")
+    for folder in [drive, leftover] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    }
+    let stores = CatalogBackupStores.inside(directory, isSignedIn: true)
+    let environment = try AppEnvironment.open(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        thumbnailCacheDirectoryURL: nil,
+        observeMemoryPressure: { _ in 0 },
+        backupStores: stores)
+    try addLibraryRoot(to: environment)
+    let backups = try #require(environment.catalogBackups)
+
+    await backups.setCopiesToICloud(true)
+    #expect(await backups.backUp())
+
+    let copies = try FileManager.default.contentsOfDirectory(atPath: directory.path + "/" + iCloudFolder)
+    let copy = try #require(copies.first)
+    #expect(copies.count == 1)
+    #expect(!FileManager.default.fileExists(atPath: leftover.path), "the folder for temporary files is the test's")
+    #expect(await backups.newestBackup().path == stores.iCloud.path(of: copy))
+    // As the app looks for it when the catalog can't be opened.
+    let withoutCatalog = AppEnvironment.makeCatalogBackups(
+        of: nil, in: stores, settings: EphemeralCatalogBackupSettingsStore())
+    #expect(await withoutCatalog.newestBackup().path == stores.iCloud.path(of: copy))
 }
 
 @MainActor

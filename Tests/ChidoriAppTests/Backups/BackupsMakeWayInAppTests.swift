@@ -23,7 +23,7 @@ func aBackupMakesWayForWhatTheUserWaitsFor() async throws {
         connection: FakeVolumeConnection(mountResolver: mountResolver),
         userWaits: userWaits,
         thumbnailCacheDirectoryURL: directory.appendingPathComponent("Thumbnails"),
-        backsUpCatalog: true,
+        backupStores: .inside(directory),
         catalogBackupSettings: settings
     )
     try addLibraryRoot(to: environment)
