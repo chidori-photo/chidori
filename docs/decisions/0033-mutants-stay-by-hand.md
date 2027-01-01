@@ -16,6 +16,7 @@
 
 **Mutants stay a check that the author runs by hand before asking for a review and merging. `just merge` does not run `just changed-mutants` or `just mutants`.**
 
+- **Until 0.5, only some rules** need this ([decision 0029](0029-two-lanes-until-1-0.md#lighter-until-05)).
 - **Data-lane pull requests** try the rules they add or change before the first push: `just changed-mutants` for lines changed in `Sources/ChidoriDomain`, and `just mutants` for SQL, other modules and rules not covered by the changed-line tool. The numbers go into the pull request, such as "12 rules removed, 11 noticed, 1 without a test because …". A survivor gets a test, the rule goes, or a reason is written beside it. A score is not the goal.
 - **`just merge`** keeps testing what it tests today, including the mutation tools' own script tests when their scripts change. It does not add a mutant run to its check.
 

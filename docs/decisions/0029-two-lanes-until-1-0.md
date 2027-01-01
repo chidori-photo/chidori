@@ -30,13 +30,24 @@ A change that belongs to both, or where it isn't clear, goes into the data lane.
 
 **Merges** run the core's tests and those of the app that the change affects ([docs/CI.md](../CI.md#affected-tests)). All tests run every night, and before every release. So `main` can have a broken window test for a day, but a release can't.
 
+## Lighter until 0.5
+
+Approved by the maintainer on 2027-01-01, after an audit of the process ([#1416](https://github.com/nledford/chidori/issues/1416), [#1421](https://github.com/nledford/chidori/issues/1421)):
+
+1. **Mutants in the data lane only** for rules that decide which photos a label, rating or keyword reaches, and that protect files and backups, or where a review doubts a test. In six lists of that day, 47 of 49 were noticed at the first try, and the other two only showed missing tests. The reviews of the same night found two ways in which a copy got a label for good ([#1386](https://github.com/nledford/chidori/issues/1386)), so the reviews stay.
+2. **Merges in groups:** a finished pull request waits for others that are about to be done, up to three, unless somebody waits for it.
+3. **Documents only for decisions, rules and what the user sees.** `docs/ARCHITECTURE.md` changes with modules, ports and invariants, not with each type. Scenarios stay.
+4. **Rare faults wait** with the label `deferred` and a comment that says when they come back, if they neither lose what the user added nor leave it on a wrong photo for good.
+
+**Given up:** some missing tests are noticed later, and a pull request can wait a while. **Comes back:** 1 and 3 before 0.5, 2 and 4 with the steps before 1.0.
+
 ## Not relaxed
 
 The [invariants](../ARCHITECTURE.md#system-invariants), a backup before a release that changes the catalog, migrations that are never edited, tests in temporary folders, and Swift 6's strict concurrency without warnings.
 
 ## Back to full rigor
 
-**Before 0.5,** the first version that renames files: every file operation is in the data lane, with a trial on copies.
+**Before 0.5,** the first version that renames files: 1 and 3 of [what is lighter until then](#lighter-until-05) end, and every file operation is in the data lane, with a trial on copies.
 
 **Before 1.0,** in this order:
 
