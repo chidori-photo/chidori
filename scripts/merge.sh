@@ -229,7 +229,7 @@ checks() {
   if ! others=$(gh pr checks "$1" --repo "$repo" --json name,bucket --jq '
     map(select(.name != "Merge check" and .name != "Local check" and .name != "CodeRabbit"))
     | (map(select(.bucket == "fail" or .bucket == "cancel").name) | join(", ")) as $red
-    | (map(select(.bucket == "pending").name) | join(", ")) as $running
+    | (map(select(.bucket != "pass" and .bucket != "skipping").name) | join(", ")) as $running
     | if $red != "" then "failed: " + $red
       elif $running != "" then "running: " + $running
       elif any(.[]; .name == "Pull request title" and .bucket == "pass") then "green"

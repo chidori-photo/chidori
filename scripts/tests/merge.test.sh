@@ -552,6 +552,19 @@ other_checks() {
   run 1
   expect "a canceled one without a newer run counts as failed" 1 "" "" "these checks failed: Workflow lint"
 
+  fresh
+  pull 1 Sources/1
+  echo '[{"name":"Pull request title","bucket":"pending"},{"name":"Workflow lint","bucket":"fail"}]' > "$WORK/pulls/1/checks"
+  run 1
+  expect "a failed one counts also while another still runs" 1 "" "" "these checks failed: Workflow lint"
+
+  fresh
+  pull 1 Sources/1
+  lint someday
+  run 1
+  expect "a state that a later gh may have isn't taken for passed" 1 "" "check ffmpeg 0 1" \
+    "these checks still aren't done after 5 minutes: Workflow lint"
+
   # An error, no word at all, and an answer that can't be read.
   for answer in "exit 1" "exit 0" 'echo broken > "$pull/checks"'; do
     fresh
@@ -582,6 +595,12 @@ other_checks() {
   at check-1 'cp "$WORK/green" "$WORK/pulls/1/checks"'
   run 1
   expect "no check at all is an answer, not a question that GitHub left open" 0 "1" "check ffmpeg 0 1"
+  fresh
+  pull 1 Sources/1
+  echo none > "$WORK/pulls/1/checks"
+  run 1
+  expect "but one that nothing ever checks isn't merged" 1 "" "check ffmpeg 0 1" \
+    "these checks still aren't done after 5 minutes: Pull request title"
 }
 
 # --- Review comments ---------------------------------------------------------
