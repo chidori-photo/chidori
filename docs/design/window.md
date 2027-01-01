@@ -63,6 +63,9 @@ Neither gets wider than the other side at its smallest leaves room for, also whi
     The badge lies over the corner of the button, so nothing in the toolbar moves.
     A toolbar that the user has hidden comes back when the Library menu opens the details, because they hang on this button.
     Of all that shows indexing or checking for changes, only the symbol of the details, a list, moves: a spinner takes its place, and the triangle stays beside it.
+    It turns for index jobs, checks for changes and backups, whoever started them, and for photos that the user has read with Read Them Now.
+    It doesn't turn while chidori reads photos by itself, which can take a day or more: a spinner that turns all day says nothing ([#1454](https://github.com/nledford/chidori/issues/1454)).
+    The details still say that it reads them.
     With Reduce Motion, the list stays.
   - **The button at the right end** shows and hides the right panel (`sidebar.trailing`), as macOS's own at the other end does for the sidebar.
     It has the same place and symbol whether the panel is shown or not.

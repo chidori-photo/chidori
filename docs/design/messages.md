@@ -149,7 +149,7 @@ Then come how much is indexed and the buttons for what can be done, also the one
 - **While it waits, the line of the folder says for what:** thumbnails, the NAS or the open folder.
 - **Both lines have their place from the beginning,** also while there is nothing to say, so that nothing jumps.
 - **The window's subtitle** says none of this, except how far an index job is that the user started.
-  The symbol of the details turns for all of it, also for a backup.
+  The symbol of the details turns for all of it, also for a backup, but [not while chidori reads photos by itself](window.md#the-windows-toolbar).
 
 ## The Safe to Move Rule
 

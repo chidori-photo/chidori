@@ -59,7 +59,7 @@ struct LibraryWorkTests {
             #expect(work.isRescanning == (activity == .rescanningFolder))
             #expect(!work.isCheckingFolders && !work.isScheduledRescanning)
             let readsOrChecks = activity == .indexing || activity == .rescanningFolder
-            #expect(work.isWorking == readsOrChecks)
+            #expect(work.isWorking(on: nil) == readsOrChecks)
             #expect(work.keepsSystemAtWork == readsOrChecks)
 
             work.end(activity)
@@ -90,13 +90,27 @@ struct LibraryWorkTests {
         #expect(work.isIndexing)
     }
 
+    /// Reading photos can take a day. macOS still hears of it, so that it isn't slowed down.
+    @Test func aCheckThatOnlyReadsPhotosDoesNotTurnTheSymbol() {
+        var work = LibraryWork()
+        work.updateCheck(.running)
+        #expect(!work.isWorking(on: .onlyReadingPhotos) && work.keepsSystemAtWork)
+        // Read Them Now is a check of chosen folders.
+        for check in [FolderCheck.user, .automatic, .folders("“Italy”")] {
+            #expect(work.isWorking(on: check), "\(check)")
+        }
+        // Whatever else reads beside it still turns it.
+        work.begin(.indexing)
+        #expect(work.isWorking(on: .onlyReadingPhotos))
+    }
+
     @Test func checkStatesSetFlagsWithoutRunningBesideWorkThatMakesItWait() {
         var work = LibraryWork()
         work.updateCheck(.waiting)
         #expect(work.isCheckingFolders && !work.isScheduledRescanning)
-        #expect(!work.isWorking && work.keepsSystemAtWork)
+        #expect(!work.isWorking(on: .user) && work.keepsSystemAtWork)
         work.updateCheck(.running)
-        #expect(work.isScheduledRescanning && work.isWorking && work.keepsSystemAtWork)
+        #expect(work.isScheduledRescanning && work.isWorking(on: .user) && work.keepsSystemAtWork)
 
         for activity in [LibraryWork.Activity.indexing, .rescanningFolder] {
             var busy = LibraryWork()
