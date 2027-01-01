@@ -46,7 +46,8 @@ The window lists the kinds in this order, and messages of one kind in a fixed on
 A danger is in view as soon as it arrives, even if the user has scrolled in the messages, and has no Dismiss while it lasts.
 Its symbol is larger and bolder than the others, because a small octagon looks like the circle of a note.
 The settings show it first in its section, with the same words and buttons.
-So does the window if there is no library, because the catalog is too damaged to be opened or read.
+If there is no library, because the catalog is too damaged to be opened or read, the window shows it in the place of the library.
+It then says only how to get the labels and keywords back, because nobody can go on there.
 A message that arrives never takes the keyboard from a button of another one.
 VoiceOver says a danger before other news and begins with "Urgent".
 Before a problem or a note it always says "Problem" or "Note", once and whatever the text is, because names in a text can have any words.

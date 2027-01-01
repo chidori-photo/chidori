@@ -32,7 +32,7 @@ enum AppStartupError: Error, Equatable, Sendable, CaseIterable {
         case .catalogOpenFailed:
             return "Can't open the local catalog. Check disk space and folder permissions, then reopen chidori."
         case .catalogDamaged:
-            return CatalogBackupText.damaged(CatalogBackupStatus(folder: nil))
+            return "The catalog is damaged."
         case .catalogMissing:
             return "The catalog is missing. Your labels and keywords are only in it and in its backups. Nothing was changed."
         case .catalogEmpty:
