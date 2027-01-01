@@ -278,7 +278,7 @@ extension AppModel {
             await updateRuleContext(of: editor)
             editor.failure = EditorText.notSaved(because: "another smart collection was deleted")
         default:
-            editor.failure = EditorText.couldNotSave
+            editor.failure = EditorText.couldNotSave(await whyNotChanged(error))
         }
         editor.savingFailed()
     }

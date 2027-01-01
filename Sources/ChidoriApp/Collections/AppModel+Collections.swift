@@ -145,14 +145,14 @@ extension AppModel {
                 model.collections.showNew(.collection(saved.id))
                 model.say(CollectionText.saved(name.text, inFolder: saved.folderID, in: model.collections.tree))
             } catch CatalogError.keywordNotFound, CatalogError.folderNotFound {
-                model.fail(.notSaved(name: name.text, isSomethingGone: true))
+                model.fail(.filterTargetGone(name: name.text))
             } catch CatalogError.collectionFolderNotFound {
                 await model.readCollections()
                 model.fail(.placeGone(name: name.text))
             } catch CatalogError.collectionNameTaken(let other) {
                 model.fail(.nameTaken(by: other))
             } catch {
-                model.fail(.notSaved(name: name.text, isSomethingGone: false))
+                model.fail(.notSaved(name: name.text, why: await model.whyNotChanged(error)))
             }
         }
     }
@@ -178,7 +178,11 @@ extension AppModel {
                     name, as: copy.name.text, inFolder: copy.folderID, in: model.collections.tree))
             } catch {
                 await model.readCollections()
-                model.fail(.notDuplicated(name: name, CollectionProblem(error, of: collection.id)))
+                if let problem = CollectionProblem(error, of: collection.id) {
+                    model.fail(.notDuplicated(name: name, problem))
+                } else {
+                    model.fail(.couldNotDuplicate(name: name, why: await model.whyNotChanged(error)))
+                }
             }
         }
     }
@@ -208,7 +212,7 @@ extension AppModel {
             } catch CatalogError.smartCollectionInUse(let users) {
                 model.fail(.inUse(name: name, by: users.map(model.collections.path)))
             } catch {
-                model.fail(.notDeleted(name: name))
+                model.fail(.notDeleted(name: name, why: await model.whyNotChanged(error)))
             }
         }
     }

@@ -47,9 +47,10 @@ final class CollectionNaming: Identifiable {
         refusal?.text == text ? refusal?.reason : nil
     }
 
-    fileprivate func refuse(_ text: String, because error: any Error) {
+    /// - Parameter why: From `AppModel.whyNotChanged(_:)`.
+    fileprivate func refuse(_ text: String, because error: any Error, why: String) {
         if renamed == nil, case CatalogError.collectionFolderNotFound = error { folderID = nil }
-        refusal = (text, CollectionText.whyNotNamed(error, isNew: renamed == nil))
+        refusal = (text, CollectionText.whyNotNamed(error, isNew: renamed == nil, why: why))
         isSaving = false
     }
 }
@@ -118,7 +119,7 @@ extension AppModel {
             } catch {
                 model.quitting?.hasOtherFailure = true
                 await model.readCollections()
-                naming.refuse(typed, because: error)
+                naming.refuse(typed, because: error, why: await model.whyNotChanged(error))
             }
         }
     }
@@ -168,13 +169,13 @@ extension AppModel {
                 // Otherwise nobody would read the question.
                 model.quitting?.hasOtherFailure = true
                 if model.collections.isAsking {
-                    model.fail(.folderNotDeleted(name: name))
+                    model.fail(.folderNotDeleted(name: name, why: CatalogText.tryAgain))
                 } else {
                     model.collections.folderToDelete = CollectionFolderDeletion(
                         folder: deletion.folder, contents: contents, isAskedAgain: true)
                 }
             } catch {
-                model.fail(.folderNotDeleted(name: name))
+                model.fail(.folderNotDeleted(name: name, why: await model.whyNotChanged(error)))
             }
         }
     }
@@ -182,13 +183,13 @@ extension AppModel {
 
 extension CollectionText {
     /// Why the catalog refused the name.
-    fileprivate static func whyNotNamed(_ error: any Error, isNew: Bool) -> String {
+    fileprivate static func whyNotNamed(_ error: any Error, isNew: Bool, why: String) -> String {
         switch error {
         case CatalogError.collectionNameTaken(let other): nameTaken(by: other)
         case CatalogError.collectionFolderNotFound, CatalogError.smartCollectionNotFound:
             // The sheet stays, and a new one then goes there.
             isNew ? "\(placeGone) Now it will be at the top level." : gone
-        default: isNew ? folderNotCreated : notRenamed
+        default: "\(isNew ? folderNotCreated : notRenamed) \(why)"
         }
     }
 }

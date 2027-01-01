@@ -465,7 +465,7 @@ extension WindowTests {
         model.collections.filterToSave = nil
         await waitUntil { app.window.attachedSheet == nil }
 
-        model.collections.error = .notDeleted(name: "Italy")
+        model.collections.error = .notDeleted(name: "Italy", why: CatalogText.tryAgain)
         await app.settle()
         #expect(try app.buttons()["Dismiss Smart Collection Message"] != nil)
     }

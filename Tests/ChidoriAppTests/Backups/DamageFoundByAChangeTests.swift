@@ -1,4 +1,5 @@
-// Covers "A change finds the catalog damaged" in features/catalog/catalog-backup.feature.
+// Covers "A change finds the catalog damaged" in features/catalog/catalog-backup.feature, and "If the
+// catalog can't be changed, I read why" in features/collections/smart-collections.feature.
 #if DEBUG
 import Foundation
 import GRDB
@@ -22,6 +23,17 @@ private let texts: [OwnChangeInTheApp: String] = [
     .undo: "Couldn't undo “Set Red Label”, because the catalog is damaged.",
     .redo: "Couldn't redo “Set Red Label”, because the catalog is damaged.",
     .folderLabel: "The catalog is damaged, so the folder's color label didn't change.",
+    .saveFilter: "Couldn't save the smart collection “Red”. The catalog is damaged.",
+    .newCollection: "Couldn't save the smart collection. The catalog is damaged.",
+    .changeCollection: "Couldn't save the smart collection. The catalog is damaged.",
+    .duplicateCollection: "Couldn't duplicate the smart collection “Winter”. The catalog is damaged.",
+    .moveCollection: "“Winter” wasn't moved. The catalog is damaged.",
+    .renameCollection: "Couldn't save the name. The catalog is damaged.",
+    .deleteCollection: "Couldn't delete the smart collection “Winter”. The catalog is damaged.",
+    .newCollectionFolder: "Couldn't make the collection folder. The catalog is damaged.",
+    .moveCollectionFolder: "“Trips” wasn't moved. The catalog is damaged.",
+    .renameCollectionFolder: "Couldn't save the name. The catalog is damaged.",
+    .deleteCollectionFolder: "Couldn't delete the collection folder “Trips”. The catalog is damaged.",
 ]
 
 @MainActor
@@ -133,6 +145,36 @@ func aChangeThatFailsInASoundCatalogIsNoDamage(change: OwnChangeInTheApp, fault:
         #expect(try ownWork(catalog) == before.work)
         try await expectNoDamage(in: model)
         #expect(model.catalogBackupNotice == before.notice)
+    }
+}
+
+/// The name and the rules. They are saved as soon as the catalog can be changed again.
+@MainActor
+@Test(arguments: [OwnChangeInTheApp.newCollection, .changeCollection], [true, false])
+func whatITypedInTheEditorIsStillThere(change: OwnChangeInTheApp, isDamaged: Bool) async throws {
+    try await withModelOnDisk { model, catalog in
+        let scene = try await ModelToChange(for: change, model)
+        let editor = try #require(model.collections.editor)
+        let rules = try editor.draft.rules(in: editor.context)
+        let damage = isDamaged ? try damage(change.table, of: catalog) : nil
+        if !isDamaged { try catalog.write { try $0.execute(sql: FullMac.begin) } }
+
+        try await change.make(in: scene)
+        let problem = change.problem(in: model)
+        #expect(problem?.contains(isDamaged ? "The catalog is damaged" : "There isn't enough space") == true)
+        #expect(model.collections.editor === editor && !editor.isSaving)
+        #expect(editor.name == "Videos")
+        #expect(try editor.draft.rules(in: editor.context) == rules)
+
+        if let damage {
+            try repair(damage, of: catalog)
+        } else {
+            try catalog.write { try $0.execute(sql: FullMac.end) }
+        }
+        try await change.make(in: scene)
+        #expect(model.collections.editor == nil)
+        let saved = try #require(try catalog.smartCollections().first { $0.name?.text == "Videos" })
+        #expect(try catalog.smartCollection(id: saved.id).rules == rules)
     }
 }
 

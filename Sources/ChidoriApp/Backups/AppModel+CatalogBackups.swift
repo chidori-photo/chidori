@@ -249,6 +249,20 @@ extension AppModel {
         await show(backups.status())
     }
 
+    /// Why a change to the catalog failed, as the last sentences of a message that says what didn't
+    /// work. Shows damage at once.
+    ///
+    /// For the last `catch` after any change, so that none only says to try again when that can't
+    /// help. What only one feature can explain, such as a name that is taken, it says itself.
+    func whyNotChanged(_ error: any Error) async -> String {
+        await noteDamage(in: error)
+        return switch error {
+        case CatalogError.macFull: CatalogText.macFull
+        case CatalogError.damaged: CatalogText.damaged
+        default: CatalogText.tryAgain
+        }
+    }
+
     /// Checks the catalog right after the launch, before the user has added much to one that is
     /// damaged. Shows only news about that (`hadBackupPlaceAtLaunch`).
     func checkCatalog() async {

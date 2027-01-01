@@ -105,9 +105,9 @@ enum KeywordActionError: Error, Equatable, Sendable {
         case .notMoved(let name, let reason):
             "“\(name)” wasn't moved. \(reason)"
         case .macFull:
-            "There isn't enough space on this Mac to save the change. Free some space, then try again."
+            CatalogText.macFull
         case .catalogDamaged:
-            "The catalog is damaged."
+            CatalogText.damaged
         case .failed:
             "The catalog couldn't be read or changed. Try again."
         case .notChanged(let added, let removed, let reason):
