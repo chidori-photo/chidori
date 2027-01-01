@@ -58,6 +58,8 @@ func folderRefusesFactsThatContradictItsState(change: String) throws {
 
 @Test func rootFolderCannotBeMissing() throws {
     let database = try makeLibrary()
+    // The table's check is meant, not the trigger about what is still present in the folder.
+    try database.write { try $0.execute(sql: "DROP TRIGGER prevent_missing_folder_with_present_contents") }
     #expect(throws: DatabaseError.self) {
         try database.write { db in
             try db.execute(sql: "UPDATE folders SET is_missing = 1 WHERE id = 1")
@@ -82,6 +84,7 @@ func foldersReadRejectsFactsThatContradictEachOther(damage: String) throws {
     let database = try makeLibrary()
     try database.write { db in
         try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(sql: "DROP TRIGGER prevent_missing_folder_with_present_contents")
         try db.execute(sql: damage)
         try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
     }
@@ -124,11 +127,11 @@ func foldersReadRejectsFactsThatContradictEachOther(damage: String) throws {
 @Test func storedEmptyProvisionalAndMissingSecondNamesAreCorrectedOnRead() throws {
     let database = try makeLibrary()
     try database.write { db in
-        try db.execute(sql: "UPDATE folders SET is_missing = 1, other_name = 'a' WHERE id = 2")
         try insertMediaItem(db, folderID: 2)
         try db.execute(sql: """
             UPDATE media_items SET file_size = 0, is_provisional = 1, is_missing = 1,
-                other_name = 'img_0001.jpg'
+                other_name = 'img_0001.jpg';
+            UPDATE folders SET is_missing = 1, other_name = 'a' WHERE id = 2;
             """)
     }
     let folder = try #require(try database.folder(id: 2))
