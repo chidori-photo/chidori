@@ -430,7 +430,13 @@ fi
 mkdir "$work/bin"
 cat > "$work/bin/swift" <<'SH'
 #!/usr/bin/env bash
+# asks — a merge comes now, and waits for a slot.
+asks() {
+  touch "$WORK/merge.asked"
+  for ((i = 0; i < 300; i++)); do if grep -qs "Waiting for a build slot" "$WORK/merge.says"; then break; fi; sleep 0.1; done
+}
 if [[ $1 == build ]]; then
+  if [[ -n ${BUILD_ASKS:-} ]]; then asks; fi
   printf '%s\n' "$*" >> "$WORK/build.arguments"
   if [[ -n ${BUILD_STATUS:-} ]]; then exit "$BUILD_STATUS"; fi
   sum=$(cat $(find Sources -name '*.swift' | sort) | cksum)
@@ -486,7 +492,8 @@ while read -r id numbers; do
     failsAndSkips*)
       if [[ $CHIDORI_MUTANT == 0 ]]; then echo "➜ Test $name skipped: \"The display is asleep\""; continue; fi
       ;;
-    late*) echo "$LATE" > "$WORK/clock"; echo "✔ Test $name passed after 0.001 seconds."; continue ;;
+    asks*) if [[ $CHIDORI_MUTANT != 0 ]]; then asks; fi ;;
+    late*) echo "${LATE:-0}" > "$WORK/clock"; echo "✔ Test $name passed after 0.001 seconds."; continue ;;
   esac
   case $name in
     stops*) exit 124 ;;
@@ -502,8 +509,8 @@ SH
 # Hosted Linux has none; with-temporary-home.test.sh tests the real one.
 printf '#!/usr/bin/env bash\nwhile [[ "$1" == -* ]]; do shift 2; done\nexec "$@"\n' > "$work/bin/sandbox-exec"
 printf '#!/usr/bin/env bash\necho 27.3\n' > "$work/bin/xcrun"
-# The display may sleep.
-printf '#!/usr/bin/env bash\ntouch "$WORK/awake"\n' > "$work/bin/caffeinate"
+# The display may sleep. It notes for which process it has to stay on.
+printf '#!/usr/bin/env bash\necho "$*" >> "$WORK/awake"\n' > "$work/bin/caffeinate"
 # $WORK/clock has the seconds that it is ahead.
 cat > "$work/bin/date" <<'SH'
 #!/usr/bin/env bash
@@ -969,6 +976,204 @@ wait "$script" || status=$?
 check "it goes on after the first one crashed" test "$status" -eq 0
 git worktree remove --force "$first_tree"
 rm -rf "$(dirname "$first_tree")"
+
+# A merge or release goes first, between two mutants. Others have two slots, so that it waits
+# for that of the list. What it starts there runs in the meantime. None of these processes
+# outlives the folder, also if a test here ends early.
+cat > "$work/merge" <<'SH'
+#!/usr/bin/env bash
+echo merge >> "$WORK/runs"
+wc -l < "$WORK/builds" | tr -d " " > "$WORK/merge.builds"
+if [[ -n ${AHEAD:-} ]]; then echo "$AHEAD" > "$WORK/clock"; fi
+while [[ -n ${LASTS:-} && -e "$WORK" && ! -e "$WORK/merge.end" ]]; do sleep 0.05; done
+SH
+chmod +x "$work/merge"
+# merge_comes SLOT.SH SLOT... — others take these slots, and once a test called asks… runs, a
+# merge in another worktree waits for one, with the slot.sh there.
+merge_comes() {
+  local slot
+  rm -f "$work"/{builds,limits,runs,awake,clock,three.rest} "$work"/merge.* "$work"/taken.*
+  for slot in "${@:2}"; do
+    (
+      hold 16 && touch "$work/taken.$slot"
+      while [[ -e "$work" && ! -e "$work/merge.over" ]]; do sleep 0.1; done
+    ) 16>>"$work/slots/$slot" &
+    wait_until test -e "$work/taken.$slot"
+  done
+  (
+    while [[ -e "$work" && ! -e "$work/merge.asked" ]]; do sleep 0.05; done
+    CHIDORI_NICE=0 bash "$1" 60 "$work/merge" 2> "$work/merge.says"
+  ) &
+}
+merge_is_over() {
+  touch "$work/merge.asked" "$work/merge.end" "$work/merge.over"
+  # Nothing else runs in the background by then.
+  wait
+  rm -f "$work/clock"
+}
+# order — which mutant each test run had, 0 for none, and when the merge had the slot.
+order() { cut -d ' ' -f 1 "$work/runs" | paste -sd ' ' -; }
+mkdir "$work/older" "$work/newer"
+cp "$root/scripts/slot.sh" "$work/newer"
+sed 's/a merge or release check/a merge check/' "$root/scripts/slot.sh" > "$work/older/slot.sh"
+check "the older slot.sh has the older name" grep -q '"a merge check"' "$work/older/slot.sh"
+cat > "$work/tests" <<'TESTS'
+ChidoriDomainTests.RuleTests/asks()/RuleTests.swift:3:6 1
+ChidoriDomainTests.LateTests/fits()/LateTests.swift:3:6 2
+ChidoriDomainTests.HangTests/fits()/HangTests.swift:3:6 3
+TESTS
+for slot in older newer; do
+  # It takes longer than the list has left of its 50 minutes.
+  AHEAD=3100 merge_comes "$work/$slot/slot.sh" 1 2
+  status=0
+  bash scripts/try-mutants.sh "$work/three" > "$work/output" 2>&1 &
+  script=$!
+  wait "$script" || status=$?
+  check "a merge gets the slot after the mutant that is tried ($slot slot.sh), and none is tried twice" is "1 0 merge 2 0 3 0" "$(order)"
+  check "the list says so, and keeps its slot when nobody waits" is 1 \
+    "$(grep -Fxc "A merge or release waits for a build slot, so it goes first." "$work/output")"
+  check "the list goes on, and the wait doesn't end it early" test "$status" -eq 0
+  check "it still has all results" says "Of 3 mutants of commit $(git rev-parse --short=8 HEAD), 3 noticed, 0 survived, 0 without a result."
+  check "its first build isn't repeated" is 1 "$(grep -c "^Built with" "$work/output")"
+  check "the display stays on until the list ends, also while it waits" is "-d -w $script" "$(cat "$work/awake")"
+  check "it leaves nothing behind then either" left_nothing
+  merge_is_over
+done
+
+# With --all, and with one that has no switch: its tests have failed, but not yet run without it.
+cat > "$work/tests" <<'TESTS'
+ChidoriDomainTests.RuleTests/fits()/RuleTests.swift:3:6
+ChidoriDomainTests.PlaceTests/asks()/PlaceTests.swift:3:6 2
+ChidoriServicesTests.OtherTests/works()/OtherTests.swift:3:6 1
+ChidoriAppTests.QueryTests/finds()/QueryTests.swift:3:6
+TESTS
+printf '3 ChidoriDomainTests\n' > "$work/reaches"
+merge_comes "$work/newer/slot.sh" 1 2
+cat > "$work/stages" <<'LIST'
+Sources/ChidoriDomain/Rule.swift
+- a >= b
++ a > b
+tests: RuleTests
+
+Sources/ChidoriDomain/Rule.swift:1
+- 1
++ 2
+tests: PlaceTests
+
+Sources/ChidoriDomain/Rule.swift
+- rating <> 0
++ rating = 0
+tests: RuleTests
+LIST
+bash scripts/try-mutants.sh --all "$work/stages" > "$work/output" 2>&1 || true
+check "with --all, no tests run again that a mutant had before" is "1 3 2 merge 0 1 0 3 3" "$(order)"
+check "nor are those forgotten" says "SURVIVED: it was tried with RuleTests; all tests but the app's"
+check "one whose tests had failed is decided" grep -Eq 'noticed: asks\(\) \([0-9]+ s, and [0-9]+ s for its build\)' "$work/output"
+merge_is_over
+
+# The same while the app's tests run: what failed there has as long without the mutant.
+cat > "$work/tests" <<'TESTS'
+ChidoriDomainTests.PlaceTests/isConstant()/PlaceTests.swift:3:6
+ChidoriAppTests.QueryTests/asks()/QueryTests.swift:3:6 1
+TESTS
+sed -n 6,9p "$work/stages" > "$work/constant"
+merge_comes "$work/newer/slot.sh" 1 2
+bash scripts/try-mutants.sh --all "$work/constant" > "$work/output" 2>&1 || true
+check "a merge can come before the app's tests run without the mutant" is "1 1 1 merge 0" "$(order)"
+check "they may take as long then as they did with it" is 1800 "$(sed -nE 's/^([0-9]+) env CHIDORI_MUTANT=0 .*/\1/p' "$work/limits")"
+check "and decide it" says "noticed: asks()"
+merge_is_over
+
+# The tools of agents wait for an hour.
+cat > "$work/tests" <<'TESTS'
+ChidoriDomainTests.RuleTests/asks()/RuleTests.swift:3:6 1
+ChidoriDomainTests.LateTests/late()/LateTests.swift:3:6 2
+ChidoriDomainTests.HangTests/fits()/HangTests.swift:3:6 3
+TESTS
+AHEAD=1000 merge_comes "$work/newer/slot.sh" 1 2
+status=0
+LATE=3300 bash scripts/try-mutants.sh "$work/three" > "$work/output" 2>&1 || status=$?
+check "after 55 minutes in all it ends, however long it waited" test "$status" -eq 124
+check "what it hasn't tried by then is a list of its own" says "1 noticed, 1 survived, 0 without a result, 1 not tried."
+merge_is_over
+LASTS=yes AHEAD=3300 merge_comes "$work/newer/slot.sh" 1 2
+status=0
+bash scripts/try-mutants.sh "$work/three" > "$work/output" 2>&1 || status=$?
+check "also while it still waits" test "$status" -eq 75
+check "it says why" says "No build slot was free in time."
+check "and how to go on" says "just mutants $work/three.rest"
+merge_is_over
+# Nothing is decided yet when the merge comes.
+LASTS=yes AHEAD=3300 merge_comes "$work/newer/slot.sh" 1 2
+status=0
+BUILD_ASKS=yes bash scripts/try-mutants.sh "$work/three" > "$work/output" 2>&1 || status=$?
+check "a list can also end so before its first mutant" is "75 merge" "$status $(order)"
+check "it says then how to go on" says "Nothing was decided. Try it again later: just mutants $work/three"
+check "and has no other list for that" test ! -e "$work/three.rest"
+merge_is_over
+
+# A mutant that doesn't build takes another build for the rest.
+cat > "$work/refused" <<'LIST'
+Sources/ChidoriDomain/Rule.swift
+- a >= b
++ unknown
+tests: RuleTests
+
+Sources/ChidoriDomain/Rule.swift
+- rating <> 0
++ rating = 0
+tests: LateTests
+LIST
+merge_comes "$work/newer/slot.sh" 1 2
+BUILD_ASKS=yes bash scripts/try-mutants.sh "$work/refused" > "$work/output" 2>&1 || true
+check "a merge gets the slot between the first builds" is 1 "$(cat "$work/merge.builds")"
+check "what the first one refused stays out of the next" says "Built with 1 of 2 mutants behind switches"
+check "and the list goes on with both" says "0 noticed, 1 survived, 1 without a result."
+merge_is_over
+
+LASTS=yes merge_comes "$work/newer/slot.sh" 1 2
+bash scripts/try-mutants.sh "$work/three" > "$work/output" 2>&1 &
+script=$!
+check "it waits like everybody else" wait_until says "Waiting for a build slot"
+kill "$script" 2>/dev/null || true
+status=0
+wait "$script" || status=$?
+check "it can be stopped while it waits" test "$status" -eq 143
+check "what it had tried counts" says "1 noticed, 0 survived, 0 without a result, 2 not tried."
+check "it leaves nothing behind after that" left_nothing
+merge_is_over
+# The signal comes when its first turn in the slot has ended and the next one hasn't begun.
+merge_comes "$work/newer/slot.sh" 1 2
+cat > "$work/signal" <<'SH'
+export() {
+  builtin export "$@"
+  if [[ $1 == CHIDORI_WAIT_UNTIL=* ]]; then kill $$; fi
+}
+SH
+BASH_ENV="$work/signal" bash scripts/try-mutants.sh "$work/three" > "$work/output" 2>&1 || true
+check "nor does it miss a signal just before it waits" says "1 noticed, 0 survived, 0 without a result, 2 not tried."
+merge_is_over
+# The same a moment later, when it has looked for a signal and is about to start that turn.
+merge_comes "$work/newer/slot.sh" 1 2
+cat > "$work/signal" <<'SH'
+set -T
+trap 'if [[ $BASH_COMMAND == status=0 && ${stopped:-} == no && -n ${CHIDORI_WAIT_UNTIL:-} ]]; then kill $$; fi' DEBUG
+SH
+BASH_ENV="$work/signal" bash scripts/try-mutants.sh "$work/three" > "$work/output" 2>&1 || true
+check "nor one just before it starts" says "1 noticed, 0 survived, 0 without a result, 2 not tried."
+merge_is_over
+
+# Inside something else that has a slot, as in a terminal, it has none to give back.
+merge_comes "$work/newer/slot.sh" 1 2 3
+CHIDORI_SLOT=held bash scripts/try-mutants.sh "$work/three" > "$work/output" 2>&1 &
+script=$!
+ended() { ! kill -0 "$script" 2>/dev/null; }
+check "without a slot of its own, it goes on" wait_until ended
+kill "$script" 2>/dev/null || true
+wait "$script" || true
+check "and lets nobody go first" is "1 0 2 3 0" "$(order)"
+merge_is_over
+cp "$work/tests.all" "$work/tests"
 
 echo 'let broken = unknown' >> Sources/ChidoriDomain/Rule.swift
 git commit --quiet --all -m broken
