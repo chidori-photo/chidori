@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<!-- The shapes of chidori-icon.svg. Its rounded square, 824 wide, fills the whole layer. -->
+<g transform="scale(1.242718) translate(-100 -100)">
+  <path d="M-100 760 C -20 700, 40 700, 100 760 C 180 700, 260 700, 320 760 C 380 700, 460 700, 520 760 C 580 700, 660 700, 720 760 C 780 700, 860 700, 924 760 C 984 700, 1044 700, 1124 760 L 1124 1124 L -100 1124 Z" transform="translate(0 35)" fill="#8EC3DA"/>
+</g>
+</svg>
