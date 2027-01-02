@@ -14,7 +14,10 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
     private var results: [String: UncachedReadResult] = [:]
     private var defaultResult = UncachedReadResult.succeeded
     private var readNames: [String] = []
+    private var checkReads = 0
     private var checks = 0
+    private var gate: AppTestGate?
+    private var failsNextCheckRead = false
 
     /// Finds the volume while it is mounted.
     let mountResolver = FakeMountResolver(path: "/Volumes/Test")
@@ -47,10 +50,19 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
         }
     }
 
+    /// Makes the reads of connection checks hang until the gate opens.
+    func hold(with gate: AppTestGate?) { lock.withLock { self.gate = gate } }
+
+    /// Makes one read of a connection check fail, such as one that is held.
+    func failNextCheckRead() { lock.withLock { failsNextCheckRead = true } }
+
     /// The names of the photos whose thumbnails were asked for, in that order.
     var askedNames: [String] { lock.withLock { readNames } }
-    /// How many connection checks have begun.
+    /// How often a connection check looked for the volume, which each does more than once.
     var checkCount: Int { lock.withLock { checks } }
+    /// How many files connection checks have begun to read. While no file is gone, each check of
+    /// a mounted volume reads one.
+    var checkReadCount: Int { lock.withLock { checkReads } }
 
     func currentMount(of volume: Volume) -> VolumeMount? {
         lock.withLock {
@@ -60,7 +72,16 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
     }
 
     func readFirstBytes(atPath path: String) -> UncachedReadResult {
-        lock.withLock {
+        let gate = lock.withLock {
+            checkReads += 1
+            return self.gate
+        }
+        gate?.blockUntilOpen()
+        return lock.withLock {
+            if failsNextCheckRead {
+                failsNextCheckRead = false
+                return .failed
+            }
             guard isMounted, answers else { return .failed }
             return results[path] ?? defaultResult
         }

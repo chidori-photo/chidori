@@ -20,15 +20,15 @@ Feature: Thumbnails after an outage
 
   @ui
   Scenario: The NAS doesn't answer for a while, but the volume stays mounted
-    Given the volume is shown as available all the time
+    Given the volume stays mounted all the time
     And thumbnails failed because the NAS didn't answer, some of them after I scrolled on
     When the NAS answers again and I do nothing
     Then the thumbnails in view load
 
   @ui
-  Scenario: macOS reports neither that the volume is gone nor that it is back
+  Scenario: An unmounted volume is not checked
     Given thumbnails failed while the volume was gone
-    Then I see that the volume is unavailable
+    Then I see that the volume is unavailable, and no connection check is made
     When it is mounted again and I do nothing
     Then the thumbnails in view load
     And I see that the volume is available

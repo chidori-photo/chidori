@@ -525,6 +525,8 @@ enum LibrarySummaryText {
         case .unavailable:
             return kind == .local
                 ? "Volume unavailable. Connect the drive." : "Volume unavailable. Choose Connect to connect it."
+        case .noAnswer:
+            return ""
         }
     }
 

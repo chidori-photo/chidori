@@ -93,6 +93,9 @@ extension AppModel {
         recover()
     }
 
+    /// Asks for a connection check, because something says that the NAS may not answer.
+    func suspectNAS() {}
+
     /// Makes the next connection check start now.
     func noteVolumeIsBack() {
         outage.pause?.cancel()

@@ -11,7 +11,7 @@ extension AppModel {
     /// It also looks once now: while the NAS doesn't answer, the first refresh gives up and
     /// shows the volume as unavailable, and macOS reports nothing when the answer comes.
     func watchVolume() {
-        volume.observer = environment?.volumeMonitor?.observe { [weak self] in
+        volume.observer = environment?.volumeMonitor?.observe { [weak self] _ in
             Task { await self?.lookAtVolume() }
         }
         if volume.observer != nil {

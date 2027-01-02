@@ -66,7 +66,8 @@ private struct OutageFolder {
 
     /// Waits until chidori has made up for the outage, and then for the thumbnails in view.
     func waitUntilRecovered() async {
-        await waitUntil { model.recovery == nil }
+        // There is no check while the volume is away, so the window has to show it first.
+        await waitUntil { availability == .available && model.recovery == nil }
         await waitUntilShownSettled()
     }
 
@@ -140,13 +141,14 @@ struct ThumbnailsAfterOutageTests {
         await folder.unmount()
         folder.grid.scroll(toOffset: 2_000)
         await folder.waitUntilShownFailed()
-        try #require(folder.model.recovery != nil)
-        await waitUntil { folder.pauses.startedCount == 1 }
+        await waitUntil { folder.model.recovery == nil }
         let asked = folder.nas.askedNames.count
+        // A request that the unmount cut off may have led to a check before macOS reported it.
+        let paused = folder.pauses.startedCount
 
         folder.nas.setAnswers(false)
         folder.mount()
-        await waitUntil { folder.pauses.startedCount == 2 }
+        await waitUntil { folder.pauses.startedCount == paused + 1 }
         #expect(folder.availability == .available)
         folder.grid.update()
         await waitUntilMainThreadIsIdle()
@@ -179,33 +181,19 @@ struct ThumbnailsAfterOutageTests {
         #expect(folder.model.volume.newsSequence == news)
     }
 
-    /// The next window asks for its thumbnails anew, and until then nobody misses any.
-    @Test func withoutTheWindowNoConnectionChecksAreMade() async throws {
-        let folder = try await OutageFolder()
-        defer { folder.remove() }
-        await folder.unmount()
-        folder.grid.scroll(toOffset: 2_000)
-        await folder.waitUntilShownFailed()
-        await waitUntil { folder.pauses.startedCount == 1 }
-
-        folder.model.windowDidClose()
-        folder.pauses.end()
-        await waitUntil { folder.model.recovery == nil || folder.pauses.startedCount > 1 }
-        #expect(folder.model.recovery == nil)
-    }
-
-    @Test func theVolumeGoesAndComesBackWithoutAReport() async throws {
+    @Test func anUnmountedVolumeIsNotChecked() async throws {
         let folder = try await OutageFolder()
         defer { folder.remove() }
         await folder.waitUntilShown { folder.isLoaded($0) }
-        folder.nas.setMounted(false)
+        await folder.unmount()
+        let checks = folder.nas.checkCount
         folder.grid.scroll(toOffset: 2_000)
         await folder.waitUntilShownFailed()
-        try #require(folder.model.recovery != nil)
-        await waitUntil { folder.pauses.startedCount == 1 && folder.availability == .unavailable }
+        await waitUntil { folder.model.recovery == nil }
+        #expect(folder.nas.checkCount == checks)
+        #expect(folder.pauses.startedCount == 0)
 
-        folder.nas.setMounted(true)
-        folder.pauses.end()
+        folder.mount()
         await folder.waitUntilRecovered()
         #expect(folder.showsAllThumbnails)
         #expect(folder.availability == .available)

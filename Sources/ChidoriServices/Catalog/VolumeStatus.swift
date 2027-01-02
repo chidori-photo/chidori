@@ -5,6 +5,8 @@ import ChidoriDomain
 public enum VolumeAvailability: Equatable, Sendable {
     case available
     case unavailable
+    /// The NAS doesn't answer: nobody knows yet whether the volume is mounted, or it is.
+    case noAnswer
 }
 
 /// Shared validation for a mount path returned by a `VolumeMountResolver`.

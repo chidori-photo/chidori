@@ -155,7 +155,7 @@ struct VolumeChangeTests {
         volume.resolver.setBeforeLookup { gate.blockUntilOpen() }
         await volume.model.start()
         try #require(volume.monitor.isObserved)
-        #expect(volume.availability == .unavailable)
+        #expect(volume.availability == .noAnswer)
 
         gate.open()
         await waitUntil { volume.availability == .available }

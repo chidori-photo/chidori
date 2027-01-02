@@ -84,15 +84,16 @@ private struct OutageLibrary {
 
     /// Ends it, and waits until chidori has made up for it.
     func end(_ outage: FolderOutage) async throws {
-        try #require(model.recovery != nil)
-        await waitUntil { pauses.startedCount > 0 }
         switch outage {
         case .noticed, .unnoticed:
             // A connection check has found out by now, or macOS has reported it.
             await waitUntil { availability == .unavailable }
             nas.setMounted(true)
             monitor.reportChange()
+            await waitUntil { availability == .available }
         case .stall:
+            try #require(model.recovery != nil)
+            await waitUntil { pauses.startedCount > 0 }
             nas.setAnswers(true)
             for path in [Self.photosPath, Self.otherPath] {
                 fileSystem.setFailure(nil, at: path)

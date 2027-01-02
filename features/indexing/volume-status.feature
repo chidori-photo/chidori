@@ -38,9 +38,9 @@ Feature: Volume status
     And once the lookup has ended, however late, the library shows its answer when it refreshes
 
     Examples:
-      | earlier                               | status      |
-      | the volume was available a moment ago | available   |
-      | chidori was just opened               | unavailable |
+      | earlier                               | status        |
+      | the volume was available a moment ago | available     |
+      | chidori was just opened               | not answering |
 
   @services
   Scenario: A slow NAS isn't shown as unavailable
@@ -88,7 +88,7 @@ Feature: Volume status
   @ui
   Scenario: The NAS answers only long after chidori was opened
     Given chidori was just opened and the NAS doesn't answer
-    And the volume is shown as unavailable
+    And the volume is shown as not answering
     When the NAS answers and I do nothing
     Then the volume is shown as available
 

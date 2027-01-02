@@ -31,6 +31,16 @@ extension AppModel {
         )
     }
 
+    /// Whether the volume is there, away, or doesn't answer.
+    var shownVolume: VolumeAvailability {
+        currentSnapshot?.volumeStatus?.availability ?? .available
+    }
+
+    /// The message about the volume, or nil while there is nothing to say.
+    var volumeMessage: String? {
+        shownVolume == .unavailable ? libraryStatus?.text : nil
+    }
+
     /// What helps while the library's volume is away: Connect for a network volume. macOS
     /// connects no drive, so for one chidori can only look again.
     var volumeControl: LibraryStatusControl {
