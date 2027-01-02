@@ -375,6 +375,34 @@ struct FolderAfterOutageTests {
         #expect(model.rescanError == nil)
     }
 
+    /// If it went meanwhile, a check that fails too would bring it right back.
+    @Test func theMessageStaysWhileTheCheckAfterTheOutageWaitsForAnotherOne() async throws {
+        let library = try await OutageLibrary()
+        defer { library.remove() }
+        let model = library.model
+        await library.begin(.stall)
+        await model.selectFolder(library.photos.id)
+        await waitUntil { library.pauses.startedCount == 1 }
+        let gate = ReadGate()
+        defer { gate.release() }
+        library.fileSystem.setBeforeListing { path in
+            if path == OutageLibrary.otherPath { gate.pass() }
+        }
+        model.checkFolderOfPhoto(library.other.id)
+        await waitUntil { gate.didEnter }
+
+        library.answerAndCheck()
+        library.fileSystem.setFailure(.unavailable, at: OutageLibrary.photosPath)
+        await waitUntil { model.recovery == nil }
+
+        #expect(model.isRescanning)
+        #expect(model.rescanError == .volumeDisconnected)
+
+        gate.release()
+        await waitUntil { !model.isRescanning }
+        #expect(model.rescanError == .volumeDisconnected)
+    }
+
     @Test func onlyTheFolderThatIsStillOpenIsChecked() async throws {
         let library = try await OutageLibrary()
         defer { library.remove() }
