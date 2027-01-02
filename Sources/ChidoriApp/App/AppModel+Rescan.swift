@@ -225,11 +225,15 @@ extension AppModel {
     ///
     /// If the NAS is away, the folder is checked once it is back (`recoverOnce`). That check
     /// is automatic, so it follows the same rule about messages as the scheduled ones.
+    ///
+    /// - Returns: Whether this folder was checked, or waits for the check that runs. If not,
+    ///   no result of a check will replace the message about the one before.
+    @discardableResult
     func rescanFolderOnOpen(
         _ folderID: Int64,
         isAutomatic: Bool = false,
         using environment: AppEnvironment
-    ) async {
+    ) async -> Bool {
         if currentSnapshot?.volumeStatus?.availability == .unavailable {
             noteUncheckedFolder(folderID)
         } else if !isAutomatic && shownVolume == .noAnswer {
@@ -237,11 +241,12 @@ extension AppModel {
             // checks it once the NAS answers. That check is automatic and comes after a
             // connection check has passed, so it isn't held back here.
             noteUncheckedFolder(folderID)
-            return
+            return false
         }
         guard canRescanOpenedFolder else {
-            return
+            return false
         }
+        var isWaiting = false
         let hasRescanned = await changeChecks?.during(.openedFolder) {
             // An index job may have started, or the user opened another folder.
             guard canRescanOpenedFolder, selectedFolderID == folderID else {
@@ -253,6 +258,7 @@ extension AppModel {
                 if !isAutomatic || waitingFolderChecks.opened == nil {
                     waitingFolderChecks.opened = check
                 }
+                isWaiting = waitingFolderChecks.opened?.folderID == folderID
                 return false
             }
             await runOpenedFolderChecks(from: check, using: environment)
@@ -261,6 +267,7 @@ extension AppModel {
         if hasRescanned == true {
             await goOnAfterOpenedFolders(using: environment)
         }
+        return hasRescanned == true || isWaiting
     }
 
     /// Checks the folder of a photo soon, because its picture showed that something happened to the file.

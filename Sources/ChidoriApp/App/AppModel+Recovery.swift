@@ -251,19 +251,14 @@ extension AppModel {
         }
     }
 
-    /// Removes what a check, a folder listing or opening a photo said if the outage that
-    /// just ended can be all it was about. What a job said stays, because it still has to be resumed.
+    /// Removes what a folder listing or opening a photo said if the outage that just ended
+    /// can be all it was about. What a job said stays, because it still has to be resumed.
     private func forgetMessagesOfOutage() {
         if folderListingError?.isAboutVolume == true {
             folderListingError = nil
         }
         if mediaActionError?.isAboutVolume == true {
             mediaActionError = nil
-        }
-        // A check of the open folder follows and says itself how it ends. Without its message
-        // now, one that fails too would bring it right back.
-        if outage.folderID == nil || outage.folderID != selectedFolderID {
-            forgetOutage()
         }
     }
 
@@ -272,7 +267,8 @@ extension AppModel {
         _ failedSinceCheck: [OutageLosses.Picture: Bool], using environment: AppEnvironment
     ) async {
         var failed = failedSinceCheck
-        if outage.isAway {
+        let hasEndedOutage = outage.isAway
+        if hasEndedOutage {
             // All that failed since the last check did so during the outage, or as it ended.
             outage.pictures.formUnion(failed.keys)
             outage.pictures.formUnion(outage.unexplained.keys)
@@ -304,15 +300,22 @@ extension AppModel {
             }
         }
         // After the pictures, because the check can take a while.
+        var isCheckedAgain = false
         if let folderID = outage.folderID {
             outage.folderID = nil
             // Does nothing if the user has left it.
             if folderID != outage.folderTriedAgain {
                 outage.folderTriedAgain = folderID
                 outage.isCheckingFolder = true
-                await rescanFolderOnOpen(folderID, isAutomatic: true, using: environment)
+                isCheckedAgain = await rescanFolderOnOpen(folderID, isAutomatic: true, using: environment)
                 outage.isCheckingFolder = false
             }
+        }
+        // A check of the folder says itself how it ends, and without the message meanwhile, one
+        // that fails too would bring it right back. If there is none, because something else
+        // goes on or the folder was left, the message from before the outage would stay.
+        if hasEndedOutage, !isCheckedAgain {
+            forgetOutage()
         }
     }
 }

@@ -144,7 +144,20 @@ Feature: A volume that doesn't answer
     When I open an indexed folder
     Then no check of it starts, and no message about a check comes up
     When the NAS answers again
-    Then the folder is checked
+    Then the folder is checked, unless an index job runs then, which leaves it to scheduled checks
+
+  @ui
+  Scenario: The folder can't be checked again once the NAS answers
+    Given a check of the open folder lost the volume
+    When the NAS answers again while an index job runs, or after I have left the folder
+    Then there is no message about that check
+
+  @ui
+  Scenario: The check of the folder fails too once the NAS answers
+    Given a check of the open folder lost the volume
+    When the NAS answers again, but the folder still can't be read
+    Then the message about the check stays
+    And if I had dismissed it, it doesn't come back
 
   @ui
   Scenario: I close the window while the volume doesn't answer

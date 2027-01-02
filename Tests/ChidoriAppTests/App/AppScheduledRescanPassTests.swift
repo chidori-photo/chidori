@@ -552,7 +552,7 @@ func onlyTheFolderOpenedLastIsRescannedAfterTheCheckMadeWay() async throws {
     library.fileSystem.resetCalls()
 
     let openingFirst = Task.immediate {
-        await model.rescanFolderOnOpen(first, using: library.environment)
+        _ = await model.rescanFolderOnOpen(first, using: library.environment)
     }
     let openingLast = Task.immediate { await model.selectFolder(last) }
     await openingFirst.value
@@ -573,7 +573,7 @@ func openedFolderIsNotRescannedIfIndexingStartedMeanwhile() async throws {
     library.fileSystem.resetCalls()
 
     let opening = Task.immediate {
-        await model.rescanFolderOnOpen(folder, using: library.environment)
+        _ = await model.rescanFolderOnOpen(folder, using: library.environment)
     }
     model.libraryWork.begin(.indexing)
     await opening.value
