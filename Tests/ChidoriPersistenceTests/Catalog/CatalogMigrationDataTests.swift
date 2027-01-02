@@ -32,7 +32,8 @@ private let beforeKnownSubfolders = """
         (5, 1, 1, 'Gone', 'Library/Gone', 'library/gone', NULL, 'stale', 5, NULL, 1, 0, 1, NULL, 'green'),
         (6, 1, 1, 'Lost', 'Library/Lost', 'library/lost', NULL, 'notIndexed', NULL, NULL, 1, 0, 0, NULL, NULL),
         (7, 1, 1, 'Known', 'Library/Known', 'library/known', NULL, 'indexing', NULL, NULL, 0, 1, 1, NULL, NULL),
-        (8, 1, 1, 'Was', 'Library/Was', 'library/was', NULL, 'stale', 5, NULL, 1, 1, 1, NULL, NULL);
+        (8, 1, 1, 'Was', 'Library/Was', 'library/was', NULL, 'stale', 5, NULL, 1, 1, 1, NULL, NULL),
+        (9, 1, 1, 'NotChosen', 'Library/NotChosen', 'library/notchosen', NULL, 'stale', 6, NULL, 0, 0, 0, NULL, NULL);
     INSERT INTO media_items
         (id, folder_id, kind, display_name, canonical_name, other_name, random_key, capture_date,
          width, height, orientation, duration_ms, codec, file_size, modified_at, date_added,
@@ -141,6 +142,14 @@ private let beforeCollectionFolders = """
         (19, char(10084, 65039), '{"label": "red"}'),
         -- A joiner between the letter and its accent. Without it, this is "Café".
         (20, 'Cafe' || char(8205, 769), '{"label": "red"}'),
+        -- The flag of England, which ends in invisible tags, and the black flag without them.
+        (21, char(127988, 917607, 917602, 917605, 917614, 917607, 917631), '{"label": "red"}'),
+        (22, char(127988), '{"label": "red"}'),
+        -- A control character, a tab, a non-joiner, and nothing but a joiner.
+        (23, 'Par' || char(7) || 'is', '{"label": "red"}'),
+        (24, 'Las' || char(9) || 'Vegas', '{"label": "red"}'),
+        (25, 'Ber' || char(8204) || 'lin', '{"label": "red"}'),
+        (26, char(8205), '{"label": "red"}'),
         -- Not the newest ID anymore.
         (30, 'Last', '{"label": "red"}');
     DELETE FROM smart_collections WHERE id = 30;
@@ -202,6 +211,32 @@ private let contentBefore = [
     "v9_collection_folders": beforeCollectionFolders,
     "v10_missing_folder_contents": beforeMissingFolderContents,
 ]
+
+/// The migrations that only change tables, indexes or triggers, which the recorded schema shows.
+private let writeNoRows: Set<String> = [
+    "v1_chosen_folders",
+    "v3_no_random_keys",
+    "v4_move_matching",
+    "v6_keywords",
+    "v7_smart_collections",
+    "v8_items_to_match",
+    "v11_twins",
+    "v12_sort_by_date_modified",
+    "v13_ratings",
+    "v14_label_names",
+    "v15_folder_times",
+    "v16_keep_labels",
+    "v17_keep_keywords_and_missing_folders",
+]
+
+/// Otherwise nobody would notice that a new migration writes rows and has no content here.
+@Test func eachMigrationHasContentOrWritesNoRows() {
+    let all = Set(CatalogDatabase.migrator.migrations)
+    let sorted = writeNoRows.union(contentBefore.keys)
+    #expect(all.subtracting(sorted).isEmpty, "Add it to contentBefore if it writes rows, or else to writeNoRows")
+    #expect(sorted.subtracting(all).isEmpty, "No migration has this name")
+    #expect(writeNoRows.isDisjoint(with: contentBefore.keys))
+}
 
 @Test(arguments: contentBefore.keys.sorted())
 func aMigrationWritesTheRecordedRows(migration: String) throws {

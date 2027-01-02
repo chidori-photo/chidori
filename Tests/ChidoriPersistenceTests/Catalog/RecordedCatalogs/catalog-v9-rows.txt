@@ -39,6 +39,12 @@ smart_collections: id=17, name='new york 2', rules='{"label": "red"}', folder_id
 smart_collections: id=18, name=text X'E29DA4', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'E29DA4'
 smart_collections: id=19, name=text X'E29DA4EFB88F2032', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'E29DA42032'
 smart_collections: id=20, name=text X'43616665E2808DCC812033', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'636166C3A92033'
+smart_collections: id=21, name=text X'F09F8FB4F3A081A7F3A081A2F3A081A5F3A081AEF3A081A7F3A081BF', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'F09F8FB4F3A081A7F3A081A2F3A081A5F3A081AEF3A081A7F3A081BF'
+smart_collections: id=22, name=text X'F09F8FB4', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'F09F8FB4'
+smart_collections: id=23, name=text X'506172076973', rules='{"label": "red"}', folder_id=NULL, canonical_name=NULL
+smart_collections: id=24, name=text X'4C6173095665676173', rules='{"label": "red"}', folder_id=NULL, canonical_name=NULL
+smart_collections: id=25, name=text X'426572E2808C6C696E', rules='{"label": "red"}', folder_id=NULL, canonical_name='berlin'
+smart_collections: id=26, name=text X'E2808D', rules='{"label": "red"}', folder_id=NULL, canonical_name=NULL
 sqlite_sequence: name='folders', seq=2
 sqlite_sequence: name='index_jobs', seq=1
 sqlite_sequence: name='keywords', seq=2
