@@ -211,12 +211,12 @@ private final class FakeLosses: CollectionLossCatalog {
     let find = FindLosingCollections(catalog: fake)
     let renamed = RenamedCollections()
     let rome = try change(1, "L/Rome", "L/Italy")
-    renamed.add([rome], newestCollectionID: 1, using: find) { _ in }
+    renamed.add([FolderRenames(newestCollectionID: 1, changes: [rome])], using: find) { _ in }
     await waitUntil { !renamed.losses.isEmpty }
 
     // Names and numbers change together, so a count that fails leaves both as they were.
     fake.failure.withLock { $0 = true }
-    renamed.add([try change(1, "L/Italy", "L/Rome")], newestCollectionID: 1, using: find) { _ in }
+    renamed.add([FolderRenames(newestCollectionID: 1, changes: [try change(1, "L/Italy", "L/Rome")])], using: find) { _ in }
     await waitUntil { fake.asked.withLock { $0 } == 2 }
     #expect(renamed.counted == [rome])
 
@@ -225,7 +225,7 @@ private final class FakeLosses: CollectionLossCatalog {
     defer { gate.open() }
     fake.gate.withLock { $0 = gate }
     let oslo = try change(2, "L/Oslo", "L/Norway")
-    renamed.add([oslo], newestCollectionID: 1, using: find) { _ in }
+    renamed.add([FolderRenames(newestCollectionID: 1, changes: [oslo])], using: find) { _ in }
     renamed.dismiss()
     #expect(renamed.counted.isEmpty && renamed.losses.isEmpty)
     gate.open()
@@ -242,21 +242,24 @@ private final class FakeLosses: CollectionLossCatalog {
     let change = FolderPathChange(folderID: 1, from: try RelativePath("L/Rome"), to: try RelativePath("L/Italy"))
     let find = FindLosingCollections(catalog: fake)
     await withCheckedContinuation { counted in
-        renamed.add([change], newestCollectionID: 1, using: find) { _ in counted.resume() }
+        renamed.add([FolderRenames(newestCollectionID: 1, changes: [change])], using: find) { _ in counted.resume() }
     }
 
     fake.losesNothing.withLock { $0 = false }
     renamed.countAgain()
     // Counted after that one if it had been asked for.
     let oslo = FolderPathChange(folderID: 2, from: try RelativePath("L/Oslo"), to: try RelativePath("L/Norway"))
-    renamed.add([oslo], newestCollectionID: 1, using: find) { _ in }
+    renamed.add([FolderRenames(newestCollectionID: 1, changes: [oslo])], using: find) { _ in }
     await waitUntil { !renamed.losses.isEmpty }
     #expect(renamed.counted == [oslo])
 }
 
 /// "Rome or Oslo" is made between the two renames, so only the second one can take photos from it.
+///
+/// - Parameter isListRead: Whether the window had read the list of collections when the first rename was found.
 @MainActor
-@Test func aCollectionThatIMakeAfterARenameIsNeverSaidToHaveLostPhotosToIt() async throws {
+@Test(arguments: [true, false])
+func aCollectionThatIMakeAfterARenameIsNeverSaidToHaveLostPhotosToIt(isListRead: Bool) async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let root = "/Volumes/Test/Library"
@@ -290,7 +293,8 @@ private final class FakeLosses: CollectionLossCatalog {
     let oslo = try save("Trips to Oslo", ["Oslo"])
     let model = AppModel(openEnvironment: { environment }, browserStateStore: .ephemeral())
     await model.start()
-    await model.readCollections()
+    if isListRead { await model.readCollections() }
+    #expect((model.collections.tree != nil) == isListRead)
 
     rename("Rome", to: "Italy", 0, listed: ["Italy", "Oslo"])
     await model.checkFolders([library.id])
@@ -334,7 +338,7 @@ func renamesThatTakeNoPhotosAreDoneWith(_ count: CountThatFindsNothing) async th
     let renamed = RenamedCollections()
     let change = FolderPathChange(folderID: 1, from: try RelativePath("L/Rome"), to: try RelativePath("L/Italy"))
     let find = FindLosingCollections(catalog: fake)
-    let add = { renamed.add([change], newestCollectionID: 1, using: find) { _ in } }
+    let add = { renamed.add([FolderRenames(newestCollectionID: 1, changes: [change])], using: find) { _ in } }
     if count == .changedRules {
         add()
         await renamed.counting?.value

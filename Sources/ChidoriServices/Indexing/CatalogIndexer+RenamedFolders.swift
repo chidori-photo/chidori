@@ -304,12 +304,14 @@ extension CatalogIndexer {
             // Before each try, also the first one: without labels, nothing comes between that and the new name.
             guard try await isStillRenamed(old, to: new, connection: connection, run: run) else { return .hasToWait }
             switch try rename(old, to: new, compared, run: run) {
-            case .renamed(let ids):
+            case .renamed(let ids, let newestCollectionID):
                 // It can only cause more lookups.
                 rememberedLookups.notePhotoLeft()
                 rescan.changes.hasFolderChanges = true
                 rescan.changes.itemFolderIDs.formUnion(ids)
-                rescan.changes.renamedFolders.append(FolderPathChange(folderID: old.id, from: old.path, to: new))
+                rescan.changes.renamedFolders.append(FolderRenames(
+                    newestCollectionID: newestCollectionID,
+                    changes: [FolderPathChange(folderID: old.id, from: old.path, to: new)]))
                 rescan.recordNewName(of: old.id, renamedIDs: ids)
                 return .given(folderIDs: ids)
             case .unprovable, .refused:

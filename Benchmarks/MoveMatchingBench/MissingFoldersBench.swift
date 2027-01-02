@@ -187,7 +187,7 @@ func measureRenamedFolders(in directory: URL) async throws {
                 result = try catalog.renameFolder(id, from: old, to: new, compared: compared, absent: [])
             }))
             waited.append(labeler.stop())
-            guard case .renamed(let ids) = result, ids.count == folderCount else {
+            guard case .renamed(let ids, _) = result, ids.count == folderCount else {
                 throw WrongResult(reason: "\(name): not renamed.")
             }
         }

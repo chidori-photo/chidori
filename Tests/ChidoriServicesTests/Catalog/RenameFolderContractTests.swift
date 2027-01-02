@@ -129,7 +129,7 @@ func aFolderGetsItsNewNameWithEverythingInIt(from old: String, to new: String) a
 
     let changedIDs = Set(folders.filter { $0.path == oldPath || $0.path.isInside(oldPath) }.map(\.id))
     #expect(changedIDs.count == 4)
-    #expect(result == .renamed(folderIDs: changedIDs))
+    #expect(result == .renamed(folderIDs: changedIDs, newestCollectionID: 0))
     let expected = try folders.map { folder in
         try Folder(
             id: folder.id, volumeID: folder.volumeID, parentID: folder.parentID, path: moved(folder.path),
@@ -164,6 +164,26 @@ func aFolderGetsItsNewNameWithEverythingInIt(from old: String, to new: String) a
     #expect(before.count == 5)
     _ = try library.rename(to: "Rome")
     #expect(try await library.catalog.itemIDs(inSmartCollection: collection.id) == before)
+}
+
+/// The user can bring a deleted collection back, with its ID. It found photos by the old name.
+@Test func aNewNameComesWithTheNewestCollectionOfThatMoment() throws {
+    let library = try Library()
+    func make(_ name: String) throws -> Int64 {
+        try library.catalog.createSmartCollection(
+            named: CollectionName(name), rules: RuleTree(.pathContains(try #require(PathText("Trip"))))).id
+    }
+    _ = try make("First")
+    let deleted = try make("Second")
+    try library.change("DELETE FROM smart_collections WHERE id = \(deleted)")
+
+    guard case .renamed(_, let newest) = try library.rename(to: "Rome") else {
+        Issue.record("All photos were compared.")
+        return
+    }
+
+    #expect(newest == deleted)
+    #expect(try make("Third") > newest)
 }
 
 @Test(arguments: [

@@ -155,8 +155,10 @@ public struct ComparedPhoto: Equatable, Sendable {
 
 /// What became of a folder that should get the name it has outside chidori (`CatalogWriter.renameFolder`).
 public enum FolderRename: Equatable, Sendable {
-    /// All folders that have another path now, this one included.
-    case renamed(folderIDs: Set<Int64>)
+    /// All folders that have another path now, this one included. And the highest ID that a smart collection has
+    /// had so far, 0 if there was none: one that the user makes later never found photos by the old name
+    /// (`FolderRenames`).
+    case renamed(folderIDs: Set<Int64>, newestCollectionID: Int64)
     /// Annotated photos that are left to read in the new place, in the order of their IDs. They weren't
     /// compared, or stand for another file by now. The user can have labeled one at any moment.
     case unproven(itemIDs: [Int64])

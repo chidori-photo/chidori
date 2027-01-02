@@ -23,14 +23,13 @@ final class RenamedCollections {
     /// message as it is: the folders have their new names anyway.
     ///
     /// - Parameters:
-    ///   - newestCollectionID: The highest ID of a smart collection now. Those that the user makes from here on
-    ///     have lost nothing to these names.
+    ///   - new: In the order in which the catalog took them over.
     ///   - found: Called when `losses` is new.
     func add(
-        _ new: [FolderPathChange], newestCollectionID: Int64, using find: FindLosingCollections,
+        _ new: [FolderRenames], using find: FindLosingCollections,
         found: @escaping @MainActor (CollectionLosses) -> Void
     ) {
-        renames = renames.adding(new, newestCollectionID: newestCollectionID)
+        renames = new.reduce(renames) { $0.adding($1.changes, newestCollectionID: $1.newestCollectionID) }
         self.find = find
         count(found: found)
     }
@@ -121,11 +120,9 @@ extension AppModel {
     }
 
     /// Starts to find out what the new names change, without waiting for the answer.
-    func findCollectionsLosingPhotos(_ renames: [FolderPathChange], using environment: AppEnvironment) {
+    func findCollectionsLosingPhotos(_ renames: [FolderRenames], using environment: AppEnvironment) {
         guard !renames.isEmpty, let find = environment.findLosingCollections else { return }
-        // The window reads the list when it opens. If it couldn't yet, better name one too many.
-        let newest = collections.tree.map { $0.collections.map(\.id).max() ?? 0 } ?? .max
-        collections.renamed.add(renames, newestCollectionID: newest, using: find) { [weak self] losses in
+        collections.renamed.add(renames, using: find) { [weak self] losses in
             guard let self, !losses.isEmpty, let text = renamedCollectionsMessage?.text else { return }
             say(MessageKind.note.spoken(text))
         }

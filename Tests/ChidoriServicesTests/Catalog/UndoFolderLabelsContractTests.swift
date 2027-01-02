@@ -102,7 +102,7 @@ private struct UndoFolderLabels {
     _ = try await world.changes.setFolderLabels([world.trip, world.day], label: .green)
     let renamed = try world.catalog.renameFolder(
         world.trip, from: RelativePath("Library/Trip"), to: RelativePath("Library/Rome"), compared: [:], absent: [])
-    try #require(renamed == .renamed(folderIDs: [world.trip, world.day]))
+    try #require(renamed == .renamed(folderIDs: [world.trip, world.day], newestCollectionID: 0))
     #expect(try await world.undo() == [2, 0])
     #expect(try world.labels() == [.red, nil, nil])
     #expect(try world.catalog.folder(id: world.trip)?.path.displayPath == "Library/Rome")

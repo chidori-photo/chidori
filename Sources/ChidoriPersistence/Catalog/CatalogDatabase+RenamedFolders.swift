@@ -59,8 +59,14 @@ extension CatalogDatabase {
                 folderID, new.displayPath, old.displayPath, new.canonicalKey, old.canonicalKey,
             ])
             try Self.saveFolderNames(db, folder, isRespelled: false)
-            return .renamed(folderIDs: folderIDs)
+            return .renamed(folderIDs: folderIDs, newestCollectionID: try Self.newestCollectionID(db))
         }
+    }
+
+    /// SQLite keeps the highest ID of a table with `AUTOINCREMENT` in a table of its own, so that it never gives
+    /// one twice. It has no row before the first ID.
+    private static func newestCollectionID(_ db: Database) throws -> Int64 {
+        try Int64.fetchOne(db, sql: "SELECT seq FROM sqlite_sequence WHERE name = 'smart_collections'") ?? 0
     }
 
     /// Whether the catalog has a folder with this path, missing or not.

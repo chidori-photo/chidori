@@ -336,7 +336,8 @@ func aCheckThatEndsEarlySaysWhichPicturesAreNew(isOutage: Bool) async throws {
     // Before the end, which has the window read everything.
     var news = ToldChanges.onlyPictures(of: [id])
     let now = try library.folder("Library/k").path
-    news.renamedFolders = [FolderPathChange(folderID: renamed.id, from: renamed.path, to: now)]
+    news.renamedFolders = [FolderRenames(
+        newestCollectionID: 0, changes: [FolderPathChange(folderID: renamed.id, from: renamed.path, to: now)])]
     #expect(told.events.withLock { $0 } == [news, nil])
 
     guard isOutage else { return }
