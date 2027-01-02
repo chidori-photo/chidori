@@ -10,7 +10,7 @@ public struct FindLosingCollections: Sendable {
 
     /// `@concurrent` runs it off the main thread, whoever calls it.
     @concurrent
-    public func execute(_ changes: [FolderPathChange]) async throws -> CollectionLosses {
-        try await catalog.collectionLosses(of: changes)
+    public func execute(_ renames: [FolderRenames]) async throws -> CollectionLosses {
+        try await catalog.collectionLosses(of: renames)
     }
 }

@@ -42,6 +42,13 @@ private func save(_ catalog: CatalogDatabase, _ name: String, _ rule: Collection
     return try catalog.smartCollection(id: change.id).reference
 }
 
+private extension CatalogDatabase {
+    /// For collections that were all there before the first rename.
+    func collectionLosses(of changes: [FolderPathChange]) async throws -> CollectionLosses {
+        try await collectionLosses(of: [FolderRenames(newestCollectionID: .max, changes: changes)])
+    }
+}
+
 private func named(_ losses: CollectionLosses) -> [String: Int] {
     Dictionary(uniqueKeysWithValues: losses.collections.map { ($0.reference.name?.text ?? "", $0.count) })
 }
@@ -169,4 +176,20 @@ func aNewNameIsTheReasonOnlyForWhatItChanges(text: String, folderID: Int64?, cou
 
     #expect(named(losses) == ["Rome or Tag": 1])
     #expect(losses.folderIDs == [2])
+}
+
+/// "Made between" is there for the second new name only, and "Made later" for none.
+@Test func aCollectionIsCountedOnlyWithTheNamesThatCameAfterItWasMade() async throws {
+    let catalog = try makeLibrary()
+    let before = try save(catalog, "Made before", .any([path("rome"), path("other")]))
+    let between = try save(catalog, "Made between", .any([path("rome"), path("other")]))
+    try save(catalog, "Made later", .any([path("rome"), path("other")]))
+    let renames = [FolderRenames]()
+        .adding([try change(2, "Rome 2019", "Italy 2019")], newestCollectionID: before.id)
+        .adding([try change(4, "Other", "Misc")], newestCollectionID: between.id)
+
+    let losses = try await catalog.collectionLosses(of: renames)
+
+    #expect(named(losses) == ["Made before": 4, "Made between": 1])
+    #expect(losses.folderIDs == [2, 4])
 }

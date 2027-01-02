@@ -166,6 +166,13 @@ Feature: Missing files and folders
     Then a message names only that folder, and only smart collections that find fewer photos because of it
     And the message is gone once I change the rules so that they find those photos again
 
+  @ui
+  Scenario: A smart collection that I make after a rename has lost nothing to it
+    Given a folder that got another name outside chidori
+    When I make or duplicate a smart collection with a rule for the old name
+    Then chidori doesn't name it as one that finds fewer photos
+    But a later rename that takes photos from it names it for those
+
   @services
   Scenario: A rename isn't forgotten if the check ends early
     Given a folder that got another name outside chidori

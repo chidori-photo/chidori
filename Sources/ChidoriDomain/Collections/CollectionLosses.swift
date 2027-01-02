@@ -78,6 +78,57 @@ extension RelativePath {
     }
 }
 
+/// The new folder names since a moment, for the smart collections that were there then. One that was made later
+/// hasn't lost a photo to them.
+public struct FolderRenames: Hashable, Sendable {
+    /// The highest ID of a smart collection at that moment. IDs are never used again, so one with a higher ID was
+    /// made later.
+    public let newestCollectionID: Int64
+    public let changes: [FolderPathChange]
+
+    public init(newestCollectionID: Int64, changes: [FolderPathChange]) {
+        self.newestCollectionID = newestCollectionID
+        self.changes = changes
+    }
+}
+
+extension [FolderRenames] {
+    /// With these renames too. If collections were made since the last element began, one more begins for them,
+    /// with only what comes now.
+    ///
+    /// - Parameter newestCollectionID: The highest one now.
+    public func adding(_ later: [FolderPathChange], newestCollectionID: Int64) -> [FolderRenames] {
+        var all = self
+        if newestCollectionID > all.last?.newestCollectionID ?? .min {
+            all.append(FolderRenames(newestCollectionID: newestCollectionID, changes: []))
+        }
+        return all.map { since in
+            FolderRenames(
+                newestCollectionID: since.newestCollectionID, changes: later.reduce(since.changes) { $0.adding($1) })
+        }
+    }
+
+    /// `[FolderPathChange].removing` for each element.
+    public func removing(_ shown: [FolderRenames]) -> [FolderRenames] {
+        enumerated().map { index, since in
+            // One that began after `shown` has nothing that was seen.
+            let seen = index < shown.count ? shown[index].changes : []
+            return FolderRenames(newestCollectionID: since.newestCollectionID, changes: since.changes.removing(seen))
+        }
+    }
+
+    /// The new names that a smart collection can have lost photos to. Nil if it was made after all of them.
+    public func changes(for collectionID: Int64) -> [FolderPathChange]? {
+        first { collectionID <= $0.newestCollectionID }?.changes
+    }
+
+    /// Each renamed folder once, with the names since the earliest moment that has it.
+    public var folderChanges: [FolderPathChange] {
+        var folderIDs: Set<Int64> = []
+        return flatMap(\.changes).filter { folderIDs.insert($0.folderID).inserted }
+    }
+}
+
 /// One new name among those that change the path of a renamed folder.
 public struct FolderRenameStep: Equatable, Sendable {
     /// The folder that gets its new name in this step, with its own path before and after it.

@@ -111,3 +111,33 @@ private func step(_ name: FolderPathChange, _ from: String, _ to: String) throws
     let above = try change(1, "L/Rome", "L/Italy")
     #expect(try [above, inside].steps(to: inside) == [step(above, "L/Rome/x", "L/Italy/x")])
 }
+
+@Test func renamesSinceACollectionWasMadeAreKeptApartFromThoseBefore() throws {
+    let rome = try change(1, "L/Rome", "L/Italy")
+    let oslo = try change(2, "L/Oslo", "L/Norway")
+    // No collection was made since the first name, not even if the newest one was deleted.
+    let first = [FolderRenames]().adding([rome], newestCollectionID: 4).adding([], newestCollectionID: 3)
+    #expect(first == [FolderRenames(newestCollectionID: 4, changes: [rome])])
+
+    let both = first.adding([oslo], newestCollectionID: 6)
+
+    #expect(both == [
+        FolderRenames(newestCollectionID: 4, changes: [rome, oslo]),
+        FolderRenames(newestCollectionID: 6, changes: [oslo]),
+    ])
+    #expect(both.changes(for: 4) == [rome, oslo])
+    #expect(both.changes(for: 5) == [oslo])
+    #expect(both.changes(for: 7) == nil)
+    #expect(both.folderChanges == [rome, oslo])
+    // What the user has seen goes, also from the one that began after he saw it.
+    #expect(both.removing(first) == [
+        FolderRenames(newestCollectionID: 4, changes: [oslo]),
+        FolderRenames(newestCollectionID: 6, changes: [oslo]),
+    ])
+}
+
+/// Also if there were no collections at all.
+@Test func aCollectionThatWasMadeAfterTheRenameHasNoNewNames() throws {
+    let renames = [FolderRenames]().adding([try change(1, "L/Rome", "L/Italy")], newestCollectionID: 0)
+    #expect(renames.changes(for: 1) == nil)
+}

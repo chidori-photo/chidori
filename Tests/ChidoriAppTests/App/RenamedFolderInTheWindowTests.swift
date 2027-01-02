@@ -1,6 +1,6 @@
-// Covers "The open folder gets its new name in place", "chidori says which smart collections a rename changes" and
-// "The message about smart collections tells only what is new and still true"
-// in features/indexing/missing-files-and-folders.feature.
+// Covers "The open folder gets its new name in place", "chidori says which smart collections a rename changes",
+// "The message about smart collections tells only what is new and still true" and "A smart collection that I make
+// after a rename has lost nothing to it" in features/indexing/missing-files-and-folders.feature.
 import Foundation
 import Synchronization
 import Testing
@@ -190,7 +190,8 @@ private final class FakeLosses: CollectionLossCatalog {
     let gate = Mutex<AppTestGate?>(nil)
     let asked = Mutex(0)
 
-    func collectionLosses(of changes: [FolderPathChange]) async throws -> CollectionLosses {
+    func collectionLosses(of renames: [FolderRenames]) async throws -> CollectionLosses {
+        let changes = renames.folderChanges
         asked.withLock { $0 += 1 }
         await gate.withLock { $0 }?.wait()
         if failure.withLock({ $0 }) { throw CancellationError() }
@@ -210,12 +211,12 @@ private final class FakeLosses: CollectionLossCatalog {
     let find = FindLosingCollections(catalog: fake)
     let renamed = RenamedCollections()
     let rome = try change(1, "L/Rome", "L/Italy")
-    renamed.add([rome], using: find) { _ in }
+    renamed.add([rome], newestCollectionID: 1, using: find) { _ in }
     await waitUntil { !renamed.losses.isEmpty }
 
     // Names and numbers change together, so a count that fails leaves both as they were.
     fake.failure.withLock { $0 = true }
-    renamed.add([try change(1, "L/Italy", "L/Rome")], using: find) { _ in }
+    renamed.add([try change(1, "L/Italy", "L/Rome")], newestCollectionID: 1, using: find) { _ in }
     await waitUntil { fake.asked.withLock { $0 } == 2 }
     #expect(renamed.counted == [rome])
 
@@ -224,7 +225,7 @@ private final class FakeLosses: CollectionLossCatalog {
     defer { gate.open() }
     fake.gate.withLock { $0 = gate }
     let oslo = try change(2, "L/Oslo", "L/Norway")
-    renamed.add([oslo], using: find) { _ in }
+    renamed.add([oslo], newestCollectionID: 1, using: find) { _ in }
     renamed.dismiss()
     #expect(renamed.counted.isEmpty && renamed.losses.isEmpty)
     gate.open()
@@ -240,14 +241,119 @@ private final class FakeLosses: CollectionLossCatalog {
     let renamed = RenamedCollections()
     let change = FolderPathChange(folderID: 1, from: try RelativePath("L/Rome"), to: try RelativePath("L/Italy"))
     await withCheckedContinuation { counted in
-        renamed.add([change], using: FindLosingCollections(catalog: fake)) { _ in counted.resume() }
+        renamed.add([change], newestCollectionID: 1, using: FindLosingCollections(catalog: fake)) { _ in counted.resume() }
     }
 
     fake.losesNothing.withLock { $0 = false }
     renamed.countAgain()
     // Counted after that one if it had been asked for.
     let oslo = FolderPathChange(folderID: 2, from: try RelativePath("L/Oslo"), to: try RelativePath("L/Norway"))
-    renamed.add([oslo], using: FindLosingCollections(catalog: fake)) { _ in }
+    renamed.add([oslo], newestCollectionID: 1, using: FindLosingCollections(catalog: fake)) { _ in }
     await waitUntil { !renamed.losses.isEmpty }
     #expect(renamed.counted == [oslo])
+}
+
+/// "Rome or Oslo" is made between the two renames, so only the second one can take photos from it.
+@MainActor
+@Test func aCollectionThatIMakeAfterARenameIsNeverSaidToHaveLostPhotosToIt() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let root = "/Volumes/Test/Library"
+    func photo(_ name: String, _ size: Int64) -> FileEntry {
+        FileEntry(name: name, kind: .regularFile, fileSize: size, modifiedAt: 1_000)
+    }
+    let folders = [[photo("a.jpg", 100), photo("b.jpg", 150)], [photo("c.jpg", 200)]]
+    func listing(_ names: [String]) -> [FileEntry] {
+        [photo("r.jpg", 50)] + names.map { FileEntry(name: $0, kind: .directory) }
+    }
+    let nas = FakeFileSystem([root: listing(["Rome", "Oslo"])])
+    for (name, files) in zip(["Rome", "Oslo"], folders) { nas.setListing(files, at: root + "/" + name) }
+    func rename(_ old: String, to new: String, _ files: Int, listed: [String]) {
+        nas.setListing(listing(listed), at: root)
+        nas.setListing(folders[files], at: root + "/" + new)
+        nas.setFailure(.notFound, at: root + "/" + old)
+    }
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("catalog.sqlite"), fileSystem: nas, decoder: FakeDecoder())
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexScope.execute(.everything)
+    _ = try await environment.indexer.runNextJob()
+    let library = try #require(try environment.catalogStore.folders().first { $0.parentID == nil })
+    let collections = try #require(environment.smartCollections)
+    func save(_ name: String, _ texts: [String]) throws -> CollectionReference {
+        let rules = try texts.map { CollectionRule.pathContains(try #require(PathText($0))) }
+        let saved = try collections.save(try RuleTree(.any(rules)), as: CollectionName(name))
+        return try collections.collection(saved.id).reference
+    }
+    let rome = try save("Trips to Rome", ["Rome"])
+    let oslo = try save("Trips to Oslo", ["Oslo"])
+    let model = AppModel(openEnvironment: { environment }, browserStateStore: .ephemeral())
+    await model.start()
+    await model.readCollections()
+
+    rename("Rome", to: "Italy", 0, listed: ["Italy", "Oslo"])
+    await model.checkFolders([library.id])
+    await waitUntil { model.renamedCollectionsMessage != nil }
+    model.duplicate(rome)
+    await model.newestChange?.value
+    await model.collections.renamed.counting?.value
+    #expect(model.renamedCollectionsMessage?.collections == [rome])
+
+    let either = try save("Rome or Oslo", ["Rome", "Oslo"])
+    await model.readCollections()
+    await model.collections.renamed.counting?.value
+    #expect(model.renamedCollectionsMessage?.collections == [rome])
+
+    rename("Oslo", to: "Norway", 1, listed: ["Italy", "Norway"])
+    await model.checkFolders([library.id])
+    await waitUntil { model.renamedCollectionsMessage?.text.contains("Norway") == true }
+
+    #expect(model.renamedCollectionsMessage == RenamedCollectionsMessage(
+        text: "“Rome” is now called “Italy” and “Oslo” is now called “Norway”. 3 smart collections find fewer "
+            + "photos now: “Rome or Oslo” (1\u{A0}fewer\u{A0}photo), “Trips to Oslo” (1\u{A0}fewer\u{A0}photo), "
+            + "and “Trips to Rome” (2\u{A0}fewer\u{A0}photos).",
+        collections: [either, oslo, rome]))
+}
+
+/// What brings about the count that finds nothing after a rename.
+enum CountThatFindsNothing: CaseIterable {
+    /// The message is open, and the user changes the rules so that they find the photos again.
+    case changedRules
+    /// The list of collections is read again before the rename is counted.
+    case overtakingRead
+    /// The user dismisses the message before the rename is counted.
+    case overtakingDismissal
+}
+
+/// A collection that the user makes later would otherwise count as having lost something.
+@MainActor
+@Test(arguments: CountThatFindsNothing.allCases)
+func renamesThatTakeNoPhotosAreDoneWith(_ count: CountThatFindsNothing) async throws {
+    let fake = FakeLosses()
+    let renamed = RenamedCollections()
+    let change = FolderPathChange(folderID: 1, from: try RelativePath("L/Rome"), to: try RelativePath("L/Italy"))
+    let find = FindLosingCollections(catalog: fake)
+    let add = { renamed.add([change], newestCollectionID: 1, using: find) { _ in } }
+    if count == .changedRules {
+        add()
+        await renamed.counting?.value
+        #expect(!renamed.losses.isEmpty)
+    }
+    fake.losesNothing.withLock { $0 = true }
+    switch count {
+    case .changedRules: renamed.countAgain()
+    case .overtakingRead:
+        add()
+        renamed.countAgain()
+    case .overtakingDismissal:
+        add()
+        renamed.dismiss()
+    }
+    await renamed.counting?.value
+
+    fake.losesNothing.withLock { $0 = false }
+    renamed.countAgain()
+    await renamed.counting?.value
+
+    #expect(renamed.losses.isEmpty && renamed.counted.isEmpty)
 }
