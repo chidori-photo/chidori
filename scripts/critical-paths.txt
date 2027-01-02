@@ -6,6 +6,8 @@
 # again. Files that aren't here can still be critical. When in doubt, they are.
 
 # Which photo is shown, where its picture came from, and which photos a command reaches
+Sources/ChidoriApp/App/AppModel+Commands.swift
+Sources/ChidoriApp/App/AppModel.swift
 Sources/ChidoriApp/Browser/AnnotationKey.swift
 Sources/ChidoriApp/Browser/AppModel+Actions.swift
 Sources/ChidoriApp/Browser/AppModel+ItemPaging.swift
@@ -13,6 +15,8 @@ Sources/ChidoriApp/Browser/AppModel+Labels.swift
 Sources/ChidoriApp/Browser/AppModel+Ordering.swift
 Sources/ChidoriApp/Browser/AppModel+Selection.swift
 Sources/ChidoriApp/Browser/LoadedMediaItems.swift
+Sources/ChidoriApp/Browser/MediaItemMenuItems.swift
+Sources/ChidoriApp/Browser/PhotoButton.swift
 Sources/ChidoriApp/Browser/PhotosInMenu.swift
 Sources/ChidoriApp/Browser/PhotosToChange.swift
 Sources/ChidoriApp/Browser/RefusedChange.swift
@@ -21,18 +25,33 @@ Sources/ChidoriApp/Browser/SeenPhotos.swift
 Sources/ChidoriApp/Browser/SeenSelection.swift
 Sources/ChidoriApp/Browser/SelectionCommands.swift
 Sources/ChidoriApp/Loupe/AppModel+Loupe.swift
+Sources/ChidoriApp/Loupe/LoupePhotoView.swift
 Sources/ChidoriApp/Loupe/LoupeView.swift
+Sources/ChidoriApp/Ratings/RatingMenu.swift
+Sources/ChidoriApp/Thumbnails/ThumbnailCollectionItem.swift
+Sources/ChidoriApp/Thumbnails/ThumbnailCollectionView.swift
 Sources/ChidoriApp/Thumbnails/ThumbnailGridView+Coordinator.swift
+Sources/ChidoriApp/Thumbnails/ThumbnailGridView.swift
 Sources/ChidoriApp/Thumbnails/ThumbnailsInMemory.swift
 Sources/ChidoriApp/Thumbnails/WaitingClick.swift
+Sources/ChidoriImaging/Files/*
+Sources/ChidoriImaging/LargePhotos/*
+Sources/ChidoriImaging/Thumbnails/*
 Sources/ChidoriServices/LargePhotos/*
 Sources/ChidoriServices/NASReads/*
 Sources/ChidoriServices/Thumbnails/*
 Sources/ChidoriPersistence/ThumbnailCache/*
 
 # Labels, ratings, keywords and undo
+Sources/ChidoriApp/App/AppModel+Quitting.swift
+Sources/ChidoriApp/App/LibraryAppDelegate.swift
+Sources/ChidoriApp/Browser/LastChange.swift
+Sources/ChidoriApp/Browser/RepeatCommand.swift
 Sources/ChidoriApp/Keywords/AppModel+KeywordChanges.swift
+Sources/ChidoriApp/Keywords/AppModel+KeywordList.swift
 Sources/ChidoriApp/Keywords/AppModel+Keywords.swift
+Sources/ChidoriApp/Keywords/ChosenKeyword.swift
+Sources/ChidoriApp/Keywords/KeywordQuestions.swift
 Sources/ChidoriApp/Keywords/KeywordsOfActivePhoto.swift
 Sources/ChidoriApp/Keywords/MoveKeyword.swift
 Sources/ChidoriApp/Ratings/AppModel+Ratings.swift
@@ -47,6 +66,7 @@ Sources/ChidoriServices/Catalog/UndoableChanges.swift
 # The catalog and its backups. Statistics only read.
 !Sources/ChidoriPersistence/Catalog/CatalogDatabase+Statistics.swift
 Sources/CatalogNumber/*
+Sources/ChidoriApp/App/AppEnvironment.swift
 Sources/ChidoriPersistence/Catalog/*
 Sources/ChidoriApp/Backups/AppModel+CatalogBackups.swift
 Sources/ChidoriApp/Backups/CatalogBackupRun.swift
@@ -55,13 +75,16 @@ Sources/ChidoriDomain/Backups/*
 Sources/ChidoriServices/Backups/*
 
 # What is on the NAS: which file is which, what is missing, and file operations
+Sources/ChidoriApp/App/AppModel+Rescan.swift
 Sources/ChidoriDomain/Folders/*
 Sources/ChidoriDomain/Indexing/*
 Sources/ChidoriDomain/Paths/*
+Sources/ChidoriDomain/Shared/CanonicalText.swift
 Sources/ChidoriDomain/Volumes/*
 Sources/ChidoriFileSystem/*
 Sources/ChidoriServices/Catalog/ListSubfolders.swift
 Sources/ChidoriServices/Indexing/*
+Sources/ChidoriServices/Ports/FileTime.swift
 
 # Which build opens the real catalog
 Sources/ChidoriApp/App/AppBuild.swift
