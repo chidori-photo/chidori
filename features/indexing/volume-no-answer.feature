@@ -120,6 +120,14 @@ Feature: A volume that doesn't answer
     Then a connection check is made at once
 
   @ui
+  Scenario: I open a folder while the volume doesn't answer
+    Given the volume doesn't answer
+    When I open an indexed folder
+    Then no check of it starts, and no message about a check comes up
+    When the NAS answers again
+    Then the folder is checked
+
+  @ui
   Scenario: I close the window while the volume doesn't answer
     Given the volume doesn't answer
     When I close the window

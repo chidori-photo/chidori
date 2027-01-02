@@ -1,4 +1,5 @@
-// Covers what is checked after an outage in features/app/folder-open-rescans.feature.
+// Covers what is checked after an outage in features/app/folder-open-rescans.feature, and
+// opening a folder in features/indexing/volume-no-answer.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -137,6 +138,26 @@ struct FolderAfterOutageTests {
         #expect(library.availability == .available)
     }
 
+    @Test func aFolderThatIOpenWhileTheNASDoesNotAnswerIsCheckedOnceItDoes() async throws {
+        let library = try await OutageLibrary()
+        defer { library.remove() }
+        let model = library.model
+        await library.begin(.stall)
+        model.suspectNAS()
+        await waitUntil { library.pauses.startedCount == 1 }
+        library.fileSystem.resetCalls()
+
+        await model.selectFolder(library.photos.id)
+
+        #expect(library.fileSystem.listedPaths.isEmpty)
+        #expect(model.rescanError == nil)
+
+        try await library.end(.stall)
+
+        #expect(library.fileSystem.listedPaths == [OutageLibrary.photosPath])
+        #expect(model.rescanError == nil)
+    }
+
     @Test func onlyTheFolderThatIsStillOpenIsChecked() async throws {
         let library = try await OutageLibrary()
         defer { library.remove() }
@@ -234,10 +255,15 @@ struct FolderAfterOutageTests {
         defer { library.remove() }
         let model = library.model
         let fileSystem = library.fileSystem
+        // Held, so that no connection check has failed yet when I open the folder again. After
+        // a failed one, opening it doesn't check it.
+        let connectionCheck = AppTestGate()
+        defer { connectionCheck.open() }
+        library.nas.hold(with: connectionCheck)
         await library.begin(.stall)
         await model.selectFolder(library.photos.id)
         model.dismissRescanError()
-        await waitUntil { library.pauses.startedCount > 0 }
+        await waitUntil { connectionCheck.isBlocking }
         library.nas.setAnswers(true)
         fileSystem.setFailure(nil, at: OutageLibrary.photosPath)
         let gate = ReadGate()
@@ -254,7 +280,8 @@ struct FolderAfterOutageTests {
         if isOpenedOnceMore {
             await model.selectFolder(library.photos.id)
         }
-        library.pauses.end()
+        library.nas.hold(with: nil)
+        connectionCheck.open()
         await waitUntil { model.recovery == nil }
         fileSystem.resetCalls()
 

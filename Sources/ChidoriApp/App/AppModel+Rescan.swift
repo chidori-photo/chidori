@@ -232,6 +232,12 @@ extension AppModel {
     ) async {
         if currentSnapshot?.volumeStatus?.availability == .unavailable {
             noteUncheckedFolder(folderID)
+        } else if !isAutomatic && shownVolume == .noAnswer {
+            // It could only fail, and say again what the volume message says. `recoverOnce`
+            // checks it once the NAS answers. That check is automatic and comes after a
+            // connection check has passed, so it isn't held back here.
+            noteUncheckedFolder(folderID)
+            return
         }
         guard canRescanOpenedFolder else {
             return
