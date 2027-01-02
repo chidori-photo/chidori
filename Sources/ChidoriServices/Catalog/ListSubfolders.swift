@@ -46,7 +46,8 @@ public struct SubfoldersKeptChanging: Error, Equatable, Sendable {
 /// back, is left to `CatalogIndexer.updateKnownSubfolders`.
 ///
 /// A listing can take long, and a check can save something newer meanwhile. Then
-/// the listing is thrown away and the folder is listed again (#1463).
+/// the listing is thrown away (#1463). The folder is listed again, unless it is
+/// indexed or missing by then.
 ///
 /// If the listing fails, takes too long or is canceled, the catalog stays as it
 /// was.
@@ -77,26 +78,26 @@ public struct ListSubfolders: Sendable {
     /// Lists a folder and adds the subfolders that aren't in the catalog yet.
     ///
     /// Returns nil without reading anything if the folder isn't listed when it is
-    /// expanded (`Folder.isListedWhenExpanded`), and also if it went missing while
-    /// it was listed.
+    /// expanded (`Folder.isListedWhenExpanded`). Also if that became so while it was
+    /// listed: whoever indexed it or found it missing looks after it.
     /// - Throws: `IndexingError` if the volume or the folder can't be read,
     ///   `SubfoldersKeptChanging`, or `CancellationError`.
     public func execute(folderID: Int64) async throws -> SubfolderListing? {
         var folder = try knownFolder(folderID)
-        guard folder.isListedWhenExpanded else {
-            return nil
-        }
-        for _ in 1...Self.mostListings {
+        var listings = 0
+        // Never again for a folder that is indexed by now. A listing that begins then couldn't tell whether
+        // somebody has looked since (`FolderWithSubfolders.isUnchanged`).
+        while folder.isListedWhenExpanded {
+            guard listings < Self.mostListings else {
+                throw SubfoldersKeptChanging(folderID: folderID)
+            }
+            listings += 1
             if let listing = try await list(folder) {
                 return listing
             }
             folder = try knownFolder(folderID)
-            // Whoever found that out looks after it. A folder that was indexed meanwhile is listed all the same.
-            guard !folder.isMissing else {
-                return nil
-            }
         }
-        throw SubfoldersKeptChanging(folderID: folderID)
+        return nil
     }
 
     private func knownFolder(_ id: Int64) throws -> Folder {

@@ -178,7 +178,7 @@ private struct Library {
 /// What can be saved about a folder or its subfolders while it is listed.
 enum SavedMeanwhile: CaseIterable, Sendable {
     case subfolderAdded, subfolderRespelled, subfolderGotASecondName, subfolderWentMissing, subfolderCameBack
-    case folderRespelled, folderChecked
+    case subfolderReplaced, folderRespelled, folderChecked
 }
 
 @Test(arguments: SavedMeanwhile.allCases)
@@ -203,12 +203,36 @@ func listingIsRefusedIfSomethingWasSavedSinceItBegan(saved: SavedMeanwhile) thro
     case .subfolderWentMissing:
         _ = try library.catalog.markFolderMissing(folderID: library.folder("Library/P/a").id)
     case .subfolderCameBack: try upsert("Library/P/gone", in: p.id)
+    case .subfolderReplaced:
+        // Another folder under the same name: the old one got a new name and is gone, and a new one took its place.
+        let a = try library.folder("Library/P/a")
+        _ = try library.catalog.renameFolder(
+            a.id, from: a.path, to: try RelativePath("Library/P/old"), compared: [:], absent: [])
+        _ = try library.catalog.markFolderMissing(folderID: a.id)
+        try upsert("Library/P/a", in: p.id)
     case .folderRespelled: try upsert("Library/p", in: library.root.id)
     case .folderChecked:
         _ = try library.catalog.recordFolderCheck(folderID: p.id, checkedAt: 2_000, listedModifiedAt: nil)
     }
     let before = try library.catalog.folders()
     // In the folder's spelling of then, which by now may be the wrong one.
+    let listed = [ListedSubfolder(path: try RelativePath("Library/P/late"))]
+
+    #expect(try library.catalog.addSubfolders(listed, ifUnchanged: earlier) == nil)
+    #expect(try library.catalog.folders() == before)
+}
+
+/// Opening a stale folder makes it indexed again and keeps the time of its last check.
+@Test func listingOfAFolderFinishedSinceItBeganIsRefused() throws {
+    let library = try Library()
+    _ = try library.add("Library/P")
+    let p = try library.folder("Library/P")
+    try library.index(p)
+    _ = try library.catalog.markFolderStale(folderID: p.id)
+    let earlier = try library.catalog.folderWithSubfolders(p.id)
+    let checkedAt = try #require(earlier.folder.lastCheckedAt)
+    _ = try library.catalog.recordFolderCheck(folderID: p.id, checkedAt: checkedAt, listedModifiedAt: nil)
+    let before = try library.catalog.folders()
     let listed = [ListedSubfolder(path: try RelativePath("Library/P/late"))]
 
     #expect(try library.catalog.addSubfolders(listed, ifUnchanged: earlier) == nil)

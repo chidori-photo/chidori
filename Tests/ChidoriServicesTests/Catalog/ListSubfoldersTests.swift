@@ -1,5 +1,7 @@
 // Covers features/browsing/folder-tree.feature.
 import Testing
+import Foundation
+import Synchronization
 import CatalogDefaults
 import ChidoriDomain
 import TestSupport
@@ -57,6 +59,11 @@ private struct Library {
         let listing = try #require(try await listSubfolders.execute(folderID: folder(path).id))
         _ = try await indexer.updateKnownSubfolders(from: listing)
         return listing
+    }
+
+    /// Lists a folder in a task of its own, for a test that holds the listing. It doesn't follow up on it.
+    func listing(_ path: String) -> Task<SubfolderListing?, any Error> {
+        Task { try await listSubfolders.execute(folderID: folder(path).id) }
     }
 
     func index(_ path: String) async throws {
@@ -355,7 +362,7 @@ struct ListSubfoldersTests {
         let held = StalledReads()
         defer { held.open() }
         library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
-        let expanding = Task { try await library.expand("Library/B") }
+        let expanding = library.listing("Library/B")
         try await held.waitForRead(1)
         held.letNewReadsPass()
 
@@ -366,7 +373,8 @@ struct ListSubfoldersTests {
         #expect(try library.folder("Library/B/Old").isMissing)
 
         held.open()
-        _ = try await expanding.value
+        // The job has listed it since, so nothing is listed again.
+        #expect(try await expanding.value == nil)
         #expect(try library.folder("Library/B/Gone").isMissing)
         #expect(try library.folder("Library/B/Old").isMissing)
     }
@@ -414,7 +422,7 @@ struct ListSubfoldersTests {
         let held = StalledReads()
         defer { held.open() }
         library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
-        let expanding = Task { try await library.expand("Library/B") }
+        let expanding = library.listing("Library/B")
         try await held.waitForRead(1)
         held.letNewReadsPass()
 
@@ -422,9 +430,8 @@ struct ListSubfoldersTests {
         try await library.check()
         #expect(try library.folder("Library/B/b").id == a.id)
         held.open()
-        let listing = try await expanding.value
 
-        #expect(listing.subfolders.map(\.displayName) == ["b"])
+        #expect(try await expanding.value == nil)
         #expect(try library.paths() == ["Library", "Library/A", "Library/B", "Library/B/b"])
         #expect(try library.folder("Library/B/b").colorLabel == .red)
     }
@@ -455,7 +462,7 @@ struct ListSubfoldersTests {
         let held = StalledReads()
         defer { held.open() }
         library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
-        let expanding = Task { try await library.expand("Library/B") }
+        let expanding = library.listing("Library/B")
         try await held.waitForRead(1)
         held.letNewReadsPass()
 
@@ -463,8 +470,51 @@ struct ListSubfoldersTests {
         library.nas.move("Library/B/b", to: "Library/B/a")
         try await library.check()
         held.open()
-        _ = try await expanding.value
+        #expect(try await expanding.value == nil)
 
+        #expect(try library.paths() == ["Library", "Library/A", "Library/B", "Library/B/a"])
+    }
+
+    /// Opening a folder doesn't count as a complete check, so the folder keeps the time of the last one.
+    /// Only its state tells that somebody has looked since.
+    @Test func lateListingDoesNotAddAFolderThatWasDeletedBeforeTheFolderWasOpened() async throws {
+        let library = try Library()
+        try await library.addStaleFolder()
+        library.nas.addFolders("Library/B/x")
+        let b = try library.folder("Library/B")
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
+        let expanding = library.listing("Library/B")
+        try await held.waitForRead(1)
+        held.letNewReadsPass()
+
+        library.nas.remove("Library/B/x")
+        _ = try await library.indexer.rescanFolder(b.id, policy: .folderOpen)
+        #expect(try library.folder("Library/B").lastCheckedAt == b.lastCheckedAt)
+        held.open()
+
+        #expect(try await expanding.value == nil)
+        #expect(try library.paths() == ["Library", "Library/A", "Library/B", "Library/B/a"])
+    }
+
+    /// Here opening the folder changes nothing at all about its subfolders.
+    @Test func lateListingDoesNotAddAFolderThatWasRenamedBackBeforeTheFolderWasOpened() async throws {
+        let library = try Library()
+        try await library.addStaleFolder()
+        library.nas.move("Library/B/a", to: "Library/B/b")
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
+        let expanding = library.listing("Library/B")
+        try await held.waitForRead(1)
+        held.letNewReadsPass()
+
+        library.nas.move("Library/B/b", to: "Library/B/a")
+        _ = try await library.indexer.rescanFolder(library.folder("Library/B").id, policy: .folderOpen)
+        held.open()
+
+        #expect(try await expanding.value == nil)
         #expect(try library.paths() == ["Library", "Library/A", "Library/B", "Library/B/a"])
     }
 
@@ -485,6 +535,55 @@ struct ListSubfoldersTests {
 
         #expect(try await listing.value == nil)
         #expect(try library.folder("Library/B/a").isMissing)
+    }
+
+    @Test func listingThatIsThrownAwayIsRepeated() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Saved", "Library/Unsaved")
+        let root = try library.folder("Library")
+        // As if something else saved a subfolder during the first listing.
+        library.nas.setAfterListing { [database = library.database, nas = library.nas] _ in
+            guard nas.listings.count == 1 else { return }
+            _ = try? database.upsertFolder(
+                volumeID: root.volumeID, parentID: root.id,
+                path: RelativePath("Library/Saved"), otherName: nil, foundBy: .other
+            )
+        }
+
+        let listing = try await library.expand("Library")
+
+        #expect(listing.subfolders.map(\.displayName) == ["Saved", "Unsaved"])
+        #expect(library.nas.listings == ["Library", "Library"])
+    }
+
+    /// The last read has answered and the listing isn't saved yet. Only the task's own executor can
+    /// cancel exactly then.
+    @Test func listingCanceledAfterItsLastReadSavesNothing() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A")
+        let lastRead = StalledReads()
+        defer { lastRead.open() }
+        let lookups = Mutex(0)
+        // The volume is looked up before the listing and again after it.
+        library.connection.setBeforeMountLookup {
+            if lookups.withLock({ $0 += 1; return $0 }) == 2 { try? lastRead.block() }
+        }
+        let executor = HoldingExecutor()
+        let rootID = try library.folder("Library").id
+        let listing = Task(executorPreference: executor) { [listSubfolders = library.listSubfolders] in
+            try await listSubfolders.execute(folderID: rootID)
+        }
+        try await lastRead.waitForRead(1)
+        try await waitUntil { executor.isIdle }
+
+        executor.hold()
+        lastRead.open()
+        try await waitUntil { executor.heldCount == 1 }
+        listing.cancel()
+        executor.release()
+
+        await #expect(throws: CancellationError.self) { try await listing.value }
+        #expect(try library.paths() == ["Library"])
     }
 
     @Test func listingIsGivenUpOnIfTheFolderKeepsChanging() async throws {
@@ -510,17 +609,18 @@ struct ListSubfoldersTests {
         #expect(try !library.paths().contains("Library/Unsaved"))
     }
 
-    /// Subfolders change in every way while a listing is held, each time with whatever saves that.
+    /// Subfolders change in every way while a listing is held, and each time a check, opening the folder
+    /// or an index job saves that. Before the listing there can be a folder that none of them has seen.
     /// Afterwards the catalog has what the NAS has, and no more.
     @Test(arguments: 0..<24) func lateListingSavesNothingThatChangedSince(seed: UInt64) async throws {
         var random = SplitMix64(seed: seed)
         let library = try Library()
         try await library.addStaleFolder()
+        let b = try library.folder("Library/B").id
         var folders: Set<String> = ["a"]
         var gone: [String] = []
         var names = ["b", "c", "d", "e", "f", "g", "h"]
-        /// Changes the NAS, and lets a check save that.
-        func change() async throws {
+        func changeOnTheNAS() {
             let existing = folders.sorted().randomElement(using: &random)
             switch Int.random(in: 0..<4, using: &random) {
             case 0:
@@ -543,25 +643,55 @@ struct ListSubfoldersTests {
                 library.nas.addFolders("Library/B/\(new)")
                 folders.insert(new)
             }
-            try await library.check()
+        }
+        func inCatalog() throws -> Set<String> {
+            Set(try library.database.childFolders(parentID: b).filter { !$0.isMissing }.map(\.displayName))
+        }
+        func save() async throws {
+            switch Int.random(in: 0..<3, using: &random) {
+            case 0: try await library.check()
+            case 1: _ = try await library.indexer.rescanFolder(b, policy: .folderOpen)
+            default:
+                _ = try queueFolders(library.catalog, [b])
+                _ = try await library.indexer.runNextJob()
+            }
+            // A renamed folder can be left to the next check of all.
+            if try inCatalog() != folders { try await library.check() }
         }
         // Some changes before the listing, so that it can be about more than one folder.
-        for _ in 0..<2 { try await change() }
+        for _ in 0..<2 {
+            changeOnTheNAS()
+            try await save()
+        }
         try library.markStale("Library/B")
+        let isOneUnseen = Bool.random(using: &random)
+        if isOneUnseen {
+            library.nas.addFolders("Library/B/unseen")
+            folders.insert("unseen")
+        }
 
         let held = StalledReads()
         defer { held.open() }
         library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
-        let expanding = Task { try await library.expand("Library/B") }
+        let expanding = library.listing("Library/B")
         try await held.waitForRead(1)
         held.letNewReadsPass()
-        for _ in 0..<Int.random(in: 1...3, using: &random) { try await change() }
+        if isOneUnseen {
+            // Gone before anything saved it, so only the listing knows it.
+            library.nas.remove("Library/B/unseen")
+            folders.remove("unseen")
+            try await save()
+        }
+        for _ in 0..<Int.random(in: 1...3, using: &random) {
+            changeOnTheNAS()
+            try await save()
+        }
         held.open()
-        _ = try await expanding.value
+        if let listing = try await expanding.value {
+            _ = try await library.indexer.updateKnownSubfolders(from: listing)
+        }
 
-        let b = try library.folder("Library/B").id
-        let present = try library.database.childFolders(parentID: b).filter { !$0.isMissing }
-        #expect(Set(present.map(\.displayName)) == folders, "seed \(seed)")
+        #expect(try inCatalog() == folders, "seed \(seed)")
     }
 
     /// A check finds out that a folder is missing while the user chooses a new one in it.
@@ -598,6 +728,56 @@ struct ListSubfoldersTests {
         _ = try ChooseIndexScope(store: store, writer: library.database).execute(.folders([a.id]))
         #expect(try library.folder("Library/A").indexState == .indexing)
         #expect(try library.folder("Library/A/New").indexState == .indexing)
+    }
+}
+
+/// Runs a task's jobs one after the other, and can hold back the ones that come, so that a test can do
+/// something between two of them.
+private final class HoldingExecutor: TaskExecutor {
+    private struct State {
+        var isHolding = false
+        var held: [UnownedJob] = []
+        var unfinished = 0
+    }
+
+    private let state = Mutex(State())
+    private let queue = DispatchQueue(label: "chidori.tests.holding-executor")
+
+    var isIdle: Bool { state.withLock { $0.unfinished == 0 } }
+    var heldCount: Int { state.withLock { $0.held.count } }
+
+    func hold() {
+        state.withLock { $0.isHolding = true }
+    }
+
+    func release() {
+        let held = state.withLock { state in
+            defer { state.held = [] }
+            state.isHolding = false
+            state.unfinished += state.held.count
+            return state.held
+        }
+        held.forEach(run)
+    }
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        let runsNow = state.withLock { state in
+            guard !state.isHolding else {
+                state.held.append(job)
+                return false
+            }
+            state.unfinished += 1
+            return true
+        }
+        if runsNow { run(job) }
+    }
+
+    private func run(_ job: UnownedJob) {
+        queue.async { [self] in
+            job.runSynchronously(on: asUnownedTaskExecutor())
+            state.withLock { $0.unfinished -= 1 }
+        }
     }
 }
 

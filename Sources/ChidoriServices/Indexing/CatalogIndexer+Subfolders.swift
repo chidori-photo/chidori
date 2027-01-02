@@ -9,10 +9,9 @@ extension CatalogIndexer {
     ///
     /// A check can save something between the listing and this. Then nothing is
     /// done, because what the listing doesn't show may only have another name by
-    /// now (`FolderWithSubfolders.isUnchanged`). Expanding the folder again
-    /// catches up. The NAS can also have changed, so each of these folders is
-    /// looked up again first; otherwise one that was deleted meanwhile would come
-    /// back.
+    /// now (`FolderWithSubfolders.isUnchanged`). That check looks after the
+    /// folder. The NAS can also have changed, so each of these folders is looked
+    /// up again first; otherwise one that was deleted meanwhile would come back.
     ///
     /// Does nothing while an index job or rescan runs, because it may be reading
     /// these folders. Expanding the folder again later catches up, and so does a

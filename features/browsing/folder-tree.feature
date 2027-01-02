@@ -156,6 +156,12 @@ Feature: Explore folders before they are indexed
     Then I see the subfolder once, under its old name
 
   @services
+  Scenario: Opening a folder while it is being listed doesn't bring back what is gone
+    Given I expand a folder while the NAS is slow, and it has said what is in it
+    When a subfolder is deleted or gets its old name back on the NAS, and I open the folder before I see the result
+    Then I see only the subfolders that the folder has now
+
+  @services
   Scenario: A folder renamed after it was listed isn't marked as missing
     Given I expand a folder while one of its subfolders is somewhere else
     When the subfolder is back under a new name and a check notices it before chidori looks it up
@@ -163,7 +169,7 @@ Feature: Explore folders before they are indexed
 
   @services
   Scenario: A folder that is deleted while it is being listed is left to the check
-    Given I expand a folder while the NAS is slow
+    Given I expand a folder while the NAS is slow, and it has said what is in it
     When the folder is deleted and a check notices it before I see the result
     Then the folder stays missing
     And I'm not told that something went wrong

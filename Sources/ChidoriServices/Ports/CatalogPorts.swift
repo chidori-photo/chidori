@@ -128,14 +128,21 @@ public struct FolderWithSubfolders: Equatable, Sendable {
         self.subfolders = subfolders
     }
 
-    /// Whether this still says what `earlier` did: the folder is at the same path, didn't go missing and
-    /// wasn't completely read since, and has the same subfolders under the same names. Only then does what
-    /// was read on the NAS in between still count, because a check may know better by now (#1463).
+    /// Whether this still says what `earlier` did, so that what was read on the NAS in between still counts
+    /// (#1463): the folder is at the same path, didn't go missing, didn't become indexed, has the same time of
+    /// its last complete check and has the same subfolders under the same names.
     ///
-    /// The time of the last check also notices subfolders that changed and changed back.
+    /// Every check and index job that finishes a folder makes it indexed, also one that keeps the time, as
+    /// opening the folder does. So that notices what changed and changed back.
+    ///
+    /// Not noticed is a check or job that listed the folder meanwhile, found the same and didn't finish it,
+    /// because it is still under way or was stopped. Nor one that finished it before a later check couldn't
+    /// read it. The catalog would have to keep when each folder was last listed. A subfolder that is gone by
+    /// now can then be saved once more, until a check lists the folder again and marks it as missing.
     public func isUnchanged(since earlier: FolderWithSubfolders) -> Bool {
         folder.path.hasSameDisplaySpelling(as: earlier.folder.path)
             && folder.isMissing == earlier.folder.isMissing
+            && (earlier.folder.indexState == .indexed || folder.indexState != .indexed)
             && folder.lastCheckedAt == earlier.folder.lastCheckedAt
             && subfolders.count == earlier.subfolders.count
             // Both are sorted by ID, so the same folders are side by side.
