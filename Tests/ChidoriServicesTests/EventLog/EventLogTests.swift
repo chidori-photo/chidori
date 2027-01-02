@@ -285,6 +285,28 @@ struct LogTest: Sendable {
         #expect(test.store.events.first?.state == .done)
     }
 
+    /// As a backup that tells which part it does. Its entry is there, and its end brings it up to date.
+    @Test func aChangeOfRunningWorkThatCantBeSavedIsNotCountedAndItsEndIsStillKept() async throws {
+        let test = LogTest(limits: .init(waitingEvents: 2))
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        await test.log.waitUntilSaved()
+        test.first.setError(.failed(code: "SQLite 13"))
+        test.log.update(work, .indexJob(LoggedIndexJob(folderCount: 1)))
+        await test.log.waitUntilSaved()
+        test.first.setError(nil)
+        test.first.hang()
+        test.log.record(LogTest.labels(0))
+        await test.first.waitUntilItHangs()
+        for change in 1...2 { test.log.record(LogTest.labels(change)) }
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 2)))
+        test.first.goOn()
+
+        #expect(await test.events() == [
+            .indexJob(LoggedIndexJob(folderCount: 2)), LogTest.labels(0), LogTest.labels(1), LogTest.labels(2),
+        ])
+        #expect(test.store.events.first?.state == .done)
+    }
+
     @Test func aLogThatCouldNotBeOpenedIsTriedAgainWithTheNextEvent() async throws {
         let test = LogTest()
         test.failToOpen(.failed(code: "SQLite 14"))
