@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 import Testing
 @testable import ChidoriApp
 
@@ -12,13 +13,32 @@ final class PretendApplication: LibraryApplication {
 
     /// Whether the app pretends to be the one in front. Only then, AppKit draws the frame of
     /// the keyboard focus, and SwiftUI's buttons react to the space bar.
-    static var isInFront = false
-    override var isActive: Bool { Self.isInFront || super.isActive }
+    static var isInFront: Bool {
+        get { front.withLock { $0 } }
+        set { front.withLock { $0 = newValue } }
+    }
+    private nonisolated static let front = Mutex(false)
+    /// Any thread may ask for this and the next one, for the same reason as with `PretendWindow`.
+    override nonisolated var isActive: Bool {
+        Self.front.withLock { $0 } || answerOfMacOS(#selector(getter: NSApplication.isActive))
+    }
 
     /// Whether Keyboard Navigation is on in System Settings: Tab goes to all controls, and Space
     /// presses them.
-    static var hasKeyboardNavigation = false
-    override var isFullKeyboardAccessEnabled: Bool { Self.hasKeyboardNavigation || super.isFullKeyboardAccessEnabled }
+    static var hasKeyboardNavigation: Bool {
+        get { navigation.withLock { $0 } }
+        set { navigation.withLock { $0 = newValue } }
+    }
+    private nonisolated static let navigation = Mutex(false)
+    override nonisolated var isFullKeyboardAccessEnabled: Bool {
+        Self.navigation.withLock { $0 } || answerOfMacOS(#selector(getter: NSApplication.isFullKeyboardAccessEnabled))
+    }
+
+    /// What `super` says, which Swift allows only on the main thread here.
+    private nonisolated func answerOfMacOS(_ name: Selector) -> Bool {
+        typealias Getter = @convention(c) (NSApplication, Selector) -> Bool
+        return unsafeBitCast(NSApplication.instanceMethod(for: name), to: Getter.self)(self, name)
+    }
 
     /// What the user did that the app hasn't handled yet.
     static var waitingEvents: [NSEvent] = []
