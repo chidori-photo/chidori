@@ -181,6 +181,110 @@ struct LogTest: Sendable {
         #expect(test.openings == [false], "the file isn't replaced for that")
     }
 
+    /// Or its entry would say that it runs, and after the next start that it was interrupted.
+    @Test func theEndOfWorkThatCantBeSavedGoesWithTheNextBatch() async throws {
+        let test = LogTest()
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        await test.log.waitUntilSaved()
+        test.first.setError(.failed(code: "SQLite 13"))
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+        await test.log.waitUntilSaved()
+        test.clock.advance(by: 5_000)
+        test.log.record(LogTest.labels(1))
+        await test.log.waitUntilSaved()
+        #expect(test.first.events.map(\.state) == [.running], "it is kept, also if it fails again")
+
+        test.first.setError(nil)
+        test.log.record(LogTest.labels(2))
+
+        #expect(await test.events() == [
+            .indexJob(LoggedIndexJob(folderCount: 1)), LogTest.labels(2), .entriesMissing(MissingEntries(count: 1)),
+        ])
+        #expect(test.store.events.map(\.state) == [.done, .done, .done])
+    }
+
+    /// Or a disk that is full for long would have more of them kept with each piece of work.
+    @Test func theEndOfWorkThatHasNoEntryIsNotKept() async throws {
+        let test = LogTest()
+        test.log.record(LogTest.labels(1))
+        await test.log.waitUntilSaved()
+        test.first.setError(.failed(code: "SQLite 13"))
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        await test.log.waitUntilSaved()
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+        await test.log.waitUntilSaved()
+        test.first.setError(nil)
+        test.log.record(LogTest.labels(2))
+
+        #expect(await test.events() == [
+            LogTest.labels(1), LogTest.labels(2), .entriesMissing(MissingEntries(count: 1)),
+        ])
+    }
+
+    /// The end makes the entry then, so none is missing.
+    @Test func aStartThatCantBeSavedIsNotCountedAsAMissingEntry() async throws {
+        let test = LogTest()
+        test.first.setError(.failed(code: "SQLite 13"))
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        await test.log.waitUntilSaved()
+        test.first.setError(nil)
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+
+        #expect(await test.events() == [.indexJob(LoggedIndexJob(folderCount: 1))])
+    }
+
+    @Test func aStartThatDoesntFitIsNotCountedAsAMissingEntry() async throws {
+        let test = LogTest(limits: .init(waitingEvents: 2))
+        test.first.hang()
+        test.log.record(LogTest.labels(0))
+        await test.first.waitUntilItHangs()
+        for change in 1...2 { test.log.record(LogTest.labels(change)) }
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        test.first.goOn()
+        await test.log.waitUntilSaved()
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+
+        #expect(await test.events() == [
+            LogTest.labels(0), LogTest.labels(1), LogTest.labels(2), .indexJob(LoggedIndexJob(folderCount: 1)),
+        ])
+    }
+
+    @Test func anEndThatWaitsAndMakesRoomForAWarningIsKept() async throws {
+        let test = LogTest(limits: .init(waitingEvents: 2))
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        await test.log.waitUntilSaved()
+        test.first.hang()
+        test.log.record(LogTest.labels(0))
+        await test.first.waitUntilItHangs()
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+        test.log.record(LogTest.labels(1))
+        let warning = LoggedEvent.notQuit(UnfinishedRun(lastHeardOf: 1))
+        test.log.record(warning)
+        test.first.goOn()
+
+        #expect(await test.events() == [
+            .indexJob(LoggedIndexJob(folderCount: 1)), LogTest.labels(0), LogTest.labels(1), warning,
+        ])
+        #expect(test.store.events.first?.state == .done)
+    }
+
+    @Test func theEndOfWorkIsKeptWhenNothingMoreCanWait() async throws {
+        let test = LogTest(limits: .init(waitingEvents: 2))
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        await test.log.waitUntilSaved()
+        test.first.hang()
+        test.log.record(LogTest.labels(0))
+        await test.first.waitUntilItHangs()
+        for change in 1...2 { test.log.record(LogTest.labels(change)) }
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+        test.first.goOn()
+
+        #expect(await test.events() == [
+            .indexJob(LoggedIndexJob(folderCount: 1)), LogTest.labels(0), LogTest.labels(1), LogTest.labels(2),
+        ])
+        #expect(test.store.events.first?.state == .done)
+    }
+
     @Test func aLogThatCouldNotBeOpenedIsTriedAgainWithTheNextEvent() async throws {
         let test = LogTest()
         test.failToOpen(.failed(code: "SQLite 14"))

@@ -144,7 +144,7 @@ func measureChangedFolders(in directory: URL) async throws {
         let nas = FolderNAS(folders, changed: changed)
         let indexer = CatalogIndexer(
             store: catalog, writer: catalog, fileSystem: nas, decoder: nas, connection: nas,
-            contentHasher: nas, clock: FixedClock(), randomSeed: 7)
+            contentHasher: nas, clock: FixedClock(), randomSeed: 7, eventLog: nil)
         let readStart = ContinuousClock().now
         _ = try catalog.folders()
         let readTime = (ContinuousClock().now - readStart) / .milliseconds(1)

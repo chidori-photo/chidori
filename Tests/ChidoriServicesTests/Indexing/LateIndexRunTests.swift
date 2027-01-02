@@ -54,7 +54,8 @@ struct LateIndexRunTests {
             contentHasher: hasher,
             clock: FakeClock(),
             randomSeed: 7,
-            batchSize: 1
+            batchSize: 1,
+            eventLog: nil
         )
     }
 
@@ -82,6 +83,74 @@ struct LateIndexRunTests {
         #expect(report.processedFolderCount == 1)
         try expectOnlyItem("new.jpg", inFolder: catalog.root.id)
         #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    }
+
+    /// The event log says that the older run stopped, not that it failed with
+    /// whatever its last read said.
+    /// A listing that fails late is an error of the run that no check of its token has seen.
+    @Test func theLogSaysThatALateRunStoppedAfterAFailedListing() async throws {
+        let test = LogTest()
+        let indexer = CatalogIndexer(
+            store: catalog.database,
+            writer: catalog.writer,
+            fileSystem: fileSystem,
+            decoder: FakeDecoder(),
+            connection: FakeVolumeConnection(mountResolver: mountResolver),
+            contentHasher: hasher,
+            clock: FakeClock(),
+            randomSeed: 7,
+            eventLog: test.log
+        )
+        let listings = StalledReads()
+        defer { listings.open() }
+        fileSystem.set(absolute("Library"), [file("old.jpg")])
+        fileSystem.setBeforeListing { _ in try? listings.block() }
+        _ = try queueEverything(catalog)
+        let first = Task { try await indexer.runNextJob() }
+        try await listings.waitForBlocked(1)
+        let resumed = Task { try await indexer.runNextJob() }
+        try await listings.waitForBlocked(2)
+
+        fileSystem.fail(absolute("Library"), .unavailable)
+        listings.release(1)
+        await #expect(throws: CancellationError.self) { try await first.value }
+        fileSystem.clearFailure(absolute("Library"))
+        listings.open()
+        _ = try await resumed.value
+        await test.log.waitUntilSaved()
+
+        #expect(test.store.events.map(\.state) == [.stopped, .done])
+    }
+
+    @Test(arguments: LateRead.allCases)
+    func theLogSaysThatALateRunStopped(lateRead: LateRead) async throws {
+        let test = LogTest()
+        let indexer = CatalogIndexer(
+            store: catalog.database,
+            writer: catalog.writer,
+            fileSystem: fileSystem,
+            decoder: photos.decoder,
+            connection: FakeVolumeConnection(mountResolver: mountResolver),
+            contentHasher: hasher,
+            clock: FakeClock(),
+            randomSeed: 7,
+            batchSize: 1,
+            eventLog: test.log
+        )
+        fileSystem.set(absolute("Library"), [file("old.jpg")])
+        _ = try queueEverything(catalog)
+        let first = Task { try await indexer.runNextJob() }
+        try await photos.waitForRead(1)
+        let resumed = Task { try await indexer.runNextJob() }
+        try await photos.waitForRead(2)
+
+        photos.release(1, throwing: lateRead.error)
+        await #expect(throws: CancellationError.self) { try await first.value }
+        photos.open()
+        _ = try await resumed.value
+        await test.log.waitUntilSaved()
+
+        #expect(test.store.events.map(\.state) == [.stopped, .done])
     }
 
     @Test(arguments: LateRead.allCases)

@@ -13,15 +13,25 @@ struct EventLogText: Equatable, Sendable {
     /// What happened, in one line. The folder isn't in it, because it has a column of its own.
     func text(for entry: EventLogEntry) -> String {
         var parts: [String]
+        // Why work failed, which then says so in place of "Failed.".
+        var cause: String?
         switch entry.contents {
         case .known(let event, let others):
             parts = [text(for: event, duration: entry.lastAt - entry.startedAt)]
+            if case .indexJob(let job) = event {
+                parts = [indexJobText(job, entry.state)]
+                cause = Self.causeText(of: job)
+            }
             // Of a newer version.
             parts += others.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)." }
         case .unknown(let kind, let json):
             parts = ["This version of chidori doesn't know this event: \(kind) \(json)"]
         }
-        if let state = Self.stateText(entry.state) { parts.append(state) }
+        if entry.state == .failed, let cause {
+            parts.append("Failed: \(cause).")
+        } else if let state = Self.stateText(entry.state) {
+            parts.append(state)
+        }
         if let level = Self.unknownLevelText(entry.severity) { parts.append(level) }
         if entry.count > 1 {
             parts.append("\(entry.count.formatted()) times, last on \(Self.time(Self.date(entry.lastAt))).")
@@ -55,6 +65,8 @@ struct EventLogText: Equatable, Sendable {
         case .collections(let changed): collectionText(changed)
         case .undo(let change): takenBack(change, .undo)
         case .redo(let change): takenBack(change, .redo)
+        // It needs the state too, so `text(for:)` makes it.
+        case .indexJob: ""
         }
     }
 
@@ -144,6 +156,50 @@ struct EventLogText: Equatable, Sendable {
             .replacing(",.", with: ".")
     }
 
+    // MARK: - chidori's work
+
+    private func indexJobText(_ job: LoggedIndexJob, _ state: EventState) -> String {
+        var sentences: [String]
+        if state == .running || state == .interrupted {
+            // The numbers are only written when a run ends.
+            sentences = ["Indexing."]
+        } else {
+            let folders = LibrarySummaryText.foldersText(job.folderCount)
+            let done = job.indexedCount == job.folderCount
+                ? folders : "\(job.indexedCount.formatted()) of \(folders)"
+            sentences = ["Indexed \(done) with \(Self.photos(job.photoCount))\(Self.took(job.seconds))."]
+        }
+        if job.failedCount > 0 {
+            sentences.append("\(LibrarySummaryText.foldersText(job.failedCount)) couldn't be read.")
+        }
+        if job.isResumed { sentences.append("It went on with an earlier job.") }
+        if job.isAutomatic { sentences.append("chidori started it for new folders.") }
+        return sentences.joined(separator: " ")
+    }
+
+    /// " in 4 min, 12 sec", or nothing for less than a second.
+    private static func took(_ seconds: Double?) -> String {
+        guard let seconds, seconds >= 1 else { return "" }
+        let duration = Duration.seconds(seconds).formatted(
+            .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+        return " in \(duration)"
+    }
+
+    private static func causeText(of job: LoggedIndexJob) -> String? {
+        guard let cause = job.cause else { return nil }
+        return switch IndexJobCause(rawValue: cause) {
+        case .volumeUnavailable: "the volume wasn't mounted"
+        case .volumeDisconnected: "the volume disconnected"
+        case .tooManyFailures: "several folders in a row couldn't be read"
+        case .decoderMissing: "ffprobe is missing"
+        case .catalogDamaged: "the catalog is damaged"
+        case .macFull: "there isn't enough space on this Mac"
+        case .other: job.error ?? cause
+        // Of a newer version.
+        case nil: cause
+        }
+    }
+
     /// Videos are called photos here, as in menus, because a line is short.
     private static func photos(_ count: Int) -> String { count == 1 ? "1 photo" : "\(count.formatted()) photos" }
     private static func keywords(_ count: Int) -> String {
@@ -226,6 +282,7 @@ struct EventLogText: Equatable, Sendable {
 
     static func name(of category: EventCategory) -> String {
         switch category {
+        case .check: "Checks and Indexing"
         case .changes: "My Changes"
         case .chidori: "chidori"
         }

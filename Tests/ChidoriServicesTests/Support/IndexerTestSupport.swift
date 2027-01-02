@@ -773,6 +773,7 @@ func makeIndexer(
     slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
     waitingFolderStore: any WaitingFolderStore = EphemeralWaitingFolderStore(),
     store: (any CatalogStore & MoveMatchingCatalog)? = nil,
+    eventLog: EventLog? = nil,
     forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? FakeMountResolver(
@@ -791,6 +792,7 @@ func makeIndexer(
         reader: reader ?? NASReader(maxReads: maxReads),
         slowFolderStore: slowFolderStore,
         waitingFolderStore: waitingFolderStore,
+        eventLog: eventLog,
         forgetPictures: forgetPictures
     )
 }

@@ -101,6 +101,7 @@ public actor CatalogIndexer {
     let connectionChecker: ConnectionChecker
     private let slowFolderStore: any SlowFolderStore
     private let waitingFolderStore: any WaitingFolderStore
+    private let eventLog: EventLog?
     /// The sizes of new and changed files that opening a folder saved and no check has compared
     /// yet. One of them may be a moved photo that waits for its label. The next check begins with
     /// them (`matchLeftovers`).
@@ -213,6 +214,7 @@ public actor CatalogIndexer {
         repeatedCheckReader: NASReader = NASReader(maxReads: 1, maxThreads: 1),
         slowFolderStore: any SlowFolderStore = EphemeralSlowFolderStore(),
         waitingFolderStore: any WaitingFolderStore = EphemeralWaitingFolderStore(),
+        eventLog: EventLog?,
         forgetPictures: @escaping @Sendable (MediaItem) async -> Void = { _ in }
     ) {
         self.store = store
@@ -229,6 +231,7 @@ public actor CatalogIndexer {
         self.waitingFolderStore = waitingFolderStore
         waitingSince = waitingFolderStore.load()
         foldersToCompare = Set(waitingSince.keys)
+        self.eventLog = eventLog
         self.batchSize = max(1, batchSize)
         connectionChecker = ConnectionChecker(store: store, connection: connection, randomSeed: randomSeed)
         self.forgetPictures = forgetPictures
@@ -450,8 +453,20 @@ public actor CatalogIndexer {
         let slowFolderIDs = rememberedSlowFolderIDs(of: job, isResumed: isResumed)
         var processedFolders = 0
         var mediaCount = 0
+        var entry: IndexJobEntry?
         do {
-            var work = try IndexJobWork(of: job, folders: store.folders(), slowFolderIDs: slowFolderIDs)
+            // Read once, for the work and for the entry, which is there also if that fails.
+            let folders = Result { try store.folders() }
+            entry = eventLog.map {
+                IndexJobEntry(in: $0, clock: clock, of: job, isResumed: isResumed, folders: (try? folders.get()) ?? [])
+            }
+            var work = try IndexJobWork(of: job, folders: folders.get(), slowFolderIDs: slowFolderIDs)
+            // Also when an error ends the run. This runs before the `catch` below.
+            defer {
+                entry?.count(
+                    work, indexedCount: processedFolders,
+                    photoCount: (currentRun == run ? progress?.mediaCount : nil) ?? mediaCount)
+            }
             while let next = work.next() {
                 try Task.checkCancellation()
                 reportFolders(of: work, reading: next, isResumed: isResumed, run: run)
@@ -470,6 +485,8 @@ public actor CatalogIndexer {
             guard let completed = try currentWriter(for: run).completeActiveIndexJob() else {
                 throw CatalogError.storageFailure
             }
+            entry?.count(work, indexedCount: processedFolders, photoCount: progress?.mediaCount ?? mediaCount)
+            entry?.end(.done)
             return IndexingReport(
                 jobID: completed.id,
                 processedFolderCount: processedFolders,
@@ -482,6 +499,8 @@ public actor CatalogIndexer {
                 }
             )
         } catch {
+            // Before anything here can throw another error.
+            entry?.end(after: currentRun == run ? error : CancellationError())
             // After losing its token, this run's error no longer matters, and
             // the running job is no longer its own to interrupt.
             let writer = try currentWriter(for: run)
@@ -561,7 +580,7 @@ public actor CatalogIndexer {
             // which would then bring it back. A time without its failure, also if
             // saving that fails, says nothing: the folder is still `indexing`.
             failureTimeStore.note(folderID: folder.id, at: clock.nowMilliseconds())
-            work.skipNext(
+            work.leaveOutFailed(
                 with: try writer.recordFolderFailure(
                     folderID: folder.id,
                     failure: failure

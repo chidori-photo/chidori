@@ -15,7 +15,7 @@ chidori only showed what was going on now. Once a check or a backup was over, no
 Nothing chidori does or decides depends on the log. If it is missing, damaged, full or slow, work goes on as without it.
 
 - **`EventLog.record` returns at once and can't fail.** It puts the event into a queue, and an actor of its own saves what waits, in batches.
-- **The queue holds 1,000 events.** If it is full, a routine event is left out, and a warning or an error takes the place of a routine one. The next entry that can be saved says how many are missing. So does one after a batch that couldn't be saved: nothing is tried again.
+- **The queue holds 1,000 events.** If it is full, a routine event is left out, and a warning or an error takes the place of a routine one. The next entry that can be saved says how many are missing. So does one after a batch that couldn't be saved: nothing is tried again. What work that still runs tells isn't counted: its entry is only missing if its end is lost. The one exception to trying nothing again is the end of work whose entry is there (section 7). If it can't be saved, or the queue is full, it is kept, at most one for each work that ran, and goes with the next batch. It isn't counted as missing, and nothing waits for it. Without it, the entry would say until the next start that the work runs, and then wrongly that chidori ended before it was done.
 - **Quitting waits for it for a second at most,** in `applicationWillTerminate`, on the main thread. That is on purpose. By then every change is in the catalog. If the app waited there without holding up the main thread, I could go on labeling, and chidori would quit without that label.
 - **If the log itself fails,** that goes to the log of macOS, without paths.
 - **It is not a journal.** Undo, and later moving files (S3, D14), need records that can't be left out. Those are in the catalog.
@@ -69,14 +69,23 @@ The file answers what it knows: category, level and time. What the user searches
 
 The headings for the days are made in the window too: where a day begins depends on the Mac's time zone, so the log knows none. An entry leads to its folder by the path that it had then, compared as the catalog does (D4). If the folder has another name by now, the window says that it is gone ([#1175](https://github.com/chidori-photo/chidori/issues/1175)).
 
+### 7. Work: index jobs
+
+Work has one entry from its start to its end. `EventLog.begin` writes it with the state `running` and gives back a number, and `end` replaces the same row. Which row that is, the log only knows in memory. If the start couldn't be saved, or its file was damaged since, the end makes an entry of its own. At the next start, whatever is still `running` becomes `interrupted`, without a time of its end.
+
+- **An index job, `check.index`, has one entry for each run:** from its start, or from when it went on, until it is done, stopped or failed. A paused or taken-over job is `stopped`, and a later run is a new entry that says that it went on with an earlier one. Then the times of an entry say how long the work took, and not how long a pause lasted, and nothing has to look up an earlier entry, which may be gone.
+- **It has the folders indexed and found, the photos read, the folders that couldn't be read, and how long it took by the time the Mac was awake,** all of that run. They are written when the run ends, not for each folder, so an interrupted entry has none. Index jobs have no parts that the code measures, so the entry has none either.
+- **Severity:** an error if the job failed, a warning if the NAS went away or folders couldn't be read.
+- **A failed job says why** with a name that stays the same, and with the error and its codes. An error of another kind than chidori's own could name files, so of it only its domain and code are written.
+- **A job that couldn't start,** because its volume isn't mounted, has no entry.
+
 ## The events that come next
 
-Designed now, so that the format stays. Work gets its entry when it starts, with the state `running`, and the same row is replaced when its part changes and when it ends. At the next start, whatever is still `running` becomes `interrupted`. The same failure in the same folder raises `count` and `last_at` of the entry that is there.
+Designed now, so that the format stays. Their entries work as those of index jobs. The same failure in the same folder raises `count` and `last_at` of the entry that is there.
 
 | Kind | Contents | Recorded in |
 |---|---|---|
 | `check.folders`, `check.chosen-folders` | folders in all and done; new, moved, missing, back; `parts`: name, seconds, count; the part that runs; who started it | `ChangeChecks`, where a check starts, makes way and ends; the parts where `CatalogIndexer+Rescan` changes from one to the next |
-| `check.index` | folders in all and done, photos and videos, failed folders, `parts` | `CatalogIndexer+Indexing`, start, pause and end of a job |
 | `fingerprints.read` | number, bytes, seconds | `CatalogIndexer+Fingerprints`, one entry for each run of reading what is left |
 | `backup.nas`, `backup.icloud` | size, seconds, `parts` (copying, sending, reading back), or the cause | `CatalogBackups`, for each place |
 | `nas.away` | how it was noticed; ended when the NAS answers again | `ConnectionChecker`, through whoever asks it |
