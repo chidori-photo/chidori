@@ -184,13 +184,38 @@ struct LibraryDetailsSymbol: View {
             .labelStyle(.iconOnly)
             .foregroundStyle(showsSpinner ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary))
             .overlay {
-                if showsSpinner {
-                    ProgressView()
-                        .controlSize(.small)
-                        // Otherwise the button would count as an indicator.
-                        .accessibilityHidden(true)
-                }
+                DetailsSpinner(turns: showsSpinner)
+                    .fixedSize()
+                    // Otherwise the button would count as an indicator.
+                    .accessibilityHidden(true)
             }
+    }
+}
+
+/// The spinner in place of the symbol. It is always there, and hidden while nothing runs.
+///
+/// A `ProgressView` that comes only when work starts is a new view in the toolbar. Without a Retina
+/// display, macOS 27.0 then measured the toolbar again, and its buttons moved by up to 4 points. One
+/// that is only made invisible could go on turning unseen, so this is AppKit's own, which can stop.
+private struct DetailsSpinner: NSViewRepresentable {
+    let turns: Bool
+
+    func makeNSView(context: Context) -> NSProgressIndicator {
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isIndeterminate = true
+        spinner.isDisplayedWhenStopped = false
+        return spinner
+    }
+
+    func updateNSView(_ spinner: NSProgressIndicator, context: Context) {
+        spinner.isHidden = !turns
+        if turns {
+            spinner.startAnimation(nil)
+        } else {
+            spinner.stopAnimation(nil)
+        }
     }
 }
 
