@@ -2,13 +2,10 @@
 $type: Product
 $context: https://schema.org
 aiproductmd: 1
-register: product
 ---
+<!-- impeccable:product-schema 1 -->
 # chidori
 A macOS app for browsing, labeling and organizing a very large photo library in place on a NAS, with light, non-destructive editing.
-
-## Register
-product
 
 ## Users
 - **Primary user:** one person, the developer, managing a personal library of about 3.5 million photos stored on a NAS.
