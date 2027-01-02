@@ -32,7 +32,8 @@ struct LargePhotosTests {
     }
 
     private func makePhotos(
-        memoryLimit: Int = 1 << 20, userWaits: UserWaits? = nil, fileSystem: (any FileSystem)? = nil
+        memoryLimit: Int = 1 << 20, userWaits: UserWaits? = nil, fileSystem: (any FileSystem)? = nil,
+        reader: NASReader? = nil
     ) -> LargePhotos {
         LargePhotos(
             store: catalog.database,
@@ -40,7 +41,7 @@ struct LargePhotosTests {
             connection: connection,
             loader: loader,
             fileSystem: fileSystem,
-            reader: makeReader(maxThreads: 4),
+            reader: reader ?? makeReader(maxThreads: 4),
             userWaits: userWaits,
             memoryLimit: memoryLimit,
             randomSeed: 7
@@ -163,8 +164,11 @@ struct LargePhotosTests {
 
         #expect(try await asked.task.value.fullSize == PixelSize(width: 80, height: 60))
         #expect(loader.reads == ["0.jpg", "0.jpg"])
-        #expect(try await photos.show(item, fitting: Self.box).fullSize == PixelSize(width: 80, height: 60))
-        #expect(loader.reads.count == 2, "the new one is kept")
+        #expect(await photos.cachedBytes == 0, "a second reading is only shown")
+        for _ in 1...2 {
+            #expect(try await photos.show(item, fitting: Self.box).fullSize == PixelSize(width: 80, height: 60))
+        }
+        #expect(loader.reads.count == 3, "the reading after it is kept")
     }
 
     @Test func aPhotoLoadedAheadWhoseFileWasReplacedIsLoadedOnceMore() async throws {
@@ -183,9 +187,39 @@ struct LargePhotosTests {
         stall.release(2)
         try await waitUntilIdle(photos)
 
+        // Not kept, and so not there to be loaded ahead again and again either.
         #expect(loader.reads == ["0.jpg", "1.jpg", "1.jpg"])
         #expect(try await photos.show(items[1], fitting: Self.box).fullSize == PixelSize(width: 80, height: 60))
-        #expect(loader.reads.count == 3)
+        #expect(loader.reads.count == 4)
+    }
+
+    /// It notes what it reads when it reads, not when it asks for its turn.
+    @Test func aPhotoReplacedWhileItsReadWaitsForItsTurnIsReadOnce() async throws {
+        let mountLookup = StalledReads()
+        defer {
+            mountLookup.open()
+            stall.open()
+        }
+        let item = try addPhotos(1)[0]
+        let reader = makeReader(maxThreads: 4)
+        let photos = makePhotos(reader: reader)
+        connection.setBeforeMountLookup { try? mountLookup.block() }
+        let asked = ask(item, of: photos)
+        try await mountLookup.waitForBlocked(1)
+        // Something else gets in line for the reader, ahead of the photo's own read.
+        let other = Task { [stall] in try await reader.read { try stall.block() } }
+        try await waitUntil { reader.waitingCount == 1 }
+        mountLookup.open()
+        try await stall.waitForBlocked(1)
+        try await waitUntil { reader.waitingCount == 1 }
+
+        await replace(item, with: "80 60", in: photos)
+        stall.open()
+
+        #expect(try await asked.task.value.fullSize == PixelSize(width: 80, height: 60))
+        try await other.value
+        _ = try await photos.show(item, fitting: Self.box)
+        #expect(loader.reads == ["0.jpg"])
     }
 
     /// Twice is enough for one call, or files that change all the time would keep it going for ever.

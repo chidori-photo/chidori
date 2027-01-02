@@ -15,7 +15,7 @@ Feature: Large photos
     Given a photo is being loaded <how>
     When a photo with the same size and modification time takes its place, and chidori notices that
     Then it is loaded once more, and I see the new photo without doing anything
-    And the old photo isn't kept
+    And neither of the two is kept, so it is loaded again the next time it is needed
 
     Examples:
       | how              |

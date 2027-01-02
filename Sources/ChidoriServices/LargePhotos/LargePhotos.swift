@@ -71,9 +71,6 @@ public actor LargePhotos {
         let id: Int
         let key: Key
         let task: Task<LargePhoto, any Error>
-        /// For a load that reads its file a second time: how often that had been replaced when it began
-        /// to (`ReplacedFiles`). Nil before.
-        var replacementsAtReread: Int?
     }
 
     private let store: any CatalogLookup
@@ -101,6 +98,9 @@ public actor LargePhotos {
     private var running: Load?
     private var loadCount = 0
     private let replacedFiles = ReplacedFiles()
+    /// The loads that read their file a second time, by ID, and how often it had been replaced when
+    /// they began to.
+    private var rereads: [Int: Int] = [:]
     /// Decoded photos, the most recently used last.
     private var cache: [(key: Key, photo: LargePhoto)] = []
 
@@ -199,9 +199,10 @@ public actor LargePhotos {
         return try await photo(sufficient.map { Wanted(item, $0.key.size) } ?? full)
     }
 
-    /// Forgets the decoded photos of an item that is about to stand for another photo with the
-    /// same path, size and time (`CatalogIndexer`, issue #513). One that is being loaded from the
-    /// earlier photo isn't kept either (`run`).
+    /// Forgets the decoded photos of an item, because another photo with the same path, size and time
+    /// turned out to be in its file (`CatalogIndexer`, issue #513). Either the item is about to stand
+    /// for that photo, or the photo gets an item of its own and this one goes missing. One that is
+    /// being loaded meanwhile isn't kept either (`run`).
     public func forget(_ item: MediaItem) {
         replacedFiles.note(item.id)
         cache.removeAll { $0.key.itemID == item.id }
@@ -239,7 +240,7 @@ public actor LargePhotos {
         // Even a neighbor has to make way. It is loaded again afterwards. So does a load of this very
         // photo that reads a second time, if the file was replaced once more since.
         let isOutdated = running.map { load in
-            load.replacementsAtReread.map { $0 != replacedFiles.count(of: load.key.itemID) } ?? false
+            rereads[load.id].map { $0 != replacedFiles.count(of: load.key.itemID) } ?? false
         } ?? false
         stopRunning(unless: isOutdated ? [] : [wanted.key])
         // One that was loaded ahead counts from now on too.
@@ -320,29 +321,34 @@ public actor LargePhotos {
 
     private func run(_ wanted: Wanted, id: Int) async throws -> LargePhoto {
         let itemID = wanted.item.id
-        let result: Result<(photo: LargePhoto, replacements: Int), any Error>
+        let result: Result<LargePhoto, any Error>
+        var isSecondReading = false
         do {
             var read = try await load(wanted)
             // Another photo took the file's place since this read began (`forget`), so it may show the
             // earlier one. Once more, and no further: files that change all the time would keep it going
-            // for ever. A load that was dropped meanwhile leaves `running` alone: it may be a newer one.
-            if running?.id == id, read.replacements != replacedFiles.count(of: itemID) {
-                running?.replacementsAtReread = replacedFiles.count(of: itemID)
+            // for ever. The task of a load that was dropped is canceled, so it reads nothing.
+            isSecondReading = read.replacements != replacedFiles.count(of: itemID)
+            if isSecondReading {
+                rereads[id] = replacedFiles.count(of: itemID)
                 read = try await load(wanted)
             }
-            result = .success(read)
+            result = .success(read.photo)
         } catch {
             result = .failure(error)
         }
+        rereads[id] = nil
         // Another photo may have taken this one's place meanwhile.
         guard running?.id == id else {
             throw CancellationError()
         }
         running = nil
         switch result {
-        case .success(let read):
-            if read.photo.source == .knownFile, read.replacements == replacedFiles.count(of: itemID) {
-                keep(read.photo, for: wanted.key)
+        case .success(let photo):
+            // A second reading is only shown, as for a thumbnail (`ThumbnailService`). After a first
+            // one there was no `await` since the counts were compared.
+            if photo.source == .knownFile, !isSecondReading {
+                keep(photo, for: wanted.key)
             }
         case .failure(LargePhotoError.disconnected), .failure(LargePhotoError.tooSlow):
             // The others would only block more threads.
@@ -351,7 +357,7 @@ public actor LargePhotos {
             break
         }
         loadNext()
-        return try result.get().photo
+        return try result.get()
     }
 
     /// - Returns: Also how often the file had been replaced when reading it began (`ReplacedFiles`).

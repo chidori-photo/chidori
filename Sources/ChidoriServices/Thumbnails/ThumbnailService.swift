@@ -294,10 +294,11 @@ public actor ThumbnailService {
         }
     }
 
-    /// Removes the thumbnail of an item from the cache, because the item is about to stand for
-    /// another photo with the same path, size and time (`CatalogIndexer`, issue #513). If that
-    /// fails, the thumbnail stays wrong until its place in the cache is needed. One that is being
-    /// made from the earlier photo isn't kept either (`runJob`).
+    /// Removes the thumbnail of an item from the cache, because another photo with the same path,
+    /// size and time turned out to be in its file (`CatalogIndexer`, issue #513). Either the item is
+    /// about to stand for that photo, or the photo gets an item of its own and this one goes missing.
+    /// If removing fails, the thumbnail stays wrong until its place in the cache is needed. One that
+    /// is being made meanwhile isn't kept either (`runJob`).
     public func forgetThumbnail(of item: MediaItem) {
         replacedFiles.note(item.id)
         logFailure(of: "removing the thumbnail of another photo") {
@@ -445,7 +446,8 @@ public actor ThumbnailService {
         // Another photo took the file's place since this read began (`forgetThumbnail`), so it may show
         // the earlier one. Once more, and no further: files that change all the time would keep it going
         // for ever.
-        if read.replacements != replacedFiles.count(of: request.itemID) {
+        let isSecondReading = read.replacements != replacedFiles.count(of: request.itemID)
+        if isSecondReading {
             jobs[jobID]?.replacementsAtReread = replacedFiles.count(of: request.itemID)
             read = try await generate(request, key: key, spec: spec, waiters: waiters)
         }
@@ -454,8 +456,10 @@ public actor ThumbnailService {
             throw ThumbnailServiceError.invalidThumbnailData
         }
 
-        // No `await` between this and the write, so nothing can be forgotten in between.
-        if read.source == .knownFile, read.replacements == replacedFiles.count(of: request.itemID) {
+        // A second reading is only shown. The catalog may not have saved yet that the file is another
+        // item's now, and this one is missing: it must not keep the newcomer's picture.
+        // After a first reading there was no `await` since the counts were compared.
+        if read.source == .knownFile, !isSecondReading {
             cache(read.picture, for: request, key: key, spec: spec)
         }
         return ThumbnailResult(data: read.picture, key: key, cacheHit: false, source: read.source)
