@@ -109,6 +109,23 @@ private struct SilentLibrary {
         await waitUntil { pauses.startedCount == started + 1 }
     }
 
+    /// Unmounts the volume, if it isn't yet, and expects one connection check after it is
+    /// mounted again.
+    func unmountAndMountAgain(sourceLocation: SourceLocation = #_sourceLocation) async {
+        nas.setMounted(false)
+        monitor.reportChange()
+        await waitUntil { model.shownVolume == .unavailable && model.recovery == nil }
+        let checks = nas.checkReadCount
+
+        nas.setAnswers(true)
+        nas.setMounted(true)
+        monitor.reportChange()
+        await waitUntil { model.shownVolume == .available }
+        await waitUntil { model.recovery == nil }
+
+        #expect(nas.checkReadCount == checks + 1, sourceLocation: sourceLocation)
+    }
+
     func answerAgain() async {
         nas.setAnswers(true)
         pauses.end()
@@ -350,6 +367,27 @@ struct VolumeNoAnswerTests {
 
         #expect(library.pauses.startedCount == 1, "the check didn't wait")
         #expect(library.showsAllThumbnails)
+    }
+
+    @Test func aStallThatOnlyAnIndexJobNoticedIsCheckedOnceTheVolumeIsMountedAgain() async throws {
+        let library = try await SilentLibrary()
+        defer { library.remove() }
+        library.nas.setAnswers(false)
+        library.fileSystem.setFailure(.unavailable, at: "/Volumes/Test/Library")
+        await library.model.indexEverything()
+        await waitUntil { library.pauses.startedCount == 1 }
+
+        await library.unmountAndMountAgain()
+    }
+
+    @Test func aDoubtThatFindsTheVolumeUnmountedIsCheckedOnceItIsMountedAgain() async throws {
+        let library = try await SilentLibrary()
+        defer { library.remove() }
+        // macOS hasn't reported it, so the check is the first to find out.
+        library.nas.setMounted(false)
+        library.model.suspectNAS()
+
+        await library.unmountAndMountAgain()
     }
 
     @Test func aCheckThatTheVolumeGoesAwayDuringIsTheLast() async throws {

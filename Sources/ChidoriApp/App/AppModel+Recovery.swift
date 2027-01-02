@@ -126,6 +126,9 @@ extension AppModel {
 
     /// Ends the checks. macOS reports it when the volume is back.
     func noteVolumeIsGone() {
+        // Unmounting proves nothing about a NAS that was in doubt. Perhaps only an index job
+        // or a check noticed, so nothing else would ask for a check once the volume is back.
+        outage.isSuspected = outage.isSuspected || volume.watch.isUnsettled
         volume.watch.unmounted()
         checkSooner(after: .zero)
     }
@@ -194,7 +197,6 @@ extension AppModel {
             // No check can pass, and macOS reports when the volume is back.
             keepFailedPictures(outage.unexplained)
             outage.unexplained = [:]
-            outage.isSuspected = false
             volume.watch.unmounted()
             recovery = nil
             return nil
@@ -223,6 +225,8 @@ extension AppModel {
             await nasAnswersAgain(failed, using: environment)
             return .zero
         case .silent, .notMounted:
+            // An unmounted volume couldn't answer the doubt, so it stays.
+            outage.isSuspected = outage.isSuspected || (answer == .notMounted && isSuspected)
             let wait = answer == .silent
                 ? volume.watch.failed(at: environment.clock.awakeTime()) : volume.watch.nextWait()
             keepFailedPictures(failed)

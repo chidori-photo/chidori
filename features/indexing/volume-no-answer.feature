@@ -108,6 +108,12 @@ Feature: A volume that doesn't answer
     Then the thumbnail says that the NAS is away, and not that it took too long
 
   @ui
+  Scenario: Only an index job or a check noticed, and then the volume is unmounted
+    Given an index job or a check for changes found that the NAS doesn't answer
+    When the volume is unmounted and then mounted again
+    Then a connection check is made at once
+
+  @ui
   Scenario: I close the window while the volume doesn't answer
     Given the volume doesn't answer
     When I close the window
