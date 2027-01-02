@@ -250,6 +250,16 @@ tests: KeywordPhotoCountContractTests
 - **One list at a time** is tried on this Mac. A second one waits without a [build slot](#build-slots) and says for which worktree, so that two slots stay free for others.
 - **Time:** it ends after 50 minutes, with both waits, because the tools of agents wait for an hour at most. If it has [let a merge or release go first](#a-list-of-mutants-makes-way), it has 55. Then it ends with 124, and what it didn't decide is in a list of its own, `<list>.rest`; the output says how to go on with it.
 
+### Which rules to remove
+
+- **Until 0.5, only rules that decide which photos a label, rating or keyword reaches, and that protect files and backups,** or where a review doubts a test ([decision 0029](decisions/0029-two-lanes-until-1-0.md#lighter-until-05)). Remove each of these once.
+- **With what:** in `Sources/ChidoriDomain`, run `just changed-mutants`. For all other code, and for a clean-up or another whole statement left out, which that never tries, write one list for `just mutants`. For scripts that merge, release or back up, remove the rules by hand.
+- **For each, name the one or two test files closest to the changed line,** and window tests only if nothing smaller can notice it.
+- **Only a failing test counts,** with a list one that the mutant names. `no result`, a crash, a time limit or no free slot shows nothing.
+- **A rule that no test misses** gets a test, or goes, or its reason is noted. How to mark one that no test can notice is [below](#the-tool-on-changed-lines).
+- **Put the numbers into the pull request,** such as "12 rules removed, 11 noticed, 1 without a test because …".
+- **Removing rules never finds one that is missing.** That takes a random test and a [review](DELEGATING.md#a-review).
+
 ### The tool on changed lines
 
 `just changed-mutants [base]` runs [swift-mutation-testing](https://github.com/ericodx/swift-mutation-testing) on the lines that the branch changed in `Sources/ChidoriDomain`, and lists the mutants there that `ChidoriDomainTests` doesn't notice ([#907](https://github.com/nledford/chidori/issues/907)). It uses whichever version is installed on the Mac (Homebrew updates it routinely) and doesn't ask for or check a version. It works on HEAD, not on uncommitted changes, in a temporary worktree that it removes; `base` defaults to `origin/main`.
