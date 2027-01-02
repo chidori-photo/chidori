@@ -352,6 +352,29 @@ struct FolderAfterOutageTests {
         #expect(model.rescanError == nil)
     }
 
+    /// Only a check or a job that gets through makes a message that I dismissed news again. That
+    /// the NAS answers a connection check says nothing about the folder.
+    @Test func aMessageThatIDismissedStaysAwayIfTheFolderIsNotCheckedAgainAfterTheOutage() async throws {
+        let library = try await OutageLibrary()
+        defer { library.remove() }
+        let model = library.model
+        await library.begin(.stall)
+        await model.selectFolder(library.photos.id)
+        model.dismissRescanError()
+        // Left, so that no check of it follows the outage.
+        await model.selectFolder(try #require(library.photos.parentID))
+        try await library.end(.stall)
+        library.fileSystem.resetCalls()
+
+        // A check that starts by itself, and loses the volume again.
+        library.fileSystem.setFailure(.unavailable, at: OutageLibrary.photosPath)
+        model.checkFolderOfPhoto(library.photos.id)
+        await waitUntil { !library.fileSystem.listedPaths.isEmpty && !model.isRescanning && model.recovery == nil }
+
+        #expect(library.fileSystem.listedPaths == [OutageLibrary.photosPath])
+        #expect(model.rescanError == nil)
+    }
+
     @Test func onlyTheFolderThatIsStillOpenIsChecked() async throws {
         let library = try await OutageLibrary()
         defer { library.remove() }

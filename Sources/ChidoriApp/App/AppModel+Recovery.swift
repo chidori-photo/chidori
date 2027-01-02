@@ -315,7 +315,7 @@ extension AppModel {
         // that fails too would bring it right back. If there is none, because something else
         // goes on or the folder was left, the message from before the outage would stay.
         if hasEndedOutage, !isCheckedAgain {
-            forgetOutage()
+            removeOutageMessage()
         }
     }
 }

@@ -160,6 +160,12 @@ Feature: A volume that doesn't answer
     And if I had dismissed it, it doesn't come back
 
   @ui
+  Scenario: A message about a check that I dismissed, and no check of the folder follows
+    Given I dismissed the message about a check that lost the volume, and left the folder
+    When the NAS answers again, and a check that starts by itself loses the volume
+    Then the message doesn't come back
+
+  @ui
   Scenario: I close the window while the volume doesn't answer
     Given the volume doesn't answer
     When I close the window

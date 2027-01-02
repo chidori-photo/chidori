@@ -184,6 +184,13 @@ extension AppModel {
     /// about an outage is no longer true, and the next outage is a new one.
     func forgetOutage() {
         hasDismissedOutage = false
+        removeOutageMessage()
+    }
+
+    /// Removes a message about an outage, but a dismissed one stays dismissed. For when
+    /// only a connection check has passed, which says nothing about whether the next check of
+    /// folders gets through.
+    func removeOutageMessage() {
         if rescanError?.isVolumeAvailabilityError == true {
             rescanError = nil
         }
