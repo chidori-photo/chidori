@@ -234,6 +234,31 @@ private final class FakeLosses: CollectionLossCatalog {
     #expect(renamed.counted == [try change(1, "L/Italy", "L/Rome"), oslo])
 }
 
+/// The older count ends last, and knows only the first rename.
+@MainActor
+@Test func aCountThatANewerOneReplacedChangesNothing() async throws {
+    let fake = FakeLosses()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    fake.gate.withLock { $0 = gate }
+    let find = FindLosingCollections(catalog: fake)
+    let renamed = RenamedCollections()
+    let rome = FolderPathChange(folderID: 1, from: try RelativePath("L/Rome"), to: try RelativePath("L/Italy"))
+    let oslo = FolderPathChange(folderID: 2, from: try RelativePath("L/Oslo"), to: try RelativePath("L/Norway"))
+    renamed.add([FolderRenames(newestCollectionID: 1, changes: [rome])], using: find) { _ in }
+    let older = renamed.counting
+    await waitUntil { fake.asked.withLock { $0 } == 1 }
+
+    fake.gate.withLock { $0 = nil }
+    renamed.add([FolderRenames(newestCollectionID: 1, changes: [oslo])], using: find) { _ in }
+    await renamed.counting?.value
+    #expect(renamed.counted == [rome, oslo])
+    gate.open()
+    await older?.value
+
+    #expect(renamed.counted == [rome, oslo])
+}
+
 @MainActor
 @Test func aCollectionThatIMakeAfterTheRenameHasLostNothing() async throws {
     let fake = FakeLosses()
