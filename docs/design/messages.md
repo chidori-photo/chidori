@@ -79,8 +79,8 @@ Otherwise a NAS that is only away is no problem before a backup is overdue.
 Every message has Dismiss.
 Two have none, because the user has to act on them for as long as they are true: a danger, and the volume that is away.
 A volume that doesn't answer has none either, and no other button: chidori tries again by itself, and the message goes once the NAS answers.
-It is the only message about that: what a check, a folder listing or an index job said about the same waits behind it.
-Once the NAS answers, those of a check and a listing are gone, and the job's is there, because the job has to be resumed.
+It is the only message about that: what a check, a folder listing, opening a photo or an index job said about the same waits behind it.
+Once the NAS answers, all of these are gone but the job's, because the job has to be resumed.
 No message asks to connect a volume that is mounted.
 The progress of an order has Cancel instead.
 A result of what the user just did is gone for good, and only there does `Esc` press Dismiss.

@@ -172,17 +172,21 @@ struct FolderAfterOutageTests {
         #expect(await !model.listSubfolders(of: parent))
         _ = await model.rescanIndexedFolders()
         await model.indexFolders([library.photos.id], again: true)
+        // As after opening a photo.
+        model.mediaActionError = .timedOut
 
         #expect(model.volumeMessage != nil)
         #expect(model.shownFolderListingError == nil)
         #expect(model.shownRescanError == nil)
         #expect(model.shownIndexingError == nil)
+        #expect(model.mediaActionMessage == nil)
 
         library.fileSystem.setFailure(nil, at: OutageLibrary.parentPath)
         try await library.end(.stall)
 
         #expect(model.shownFolderListingError == nil)
         #expect(model.shownRescanError == nil)
+        #expect(model.mediaActionMessage == nil)
         // The job still waits to be resumed.
         #expect(model.shownIndexingError == .volumeDisconnected)
     }
@@ -194,10 +198,12 @@ struct FolderAfterOutageTests {
         await library.begin(.noticed)
         #expect(await !model.listSubfolders(of: try #require(library.photos.parentID)))
         #expect(model.shownFolderListingError?.reason == .volumeUnavailable)
+        model.mediaActionError = .volumeUnavailable
 
         try await library.end(.noticed)
 
         #expect(model.shownFolderListingError == nil)
+        #expect(model.mediaActionMessage == nil)
     }
 
     @Test func aFolderInTheTreeThatLosesTheVolumeAsksForAConnectionCheck() async throws {

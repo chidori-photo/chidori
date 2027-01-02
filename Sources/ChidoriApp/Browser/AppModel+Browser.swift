@@ -287,6 +287,9 @@ extension AppModel {
                 if folderListingError?.reason == .volumeUnavailable {
                     folderListingError = nil
                 }
+                if mediaActionError == .volumeUnavailable {
+                    mediaActionError = nil
+                }
             }
             noteVolume(workspace.snapshot.volumeStatus?.availability, isAnswer: isVolumeCheck)
             pendingRefresh = []

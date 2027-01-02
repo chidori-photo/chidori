@@ -32,10 +32,10 @@ Feature: A volume that doesn't answer
   @ui
   Scenario: What failed because of it says nothing beside that message
     Given the volume doesn't answer
-    When a check for changes, an index job or opening a folder in the tree fails because of it
+    When a check for changes, an index job, opening a folder in the tree or opening a photo fails because of it
     Then no message about that stands beside the one about the volume
     When the NAS answers again
-    Then there is no message about the check or the folder, and one about the index job
+    Then there is no message about the check, the folder or the photo, and one about the index job
 
   @ui
   Scenario: No message asks to connect a volume that is mounted

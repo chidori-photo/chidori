@@ -251,11 +251,14 @@ extension AppModel {
         }
     }
 
-    /// Removes what a check or a folder listing said if the outage that just ended can be
-    /// all it was about. What a job said stays, because it still has to be resumed.
+    /// Removes what a check, a folder listing or opening a photo said if the outage that
+    /// just ended can be all it was about. What a job said stays, because it still has to be resumed.
     private func forgetMessagesOfOutage() {
         if folderListingError?.isAboutVolume == true {
             folderListingError = nil
+        }
+        if mediaActionError?.isAboutVolume == true {
+            mediaActionError = nil
         }
         // A check of the open folder follows and says itself how it ends. Without its message
         // now, one that fails too would bring it right back.
