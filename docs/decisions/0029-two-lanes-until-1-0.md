@@ -19,7 +19,7 @@ chidori has one user and changes every day. Proving each change with a scenario,
 - scripts that merge, release, back up or change real data
 - concurrency that these depend on
 
-**Fast lane**, label `fast-lane`: everything that is only looked at, such as layout, the toolbar, the sidebar, messages, zoom, motion and the look of Settings.
+**Fast lane**, label `fast-lane`: everything that is only looked at, such as layout, the toolbar, the sidebar, the wording and look of messages, zoom, motion and the look of Settings.
 
 - No scenario, no failing test first, no mutants and no separate review. The main session reads the diff and looks at the result, in light and dark.
 - Logic in the core still gets tests, because its rules are hard to find again later.
@@ -48,7 +48,7 @@ Approved by the maintainer on 2027-01-02 ([#1505](https://github.com/nledford/ch
 **The data lane has two parts:**
 
 - **Critical:** what can lose or misplace a label, rating or keyword, writes or migrates the catalog, touches backups, decides which photo is shown, selected or changed, which file a picture came from or what is missing, changes files on the NAS, and the scripts that merge, release or check. All rules stay as they are. Every change to a file in [`scripts/critical-paths.txt`](../../scripts/critical-paths.txt) is critical, and so is any other change that does one of these things. The files decide, not the title, because such faults look harmless: Loupe view seems to be layout, but reports which photo is shown, and labels rely on that. If a critical file only gets another look, there is no behavior to test first, but the independent review stays.
-- **Standard:** other behavior, such as the state of the volume, messages and what is under way. A scenario, a failing test first and one independent review. No mutants.
+- **Standard:** other behavior, such as the state of the volume, what is under way, or when a message appears and what it claims. Only its wording and look are for the fast lane. A scenario, a failing test first and one independent review. No mutants.
 
 **In Standard, two rounds of review:** one of the change, one of the fixes. What the second finds is fixed with a failing test and without a third, or the change isn't merged. If a fix touches something critical, the change is critical.
 

@@ -79,7 +79,7 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 - **Before you start:** move the entry to "In progress", with your branch, and claim the issue (below).
 - **In the same step as the merge:** remove the entry and the `wip` label, before you start anything else.
 - **When something waits for the maintainer** (a decision, a try in the real app, a release): add it to that list, and say so in your reply too.
-- **Before a session ends:** what is unfinished stays under "In progress", with its branch pushed and one line on what is left in its issue.
+- **Before a session ends:** what is unfinished stays under "In progress", with one line on what is left in its issue. Push its branch if it is [ready for that](#commits-and-pull-requests); otherwise commit it on this Mac and name its worktree there.
 
 **Claim an issue with the label `wip`,** in every session, also when the maintainer gave you the issue directly:
 
@@ -91,14 +91,14 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 
 **Two lanes until 1.0** ([decision 0029](docs/decisions/0029-two-lanes-until-1-0.md)):
 
-- **Data lane:** the catalog, backups, finding changes on the NAS, whatever sets labels, ratings or keywords or decides which photos they reach, file operations, and scripts that merge, release or touch real data. All rules below count.
-- **Fast lane:** what is only looked at, such as layout, messages, zoom and motion. Pull requests get the label `fast-lane` instead of `behavior`. No scenario, failing test first, mutants or separate review; the main session reads the diff and looks at pictures in light and dark. Logic in the core still gets tests; new window tests come once a feature has settled.
+- **Data lane:** the catalog, backups, finding changes on the NAS, whatever sets labels, ratings or keywords or decides which photos they reach, file operations, and scripts that merge, release or touch real data.
+- **Fast lane:** what is only looked at, such as layout, the wording and look of messages, zoom and motion. Pull requests get the label `fast-lane` instead of `behavior`. No scenario, failing test first, mutants or separate review; the main session reads the diff and looks at pictures in light and dark. Logic in the core still gets tests; new window tests come once a feature has settled.
 - In doubt, or if a change belongs to both: data lane.
 
 **Until 0.5, the data lane has two parts** ([decision 0029](docs/decisions/0029-two-lanes-until-1-0.md#faster-until-05), which also limits spikes, unfinished features and work on the process):
 
 - **Critical:** every change to a file in [`scripts/critical-paths.txt`](scripts/critical-paths.txt), even if it only looks like layout, and whatever else can lose or misplace what he added. All rules below count. At most two at a time, and one migration that isn't released yet.
-- **Standard:** other behavior, such as messages and the state of the volume. Scenario, failing test first and an independent review, but no mutants, and two rounds of review at most. What the second finds is fixed with a failing test, or the change isn't merged.
+- **Standard:** other behavior, such as the state of the volume, or when a message appears and what it claims. Scenario, failing test first and an independent review, but no mutants, and two rounds of review at most. What the second finds is fixed with a failing test, or the change isn't merged.
 
 In the data lane:
 
@@ -147,9 +147,9 @@ In the data lane:
 - **Pictures:** a pull request that changes what is seen shows it, before and after, in light and dark, with made-up data only ([how](docs/CI.md#pictures-in-pull-requests)). Not needed for a change that a sentence tells just as well, such as a word or a menu item. They go on the branch `pr-assets`, never into `main`.
 - **What a review finds** is fixed in the same pull request only if this change caused it, or if the promise in its title isn't true without it. Anything else becomes an issue.
 - **Above about 500 changed lines,** look for a place to split before you ask for a review. If there is none, say why in the pull request.
-- **What needs approval:** once the maintainer has approved a piece of work, you may push its branch, open and update its pull request and, once all checks and reviews pass, merge it. Ask each time before closing a pull request, releasing (except a `0.x.0`, as the [roadmap](docs/ROADMAP.md#summary) says), deleting data, force-pushing, changing GitHub settings, or touching someone else's branch or pull request. Subagents leave pushing to whoever started them.
+- **What needs approval:** once the maintainer has approved a piece of work, you may push its branch, open and update its pull request and, once all checks and reviews pass, merge it. You may also close or replace a pull request that you opened, after a comment that says why. Ask each time before closing any other, releasing (except a `0.x.0`, as the [roadmap](docs/ROADMAP.md#summary) says), deleting data, force-pushing, changing GitHub settings, or touching someone else's branch or pull request. Subagents leave pushing to whoever started them.
 - **Merging:** nobody pushes to `main`. When everything else is done, run `just merge <number>`, with up to three finished pull requests. A single one waits for others that are about to be done, unless the maintainer or another task waits for it. Resolve their review comments first: it leaves out a pull request with an open one before the check, and names the file. It tests them on the current `main` itself, so no `just local-check` before, and no merging `main` into the branch unless it names a conflict or asks for it. If it refuses because the scripts in your worktree aren't `main`'s, start it as it says. Never merge or post the `Merge check` status any other way. If `main` moved twice, isn't what was tested, or nobody knows whether something was merged, tell the maintainer instead of looping.
-- **Stack work when that saves waiting,** such as when two changes touch the same files or both add a migration. Start the upper branch on the lower one, in a worktree of its own, but keep it on this Mac until the lower one is merged: `just red-first` judges a branch's first commit against `main`. Then put only its own commits on the new `main` (`git rebase --onto origin/main <last commit of the lower branch>`), the `test:` commit first, and push it. So nothing pushed is ever rewritten. If it was pushed already, that takes a new branch: force-pushing and closing pull requests still need approval. Each one is reviewed and merged as above, the lower one first.
+- **Stack work when that saves waiting,** such as when two changes touch the same files or both add a migration. Start the upper branch on the lower one, in a worktree of its own, but keep it on this Mac until the lower one is merged: `just red-first` judges a branch's first commit against `main`. Then put only its own commits on the new `main` (`git rebase --onto origin/main <last commit of the lower branch>`), the `test:` commit first, and push it. So nothing pushed is ever rewritten. If it was pushed already, that takes a new branch and a new pull request in place of the old one, because force-pushing still needs approval. Each one is reviewed and merged as above, the lower one first.
 - **`CI`** runs on `main` once a day, not after merging. Don't wait for it, don't add macOS jobs to pull requests, and tell the maintainer when it fails.
 
 ## Review
