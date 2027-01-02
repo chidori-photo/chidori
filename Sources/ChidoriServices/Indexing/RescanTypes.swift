@@ -28,10 +28,13 @@ public struct FoundChanges: Equatable, Sendable {
     /// forget them too. What it knows of an item doesn't always tell, because that can be from before
     /// the photo was read.
     public internal(set) var itemIDsWithNewPictures: Set<Int64> = []
+    /// The folders that took over a new name, in that order, an element for each.
+    public internal(set) var renamedFolders: [FolderRenames] = []
 
-    /// Whether the window has to read anything again. It doesn't for new pictures alone.
+    /// Whether the window has to read anything again. It doesn't for new pictures alone. New names of folders
+    /// come with `hasFolderChanges`, unless the check ended early and the window reads everything anyway.
     public var hasCatalogChanges: Bool { hasFolderChanges || !itemFolderIDs.isEmpty }
-    public var isEmpty: Bool { !hasCatalogChanges && itemIDsWithNewPictures.isEmpty }
+    public var isEmpty: Bool { !hasCatalogChanges && itemIDsWithNewPictures.isEmpty && renamedFolders.isEmpty }
 }
 
 /// One scheduled rescan of the library: how much it may hash, which folders it
@@ -439,10 +442,15 @@ public struct ScheduledRescan: Sendable {
         return changes
     }
 
-    /// The same for only the items with new pictures. All other changes stay.
-    mutating func takeNewPictures() -> FoundChanges {
-        defer { changes.itemIDsWithNewPictures = [] }
-        return FoundChanges(itemIDsWithNewPictures: changes.itemIDsWithNewPictures)
+    /// The same for only what the window can't see by reading everything again: the items with new pictures,
+    /// and the old names of folders. All other changes stay.
+    mutating func takeWhatOnlyTheCheckKnows() -> FoundChanges {
+        defer {
+            changes.itemIDsWithNewPictures = []
+            changes.renamedFolders = []
+        }
+        return FoundChanges(
+            itemIDsWithNewPictures: changes.itemIDsWithNewPictures, renamedFolders: changes.renamedFolders)
     }
 }
 

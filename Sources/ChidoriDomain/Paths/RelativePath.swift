@@ -155,6 +155,16 @@ public struct RelativePath: Hashable, Sendable {
         canonicalKey.utf8.starts(with: (folder.canonicalKey + "/").utf8)
     }
 
+    /// Where this is once the folder `old` is at `new`: `new` for `old` itself. Nil if it is neither `old` nor
+    /// inside it, as the two are spelled.
+    public func moved(from old: RelativePath, to new: RelativePath) -> RelativePath? {
+        // Bytes, because for a string, a slash and an accent after it are one character.
+        let (bytes, oldBytes) = (displayPath.utf8, old.displayPath.utf8)
+        let rest = bytes.dropFirst(oldBytes.count)
+        guard bytes.starts(with: oldBytes), rest.isEmpty || rest.first == UInt8(ascii: "/") else { return nil }
+        return try? RelativePath(new.displayPath + String(Substring(rest)))
+    }
+
     /// Whether this folder comes before `other` in the folder tree: siblings by name, and
     /// each folder right before everything inside it. The window shows folders in this
     /// order and index jobs read them in it, so both use this rule.

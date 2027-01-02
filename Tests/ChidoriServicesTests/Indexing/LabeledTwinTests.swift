@@ -1,6 +1,7 @@
 // Covers what I give to twins that changed places unnoticed, in
 // features/labeling/labels-and-moves.feature (decision 0017, section 8). `TwinCasesTests` has
 // where labels end up in all cases that the reviews of #513 compared.
+// Also "A rename isn't forgotten if the check ends early" in features/indexing/missing-files-and-folders.feature.
 import Synchronization
 import Testing
 import ChidoriDomain
@@ -306,6 +307,16 @@ func aCheckThatEndsEarlySaysWhichPicturesAreNew(isOutage: Bool) async throws {
     let (twins, user) = try await swappedTwins()
     let library = twins.library
     let id = try library.item(twins.path("a")).id
+    // A folder that gets another name before the check ends early.
+    library.nas.addFolders("Library/m")
+    library.nas.addFile("Library/m/trip.jpg")
+    _ = try await library.rescan("Library", policy: .folderOpen)
+    try await library.indexEverything()
+    // The check begins with those that were checked longest ago, so this one comes last.
+    library.clock.advance(by: 1_000)
+    _ = try await library.rescan("Library/n")
+    let renamed = try library.folder("Library/m")
+    library.nas.move("Library/m", to: "Library/k")
     try await user.label(twins.path("a"), .red)
     library.nas.addFile("Library/n/new.jpg")
     library.nas.setBeforeHash { [nas = library.nas, writer = library.catalog.writer] path in
@@ -314,7 +325,7 @@ func aCheckThatEndsEarlySaysWhichPicturesAreNew(isOutage: Bool) async throws {
     }
     let told = ToldChanges()
     let checks = told.checks(of: library)
-    let folderIDs = try ["Library/a", "Library/n"].map { try library.folder($0).id }
+    let folderIDs = try ["Library/a", "Library/m", "Library/n"].map { try library.folder($0).id }
     let end = await checks.runForUser(inFolders: folderIDs)
     switch end {
     case .lostVolume: #expect(isOutage)
@@ -323,7 +334,11 @@ func aCheckThatEndsEarlySaysWhichPicturesAreNew(isOutage: Bool) async throws {
     }
     try #require(try library.item(twins.path("a")).contentFingerprint == fingerprint("b", size: 200))
     // Before the end, which has the window read everything.
-    #expect(told.events.withLock { $0 } == [ToldChanges.onlyPictures(of: [id]), nil])
+    var news = ToldChanges.onlyPictures(of: [id])
+    let now = try library.folder("Library/k").path
+    news.renamedFolders = [FolderRenames(
+        newestCollectionID: 0, changes: [FolderPathChange(folderID: renamed.id, from: renamed.path, to: now)])]
+    #expect(told.events.withLock { $0 } == [news, nil])
 
     guard isOutage else { return }
     // Going on with it doesn't make the picture anew once more.
@@ -333,7 +348,7 @@ func aCheckThatEndsEarlySaysWhichPicturesAreNew(isOutage: Bool) async throws {
     await lookOnce(checks)
     let later = told.events.withLock { $0 }.compactMap(\.self)
     #expect(try later.contains { try $0.itemFolderIDs.contains(library.folder("Library/n").id) })
-    #expect(later.allSatisfy { $0.itemIDsWithNewPictures.isEmpty })
+    #expect(later.allSatisfy { $0.itemIDsWithNewPictures.isEmpty && $0.renamedFolders.isEmpty })
 }
 
 /// I moved a labeled photo to a folder that I opened, and another photo is in its old place. The check begins

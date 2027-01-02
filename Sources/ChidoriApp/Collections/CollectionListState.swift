@@ -55,6 +55,8 @@ final class CollectionListState {
     /// The same as rows, kept as built.
     private(set) var nodes: [OutlineNodeSnapshot<CollectionRowID>] = []
     var couldNotRead = false
+    /// Which of the smart collections find fewer photos because folders have new names.
+    let renamed = RenamedCollections()
     /// The number of the newest read, so that an older one that ends later changes nothing.
     @ObservationIgnored var lastRead = 0
     /// The row that the user clicked, went to with the arrow keys, moved or renamed. A smart

@@ -304,11 +304,14 @@ extension CatalogIndexer {
             // Before each try, also the first one: without labels, nothing comes between that and the new name.
             guard try await isStillRenamed(old, to: new, connection: connection, run: run) else { return .hasToWait }
             switch try rename(old, to: new, compared, run: run) {
-            case .renamed(let ids):
+            case .renamed(let ids, let newestCollectionID):
                 // It can only cause more lookups.
                 rememberedLookups.notePhotoLeft()
                 rescan.changes.hasFolderChanges = true
                 rescan.changes.itemFolderIDs.formUnion(ids)
+                rescan.changes.renamedFolders.append(FolderRenames(
+                    newestCollectionID: newestCollectionID,
+                    changes: [FolderPathChange(folderID: old.id, from: old.path, to: new)]))
                 rescan.recordNewName(of: old.id, renamedIDs: ids)
                 return .given(folderIDs: ids)
             case .unprovable, .refused:
@@ -439,13 +442,8 @@ extension CatalogIndexer {
     private static func path(
         _ path: RelativePath, ifIn old: RelativePath, was new: RelativePath
     ) throws -> RelativePath {
-        // Bytes, because for a string, a slash and an accent after it are one character.
-        let (bytes, oldBytes) = (path.displayPath.utf8, old.displayPath.utf8)
-        let rest = bytes.dropFirst(oldBytes.count)
-        guard bytes.starts(with: oldBytes), rest.isEmpty || rest.first == UInt8(ascii: "/") else {
-            throw CatalogError.invalidStoredData
-        }
-        return try RelativePath(new.displayPath + String(Substring(rest)))
+        guard let moved = path.moved(from: old, to: new) else { throw CatalogError.invalidStoredData }
+        return moved
     }
 
     /// Stands for a known folder in its new place, which the catalog doesn't have yet. For reading there, and for

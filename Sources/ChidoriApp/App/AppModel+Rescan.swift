@@ -383,6 +383,7 @@ extension AppModel {
         // First, so that whatever shows the new details asks for the new pictures.
         changes.itemIDsWithNewPictures.forEach(thumbnails.remove)
         replacedItems.report(changes.replacedItems.filter { selection.contains($0.key) })
+        findCollectionsLosingPhotos(changes.renamedFolders, using: environment)
         var refresh: BrowserRefresh = []
         if changes.hasFolderChanges {
             refresh.insert(.folderList)
