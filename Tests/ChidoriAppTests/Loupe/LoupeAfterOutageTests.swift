@@ -177,7 +177,11 @@ extension WindowTests {
         await waitUntil { loupe.readCount(10) == 1 }
 
         loupe.model.suspectNAS()
-        await waitUntil { loupe.model.volumeMessage != nil && loupe.readCount(10) == 2 }
+        // The pause too, which can start after the message shows. Ending one that hasn't started
+        // does nothing, and then no further check would come.
+        await waitUntil {
+            loupe.model.volumeMessage != nil && loupe.readCount(10) == 2 && loupe.pauses.startedCount == 1
+        }
 
         // The reads before still hang. The next one answers.
         loupe.loader.block(with: nil)
