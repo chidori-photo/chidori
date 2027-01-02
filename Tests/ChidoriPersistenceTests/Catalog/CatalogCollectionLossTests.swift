@@ -193,3 +193,17 @@ func aNewNameIsTheReasonOnlyForWhatItChanges(text: String, folderID: Int64?, cou
     #expect(named(losses) == ["Made before": 4, "Made between": 1])
     #expect(losses.folderIDs == [2, 4])
 }
+
+/// What a collection uses twice is worked out once, in a step of the query before the one that counts, which has
+/// to pass on what the count looks at.
+@Test func aCollectionThatUsesAnotherTwiceIsCounted() async throws {
+    let catalog = try makeLibrary()
+    let rome = try save(catalog, "Rome", path("rome"))
+    try save(catalog, "Twice", .any([
+        .all([.collection(rome.id), .kind(.photo)]), .all([.collection(rome.id), .kind(.video)]),
+    ]))
+
+    let losses = try await catalog.collectionLosses(of: [change(2, "Rome 2019", "Italy 2019")])
+
+    #expect(named(losses) == ["Rome": 3, "Twice": 3])
+}

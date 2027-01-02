@@ -240,15 +240,16 @@ private final class FakeLosses: CollectionLossCatalog {
     fake.losesNothing.withLock { $0 = true }
     let renamed = RenamedCollections()
     let change = FolderPathChange(folderID: 1, from: try RelativePath("L/Rome"), to: try RelativePath("L/Italy"))
+    let find = FindLosingCollections(catalog: fake)
     await withCheckedContinuation { counted in
-        renamed.add([change], newestCollectionID: 1, using: FindLosingCollections(catalog: fake)) { _ in counted.resume() }
+        renamed.add([change], newestCollectionID: 1, using: find) { _ in counted.resume() }
     }
 
     fake.losesNothing.withLock { $0 = false }
     renamed.countAgain()
     // Counted after that one if it had been asked for.
     let oslo = FolderPathChange(folderID: 2, from: try RelativePath("L/Oslo"), to: try RelativePath("L/Norway"))
-    renamed.add([oslo], newestCollectionID: 1, using: FindLosingCollections(catalog: fake)) { _ in }
+    renamed.add([oslo], newestCollectionID: 1, using: find) { _ in }
     await waitUntil { !renamed.losses.isEmpty }
     #expect(renamed.counted == [oslo])
 }
