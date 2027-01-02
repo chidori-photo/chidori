@@ -71,6 +71,9 @@ public actor LargePhotos {
         let id: Int
         let key: Key
         let task: Task<LargePhoto, any Error>
+        /// For a load that reads its file a second time: how often that had been replaced when it began
+        /// to (`ReplacedFiles`). Nil before.
+        var replacementsAtReread: Int?
     }
 
     private let store: any CatalogLookup
@@ -97,6 +100,7 @@ public actor LargePhotos {
     private var waitingAhead: [Wanted] = []
     private var running: Load?
     private var loadCount = 0
+    private let replacedFiles = ReplacedFiles()
     /// Decoded photos, the most recently used last.
     private var cache: [(key: Key, photo: LargePhoto)] = []
 
@@ -196,8 +200,10 @@ public actor LargePhotos {
     }
 
     /// Forgets the decoded photos of an item that is about to stand for another photo with the
-    /// same path, size and time (`CatalogIndexer`, issue #513).
+    /// same path, size and time (`CatalogIndexer`, issue #513). One that is being loaded from the
+    /// earlier photo isn't kept either (`run`).
     public func forget(_ item: MediaItem) {
+        replacedFiles.note(item.id)
         cache.removeAll { $0.key.itemID == item.id }
     }
 
@@ -230,8 +236,12 @@ public actor LargePhotos {
             loadNext()
             return entry.photo
         }
-        // Even a neighbor has to make way. It is loaded again afterwards.
-        stopRunning(unless: [wanted.key])
+        // Even a neighbor has to make way. It is loaded again afterwards. So does a load of this very
+        // photo that reads a second time, if the file was replaced once more since.
+        let isOutdated = running.map { load in
+            load.replacementsAtReread.map { $0 != replacedFiles.count(of: load.key.itemID) } ?? false
+        } ?? false
+        stopRunning(unless: isOutdated ? [] : [wanted.key])
         // One that was loaded ahead counts from now on too.
         let wait = userWaits?.makeWait()
         wait?.set(isWaiting: true)
@@ -309,9 +319,18 @@ public actor LargePhotos {
     // MARK: - Loading one photo
 
     private func run(_ wanted: Wanted, id: Int) async throws -> LargePhoto {
-        let result: Result<LargePhoto, any Error>
+        let itemID = wanted.item.id
+        let result: Result<(photo: LargePhoto, replacements: Int), any Error>
         do {
-            result = .success(try await load(wanted))
+            var read = try await load(wanted)
+            // Another photo took the file's place since this read began (`forget`), so it may show the
+            // earlier one. Once more, and no further: files that change all the time would keep it going
+            // for ever. A load that was dropped meanwhile leaves `running` alone: it may be a newer one.
+            if running?.id == id, read.replacements != replacedFiles.count(of: itemID) {
+                running?.replacementsAtReread = replacedFiles.count(of: itemID)
+                read = try await load(wanted)
+            }
+            result = .success(read)
         } catch {
             result = .failure(error)
         }
@@ -321,9 +340,9 @@ public actor LargePhotos {
         }
         running = nil
         switch result {
-        case .success(let photo):
-            if photo.source == .knownFile {
-                keep(photo, for: wanted.key)
+        case .success(let read):
+            if read.photo.source == .knownFile, read.replacements == replacedFiles.count(of: itemID) {
+                keep(read.photo, for: wanted.key)
             }
         case .failure(LargePhotoError.disconnected), .failure(LargePhotoError.tooSlow):
             // The others would only block more threads.
@@ -332,29 +351,32 @@ public actor LargePhotos {
             break
         }
         loadNext()
-        return try result.get()
+        return try result.get().photo
     }
 
-    private func load(_ wanted: Wanted) async throws -> LargePhoto {
+    /// - Returns: Also how often the file had been replaced when reading it began (`ReplacedFiles`).
+    private func load(_ wanted: Wanted) async throws -> (photo: LargePhoto, replacements: Int) {
         guard let volume = try store.volume(id: wanted.item.volumeID) else {
             throw CatalogError.invalidStoredData
         }
         let mount = try await currentMount(of: volume)
         let file: Data
         let source: PictureSource
+        let replacements: Int
         do {
-            (file, source) = try await readFile(
+            (file, source, replacements) = try await readFile(
                 of: wanted.item, onVolumeAt: mount.path
             )
         } catch {
             throw await reason(for: error, loading: wanted, from: volume, mount: mount)
         }
         do {
-            return try await decodingThreads.read { [loader] in
+            let photo = try await decodingThreads.read { [loader] in
                 var photo = try loader.decode(file, at: wanted.key.size)
                 photo.source = source
                 return photo
             }
+            return (photo, replacements)
         } catch NASReadError.timedOut {
             throw LargePhotoError.damaged
         }
@@ -372,19 +394,24 @@ public actor LargePhotos {
         }
     }
 
-    private func readFile(of item: MediaItem, onVolumeAt mountPath: String) async throws -> (Data, PictureSource) {
+    private func readFile(
+        of item: MediaItem, onVolumeAt mountPath: String
+    ) async throws -> (Data, PictureSource, Int) {
         let path = VolumeMountPath.absolutePath(mountPath: mountPath, relative: item.path)
         let known = PictureSource.SeenFile(size: item.fileSize, modifiedAt: item.modifiedAt)
         // `reader` stops waiting for a read, but can't end it. This does, at the
         // next part of the file, however this function ends.
         let cancellation = ReadCancellation()
         defer { cancellation.cancel() }
-        return try await reader.read { [loader, fileSystem] in
-            try PictureSource.reading(known) {
+        return try await reader.read { [loader, fileSystem, replacedFiles] in
+            // Only now, as this may have waited for its turn.
+            let replacements = replacedFiles.count(of: item.id)
+            let (file, source) = try PictureSource.reading(known) {
                 try loader.readFile(atPath: path) { cancellation.isCanceled }
             } lookUp: {
                 (try? PictureSource.of(path, onVolumeAt: mountPath, known: known, in: fileSystem)) ?? .unclear
             }
+            return (file, source, replacements)
         }
     }
 
