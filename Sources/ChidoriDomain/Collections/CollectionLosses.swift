@@ -19,8 +19,7 @@ extension [FolderPathChange] {
         var from = later.from
         if let index {
             from = self[index].from
-        } else if let above = filter({ later.from.isInside($0.to) })
-            .max(by: { $0.to.displayPath.utf8.count < $1.to.displayPath.utf8.count }),
+        } else if let above = nearest(above: later.from),
             let path = later.from.withNamesAbove(from: above.to, to: above.from) {
             // The names above it are still the ones from before.
             from = path
@@ -39,20 +38,26 @@ extension [FolderPathChange] {
     ///
     /// - Parameter shown: These changes as they were before the last ones were added, or none.
     public func removing(_ shown: [FolderPathChange]) -> [FolderPathChange] {
+        let shownIDs = Set(shown.map(\.folderID))
         let later = map { change in
-            let seen = shown.first { $0.folderID == change.folderID }?.to ?? shown.newPath(of: change.from)
-            return FolderPathChange(folderID: change.folderID, from: seen, to: change.to)
+            let isShown = shownIDs.contains(change.folderID)
+            // Of a folder that he hasn't seen, he can have seen the names above it.
+            let known = isShown ? change : filter { shownIDs.contains($0.folderID) }.nearest(above: change.to)
+            guard let known, let seen = shown.first(where: { $0.folderID == known.folderID })?.to else { return change }
+            let from = isShown ? seen : change.from.replacingFirstNames(seen.nameCount, with: seen) ?? change.from
+            return FolderPathChange(folderID: change.folderID, from: from, to: change.to)
         }
         return later.filter { change in
-            later.filter { $0.folderID != change.folderID }.newPath(of: change.from) != change.to
+            let above = later.filter { $0.folderID != change.folderID }.nearest(above: change.to)?.to
+            let moved = above.flatMap { change.from.replacingFirstNames($0.nameCount, with: $0) } ?? change.from
+            return moved != change.to
         }
     }
 
-    /// Where a folder that isn't in these changes is after them: inside the nearest one that is.
-    private func newPath(of path: RelativePath) -> RelativePath {
-        filter { path.isInside($0.from) }
-            .max { $0.from.displayPath.utf8.count < $1.from.displayPath.utf8.count }
-            .flatMap { path.withNamesAbove(from: $0.from, to: $0.to) } ?? path
+    /// The innermost of these folders that `path` is in, as all are called now. Never by the old names: a new
+    /// folder can have taken one that became free, so an old path doesn't tell which folder is meant.
+    private func nearest(above path: RelativePath) -> FolderPathChange? {
+        filter { path.isInside($0.to) }.max { $0.to.nameCount < $1.to.nameCount }
     }
 }
 
@@ -81,8 +86,8 @@ extension RelativePath {
 /// The new folder names since a moment, for the smart collections that were there then. One that was made later
 /// hasn't lost a photo to them.
 public struct FolderRenames: Hashable, Sendable {
-    /// The highest ID of a smart collection at that moment. IDs are never used again, so one with a higher ID was
-    /// made later.
+    /// The highest ID that a smart collection had had by that moment, also if that one is deleted: the user can
+    /// bring it back. IDs are never used again, so one with a higher ID was made later.
     public let newestCollectionID: Int64
     public let changes: [FolderPathChange]
 
@@ -93,10 +98,10 @@ public struct FolderRenames: Hashable, Sendable {
 }
 
 extension [FolderRenames] {
-    /// With these renames too. If collections were made since the last element began, one more begins for them,
-    /// with only what comes now.
+    /// With these renames too, which came after the others. If collections were made since the last element
+    /// began, one more begins for them, with only what comes now.
     ///
-    /// - Parameter newestCollectionID: The highest one now.
+    /// - Parameter newestCollectionID: As in `FolderRenames`, at the moment of the renames.
     public func adding(_ later: [FolderPathChange], newestCollectionID: Int64) -> [FolderRenames] {
         var all = self
         if newestCollectionID > all.last?.newestCollectionID ?? .min {
@@ -152,7 +157,8 @@ extension [FolderPathChange] {
     ///
     /// - Parameter change: One of these.
     public func steps(to change: FolderPathChange) -> [FolderRenameStep] {
-        let above = filter { change.from.isInside($0.from) }.sorted { $0.from.nameCount < $1.from.nameCount }
+        // By the names of now, as in `nearest(above:)`.
+        let above = filter { change.to.isInside($0.to) }.sorted { $0.to.nameCount < $1.to.nameCount }
         var steps: [FolderRenameStep] = []
         var path = change.from
         for renamed in above + [change] {

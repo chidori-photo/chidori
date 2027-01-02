@@ -112,6 +112,18 @@ private func step(_ name: FolderPathChange, _ from: String, _ to: String) throws
     #expect(try [above, inside].steps(to: inside) == [step(above, "L/Rome/x", "L/Italy/x")])
 }
 
+/// "Rome" got another name, and then a new folder took the one that became free.
+@Test func aNewFolderWithAnOldNameIsNotTheRenamedOne() throws {
+    let rome = try change(1, "L/Rome", "L/Italy")
+    let day = try change(6, "L/Rome/Day", "L/Rome/Tag")
+    let changes = [rome].adding(day)
+    #expect(changes == [rome, day])
+    #expect(try changes.steps(to: day) == [step(day, "L/Rome/Day", "L/Rome/Tag")])
+    // Also if the user had seen the first name only.
+    #expect(changes.removing([rome]) == [day])
+    #expect(changes.removing([]) == [rome, day])
+}
+
 @Test func renamesSinceACollectionWasMadeAreKeptApartFromThoseBefore() throws {
     let rome = try change(1, "L/Rome", "L/Italy")
     let oslo = try change(2, "L/Oslo", "L/Norway")
