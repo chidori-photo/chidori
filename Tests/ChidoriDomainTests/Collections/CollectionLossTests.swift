@@ -90,3 +90,24 @@ private func collection(_ id: Int64) -> CollectionReference {
     // But it is if it has got its old name back after the message.
     #expect(try childFirst.adding(change(2, "L/A/y", "L/A/x")).removing(childFirst) == [change(2, "L/A/y", "L/A/x")])
 }
+
+private func step(_ name: FolderPathChange, _ from: String, _ to: String) throws -> FolderRenameStep {
+    FolderRenameStep(name: name, from: try RelativePath(from), to: try RelativePath(to))
+}
+
+@Test func aFolderInsideRenamedOnesGetsItsNewPathOneNameAtATime() throws {
+    let cam = try change(3, "L/Rome/Day/Cam", "L/Italy/Tag/Foto")
+    let changes = try [change(2, "L/Rome/Day", "L/Italy/Tag"), cam, change(1, "L/Rome", "L/Italy")]
+    #expect(try changes.steps(to: cam) == [
+        step(change(1, "L/Rome", "L/Italy"), "L/Rome/Day/Cam", "L/Italy/Day/Cam"),
+        step(change(2, "L/Italy/Day", "L/Italy/Tag"), "L/Italy/Day/Cam", "L/Italy/Tag/Cam"),
+        step(change(3, "L/Italy/Tag/Cam", "L/Italy/Tag/Foto"), "L/Italy/Tag/Cam", "L/Italy/Tag/Foto"),
+    ])
+}
+
+/// Such as one that only has another path because of the folder above it, or a name in another case.
+@Test func aNameThatStaysTheSameIsNoStep() throws {
+    let inside = try change(2, "L/Rome/x", "L/Italy/X")
+    let above = try change(1, "L/Rome", "L/Italy")
+    #expect(try [above, inside].steps(to: inside) == [step(above, "L/Rome/x", "L/Italy/x")])
+}

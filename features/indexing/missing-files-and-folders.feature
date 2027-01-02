@@ -178,6 +178,7 @@ Feature: Missing files and folders
     When a folder gets another name, with a renamed folder inside it
     Then those that find fewer photos are named
     And those that find as many or more aren't
+    And only the folder whose new name takes photos from them is named for it, not one inside it
 
   @services
   Scenario: A file has the name of a folder, or the other way round

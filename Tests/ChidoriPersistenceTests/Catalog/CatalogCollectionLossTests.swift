@@ -92,3 +92,81 @@ func onlyCollectionsThatFindFewerPhotosAreNamed(hasNewName: Bool) async throws {
     #expect(named(losses) == ["Days": 1, "Rome": 3])
     #expect(losses.folderIDs == [2, 3])
 }
+
+/// "Rome 2019" (2), "Day" (3) inside it and "Cam" (4) inside that, with this many photos each.
+private func makeNestedLibrary(_ photos: [Int64]) throws -> CatalogDatabase {
+    let catalog = try makeDatabase()
+    try catalog.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try db.execute(sql: """
+            INSERT INTO folders (id, volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+            VALUES (2, 1, 1, 'Rome 2019', 'Library/Rome 2019', 'library/rome 2019', 'indexed'),
+                (3, 1, 2, 'Day', 'Library/Rome 2019/Day', 'library/rome 2019/day', 'indexed'),
+                (4, 1, 3, 'Cam', 'Library/Rome 2019/Day/Cam', 'library/rome 2019/day/cam', 'indexed')
+            """)
+        for (folderID, count) in zip(Int64(2)..., photos) {
+            for number in 0..<count {
+                let name = "\(folderID)-\(number).jpg"
+                try insertMediaItem(db, folderID: folderID, displayName: name, canonicalName: name)
+            }
+        }
+    }
+    return catalog
+}
+
+/// Each new name is counted with those of the folders above it in place, so that no folder gets what another one's
+/// new name did.
+@Test func eachNewNameIsCountedWithTheNewNamesAboveItInPlace() async throws {
+    let catalog = try makeNestedLibrary([0, 3])
+    try save(catalog, "Rome", path("rome"))
+    try save(catalog, "Days", path("day"))
+
+    let losses = try await catalog.collectionLosses(of: [
+        change(3, "Rome 2019/Day", "Italy 2019/Tag"), change(2, "Rome 2019", "Italy 2019"),
+    ])
+
+    #expect(named(losses) == ["Days": 3, "Rome": 3])
+    #expect(losses.folderIDs == [2, 3])
+    // "Day" has nothing to do with it.
+    try catalog.write { try $0.execute(sql: "DELETE FROM smart_collections WHERE name = 'Days'") }
+    let rome = try await catalog.collectionLosses(of: [
+        change(3, "Rome 2019/Day", "Italy 2019/Tag"), change(2, "Rome 2019", "Italy 2019"),
+    ])
+    #expect(named(rome) == ["Rome": 3])
+    #expect(rome.folderIDs == [2])
+}
+
+private let threeNewNames = [
+    ("Rome 2019/Day/Cam", "Italy 2019/Tag/Foto"), ("Rome 2019", "Italy 2019"), ("Rome 2019/Day", "Italy 2019/Tag"),
+]
+
+private func threeChanges() throws -> [FolderPathChange] {
+    try zip([Int64(4), 2, 3], threeNewNames).map { try change($0, $1.0, $1.1) }
+}
+
+@Test(arguments: [
+    ("rome", Int64(2), 3), ("day", 3, 2), ("cam", 4, 1),
+    // In a folder's path only between two of the new names.
+    ("italy 2019/day/", nil, 0),
+])
+func aNewNameIsTheReasonOnlyForWhatItChanges(text: String, folderID: Int64?, count: Int) async throws {
+    let catalog = try makeNestedLibrary([1, 1, 1])
+    try save(catalog, "Found", path(text))
+
+    let losses = try await catalog.collectionLosses(of: threeChanges())
+
+    #expect(named(losses) == (count == 0 ? [:] : ["Found": count]))
+    #expect(losses.folderIDs == Set([folderID].compactMap(\.self)))
+}
+
+/// The new name of "Day" gives back some of what the one above took.
+@Test func aFolderAboveCanLoseWhileOneInsideItGains() async throws {
+    let catalog = try makeNestedLibrary([1, 1, 1])
+    try save(catalog, "Rome or Tag", .any([path("rome"), path("tag")]))
+
+    let losses = try await catalog.collectionLosses(of: threeChanges())
+
+    #expect(named(losses) == ["Rome or Tag": 1])
+    #expect(losses.folderIDs == [2])
+}

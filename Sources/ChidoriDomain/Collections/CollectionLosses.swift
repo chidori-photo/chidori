@@ -62,13 +62,63 @@ extension RelativePath {
     /// strict, because there another spelling means that it read something else than it thinks.
     fileprivate func withNamesAbove(from old: RelativePath, to new: RelativePath) -> RelativePath? {
         guard canonicalKey == old.canonicalKey || isInside(old) else { return nil }
-        return replacingFirstNames(Self.components(of: old.displayPath).count, with: new)
+        return replacingFirstNames(old.nameCount, with: new)
+    }
+
+    fileprivate var nameCount: Int { Self.components(of: displayPath).count }
+
+    fileprivate func firstNames(_ count: Int) -> RelativePath? {
+        try? RelativePath(Self.components(of: displayPath).prefix(count).joined(separator: "/"))
     }
 
     /// This path with the names of `folder` in place of its first `count` names.
     fileprivate func replacingFirstNames(_ count: Int, with folder: RelativePath) -> RelativePath? {
         let rest = Self.components(of: displayPath).dropFirst(count)
         return try? RelativePath(([folder.displayPath] + rest).joined(separator: "/"))
+    }
+}
+
+/// One new name among those that change the path of a renamed folder.
+public struct FolderRenameStep: Equatable, Sendable {
+    /// The folder that gets its new name in this step, with its own path before and after it.
+    public let name: FolderPathChange
+    /// The path of the renamed folder whose photos the step is about, before and after it. The same as the ones
+    /// of `name` if that is the folder itself.
+    public let from: RelativePath
+    public let to: RelativePath
+
+    public init(name: FolderPathChange, from: RelativePath, to: RelativePath) {
+        self.name = name
+        self.from = from
+        self.to = to
+    }
+}
+
+extension [FolderPathChange] {
+    /// The way from the old path of `change` to its new one, one new name at a time, the outermost first. So
+    /// what a folder's new name changes is never counted as the doing of one inside it. Each step starts
+    /// where the one before it ended.
+    ///
+    /// - Parameter change: One of these.
+    public func steps(to change: FolderPathChange) -> [FolderRenameStep] {
+        let above = filter { change.from.isInside($0.from) }.sorted { $0.from.nameCount < $1.from.nameCount }
+        var steps: [FolderRenameStep] = []
+        var path = change.from
+        for renamed in above + [change] {
+            let depth = renamed.from.nameCount
+            // The names above it are the new ones already, and `renamed.to` has them.
+            guard let old = path.firstNames(depth), let next = path.replacingFirstNames(depth, with: renamed.to) else {
+                continue
+            }
+            // A name that only differs in case or Unicode form changes no rule.
+            if old.canonicalKey != renamed.to.canonicalKey {
+                steps.append(FolderRenameStep(
+                    name: FolderPathChange(folderID: renamed.folderID, from: old, to: renamed.to),
+                    from: path, to: next))
+            }
+            path = next
+        }
+        return steps
     }
 }
 
@@ -97,11 +147,11 @@ public struct CollectionLosses: Equatable, Sendable {
     public var isEmpty: Bool { collections.isEmpty }
 }
 
-/// The rule for which smart collections are named, from how many photos each finds in each renamed folder
-/// with the old path and with the new one.
+/// The rule for which smart collections are named, from how many photos fewer each finds because of each new
+/// folder name.
 public struct CollectionLossCount: Sendable {
     private var collections: [CollectionReference] = []
-    /// For each collection, how many fewer it finds in each folder. Less than 0 if it finds more.
+    /// For each collection, how many fewer it finds because of each folder's new name. Less than 0 if it finds more.
     private var fewer: [CollectionReference: [Int64: Int]] = [:]
 
     public init() {}
