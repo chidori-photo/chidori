@@ -171,3 +171,17 @@ Feature: Thumbnail service
     Given I have seen the thumbnail of a photo
     When a photo with the same size and modification time takes its place, and chidori noticed that
     Then I see the thumbnail of the new photo
+
+  @services
+  Scenario: Another photo takes the place while the thumbnail is still being made
+    Given the thumbnail of a photo is being made
+    When a photo with the same size and modification time takes its place, and chidori notices that
+    Then the thumbnail is made once more, and I see the new photo without doing anything
+    And the thumbnail of the old photo isn't kept
+
+  @services
+  Scenario: A third photo takes the place while the thumbnail is made once more
+    Given another photo took a photo's place while its thumbnail was being made
+    When a third one takes that place while the thumbnail is made once more
+    Then it isn't made a third time for this request, and it isn't kept
+    And the next one who asks for it gets the third photo

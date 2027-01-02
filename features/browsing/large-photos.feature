@@ -11,6 +11,25 @@ Feature: Large photos
     And then the next photo is loaded ahead, and then the previous one
 
   @services
+  Scenario Outline: Another photo takes the place of one that is still being loaded
+    Given a photo is being loaded <how>
+    When a photo with the same size and modification time takes its place, and chidori notices that
+    Then it is loaded once more, and I see the new photo without doing anything
+    And the old photo isn't kept
+
+    Examples:
+      | how              |
+      | to be shown      |
+      | ahead of my view |
+
+  @services
+  Scenario: A third photo takes the place while a photo is loaded once more
+    Given another photo took the place of one that was being loaded
+    When a third one takes that place while it is loaded once more
+    Then it isn't loaded a third time, and what was loaded isn't kept
+    And the next time I show it, I see the third photo
+
+  @services
   Scenario: Going to the next photo takes no time
     Given a photo is shown and the next one was loaded ahead
     When I go to the next photo

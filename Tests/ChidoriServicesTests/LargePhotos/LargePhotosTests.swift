@@ -123,7 +123,118 @@ struct LargePhotosTests {
         #expect(loader.reads.count == 4)
     }
 
-    // MARK: - Files that chidori doesn't know yet
+    // MARK: - Replaced while loading
+
+    /// Another photo with the same size and time takes a file's place, and a check notices that.
+    private func replace(_ item: MediaItem, with content: String, in photos: LargePhotos) async {
+        loader.setFile(absolute("Library/\(item.displayName)"), content)
+        await photos.forget(item)
+    }
+
+    /// Makes decoding block until the test lets it go on: the old file is read by then.
+    private func blockDecodes() {
+        loader.setBeforeDecode { [stall] in try stall.block() }
+    }
+
+    /// Asks for a photo. The counter says whether that is done, so that a test that waits for a read
+    /// that never comes goes on and fails.
+    private func ask(
+        _ item: MediaItem, of photos: LargePhotos
+    ) -> (task: Task<LargePhoto, any Error>, done: TestCounter) {
+        let done = TestCounter()
+        let task = Task {
+            defer { _ = done.increment() }
+            return try await photos.show(item, fitting: Self.box)
+        }
+        return (task, done)
+    }
+
+    @Test func aPhotoWhoseFileWasReplacedWhileItWasLoadedIsLoadedOnceMore() async throws {
+        defer { stall.open() }
+        let item = try addPhotos(1)[0]
+        blockDecodes()
+        let photos = makePhotos()
+        let asked = ask(item, of: photos)
+        try await stall.waitForBlocked(1)
+
+        await replace(item, with: "80 60", in: photos)
+        stall.letNewReadsPass()
+        stall.release(1)
+
+        #expect(try await asked.task.value.fullSize == PixelSize(width: 80, height: 60))
+        #expect(loader.reads == ["0.jpg", "0.jpg"])
+        #expect(try await photos.show(item, fitting: Self.box).fullSize == PixelSize(width: 80, height: 60))
+        #expect(loader.reads.count == 2, "the new one is kept")
+    }
+
+    @Test func aPhotoLoadedAheadWhoseFileWasReplacedIsLoadedOnceMore() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(2)
+        blockDecodes()
+        let photos = makePhotos()
+        let first = Task { try await photos.show(items[0], fitting: Self.box, next: items[1]) }
+        try await stall.waitForBlocked(1)
+        stall.release(1)
+        _ = try await first.value
+        try await stall.waitForRead(2)
+
+        await replace(items[1], with: "80 60", in: photos)
+        stall.letNewReadsPass()
+        stall.release(2)
+        try await waitUntilIdle(photos)
+
+        #expect(loader.reads == ["0.jpg", "1.jpg", "1.jpg"])
+        #expect(try await photos.show(items[1], fitting: Self.box).fullSize == PixelSize(width: 80, height: 60))
+        #expect(loader.reads.count == 3)
+    }
+
+    /// Twice is enough for one call, or files that change all the time would keep it going for ever.
+    @Test func replacedAgainWhileItIsLoadedOnceMoreItIsShownButNotKept() async throws {
+        defer { stall.open() }
+        let item = try addPhotos(1)[0]
+        blockDecodes()
+        let photos = makePhotos()
+        let asked = ask(item, of: photos)
+        try await stall.waitForBlocked(1)
+        await replace(item, with: "80 60", in: photos)
+        stall.release(1)
+        try await waitUntil { stall.startedCount == 2 || asked.done.value == 1 }
+
+        await replace(item, with: "120 90", in: photos)
+        stall.letNewReadsPass()
+        stall.release(2)
+
+        #expect(try await asked.task.value.fullSize == PixelSize(width: 80, height: 60))
+        #expect(loader.reads.count == 2)
+        #expect(await photos.cachedBytes == 0)
+        #expect(try await photos.show(item, fitting: Self.box).fullSize == PixelSize(width: 120, height: 90))
+        #expect(loader.reads.count == 3)
+    }
+
+    /// The second reading may only bring the photo before the third one, so a later call doesn't wait for it.
+    @Test func aCallAfterYetAnotherReplacementDoesNotWaitForTheSecondReading() async throws {
+        defer { stall.open() }
+        let item = try addPhotos(1)[0]
+        blockDecodes()
+        let photos = makePhotos()
+        let first = ask(item, of: photos)
+        try await stall.waitForBlocked(1)
+        await replace(item, with: "80 60", in: photos)
+        stall.release(1)
+        try await waitUntil { stall.startedCount == 2 || first.done.value == 1 }
+        await replace(item, with: "120 90", in: photos)
+
+        // The decoder of the second reading stays busy, and another one is free.
+        stall.letNewReadsPass()
+        let later = ask(item, of: photos)
+        // By then it has joined the second reading, or started one of its own.
+        try await waitUntil { await photos.callCount == 2 }
+        stall.release(2)
+
+        #expect(try await later.task.value.fullSize == PixelSize(width: 120, height: 90))
+        await #expect(throws: CancellationError.self) { try await first.task.value }
+    }
+
 
     /// A photo that shows another file is read again each time, so the earlier one is shown once it is back.
     @Test func aPhotoSaysWhetherItsFileIsTheOneInTheCatalogAndIsOnlyKeptThen() async throws {
