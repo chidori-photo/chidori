@@ -174,7 +174,7 @@ start_from_main() {
     git show "$main:scripts/$script" | cmp -s - "${slot%/*}/$script" ||
       die 1 "scripts/$script here isn't main's. In the main checkout: git fetch origin && git worktree add --detach worktrees/main origin/main, or, if that worktree exists, git -C worktrees/main switch --detach origin/main; call it again there"
   done
-  copy_from "$main" changed-paths.sh red-first.sh check-pr-title.sh nightly-result.sh || die 1 "can't read main's scripts"
+  copy_from "$main" changed-paths.sh red-first.sh check-pr-title.sh nightly-result.sh critical-file.sh critical-paths.txt || die 1 "can't read main's scripts"
 }
 # A run that was killed right before a merge leaves a success behind, with which
 # GitHub would merge without this script. Nothing else runs now, so none is valid.
@@ -240,6 +240,24 @@ checks() {
   fi
   [[ -n $others ]]
 }
+# right_lane PR LABELS — whether one with the label fast-lane changes no critical file
+# (decision 0029). Otherwise `why` names the first, without control characters. It looks
+# at the squashed commit, because git also puts a change into a file that main has moved.
+# The one before it can have moved that file and its line in the list, so the list that
+# the commit lands on counts as well as main's. The pull request's own never does.
+right_lane() {
+  local file list
+  if [[ $2 != *,fast-lane,* ]]; then return 0; fi
+  why="nobody can tell whether it changes a critical file"
+  git show "${steps[$1]}^:scripts/critical-paths.txt" > "$tmp/critical-before.txt" || return 1
+  for list in critical-paths.txt critical-before.txt; do
+    file=$(bash "$tmp/critical-file.sh" "${steps[$1]}^" "${steps[$1]}" "$tmp/$list") || return 1
+    if [[ -n $file ]]; then
+      why="it has the label fast-lane, but $(tr -d '[:cntrl:]' <<< "$file") is critical: take the label off and give it the full review"
+      return 1
+    fi
+  done
+}
 # ready PR — whether it could be merged, apart from the check and from other checks
 # that still run. Otherwise `why` says why not. The title is judged here too,
 # because its check may not have seen the last change yet.
@@ -267,6 +285,7 @@ may_merge() {
       why="it got the behavior label during the check; call again"
       return 1
     fi
+    right_lane "$1" "$labels" || return 1
     if [[ $others == green ]]; then return 0; fi
     sleep 5
   done
@@ -369,7 +388,7 @@ round() {
   top=$main
   for pr in $todo; do
     if [[ $together == no && -n $batch ]]; then break; fi
-    if squash "$pr" "$top"; then batch="$batch $pr"; top=${steps[$pr]}; else leave_out "$pr" error "$why"; fi
+    if squash "$pr" "$top" && right_lane "$pr" "${needs[$pr]}"; then batch="$batch $pr"; top=${steps[$pr]}; else leave_out "$pr" error "$why"; fi
   done
   if [[ -z $batch ]]; then return 0; fi
   say "testing$(others_than "" "$batch") on main ${main:0:7}"
