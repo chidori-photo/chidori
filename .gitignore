@@ -48,6 +48,7 @@ Packages/
 *.swp
 *.swo
 .claude/settings.local.json
+.opencode/
 
 # Agent worktrees
 /worktrees/
