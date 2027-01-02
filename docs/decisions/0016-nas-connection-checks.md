@@ -81,7 +81,7 @@ If there is no file outside, any file does. The check that waits for the end of 
 - **No check while nothing is wrong.** A stall while chidori is idle is noticed late but has no consequence. A regular check could keep the disks of the NAS awake and raise false alarms after sleep.
 - **After sleep, the next check comes 3 s later,** because the network needs a moment. If a check began before the Mac slept, or before the volume was mounted again, and finds no answer, that isn't believed.
 - **It doesn't flicker.** Within a minute after the NAS answered again, chidori says that it doesn't answer only after two failed checks in a row, 3 s apart.
-- **Meanwhile,** failed thumbnails say that the NAS is away and not that they took too long, also once the volume is unmounted. No scheduled check for changes starts, and a folder that the user opens is checked once the NAS answers, unless an index job runs then, which leaves it to scheduled checks.
+- **Meanwhile,** failed thumbnails say that the NAS is away and not that they took too long, also once the volume is unmounted. No scheduled check for changes starts, and a folder that the user opens is checked once the NAS answers, unless an index job runs or folders are being chosen or added then, which leaves it to scheduled checks.
 - **One message.** What a check, a folder listing, opening a photo or an index job said about the same isn't shown beside the one about the volume. Once the NAS answers, all of these are gone but the job's, which stays until it is resumed.
 
 ## Consequences

@@ -161,6 +161,34 @@ struct VolumeChangeTests {
         await waitUntil { volume.availability == .available }
     }
 
+    /// The connection check and the look at the volume run beside each other, and here the look is
+    /// the slower one. So the library still says that nobody knows whether the volume is mounted.
+    @Test func aFolderOpenedAfterTheLaunchIsCheckedOnceTheNASAnswersEvenIfTheLookTakesLonger() async throws {
+        let volume = try ChangingVolume()
+        defer { volume.remove() }
+        await volume.model.start()
+        await volume.model.indexEverything()
+        let photos = try #require(volume.model.folderRows.first { $0.folder.displayName == "Photos" })
+        var environment = try #require(volume.model.environment)
+        let gate = AppTestGate()
+        defer { gate.open() }
+        let slowResolver = FakeMountResolver(path: "/Volumes/Test")
+        slowResolver.setBeforeLookup { gate.blockUntilOpen() }
+        environment.getLibrarySnapshot = GetLibrarySnapshot(
+            store: environment.catalogStore, mountResolver: slowResolver,
+            lookup: MountPathLookup(after: { _, end in end() }))
+        let opened = environment
+        let model = AppModel(openEnvironment: { opened }, scheduledRescansEnabled: false)
+        await model.start()
+        await waitUntil { model.recovery == nil }
+        volume.fileSystem.resetCalls()
+
+        await model.selectFolder(photos.folder.id)
+        await waitUntil { model.recovery == nil }
+        #expect(model.shownVolume == .noAnswer)
+        #expect(volume.fileSystem.listedPaths.contains("/Volumes/Test/Library/Photos"))
+    }
+
     @Test func expandingAFolderFindsOutThatTheVolumeIsGone() async throws {
         let volume = try ChangingVolume()
         defer { volume.remove() }

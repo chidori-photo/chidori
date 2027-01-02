@@ -144,11 +144,17 @@ Feature: A volume that doesn't answer
     When I open an indexed folder
     Then no check of it starts, and no message about a check comes up
     When the NAS answers again
-    Then the folder is checked, unless an index job runs then, which leaves it to scheduled checks
+    Then the folder is checked, unless an index job runs or folders are being chosen or added then, which leaves it to scheduled checks
+
+  @ui
+  Scenario: I open a folder right after the launch, and the NAS answers before chidori knows that the volume is mounted
+    Given nobody knows yet whether the volume is mounted
+    When I open an indexed folder, and the NAS answers
+    Then the folder is checked
 
   @ui
   Scenario: The folder can't be checked again once the NAS answers
-    Given a check of the open folder lost the volume
+    Given a check of the open folder lost the volume, and a connection check failed
     When the NAS answers again while an index job runs, or after I have left the folder
     Then there is no message about that check
 

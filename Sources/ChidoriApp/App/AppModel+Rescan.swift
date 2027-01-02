@@ -243,10 +243,11 @@ extension AppModel {
     ) async -> Bool {
         if currentSnapshot?.volumeStatus?.availability == .unavailable {
             noteUncheckedFolder(folderID)
-        } else if shownVolume == .noAnswer {
+        } else if !isAutomatic && shownVolume == .noAnswer {
             // It could only fail, and say again what the volume message says. `recoverOnce`
-            // checks it once the NAS answers. Its own call comes right after a connection
-            // check has passed, so that one never ends up here.
+            // checks it once the NAS answers. Its own call is automatic and isn't held back:
+            // a connection check has just passed, but after the launch the library can still
+            // say that nobody knows whether the volume is mounted.
             noteUncheckedFolder(folderID)
             return false
         }
