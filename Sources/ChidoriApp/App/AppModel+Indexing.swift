@@ -129,8 +129,10 @@ extension AppModel {
                 inside: URL(fileURLWithPath: rootPath, isDirectory: true)
             ).map(\.path)
         } catch NASReadError.timedOut {
-            // Not "isn't mounted", which nobody knows. If the NAS doesn't answer, the check
-            // finds out and the volume message says it.
+            // Not "isn't mounted", which nobody knows. If the volume was last seen as there, a
+            // connection check finds out whether the NAS answers, and the volume message says
+            // it. If it was last seen as unmounted, the window says that already, and the check
+            // waits until it is mounted.
             suspectNAS()
             return []
         } catch {
