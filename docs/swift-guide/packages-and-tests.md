@@ -32,3 +32,9 @@ import Testing
 ```
 
 `@Test` marks a test function; `#expect(...)` records a failure without stopping the test. `throws` on a test allows `try`. Production tests will also use BDD scenarios, contract suites for ports and property tests as described in `AGENTS.md` and `docs/ROADMAP.md`.
+
+## Tests of the app
+
+- **Hold up a thread only with `AppTestGate` or `ReadGate`,** never with a semaphore of your own: [too many blocked threads stop the whole run](../CI.md#few-tests-at-once).
+- **Find controls by accessibility role and label,** so a control without text gets a short label. That is what labels are for here.
+- **A window that a test puts on the screen is a `PretendWindow`,** which nobody sees: the maintainer works on the same Mac.
