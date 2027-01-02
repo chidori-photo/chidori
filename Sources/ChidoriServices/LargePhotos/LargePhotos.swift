@@ -202,7 +202,8 @@ public actor LargePhotos {
     /// Forgets the decoded photos of an item, because another photo with the same path, size and time
     /// turned out to be in its file (`CatalogIndexer`, issue #513). Either the item is about to stand
     /// for that photo, or the photo gets an item of its own and this one goes missing. One that is
-    /// being loaded meanwhile isn't kept either (`run`).
+    /// being loaded meanwhile isn't kept either, and what is read for it a second time is shown but
+    /// never kept (`run`).
     public func forget(_ item: MediaItem) {
         replacedFiles.note(item.id)
         cache.removeAll { $0.key.itemID == item.id }

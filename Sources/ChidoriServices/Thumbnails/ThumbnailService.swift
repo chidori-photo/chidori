@@ -298,7 +298,8 @@ public actor ThumbnailService {
     /// size and time turned out to be in its file (`CatalogIndexer`, issue #513). Either the item is
     /// about to stand for that photo, or the photo gets an item of its own and this one goes missing.
     /// If removing fails, the thumbnail stays wrong until its place in the cache is needed. One that
-    /// is being made meanwhile isn't kept either (`runJob`).
+    /// is being made meanwhile isn't kept either, and what is read for it a second time is shown but
+    /// never kept (`runJob`).
     public func forgetThumbnail(of item: MediaItem) {
         replacedFiles.note(item.id)
         logFailure(of: "removing the thumbnail of another photo") {
