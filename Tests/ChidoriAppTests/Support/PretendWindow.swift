@@ -1,14 +1,34 @@
 import AppKit
+import Synchronization
 import Testing
 import TestSupport
 @testable import ChidoriApp
 
 /// A window that is never shown can't be the one in front, so a test says whether it is.
+///
+/// **Each property that it overrides is `nonisolated`,** so any thread may ask. SwiftUI draws some
+/// frames on a thread of its own and asks the window there, which a real one allows. Without the
+/// word, an override belongs to the main thread: Swift checks that at each call from macOS, and ends
+/// the whole test process if it is another one. So what a test pretends is behind a lock.
 final class PretendWindow: NSWindow {
-    var isInFront = false {
-        // What macOS calls then. Both tell everyone who observes the window, and the
-        // title gets paler or darker.
-        didSet { isInFront ? becomeKey() : resignKey() }
+    private struct Pretended {
+        var isInFront = false
+        var isBehindSheet = false
+        var isVisible = false
+        var isMinimized = false
+        var pointer: NSPoint?
+        var pixelsPerPoint: CGFloat?
+    }
+    private nonisolated let pretended = Mutex(Pretended())
+
+    var isInFront: Bool {
+        get { pretended.withLock { $0.isInFront } }
+        set {
+            pretended.withLock { $0.isInFront = newValue }
+            // What macOS calls then. Both tell everyone who observes the window, and the
+            // title gets paler or darker.
+            newValue ? becomeKey() : resignKey()
+        }
     }
 
     /// Invisible from the start and not only in `openUnseen`: macOS opens a window by itself for
@@ -23,35 +43,74 @@ final class PretendWindow: NSWindow {
 
     /// Where a test says that the pointer is, in the window. Nil for outside of it: where the user has
     /// the real one must not change a test.
-    var pointer: NSPoint?
-    override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? NSPoint(x: -100, y: -100) }
+    var pointer: NSPoint? {
+        get { pretended.withLock { $0.pointer } }
+        set { pretended.withLock { $0.pointer = newValue } }
+    }
+    override nonisolated var mouseLocationOutsideOfEventStream: NSPoint {
+        pretended.withLock { $0.pointer } ?? NSPoint(x: -100, y: -100)
+    }
 
     /// How many pixels a point has: two on the display of a MacBook, one on GitHub's Mac and many
     /// external displays. macOS scrolls to whole pixels and draws letters with them. Nil for what
     /// this Mac's display has. Set it before the window gets its views.
-    var pixelsPerPoint: CGFloat?
-    override var backingScaleFactor: CGFloat { pixelsPerPoint ?? super.backingScaleFactor }
+    var pixelsPerPoint: CGFloat? {
+        get { pretended.withLock { $0.pixelsPerPoint } }
+        set { pretended.withLock { $0.pixelsPerPoint = newValue } }
+    }
+    override nonisolated var backingScaleFactor: CGFloat {
+        pretended.withLock { $0.pixelsPerPoint } ?? answerOfMacOS(#selector(getter: NSWindow.backingScaleFactor))
+    }
 
     /// Whether a sheet over it is the one in front.
-    var isBehindSheet = false
+    var isBehindSheet: Bool {
+        get { pretended.withLock { $0.isBehindSheet } }
+        set { pretended.withLock { $0.isBehindSheet = newValue } }
+    }
 
-    override var isKeyWindow: Bool { isInFront || super.isKeyWindow }
-    override var isMainWindow: Bool { isInFront || isBehindSheet || super.isMainWindow }
+    override nonisolated var isKeyWindow: Bool {
+        pretended.withLock { $0.isInFront } || answerOfMacOS(#selector(getter: NSWindow.isKeyWindow))
+    }
+    override nonisolated var isMainWindow: Bool {
+        pretended.withLock { $0.isInFront || $0.isBehindSheet } || answerOfMacOS(#selector(getter: NSWindow.isMainWindow))
+    }
 
     /// Whether macOS shows it. It isn't on any screen, but whoever observes the window learns it.
-    var isPretendingVisible = false {
-        willSet { willChangeValue(for: \.isVisible) }
-        didSet { didChangeValue(for: \.isVisible) }
+    var isPretendingVisible: Bool {
+        get { pretended.withLock { $0.isVisible } }
+        set {
+            willChangeValue(for: \.isVisible)
+            pretended.withLock { $0.isVisible = newValue }
+            didChangeValue(for: \.isVisible)
+        }
     }
-    override var isVisible: Bool { isPretendingVisible || super.isVisible }
+    override nonisolated var isVisible: Bool {
+        pretended.withLock { $0.isVisible } || answerOfMacOS(#selector(getter: NSWindow.isVisible))
+    }
 
     /// Whether it is in the Dock, as far as anybody who asks can tell.
-    private var isPretendingMinimized = false
-    override var isMiniaturized: Bool { isPretendingMinimized || super.isMiniaturized }
+    override nonisolated var isMiniaturized: Bool {
+        pretended.withLock { $0.isMinimized } || answerOfMacOS(#selector(getter: NSWindow.isMiniaturized))
+    }
 
     /// Whether the user could see it if it were a real one. macOS says of every window without a
     /// place on a screen that something covers it.
-    override var occlusionState: NSWindow.OcclusionState { isVisible ? .visible : [] }
+    override nonisolated var occlusionState: NSWindow.OcclusionState { isVisible ? .visible : [] }
+
+    // What `super` says. Swift allows `super` only on the main thread here, so these call the method
+    // of `NSWindow` by itself, as Objective-C would.
+    private nonisolated func answerOfMacOS(_ name: Selector) -> Bool {
+        typealias Getter = @convention(c) (NSWindow, Selector) -> Bool
+        return unsafeBitCast(NSWindow.instanceMethod(for: name), to: Getter.self)(self, name)
+    }
+    private nonisolated func answerOfMacOS(_ name: Selector) -> CGFloat {
+        typealias Getter = @convention(c) (NSWindow, Selector) -> CGFloat
+        return unsafeBitCast(NSWindow.instanceMethod(for: name), to: Getter.self)(self, name)
+    }
+    private nonisolated func answerOfMacOS(_ name: Selector) -> UInt {
+        typealias Getter = @convention(c) (NSWindow, Selector) -> UInt
+        return unsafeBitCast(NSWindow.instanceMethod(for: name), to: Getter.self)(self, name)
+    }
 
     /// Minimizes it as the yellow button does, but without the Dock, where the user would see it.
     /// So nothing here shows what the Dock does, such as how long it takes.
@@ -63,7 +122,7 @@ final class PretendWindow: NSWindow {
     func minimize() {
         let center = NotificationCenter.default
         center.post(name: NSWindow.willMiniaturizeNotification, object: self)
-        isPretendingMinimized = true
+        pretended.withLock { $0.isMinimized = true }
         orderOut(nil)
         center.post(name: NSWindow.didMiniaturizeNotification, object: self)
         center.post(name: NSWindow.didChangeOcclusionStateNotification, object: self)
@@ -71,7 +130,7 @@ final class PretendWindow: NSWindow {
 
     /// Brings it back after `minimize`, as a click on it in the Dock does.
     func bringBack() {
-        isPretendingMinimized = false
+        pretended.withLock { $0.isMinimized = false }
         openUnseen()
         let center = NotificationCenter.default
         center.post(name: NSWindow.didDeminiaturizeNotification, object: self)
@@ -87,9 +146,14 @@ final class PretendWindow: NSWindow {
 
     /// Mission Control and the window menus leave it out, wherever and for whatever a test opens
     /// it. SwiftUI sets this too, so it is not enough to do it once.
-    override var collectionBehavior: NSWindow.CollectionBehavior {
-        get { super.collectionBehavior }
-        set { super.collectionBehavior = newValue.subtracting([.managed, .stationary]).union([.transient, .ignoresCycle]) }
+    override nonisolated var collectionBehavior: NSWindow.CollectionBehavior {
+        get { NSWindow.CollectionBehavior(rawValue: answerOfMacOS(#selector(getter: NSWindow.collectionBehavior))) }
+        set {
+            typealias Setter = @convention(c) (NSWindow, Selector, UInt) -> Void
+            let name = #selector(setter: NSWindow.collectionBehavior)
+            let hidden = newValue.subtracting([.managed, .stationary]).union([.transient, .ignoresCycle])
+            unsafeBitCast(NSWindow.instanceMethod(for: name), to: Setter.self)(self, name, hidden.rawValue)
+        }
     }
 
     /// For tests that need a window on the screen, where the user must not see it.
