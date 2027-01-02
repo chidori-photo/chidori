@@ -89,9 +89,11 @@ private extension HostedApp {
 /// The folders by their numbers, each with this many others in it. Their names have the same order.
 private func folderList(_ folders: [Int: Int], previous: FolderList?) throws -> FolderList {
     func row(_ id: Int, _ parent: Int?, _ path: String, depth: Int) throws -> LibraryFolderRow {
+        // Indexed, so that expanding one asks nobody: the catalog has other folders with these numbers,
+        // and the tree would be read from there again.
         LibraryFolderRow(folder: try Folder(
             id: Int64(id), volumeID: 1, parentID: parent.map(Int64.init), path: RelativePath(path),
-            indexState: .notIndexed), depth: depth)
+            indexState: .indexed, lastCheckedAt: 0, subfoldersKnown: true), depth: depth)
     }
     var rows = [try row(1, nil, "Library", depth: 0)]
     for (number, count) in folders.sorted(by: { $0.key < $1.key }) {
