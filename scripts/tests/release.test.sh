@@ -154,7 +154,7 @@ value=$(sed -n "/<key>$2<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "${@: 
 SH
 fi
 
-for name in just swift sw_vers xcodebuild xcrun vtool dwarfdump ffmpeg ffprobe codesign security lsappinfo gh plutil git sqlite3 mv id; do
+for name in just swift sw_vers xcodebuild xcrun vtool dwarfdump ffmpeg ffprobe codesign security lsappinfo gh plutil git sqlite3 mv id sort; do
   if [[ -e "$work/fakes/$name" ]]; then real="$work/fakes/$name"; else real=$(command -v "$name"); fi
   cat > "$work/bin/$name" <<SH
 #!/usr/bin/env bash
@@ -812,6 +812,72 @@ land
 run 0.0.13
 my_file_stays() { [[ $status == 0 && "$(ls "$releases/0.0.9")" == mine ]]; }
 check "a file I put beside an old version stays" my_file_stays
+
+# release_all VERSION... — releases each in turn, without starting over.
+release_all() {
+  local version
+  for version in "$@"; do
+    land
+    run "$version"
+    if [[ $status != 0 ]]; then return; fi
+  done
+}
+# The installed version changes the catalog when it is first opened.
+change_catalog() { sqlite3 "$catalog" "INSERT INTO grdb_migrations VALUES ('v$1_change')"; }
+
+start 0.0.1 0.0.2
+change_catalog 11
+release_all 0.0.3 0.0.4 0.0.5 0.0.6 0.0.7
+from_before_a_change() {
+  [[ $status == 0 ]] && kept "0.0.1 0.0.4 0.0.5 0.0.6" && plist_has "$releases/0.0.1/Chidori.app" 0.0.1 &&
+    [[ "$(labels_in "$releases/0.0.1/"chidori-0.0.1-catalog-v10-*.sqlite)" == "added in 0.0.1" ]]
+}
+check "the last version before the catalog changed stays with its backup, however many follow" from_before_a_change
+
+change_catalog 12
+release_all 0.0.8
+change_catalog 13
+release_all 0.0.9 0.0.10 0.0.11 0.0.12
+from_before_two_changes() {
+  [[ $status == 0 ]] && kept "0.0.10 0.0.11 0.0.6 0.0.7 0.0.9" &&
+    ls "$releases/0.0.6/"*-catalog-v11-*.sqlite "$releases/0.0.7/"*-catalog-v12-*.sqlite >/dev/null
+}
+check "only those before the two newest changes of the catalog stay" from_before_two_changes
+
+FAIL="sort -rn" release_all 0.0.13
+none_removed() {
+  [[ $status == 0 && "$output" == *"none was removed"* ]] && kept "0.0.10 0.0.11 0.0.12 0.0.6 0.0.7 0.0.9"
+}
+check "no version is removed while nobody knows which catalog each one has" none_removed
+
+# I go back by hand from 0.0.5 to 0.0.3, which then has the last backup before the change.
+start 0.0.1 0.0.2
+change_catalog 20
+release_all 0.0.3 0.0.4 0.0.5
+mkdir "$releases/0.0.5"
+mv "$app" "$releases/0.0.5/"
+mv "$releases/0.0.3/Chidori.app" "$app"
+# The times in the names only tell seconds, and a fast computer makes two backups in one.
+for backup in "$releases"/*/*-catalog-v20-*.sqlite; do
+  mv "$backup" "${backup%-*}-20260101T000000Z.sqlite"
+done
+sqlite3 "$catalog" "INSERT INTO labels VALUES ('added after going back')"
+release_all 0.0.6
+change_catalog 30
+release_all 0.0.7 0.0.8 0.0.9 0.0.10
+newest_backup_before_a_change() {
+  local backups=("$releases/0.0.3/"*-catalog-v20-*.sqlite)
+  [[ $status == 0 ]] && kept "0.0.1 0.0.3 0.0.7 0.0.8 0.0.9" &&
+    [[ "$(labels_in "${backups[${#backups[@]} - 1]}")" == *"added after going back" ]]
+}
+check "after going back, the newest backup before a change stays, and not that of the newest version" newest_backup_before_a_change
+
+change_catalog 40
+release_all 0.0.11
+change_catalog 100
+release_all 0.0.12 0.0.13 0.0.14 0.0.15
+numbers_in_order() { [[ $status == 0 ]] && kept "0.0.10 0.0.12 0.0.13 0.0.14 0.0.9"; }
+check "catalog 100 is newer than 20" numbers_in_order
 
 # Crash symbols that are left over when chidori was never installed or is gone.
 start

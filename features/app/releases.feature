@@ -94,10 +94,18 @@ Feature: Releases
 
   @scripts
   Scenario: Only the three previous versions are kept
-    Given three kept versions
+    Given three kept versions, and the catalog never changed
     When I release a newer version
     Then the version it replaced and the two newest others are kept
     And only the app, the backups and the crash symbols of the oldest one are removed
+
+  @scripts
+  Scenario: The last version before a change of the catalog is kept longer
+    Given a release changed the catalog, and many others followed that didn't
+    When I release a newer version
+    Then the last version before that change is still kept, with its backup of the catalog
+    And after going back, that is the version with the newest backup from before the change
+    But once two later releases have changed the catalog too, it is removed like any other
 
   @scripts
   Scenario: A release after going back
