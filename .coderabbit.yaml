@@ -55,7 +55,6 @@ reviews:
     description:
       mode: "off"
   path_filters:
-    - "!.opencode/**" # Skills from elsewhere, copied as they are.
     - "!**/Package.resolved"
   path_instructions:
     - path: "Sources/**"
