@@ -16,6 +16,8 @@ extension LoggedEvent {
         case .undo: .undo
         case .redo: .redo
         case .indexJob: .indexJob
+        case .backupToNAS: .backupNAS
+        case .backupToICloud: .backupICloud
         }
     }
 
@@ -30,6 +32,7 @@ extension LoggedEvent {
         case .collections(let details): try Self.json(of: details)
         case .undo(let details), .redo(let details): try Self.json(of: details)
         case .indexJob(let details): try Self.json(of: details)
+        case .backupToNAS(let details), .backupToICloud(let details): try Self.json(of: details)
         }
     }
 
@@ -61,6 +64,8 @@ extension EventLogEntry.Contents {
             case .undo: try Self.read(json, LoggedEvent.undo)
             case .redo: try Self.read(json, LoggedEvent.redo)
             case .indexJob: try Self.read(json, LoggedEvent.indexJob)
+            case .backupNAS: try Self.read(json, LoggedEvent.backupToNAS)
+            case .backupICloud: try Self.read(json, LoggedEvent.backupToICloud)
             }
         } catch {
             self = .unknown(kind: kind, json: json)

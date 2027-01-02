@@ -51,4 +51,5 @@ Videos are called photos, as in menus.
 Going through photos one by one is one entry: “Rated 214 photos within 12 min.”
 What chidori does itself has one entry from its start, which says “Still running.” until it ends.
 An index job says how many folders and photos it indexed and how long it took: “Indexed 12 folders with 3,400 photos in 4 min, 12 sec.” A job that was paused says how far it came and “Stopped.”, a failed one why.
+Each backup has an entry for each place: “Backed up to the NAS: 1.2 GB in 5 min, 18 sec”, with the parts, or why it failed. While the same failure repeats, the entry counts it: “3 times, last on …”.
 What only a newer version knows is shown as it is in the file.

@@ -74,9 +74,15 @@ public struct EventToSave: Equatable, Sendable {
 /// The functions are `async` and must not hold up a thread, so that a disk that hangs costs none.
 /// They throw nothing but `EventLogStoreError` and `CancellationError`.
 public protocol EventLogStore: Sendable {
-    /// Saves all of them or none, and returns their IDs in the same order. New ones get IDs that go up.
-    /// A new version of an entry that is gone is left out.
-    func save(_ events: [EventToSave]) async throws -> [Int64]
+    /// Saves all of `events` and takes out the entries with `removing`, or does neither. Returns the
+    /// IDs of `events` in the same order. New ones get IDs that go up. A new version of an entry that
+    /// is gone is left out, and so is an ID to remove that no entry has.
+    func save(_ events: [EventToSave], removing: [Int64]) async throws -> [Int64]
+
+    /// The newest entry of this kind, or nil if there is none, however many entries came after it.
+    ///
+    /// - Parameter id: The entry to leave out.
+    func newest(kind: String, besides id: Int64?) async throws -> EventLogRow?
 
     /// The newest entries that fit, the newest first, at most `limit`.
     ///
@@ -100,4 +106,11 @@ public protocol EventLogStore: Sendable {
 
     /// Lets go of the file, before a new one takes its place. Every later call fails.
     func close() async
+}
+
+extension EventLogStore {
+    /// Saves all of them or none.
+    public func save(_ events: [EventToSave]) async throws -> [Int64] {
+        try await save(events, removing: [])
+    }
 }

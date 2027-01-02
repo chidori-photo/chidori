@@ -17,10 +17,18 @@ struct EventLogText: Equatable, Sendable {
         var cause: String?
         switch entry.contents {
         case .known(let event, let others):
-            parts = [text(for: event, duration: entry.lastAt - entry.startedAt)]
-            if case .indexJob(let job) = event {
+            switch event {
+            case .indexJob(let job):
                 parts = [indexJobText(job, entry.state)]
                 cause = Self.causeText(of: job)
+            case .backupToNAS(let backup):
+                parts = [Self.backupText(backup, entry.state, isOnNAS: true)]
+                cause = Self.causeText(of: backup, isOnNAS: true)
+            case .backupToICloud(let backup):
+                parts = [Self.backupText(backup, entry.state, isOnNAS: false)]
+                cause = Self.causeText(of: backup, isOnNAS: false)
+            default:
+                parts = [text(for: event, duration: entry.lastAt - entry.startedAt)]
             }
             // Of a newer version.
             parts += others.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)." }
@@ -65,8 +73,8 @@ struct EventLogText: Equatable, Sendable {
         case .collections(let changed): collectionText(changed)
         case .undo(let change): takenBack(change, .undo)
         case .redo(let change): takenBack(change, .redo)
-        // It needs the state too, so `text(for:)` makes it.
-        case .indexJob: ""
+        // They need the state too, so `text(for:)` makes them.
+        case .indexJob, .backupToNAS, .backupToICloud: ""
         }
     }
 
@@ -200,6 +208,59 @@ struct EventLogText: Equatable, Sendable {
         }
     }
 
+    private static func backupText(_ backup: LoggedBackup, _ state: EventState, isOnNAS: Bool) -> String {
+        switch state {
+        case .done:
+            let start = isOnNAS ? "Backed up to the NAS" : "Copied to iCloud Drive"
+            let size = backup.byteCount.map { ": \($0.formatted(.byteCount(style: .file)))" } ?? ""
+            // Under a second, there is no time to tell.
+            let took = backup.seconds.flatMap { $0 < 1 ? nil : " in \(CatalogBackupText.duration($0))" } ?? ""
+            let parts = backup.parts.filter { $0.seconds >= 1 }
+                .map { "\(partName($0.name)) \(CatalogBackupText.duration($0.seconds))" }
+            return start + size + took + (parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))") + "."
+        case .running:
+            let start = isOnNAS ? "Backing up to the NAS" : "Copying to iCloud Drive"
+            // Of iCloud Drive, that is what it says already.
+            let part = backup.part == LoggedBackupStep.copyingToICloud.rawValue ? nil : backup.part
+            return start + (part.map { ", now \(partName($0))" } ?? "") + "."
+        default:
+            return isOnNAS ? "Backup to the NAS." : "Copy to iCloud Drive."
+        }
+    }
+
+    private static func partName(_ name: String) -> String {
+        switch LoggedBackupStep(rawValue: name) {
+        case .copying: "copying"
+        case .sending: "sending"
+        case .readingBack: "reading back"
+        case .copyingToICloud: "into iCloud Drive"
+        // Of a newer version.
+        case nil: name
+        }
+    }
+
+    private static func causeText(of backup: LoggedBackup, isOnNAS: Bool) -> String? {
+        guard let cause = backup.cause else { return nil }
+        return switch LoggedBackupCause(rawValue: cause) {
+        case .notConnected: "the volume with the backups wasn't connected"
+        case .folderMissing: "the backup folder is gone"
+        case .folderInsideLibrary: "the backup folder is inside the library"
+        case .tookTooLong: "the NAS didn't answer in time"
+        case .noPermission:
+            isOnNAS ? "chidori may not write to the backup folder" : "chidori may not use iCloud Drive"
+        case .nasFull: "the NAS is full"
+        case .nasFailed: "the NAS reported a problem"
+        case .copyDamaged: "what arrived on the NAS wasn't what was sent"
+        case .macFull: "there isn't enough space on this Mac"
+        case .catalogNotCopied: "the catalog couldn't be copied on this Mac"
+        case .catalogDamaged: "the catalog is damaged"
+        case .unavailable: "iCloud Drive is off, or nobody is signed in"
+        case .failed: "iCloud Drive reported a problem"
+        // Of a newer version.
+        case nil: cause
+        }
+    }
+
     /// Videos are called photos here, as in menus, because a line is short.
     private static func photos(_ count: Int) -> String { count == 1 ? "1 photo" : "\(count.formatted()) photos" }
     private static func keywords(_ count: Int) -> String {
@@ -283,6 +344,7 @@ struct EventLogText: Equatable, Sendable {
     static func name(of category: EventCategory) -> String {
         switch category {
         case .check: "Checks and Indexing"
+        case .backup: "Backups"
         case .changes: "My Changes"
         case .chidori: "chidori"
         }

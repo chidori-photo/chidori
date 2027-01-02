@@ -48,6 +48,10 @@ extension PreviewFixtures {
             event(1_500, "chidori.opened", #"{"catalog":16,"updatedFrom":"0.2.2","version":"0.3.0"}"#),
             event(1_510, for: 95, "changes.labels", changed(#""label":"green","name":"set-label""#, 61, 61)),
             event(
+                1_512, for: 5, "backup.nas", #"{"bytes":1200000000,"parts":[{"name":"copying","seconds":20},{"name":"sending","seconds":150},{"name":"readingBack","seconds":148}],"seconds":318}"#),
+            event(1_517, "backup.icloud", #"{"bytes":1200000000,"parts":[{"name":"copying","seconds":20},{"name":"copyingToICloud","seconds":1}],"seconds":21}"#),
+            event(1_525, "backup.nas", #"{"cause":"notConnected","parts":[]}"#, .warning, .failed),
+            event(
                 1_530, for: 2, "check.index", #"{"automatic":false,"cause":"volumeDisconnected","done":5,"failed":0,\#(harbor),"folders":12,"photos":640,"resumed":true,"seconds":121}"#,
                 .warning, .failed),
             event(1_620, "chidori.entries-missing", #"{"count":3}"#, .warning),
@@ -63,7 +67,11 @@ private struct PreviewEventLogStore: EventLogStore {
 
     init(_ events: [StoredEvent]) { self.events = events }
 
-    func save(_ events: [EventToSave]) async throws -> [Int64] { events.map { _ in 1 } }
+    func save(_ events: [EventToSave], removing ids: [Int64]) async throws -> [Int64] { events.map { _ in 1 } }
+    func newest(kind: String, besides id: Int64?) async throws -> EventLogRow? {
+        try await rows(matching: EventQuery(), before: nil, limit: events.count)
+            .first { $0.event.kind == kind && $0.id != id }
+    }
     func rows(matching query: EventQuery, before id: Int64?, limit: Int) async throws -> [EventLogRow] {
         Array(events.enumerated().map { EventLogRow(id: Int64($0.offset + 1), event: $0.element) }.reversed()
             .filter { $0.id < id ?? .max && query.fits(EventLogEntry($0)) }.prefix(limit))

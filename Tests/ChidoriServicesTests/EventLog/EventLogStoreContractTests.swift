@@ -54,6 +54,39 @@ private func event(
         }
     }
 
+    /// The log takes out an entry whose failure it counted in an earlier one.
+    @Test(arguments: EventLogStoreKind.allCases)
+    func removedEntriesAreGone(kind: EventLogStoreKind) async throws {
+        try await kind.with { store in
+            let events = (1...3).map { run in
+                StoredEvent(startedAt: 100, endedAt: 200, lastAt: 200, run: run, kind: "backup.nas", contents: "{}")
+            }
+            let ids = try await store.save(events.map { EventToSave($0) })
+
+            _ = try await store.save([], removing: [ids[1], 999])
+
+            let rows = try await store.rows(matching: EventQuery(), before: nil, limit: 100)
+            #expect(rows.map(\.id) == [ids[2], ids[0]])
+        }
+    }
+
+    /// So that a failure finds the one before it, however much else was logged since.
+    @Test(arguments: EventLogStoreKind.allCases)
+    func theNewestEntryOfAKindIsFoundBehindAnyNumberOfOthers(kind: EventLogStoreKind) async throws {
+        try await kind.with { store in
+            func entry(_ kind: String) -> StoredEvent {
+                StoredEvent(startedAt: 100, endedAt: 200, lastAt: 200, run: 1, kind: kind, contents: "{}")
+            }
+            let ids = try await store.save(
+                ([entry("backup.nas"), entry("backup.nas")] + (1...100).map { _ in entry("backup.icloud") })
+                    .map { EventToSave($0) })
+
+            #expect(try await store.newest(kind: "backup.nas", besides: nil)?.id == ids[1])
+            #expect(try await store.newest(kind: "backup.nas", besides: ids[1])?.id == ids[0])
+            #expect(try await store.newest(kind: "check.index", besides: nil) == nil)
+        }
+    }
+
     @Test(arguments: EventLogStoreKind.allCases)
     func entriesComeBackAsTheyWereSavedTheNewestFirst(kind: EventLogStoreKind) async throws {
         try await kind.with { store in

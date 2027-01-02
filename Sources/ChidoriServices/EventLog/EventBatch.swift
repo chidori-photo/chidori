@@ -54,7 +54,8 @@ struct EventBatch {
             // What comes after it is something new, or the undo would seem to be about that too.
             growing.entries = [:]
             try append(event, from: time, to: time)
-        case .opened, .notQuit, .quit, .entriesMissing, .folderLabels, .collections, .indexJob:
+        case .opened, .notQuit, .quit, .entriesMissing, .folderLabels, .collections, .indexJob,
+            .backupToNAS, .backupToICloud:
             try append(event, from: time, to: time)
         }
     }
@@ -74,6 +75,34 @@ struct EventBatch {
         }
         events.append(EventToSave(id: id, stored))
         if id == nil { newCount += 1 }
+    }
+
+    /// An entry that a failure can be counted in.
+    struct Earlier {
+        /// Its place in this batch, if it is in it.
+        var place: Int? = nil
+        let id: Int64?
+        let event: StoredEvent
+    }
+
+    func newest(_ kind: EventKind) -> Earlier? {
+        events.lastIndex { $0.event.kind == kind.rawValue }
+            .map { Earlier(place: $0, id: events[$0].id, event: events[$0].event) }
+    }
+
+    /// The ID of the entry that says that this work runs, if it is saved.
+    func savedID(of work: LoggedWork) -> Int64? { works[work.number] }
+
+    /// Counts the failure of some work in an earlier entry, in place of an entry of its own.
+    ///
+    /// - Returns: The ID of the entry that said that the work runs, which has to go.
+    mutating func count(_ event: LoggedEvent, at time: Int64, as state: WorkState, in earlier: Earlier) throws -> Int64? {
+        var stored = try stored(event, from: earlier.event.startedAt, to: time)
+        stored.state = state.state
+        stored.count = earlier.event.count + 1
+        let counted = EventToSave(id: earlier.id, stored)
+        if let place = earlier.place { events[place] = counted } else { events.append(counted) }
+        return works.removeValue(forKey: state.work.number)
     }
 
     private mutating func add(

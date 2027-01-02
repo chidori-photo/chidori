@@ -406,7 +406,7 @@ struct AppEnvironment: Sendable {
             catalogBackups: backupStores.map {
                 makeCatalogBackups(
                     of: database, in: $0, connection: connection, settings: catalogBackupSettings, clock: clock,
-                    userWaits: userWaits, randomSeed: randomSeed)
+                    userWaits: userWaits, eventLog: eventLog, randomSeed: randomSeed)
             }
         )
     }
@@ -458,6 +458,7 @@ struct AppEnvironment: Sendable {
         settings: any CatalogBackupSettingsStore,
         clock: any CatalogClock = SystemCatalogClock(),
         userWaits: UserWaits? = nil,
+        eventLog: EventLog? = nil,
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max)
     ) -> CatalogBackups {
         CatalogBackups(
@@ -470,6 +471,7 @@ struct AppEnvironment: Sendable {
             clock: clock,
             isCatalogDamaged: isDamaged,
             reader: CatalogBackups.makeReader(makingWayFor: userWaits),
+            eventLog: eventLog,
             randomSeed: randomSeed
         )
     }

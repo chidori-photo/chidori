@@ -165,6 +165,44 @@ private func undone(folders count: Int, of all: Int, leftOut: Int = 0) -> TakenB
         #expect(EventLogText.name(of: EventCategory.check) == "Checks and Indexing")
     }
 
+    @Test(arguments: [
+        (true, LoggedBackup(
+            byteCount: 1_200_000_000, seconds: 320,
+            parts: [.init(.copying, seconds: 20), .init(.sending, seconds: 150), .init(.readingBack, seconds: 150)]),
+         .done, "Backed up to the NAS: 1.2 GB in 5 min, 20 sec "
+            + "(copying 20 sec, sending 2 min, 30 sec, reading back 2 min, 30 sec)."),
+        (false, LoggedBackup(
+            byteCount: 1_200_000_000, seconds: 21,
+            parts: [.init(.copying, seconds: 20), .init(.copyingToICloud, seconds: 1)]),
+         .done, "Copied to iCloud Drive: 1.2 GB in 21 sec (copying 20 sec, into iCloud Drive 1 sec)."),
+        // Under a second, there is no time to tell.
+        (true, LoggedBackup(byteCount: 4_096, seconds: 0, parts: [.init(.sending, seconds: 0)]),
+         .done, "Backed up to the NAS: 4 kB."),
+        (true, LoggedBackup(cause: "nasFull"), .failed, "Backup to the NAS. Failed: the NAS is full."),
+        (true, LoggedBackup(cause: "noPermission"), .failed,
+         "Backup to the NAS. Failed: chidori may not write to the backup folder."),
+        (false, LoggedBackup(cause: "noPermission"), .failed,
+         "Copy to iCloud Drive. Failed: chidori may not use iCloud Drive."),
+        (false, LoggedBackup(cause: "unavailable"), .failed,
+         "Copy to iCloud Drive. Failed: iCloud Drive is off, or nobody is signed in."),
+        (true, LoggedBackup(part: "sending"), .running, "Backing up to the NAS, now sending. Still running."),
+        (false, LoggedBackup(), .running, "Copying to iCloud Drive. Still running."),
+        (true, LoggedBackup(), .stopped, "Backup to the NAS. Stopped."),
+        (false, LoggedBackup(), .interrupted, "Copy to iCloud Drive. chidori ended before it was done."),
+    ] as [(Bool, LoggedBackup, EventState, String)])
+    func aBackupSaysHowLargeItWasAndHowLongItTookOrWhyNot(
+        isOnNAS: Bool, backup: LoggedBackup, state: EventState, text: String
+    ) {
+        let entry = EventLogEntry(
+            id: 1, startedAt: 0, endedAt: 0, lastAt: 0, state: state, severity: .routine, count: 1,
+            contents: .known(isOnNAS ? .backupToNAS(backup) : .backupToICloud(backup), others: [:]))
+        #expect(texts.text(for: entry) == text)
+    }
+
+    @Test func backupsHaveACategoryOfTheirOwn() {
+        #expect(EventLogText.name(of: EventCategory.backup) == "Backups")
+    }
+
     /// Also when midnight was a moment ago. The year is only there if it is another one.
     @Test(arguments: [
         ("2026-12-29T00:00:00Z", "Today"), ("2026-12-28T00:00:00Z", "Yesterday"),
@@ -212,8 +250,8 @@ private func undone(folders count: Int, of all: Int, leftOut: Int = 0) -> TakenB
                 id: 1, startedAt: 0, endedAt: 0, lastAt: 0, state: .done, severity: severity, count: 1, contents: contents),
                 texts: texts).advice
         }
-        #expect(advice(.unknown(kind: "backup.nas", json: "{}"), .error)?.contains("newer version") == true)
-        #expect(advice(.unknown(kind: "backup.nas", json: "{}"), .routine) == nil)
+        #expect(advice(.unknown(kind: "nas.away", json: "{}"), .error)?.contains("newer version") == true)
+        #expect(advice(.unknown(kind: "nas.away", json: "{}"), .routine) == nil)
         #expect(advice(.unknown(kind: "changes.labels", json: "{}"), .error) == nil, "it is damaged, not new")
         #expect(advice(.known(.notQuit(UnfinishedRun(lastHeardOf: 0)), others: [:]), .warning) == nil)
         #expect(advice(.known(.entriesMissing(MissingEntries(count: 2)), others: [:]), .warning) == nil)

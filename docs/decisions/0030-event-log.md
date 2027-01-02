@@ -79,15 +79,23 @@ Work has one entry from its start to its end. `EventLog.begin` writes it with th
 - **A failed job says why** with a name that stays the same, and with the error and its codes. An error of another kind than chidori's own could name files, so of it only its domain and code are written.
 - **A job that couldn't start,** because its volume isn't mounted, has no entry.
 
+### 8. Backups
+
+`CatalogBackups` records one entry for each place that a backup is for, `backup.nas` and `backup.icloud`, from when it is that place's turn, with the state `running`. It changes with the part that runs: copying the catalog, sending it, reading it back, copying into iCloud Drive.
+
+- **A backup that worked** has the size of the catalog, the time it took, as the Settings window says it, and each part with its time. The catalog is copied once for both places, so the iCloud entry has that part too.
+- **One that didn't** has the cause as a name that stays the same, from the same errors as the window, and so nothing of a path. A NAS that isn't connected and iCloud Drive that is off are warnings, all else errors. A canceled one is `stopped`.
+- **The same failure again is not another entry.** If the newest entry of the place failed with the same cause at most a day before, that one counts one more and gets the newer times, and the entry of this attempt goes. An automatic backup tries a missing NAS every few minutes. The log looks that up in its own file, so it also works after chidori was opened again.
+- **Nothing of the backup depends on it** (S10). The log is only told, at places where nothing waits, and no step or error of the backup changes.
+
 ## The events that come next
 
-Designed now, so that the format stays. Their entries work as those of index jobs. The same failure in the same folder raises `count` and `last_at` of the entry that is there.
+Designed now, so that the format stays. Their entries work as those above. The same failure in the same folder raises `count` and `last_at` of the entry that is there.
 
 | Kind | Contents | Recorded in |
 |---|---|---|
 | `check.folders`, `check.chosen-folders` | folders in all and done; new, moved, missing, back; `parts`: name, seconds, count; the part that runs; who started it | `ChangeChecks`, where a check starts, makes way and ends; the parts where `CatalogIndexer+Rescan` changes from one to the next |
 | `fingerprints.read` | number, bytes, seconds | `CatalogIndexer+Fingerprints`, one entry for each run of reading what is left |
-| `backup.nas`, `backup.icloud` | size, seconds, `parts` (copying, sending, reading back), or the cause | `CatalogBackups`, for each place |
 | `nas.away` | how it was noticed; ended when the NAS answers again | `ConnectionChecker`, through whoever asks it |
 | `check.folder-failed`, `chidori.catalog-error` and the like | the folder, the exact cause with its code | where the typed error is caught, before the app turns it into plain text |
 

@@ -23,12 +23,26 @@ public enum LoggedEvent: Equatable, Sendable {
     case undo(TakenBackChange)
     case redo(TakenBackChange)
     case indexJob(LoggedIndexJob)
+    case backupToNAS(LoggedBackup)
+    case backupToICloud(LoggedBackup)
 
     public var severity: EventSeverity {
         switch self {
         case .notQuit, .entriesMissing: .warning
         case .indexJob(let job): job.severity
+        case .backupToNAS(let backup), .backupToICloud(let backup): backup.severity
         case .opened, .quit, .labels, .ratings, .keywords, .folderLabels, .collections, .undo, .redo: .routine
+        }
+    }
+
+    /// Why work failed whose same failure, again and again, is counted in one entry. Nil for all
+    /// else.
+    var repeatedCause: String? {
+        switch self {
+        case .backupToNAS(let backup), .backupToICloud(let backup): backup.cause
+        case .opened, .notQuit, .quit, .entriesMissing, .labels, .ratings, .keywords, .folderLabels, .collections,
+            .undo, .redo, .indexJob:
+            nil
         }
     }
 
@@ -39,7 +53,7 @@ public enum LoggedEvent: Equatable, Sendable {
         case .folderLabels(let changed): changed.folder
         case .undo(let change), .redo(let change): change.folder
         case .indexJob(let job): job.folder
-        case .opened, .notQuit, .quit, .entriesMissing, .collections: nil
+        case .opened, .notQuit, .quit, .entriesMissing, .collections, .backupToNAS, .backupToICloud: nil
         }
     }
 }
@@ -58,6 +72,11 @@ public enum EventKind: String, CaseIterable, Sendable {
     case undo = "changes.undo"
     case redo = "changes.redo"
     case indexJob = "check.index"
+    case backupNAS = "backup.nas"
+    case backupICloud = "backup.icloud"
+
+    /// What comes before the dot, which is the name of its `EventCategory`.
+    var category: String { String(rawValue.prefix { $0 != "." }) }
 }
 
 /// The details of an event, as they are in the JSON.

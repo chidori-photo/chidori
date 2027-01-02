@@ -65,10 +65,12 @@ public final class EventLogDatabase: EventLogStore {
 
     // MARK: - EventLogStore
 
-    public func save(_ events: [EventToSave]) async throws -> [Int64] {
+    public func save(_ events: [EventToSave], removing ids: [Int64]) async throws -> [Int64] {
         try await Self.translatingErrors {
+            // One transaction.
             try await self.pool.write { db in
-                try events.map { new in
+                if !ids.isEmpty { try db.execute(literal: "DELETE FROM events WHERE id IN \(ids)") }
+                return try events.map { new in
                     let event = new.event
                     let values: StatementArguments = [
                         event.startedAt, event.endedAt, event.lastAt, event.state.rawValue, event.kind,
@@ -111,6 +113,18 @@ public final class EventLogDatabase: EventLogStore {
         return try await Self.translatingErrors {
             try await self.pool.read { db in
                 try SQLRequest<Row>(literal: request).fetchAll(db).map(Self.entry)
+            }
+        }
+    }
+
+    /// No index: only a failed backup asks, and it reads no more than the entries that are kept.
+    public func newest(kind: String, besides id: Int64?) async throws -> EventLogRow? {
+        try await Self.translatingErrors {
+            try await self.pool.read { db in
+                try Row.fetchOne(db, sql: """
+                    SELECT id, started_at, ended_at, last_at, state, kind, severity, count, run, contents FROM events
+                    WHERE kind = ? AND id IS NOT ? ORDER BY id DESC LIMIT 1
+                    """, arguments: [kind, id]).map(Self.entry)
             }
         }
     }
