@@ -76,6 +76,9 @@ extension AppModel {
             let name = folderRows.first { $0.folder.id == folderID }?.folder.displayName
             let reason = Self.listingFailure(error)
             folderListingError = FolderListingError(folderName: name ?? "folder", reason: reason)
+            if reason == .volumeDisconnected {
+                suspectNAS()
+            }
             if reason == .volumeUnavailable || reason == .volumeDisconnected {
                 // The row says "Loading…" until this method returns.
                 Task { await lookAtVolume() }

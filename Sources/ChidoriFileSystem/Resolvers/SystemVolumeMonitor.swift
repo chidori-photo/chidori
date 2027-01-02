@@ -1,7 +1,7 @@
 import AppKit
 import ChidoriServices
 
-/// Listens to macOS mounting and unmounting volumes.
+/// Listens to macOS mounting and unmounting volumes, and waking up.
 public struct SystemVolumeMonitor: VolumeMonitor {
     private let center: NotificationCenter
 
@@ -30,10 +30,15 @@ public struct SystemVolumeMonitor: VolumeMonitor {
             for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
                 center.addObserver(self, selector: #selector(volumesChanged), name: name, object: nil)
             }
+            center.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
         }
 
         @objc private func volumesChanged() {
             onReport(.volumesChanged)
+        }
+
+        @objc private func woke() {
+            onReport(.woke)
         }
     }
 }

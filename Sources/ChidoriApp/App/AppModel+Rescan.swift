@@ -72,7 +72,8 @@ extension AppModel {
             // It may be back without a report of macOS.
             await loadLibrary(using: environment)
         }
-        return hasVolumeToCheck
+        // While the NAS doesn't answer, a check would only wait for its time limits. It stays due.
+        return hasVolumeToCheck && shownVolume != .noAnswer
     }
 
     /// Whether the window shows a library whose volume isn't away.
@@ -164,6 +165,9 @@ extension AppModel {
     /// which would be announced again, or was dismissed. For checks that start by themselves,
     /// and for those that the user starts after `hasDismissedOutage` is reset.
     private func showOutage(_ error: RescanActionError) {
+        if error == .volumeDisconnected {
+            suspectNAS()
+        }
         if !hasDismissedOutage, rescanError?.isVolumeAvailabilityError != true {
             rescanError = error
         }

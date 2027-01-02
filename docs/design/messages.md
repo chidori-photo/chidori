@@ -45,7 +45,7 @@ The window lists the kinds in this order, and messages of one kind in a fixed on
 | Kind | Symbol | Means |
 |---|---|---|
 | Danger | `exclamationmark.octagon` | Labels could be lost. So far only: the catalog is damaged |
-| Volume away | `externaldrive.badge.xmark` | The volume isn't mounted |
+| Volume away | `externaldrive.badge.xmark` | The volume isn't mounted, or doesn't answer |
 | Problem | `exclamationmark.triangle` | Something didn't work, or only partly, such as when files were left out |
 | Waiting | `clock`, or a spinner for an order | It goes on by itself |
 | Note | `info.circle` | Nothing is wrong, also when nothing changed |
@@ -69,7 +69,7 @@ That includes what a folder's new name, given outside chidori, takes from smart 
 What is wrong with the library as a whole, such as folders that couldn't be read, names in two spellings or a missing backup, is in the details, which begin with it.
 It has no Dismiss there and goes once it is solved.
 The arrow keys go through the folders as soon as the details open, `Return` opens the highlighted one, and `Esc` closes the details before it dismisses a message.
-Two are above the photos all the same: a danger, and the volume that is away.
+Two are above the photos all the same: a danger, and the volume that is away or doesn't answer.
 There is no second place for problems, no history and no marks for what was read.
 If a backup that the user asked for fails, the details open and say why, until the next backup or attempt in that folder.
 Otherwise a NAS that is only away is no problem before a backup is overdue.
@@ -78,6 +78,7 @@ Otherwise a NAS that is only away is no problem before a backup is overdue.
 
 Every message has Dismiss.
 Two have none, because the user has to act on them for as long as they are true: a danger, and the volume that is away.
+A volume that doesn't answer has none either, and no other button: chidori tries again by itself, and the message goes once the NAS answers.
 The progress of an order has Cancel instead.
 A result of what the user just did is gone for good, and only there does `Esc` press Dismiss.
 A message about a folder leaves `Esc` to the selection, the text fields and Loupe view, because nearly every folder of a library that is partly indexed has one.

@@ -120,6 +120,20 @@ final class ThumbnailsInMemory {
         }
     }
 
+    /// Says about failed thumbnails that the NAS was away, whatever their requests got.
+    func noteAway(_ itemIDs: [Int64]) {
+        var changed = false
+        for itemID in itemIDs {
+            if let failure = failures[itemID], failure != .photo(.disconnected) {
+                failures[itemID] = .photo(.disconnected)
+                changed = true
+            }
+        }
+        if changed {
+            changeCount += 1
+        }
+    }
+
     /// Lets the views ask again for all thumbnails that failed.
     func forgetFailures() {
         for (itemID, state) in states where state == .unavailable {

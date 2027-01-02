@@ -116,7 +116,7 @@ Exact spacing rhythm is **[to be resolved during implementation]**.
 
 **The Details First Rule.** Above the photos stands only what matters there, and what is wrong with the library as a whole is in the details. ([in full](docs/design/messages.md#the-details-first-rule))
 
-**The Dismiss Rule.** Every message has Dismiss, except a danger, the volume that is away, and the progress of an order, which has Cancel. ([in full](docs/design/messages.md#the-dismiss-rule))
+**The Dismiss Rule.** Every message has Dismiss, except a danger, the volume that is away or doesn't answer, and the progress of an order, which has Cancel. ([in full](docs/design/messages.md#the-dismiss-rule))
 
 **The One Line Rule.** One problem has one line: what is wrong, and what can be done now. ([in full](docs/design/messages.md#the-one-line-rule))
 

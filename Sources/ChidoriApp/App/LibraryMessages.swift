@@ -225,9 +225,12 @@ struct LibraryMessages: View {
             }
         }
         // What to do about it. The toolbar only has room to say that it is missing.
-        if volume == .unavailable, let status = model.libraryStatus {
-            LibraryMessage(.volumeAway, status.text) {
-                LibraryStatusButton(model: model, control: model.volumeControl)
+        if let text = model.volumeMessage {
+            LibraryMessage(.volumeAway, text) {
+                // A mounted volume has nothing to connect.
+                if model.shownVolume == .unavailable {
+                    LibraryStatusButton(model: model, control: model.volumeControl)
+                }
             }
         }
         if let error = model.indexingError,

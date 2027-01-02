@@ -16,6 +16,8 @@ final class VolumeState {
     /// Observed, unlike the snapshot: the Library menu reads it for Connect, and is made
     /// anew only when something that it read has changed.
     private(set) var availability: VolumeAvailability?
+    /// What the connection checks that repeat have found.
+    var watch = ConnectionWatch()
     /// Tells when macOS mounted or unmounted a volume. Works for as long as this holds it.
     @ObservationIgnored var observer: (any Sendable)?
     /// What the last look found, until the library shows it.

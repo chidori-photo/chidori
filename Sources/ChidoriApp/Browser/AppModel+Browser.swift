@@ -42,8 +42,13 @@ extension AppModel {
     /// Every way of noticing that the volume is back comes through here. What it kept from
     /// loading still waits for a connection check (`recoverOnce`).
     private func noteVolume(_ availability: VolumeAvailability?, isAnswer: Bool) {
-        if let availability, volume.note(availability, isAnswer: isAnswer) {
+        guard let availability else {
+            return
+        }
+        if volume.note(availability, isAnswer: isAnswer) {
             noteVolumeIsBack()
+        } else if availability == .unavailable {
+            noteVolumeIsGone()
         }
     }
 

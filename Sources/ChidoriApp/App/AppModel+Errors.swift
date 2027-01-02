@@ -53,7 +53,7 @@ extension AppModel {
 
         /// The same once the volume is there again: then nothing is left to reconnect.
         func userMessage(volume: VolumeAvailability) -> String {
-            if self == .volumeDisconnected, volume == .available {
+            if self == .volumeDisconnected, volume != .unavailable {
                 return "The volume disconnected while indexing. Choose Resume Indexing."
             }
             return userMessage

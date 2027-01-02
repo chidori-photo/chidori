@@ -249,6 +249,9 @@ enum LibrarySummaryText {
         if volume == .unavailable {
             return "Volume unavailable"
         }
+        if volume == .noAnswer {
+            return "Volume doesn't answer"
+        }
         if !isIndexing {
             switch job?.status {
             // The user can pause an automatic one too.
@@ -526,7 +529,7 @@ enum LibrarySummaryText {
             return kind == .local
                 ? "Volume unavailable. Connect the drive." : "Volume unavailable. Choose Connect to connect it."
         case .noAnswer:
-            return ""
+            return "\(kind == .local ? "Drive" : "Volume") doesn't answer. chidori tries again by itself."
         }
     }
 
@@ -674,6 +677,10 @@ private struct LibraryWorkspaceView: View {
 
 #Preview("Volume not mounted") {
     AppShellView(model: PreviewFixtures.makeNotIndexedModel(volume: .unavailable))
+}
+
+#Preview("Volume doesn't answer") {
+    AppShellView(model: PreviewFixtures.makeNotIndexedModel(volume: .noAnswer))
 }
 
 #Preview("Library workspace") {

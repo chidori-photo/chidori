@@ -328,6 +328,9 @@ extension AppModel {
             return false
         } catch {
             let mapped = mapIndexingError(error)
+            if mapped == .volumeDisconnected {
+                suspectNAS()
+            }
             // Without a volume the job didn't resume, so the message about the
             // earlier disconnect still applies. `.volumeUnavailable` would
             // disappear as soon as the volume is back.

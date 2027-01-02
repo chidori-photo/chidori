@@ -9,10 +9,15 @@ extension AppModel {
     /// Looks whenever macOS reports a change, for as long as the model holds the observer.
     ///
     /// It also looks once now: while the NAS doesn't answer, the first refresh gives up and
-    /// shows the volume as unavailable, and macOS reports nothing when the answer comes.
+    /// shows that the volume doesn't answer, and macOS reports nothing when the answer comes.
     func watchVolume() {
-        volume.observer = environment?.volumeMonitor?.observe { [weak self] _ in
-            Task { await self?.lookAtVolume() }
+        volume.observer = environment?.volumeMonitor?.observe { [weak self] report in
+            Task {
+                switch report {
+                case .volumesChanged: await self?.lookAtVolume()
+                case .woke: await self?.noteWake()
+                }
+            }
         }
         if volume.observer != nil {
             Task { [weak self] in await self?.lookAtVolume() }
