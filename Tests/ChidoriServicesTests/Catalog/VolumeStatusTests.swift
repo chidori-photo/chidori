@@ -124,7 +124,7 @@ func stalledLookupsReportTheLastAnswerAndUseOneThread(answeredBefore: Bool) asyn
                 try await Task.sleep(for: .milliseconds(1))
             }
         }
-        #expect(try await status.value.availability == (answeredBefore ? .available : .unavailable))
+        #expect(try await status.value.availability == (answeredBefore ? .available : .noAnswer))
         passTime.cancel()
     }
     // On a busy Mac, the time can be up before the lookup's thread has begun.
@@ -190,7 +190,7 @@ func answerThatComesTooLateIsUsedByTheNextRefresh() async throws {
     try await slow.waitForBlocked(1)
     try await waitUntil { timeLimit.waitingCount == 1 }
     timeLimit.pass()
-    #expect(try await first.value.availability == .unavailable)
+    #expect(try await first.value.availability == .noAnswer)
 
     // The answer comes now, with nobody waiting. The next lookup never ends.
     resolver.setStall(stuck)
@@ -259,7 +259,7 @@ func lookingAgainWaitsForASlowAnswer(isKnown: Bool) async throws {
     let getStatus = GetVolumeStatus(store: database, mountResolver: resolver, lookup: lookup)
     if isKnown {
         // The first one can give up too early.
-        while try await getStatus.execute().availability == .unavailable {}
+        while try await getStatus.execute().availability != .available {}
         while await lookup.isLookingUp {
             try await Task.sleep(for: .milliseconds(1))
         }
@@ -270,7 +270,7 @@ func lookingAgainWaitsForASlowAnswer(isKnown: Bool) async throws {
     let again = Task { try await getStatus.lookAgain() }
     try await stall.waitForBlocked(1)
     // A refresh doesn't wait, and doesn't end the wait of the other one.
-    #expect(try await getStatus.execute().availability == (isKnown ? .available : .unavailable))
+    #expect(try await getStatus.execute().availability == (isKnown ? .available : .noAnswer))
     stall.open()
     #expect(try await again.value == (isKnown ? .unavailable : .available))
 }

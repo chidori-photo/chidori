@@ -42,8 +42,17 @@ extension AppModel {
     /// Every way of noticing that the volume is back comes through here. What it kept from
     /// loading still waits for a connection check (`recoverOnce`).
     private func noteVolume(_ availability: VolumeAvailability?, isAnswer: Bool) {
-        if let availability, volume.note(availability, isAnswer: isAnswer) {
+        guard let availability else {
+            return
+        }
+        if volume.note(availability, isAnswer: isAnswer) {
             noteVolumeIsBack()
+        } else if availability == .unavailable {
+            noteVolumeIsGone()
+        }
+        // For the next report of macOS to compare with (`noticeNewMount`).
+        if availability == .available, volume.mount == nil {
+            Task { [weak self] in await self?.noticeNewMount() }
         }
     }
 
@@ -274,6 +283,12 @@ extension AppModel {
                 }
                 if rescanError == .volumeUnavailable {
                     rescanError = nil
+                }
+                if folderListingError?.reason == .volumeUnavailable {
+                    folderListingError = nil
+                }
+                if mediaActionError == .volumeUnavailable {
+                    mediaActionError = nil
                 }
             }
             noteVolume(workspace.snapshot.volumeStatus?.availability, isAnswer: isVolumeCheck)

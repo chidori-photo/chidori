@@ -128,7 +128,8 @@ extension WindowTests {
         defer { loupe.close() }
         await loupe.begin(outage)
         try loupe.show(10)
-        await waitUntil { loupe.says(.disconnected) && loupe.pauses.startedCount > 0 }
+        // Only a volume that is mounted is checked again and again.
+        await waitUntil { loupe.says(.disconnected) && (outage != .stall || loupe.pauses.startedCount > 0) }
         #expect(loupe.app.sharpNumber == nil)
         let reads = loupe.readCount(10)
 
@@ -146,17 +147,47 @@ extension WindowTests {
         defer { loupe.close() }
         await loupe.begin(.noticed)
         try loupe.show(10)
-        await waitUntil { loupe.says(.disconnected) && loupe.pauses.startedCount == 1 }
+        await waitUntil { loupe.says(.disconnected) && loupe.model.recovery == nil }
+        let paused = loupe.pauses.startedCount
         loupe.nas.setAnswers(false)
         loupe.nas.setMounted(true)
         loupe.monitor.reportChange()
-        await waitUntil { loupe.availability == .available && loupe.pauses.startedCount == 2 }
-        await waitUntil { loupe.readCount(10) == 1 }
+        await waitUntil { loupe.availability == .available && loupe.pauses.startedCount == paused + 1 }
+        await waitUntil { loupe.readCount(10) >= 1 }
         await loupe.app.settle()
+        // Once as the mount takes the message away, and once more as the next one comes, because
+        // each gives the photo another size. Only once if both happen before it is laid out.
+        #expect((1...2).contains(loupe.readCount(10)))
         #expect(loupe.says(.disconnected))
 
         await loupe.end(.stall)
         #expect(loupe.app.sharpNumber == 10)
+    }
+
+    /// The volume message gives the photo another size as it comes and goes, and each time a read
+    /// for that size takes the place of one that still hangs.
+    @Test func aReadThatHangsWhileTheVolumeMessageComesAndGoesEndsWithThePhoto() async throws {
+        let loupe = try await LoupeOnNAS()
+        defer { loupe.close() }
+        let gate = AppTestGate()
+        defer { gate.open() }
+        loupe.loader.block(with: gate)
+        await loupe.begin(.stall)
+        try loupe.show(10)
+        await waitUntil { loupe.readCount(10) == 1 }
+
+        loupe.model.suspectNAS()
+        // The pause too, which can start after the message shows. Ending one that hasn't started
+        // does nothing, and then no further check would come.
+        await waitUntil {
+            loupe.model.volumeMessage != nil && loupe.readCount(10) == 2 && loupe.pauses.startedCount == 1
+        }
+
+        // The reads before still hang. The next one answers.
+        loupe.loader.block(with: nil)
+        await loupe.end(.stall)
+        await waitUntil { loupe.app.sharpNumber == 10 }
+        #expect(loupe.readCount(10) == 3)
     }
 
     /// The first two say something about the photo, and the last one comes from a check that
@@ -231,38 +262,46 @@ extension WindowTests {
 
     /// It began while the NAS was away, so nobody knows whether the photo itself is the reason.
     ///
-    /// - Parameter isSecond: Whether one failed before, while the volume was gone.
+    /// An outage has just ended, so one failed check shows no message about the volume yet. It would give
+    /// the photo another size as it comes and goes, and each time another read would take the place of this one.
+    ///
+    /// - Parameter isSecond: Whether one failed before, during the same outage.
     @Test(arguments: [false, true])
     func aReadThatHangsUntilAfterTheOutageIsTriedOnceMore(isSecond: Bool) async throws {
         let loupe = try await LoupeOnNAS()
         defer { loupe.close() }
+        await loupe.begin(.stall)
+        try loupe.show(3)
+        await waitUntil { loupe.says(.disconnected) && loupe.pauses.startedCount == 1 }
+        await loupe.end(.stall)
+        await loupe.begin(.stall)
+        if isSecond {
+            try loupe.show(10)
+            await waitUntil { loupe.says(.disconnected) && loupe.pauses.startedCount == 2 }
+        }
+        let reads = loupe.readCount(10)
         let gate = AppTestGate()
         defer { gate.open() }
         loupe.loader.block(with: gate)
         loupe.loader.fail(LoupeOnNAS.name(10), with: .tooSlow)
         if isSecond {
-            await loupe.begin(.noticed)
-            try loupe.show(10)
-            await waitUntil { loupe.says(.disconnected) && loupe.pauses.startedCount == 1 }
-            loupe.nas.setAnswers(false)
-            loupe.nas.setMounted(true)
-            loupe.monitor.reportChange()
+            loupe.model.loadLoupePhotoAgain()
         } else {
-            await loupe.begin(.stall)
             try loupe.show(10)
+            loupe.model.suspectNAS()
         }
-        let pauses = isSecond ? 2 : 1
-        await waitUntil { loupe.readCount(10) == 1 && loupe.pauses.startedCount == pauses }
+        await waitUntil { loupe.readCount(10) == reads + 1 && loupe.pauses.startedCount == 2 }
+        #expect(loupe.model.volumeMessage == nil)
         loupe.nas.setAnswers(true)
         loupe.pauses.end()
         await waitUntil { loupe.model.recovery == nil }
-        #expect(loupe.readCount(10) == 1)
+        #expect(loupe.readCount(10) == reads + 1)
 
         loupe.loader.fail(LoupeOnNAS.name(10), with: nil)
         gate.open()
         await waitUntil { loupe.app.sharpNumber == 10 }
         await loupe.settleReads()
-        #expect(loupe.readCount(10) == 2)
+        #expect(loupe.readCount(10) == reads + 2)
     }
 
     /// As the line below the photo says.

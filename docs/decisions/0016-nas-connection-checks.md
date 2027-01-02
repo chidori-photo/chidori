@@ -72,11 +72,23 @@ If there is no file outside, any file does. The check that waits for the end of 
 
 **Noticing changes.** Refresh the volume status on `didMount` and `didUnmount`, and whenever the check fails. Don't rely on `willUnmount`. Such a notification is only a hint: the mount table decides, by server and share, so the volume can come back under another path. The lookup has to begin after the hint and has no time limit, because no second hint may come.
 
+**A volume that doesn't answer.** Decided on 2027-01-01 ([#1457](https://github.com/chidori-photo/chidori/issues/1457)). A stalled NAS stays mounted, so chidori says "Volume doesn't answer" in the title and in one message. That isn't the same as "Volume unavailable", which offers Connect.
+
+- **Only the connection check decides it,** never one slow photo or folder. Whatever fails, such as a thumbnail, a folder, an index job or a check for changes, only asks for a connection check. When chidori opens and the first lookup of the volume hasn't ended after 5 s, nobody knows whether it is mounted, and chidori says the same.
+- **After a failed check, it checks again by itself:** after 3 s, then 6, 12, 24 and 48 s, and from then on once a minute (`ConnectionWatch`). It does so without the window too.
+- **Never two at a time.** The next wait begins only once the check has ended. If its read hangs, the time limit ends the check, but the next one waits for the same thread, so only one read is ever left behind.
+- **It ends with an answer, or when the volume isn't mounted anymore.** Then macOS reports when it is back, and chidori checks at once, also if the NAS was only in doubt. An unmount and mount that no look saw shows by the mount itself after a report of macOS.
+- **No check while nothing is wrong.** A stall while chidori is idle is noticed late but has no consequence. A regular check could keep the disks of the NAS awake and raise false alarms after sleep.
+- **After sleep, the next check comes 3 s later,** because the network needs a moment. If a check began before the Mac slept, or before the volume was mounted again, and finds no answer, that isn't believed.
+- **It doesn't flicker.** Within a minute after the NAS answered again, chidori says that it doesn't answer only after two failed checks in a row, 3 s apart.
+- **Meanwhile,** failed thumbnails say that the NAS is away and not that they took too long, also once the volume is unmounted. No scheduled check for changes starts, and a folder that the user opens is checked once the NAS answers, unless an index job runs or folders are being chosen or added then, which leaves it to scheduled checks.
+- **One message.** What a check, a folder listing, opening a photo or an index job said about the same isn't shown beside the one about the volume. Once the NAS answers, all of these are gone but the job's, which stays until it is resumed.
+
 ## Consequences
 
 - In a stall, a job shows the disconnect once a blocked call ends: after 30 s in the test, and after 60 s plus the check at most.
-- While the app is idle, a stall shows only when macOS unmounts the share, which took 55 s in the test. If the NAS answers again before that, the status never changed.
+- While the app is idle, a stall shows only once something needs the NAS, or when macOS unmounts the share, which took 55 s in the test. If the NAS answers again before that, the status never changed.
 - "Available" means mounted, and not that the NAS answers. Whatever reads from the NAS once the volume is back still needs the connection check.
 - To simulate a stall, block ports 445 and 139 with a firewall rule on the Mac. Blocking only 445 lets the share come back over 139.
 - Not every call follows this yet. The mount lookups after choosing the library's root, folders to index or the backup folder still run on Swift's shared threads, without a time limit: one at a time, right after the choice. Reveal in Finder and Open in External Player find the volume and the file as decided here, but then call `NSWorkspace` on the main actor. Whether that waits for a stalled NAS isn't known. Both are tracked in [#395](https://github.com/chidori-photo/chidori/issues/395).
-- Sleep and wake get no special handling.
+- Waking only brings the next connection check forward, if one is planned. Otherwise sleep and wake get no special handling. Tested with a made-up report of macOS, not with a Mac that slept.

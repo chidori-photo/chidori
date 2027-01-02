@@ -5,6 +5,8 @@ import ChidoriDomain
 public enum VolumeAvailability: Equatable, Sendable {
     case available
     case unavailable
+    /// The NAS doesn't answer: nobody knows yet whether the volume is mounted, or it is.
+    case noAnswer
 }
 
 /// Shared validation for a mount path returned by a `VolumeMountResolver`.
@@ -76,7 +78,7 @@ actor MountPathLookup {
     /// How long a refresh waits if there is a last known path.
     static let shortWait = DispatchTimeInterval.milliseconds(500)
     /// How long it waits otherwise, because a slow volume would be shown as
-    /// unavailable.
+    /// not answering.
     static let longWait = DispatchTimeInterval.seconds(5)
 
     /// Gives the lookup a thread of its own, without a time limit. Indexing has
@@ -85,6 +87,8 @@ actor MountPathLookup {
     private let waitWithoutPath: DispatchTimeInterval
     private let after: Timer
     private var lastPath: String?
+    /// What the last lookup that ended has found, or that none has.
+    private(set) var lastAvailability = VolumeAvailability.noAnswer
     private(set) var isLookingUp = false
     private var lastWaiterID = 0
     // Suspended callers. Each is resumed once: whoever removes it resumes it.
@@ -163,6 +167,7 @@ actor MountPathLookup {
 
     private func finishLookup(_ path: String?) {
         isLookingUp = false
+        lastAvailability = path == nil ? .unavailable : .available
         lastPath = path
         for waiter in waiters.values {
             waiter.resume(returning: path)
@@ -207,12 +212,14 @@ public struct GetVolumeStatus: Sendable {
     ///   or a storage error from the adapter.
     public func execute() async throws -> VolumeStatus {
         let (_, volume) = try rootFolderAndVolume()
-        let mountPath = await lookup.mountPath(for: volume, using: mountResolver)
-        return VolumeStatus(
-            volumeID: volume.id,
-            identity: volume.identity,
-            availability: Self.availability(at: mountPath)
-        )
+        let availability: VolumeAvailability
+        do {
+            availability = Self.availability(at: try await lookup.findMountPath(for: volume, using: mountResolver))
+        } catch NASReadError.timedOut {
+            // What was last found holds while a lookup is slow, also if that came just now.
+            availability = await lookup.lastAvailability
+        }
+        return VolumeStatus(volumeID: volume.id, identity: volume.identity, availability: availability)
     }
 
     /// Looks for the root volume after something may have changed. Unlike `execute()`, it
@@ -228,10 +235,11 @@ public struct GetVolumeStatus: Sendable {
     }
 
     /// Returns the root folder's absolute path, or nil while its volume isn't
-    /// mounted. Throws the same errors as `execute()`.
+    /// mounted. Throws the same errors as `execute()`, and `NASReadError.timedOut` if a
+    /// slow lookup doesn't tell in time, because then nobody knows whether it is mounted.
     public func rootFolderPath() async throws -> String? {
         let (root, volume) = try rootFolderAndVolume()
-        return await lookup.mountPath(for: volume, using: mountResolver).map {
+        return try await lookup.findMountPath(for: volume, using: mountResolver).map {
             VolumeMountPath.absolutePath(mountPath: $0, relative: root.path)
         }
     }

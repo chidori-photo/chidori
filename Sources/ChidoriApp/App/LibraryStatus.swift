@@ -140,6 +140,7 @@ struct LibraryStatus: Equatable {
         let job = coverage.activeJob
         // Only while the volume is away.
         let connect = volume == .unavailable ? connecting.text : nil
+        let silence = volume == .noAnswer ? LibrarySummaryText.volumeText(volume, of: volumeKind) : nil
         let volumeButton: LibraryStatusControl = volumeKind == .local ? .checkVolume : .connect
         let noun = volumeKind == .local ? "drive" : "volume"
         let stop = check.map { [$0.stop] } ?? []
@@ -166,8 +167,8 @@ struct LibraryStatus: Equatable {
             case .folders(let name): "Checking \(name) for changes comes next"
             case .onlyReadingPhotos: "Reading photos continues afterwards"
             }
-            obstacle = volume == .unavailable ? connect ?? LibrarySummaryText.volumeText(volume, of: volumeKind) : nil
-            text = Self.joined(progress.map(LibrarySummaryText.progressText) ?? activity, next, connect)
+            obstacle = volume == .unavailable ? connect ?? LibrarySummaryText.volumeText(volume, of: volumeKind) : silence
+            text = Self.joined(progress.map(LibrarySummaryText.progressText) ?? activity, next, connect, silence)
             button = .pause
             others = stop
             more = []
@@ -203,12 +204,14 @@ struct LibraryStatus: Equatable {
             case nil: isRescanning ? "Checking \(rescannedFolder) for changes" : nil
             }
             // No job runs right now, so a running one is left from a crash.
-            obstacle = switch job?.status {
+            let jobState: String? = switch job?.status {
             case .running: "The last indexing run didn't finish. Resume Indexing continues it safely."
             case .interrupted: "Indexing is paused"
             case .queued: "Indexing is queued"
             case .completed, nil: nil
             }
+            let obstacles = Self.joined(silence, jobState)
+            obstacle = obstacles.isEmpty ? nil : obstacles
             text = Self.joined(activity, obstacle, coverageText)
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
             guard job == nil else {

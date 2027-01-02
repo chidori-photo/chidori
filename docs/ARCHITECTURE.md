@@ -74,6 +74,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | 0.5 |
 | Journal state machine | Legal states and transitions for crash-safe execution and undo | 0.5 |
 | `ConnectionCheck` | Which file a connection check reads next, and what the answers mean (decision [0016](decisions/0016-nas-connection-checks.md)). `ConnectionChecker` in the services runs it | M1 |
+| `ConnectionWatch` | Whether the NAS is taken not to answer, and when the next connection check comes (decision [0016](decisions/0016-nas-connection-checks.md)) | 0.3 |
 | `FileDecision` | What to read of a listed file, which item it belongs to, and what is saved, for index jobs and checks (decision [0017](decisions/0017-folder-states-and-missing-files.md)). `CatalogIndexer` in the services lists, reads and saves | M1 |
 | `FolderChanges` | What queuing, starting or stopping an index job does to each folder. The catalog saves a few folders at a time (decision [0017](decisions/0017/folder-states-and-jobs.md#9-an-index-job-changes-a-few-folders-at-a-time)) | 0.3 |
 | `FolderLook` | Which folders a check of all folders lists, from their modification times and their last listing (decision [0017](decisions/0017/changed-folders.md#changed-folders)). `CatalogIndexer` in the services asks them | 0.2 |
@@ -116,7 +117,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `EventLogStore` | The entries of the event log, as rows with a JSON text whose contents only `ChidoriServices` knows | GRDB + SQLite (WAL), in a file of its own |
 | `SlowFolderStore` | The [slow folders](GLOSSARY.md) of the unfinished index job | `UserDefaults`, in the app target |
 | `WaitingFolderStore` | Since when folders wait until chidori knows which of those in them only got another name ([#643](https://github.com/chidori-photo/chidori/issues/643)). `CatalogIndexer` loads them once and saves each change | `UserDefaults`, in the app target |
-| `VolumeMonitor` | Reports that macOS mounted or unmounted a volume, as a hint to look at the volume status again (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeMonitor` |
+| `VolumeMonitor` | Reports that macOS mounted or unmounted a volume, as a hint to look at the volume status again, and that the Mac woke (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeMonitor` |
 | `WorkActivity` | Tells macOS that chidori is at work, so that it isn't slowed down while nobody can see it (decision [0026](decisions/0026-running-without-a-window.md)) | `SystemWorkActivity`, in the app target |
 | `DockIcon` | The bar on the app's icon in the Dock while an index job runs (decision [0026](decisions/0026-running-without-a-window.md)). In the app target, because it is only about how something looks | `SystemDockIcon`, in the app target |
 | `Clock` (`CatalogClock`) | Current time for date-added, backups, cache access times and tests, the time the Mac was awake for measuring how long something takes, and waiting for some of that | System clocks; fake clock in tests, which moves on instead of waiting |
@@ -139,7 +140,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `SystemVolumeMounter` | `VolumeMounter` using `NetFSMountURLAsync`, with a time limit |
 | `SystemBackupFileStore` | `BackupFileStore`; each call checks that it reaches the NAS and not a folder left at its mount path |
 | `SystemICloudCopyStore` | `ICloudCopyStore`; the folder is an ordinary one on the Mac, which macOS uploads |
-| `SystemVolumeMonitor` | `VolumeMonitor` using the mount notifications of `NSWorkspace` |
+| `SystemVolumeMonitor` | `VolumeMonitor` using the notifications of `NSWorkspace` about mounting and waking |
 | `SystemWorkActivity` | `WorkActivity` using `ProcessInfo.beginActivity`; the Mac may still go to sleep |
 | `SystemDockIcon` | `DockIcon` using `NSDockTile`, with a view that draws the icon and the bar |
 | In-memory fakes for tests | The other ports, including a fake filesystem with crash injection and a fake clock. The catalog has none: tests open the real one in memory |

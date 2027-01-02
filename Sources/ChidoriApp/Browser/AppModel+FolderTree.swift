@@ -18,6 +18,20 @@ extension AppModel {
         let folderName: String
         let reason: Reason
 
+        /// Whether the NAS not answering can be all that went wrong. A listing that took too
+        /// long counts, because during a stall that is how it ends.
+        var isAboutVolume: Bool {
+            [.volumeUnavailable, .volumeDisconnected, .timedOut].contains(reason)
+        }
+
+        /// A volume that is mounted needs no connecting.
+        func userMessage(volume: VolumeAvailability) -> String {
+            if reason == .volumeDisconnected, volume != .unavailable {
+                return "The volume disconnected while opening “\(folderName)”. Expand the folder again."
+            }
+            return userMessage
+        }
+
         var userMessage: String {
             switch reason {
             case .volumeUnavailable:
@@ -81,6 +95,9 @@ extension AppModel {
             let name = folderRows.first { $0.folder.id == folderID }?.folder.displayName
             let reason = Self.listingFailure(error)
             folderListingError = FolderListingError(folderName: name ?? "folder", reason: reason)
+            if reason == .volumeDisconnected {
+                suspectNAS()
+            }
             if reason == .volumeUnavailable || reason == .volumeDisconnected {
                 // The row says "Loading…" until this method returns.
                 Task { await lookAtVolume() }

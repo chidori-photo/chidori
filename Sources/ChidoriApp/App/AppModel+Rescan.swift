@@ -72,7 +72,8 @@ extension AppModel {
             // It may be back without a report of macOS.
             await loadLibrary(using: environment)
         }
-        return hasVolumeToCheck
+        // While the NAS doesn't answer, a check would only wait for its time limits. It stays due.
+        return hasVolumeToCheck && shownVolume != .noAnswer
     }
 
     /// Whether the window shows a library whose volume isn't away.
@@ -164,6 +165,9 @@ extension AppModel {
     /// which would be announced again, or was dismissed. For checks that start by themselves,
     /// and for those that the user starts after `hasDismissedOutage` is reset.
     private func showOutage(_ error: RescanActionError) {
+        if error == .volumeDisconnected {
+            suspectNAS()
+        }
         if !hasDismissedOutage, rescanError?.isVolumeAvailabilityError != true {
             rescanError = error
         }
@@ -180,6 +184,13 @@ extension AppModel {
     /// about an outage is no longer true, and the next outage is a new one.
     func forgetOutage() {
         hasDismissedOutage = false
+        removeOutageMessage()
+    }
+
+    /// Removes a message about an outage, but a dismissed one stays dismissed. For when
+    /// only a connection check has passed, which says nothing about whether the next check of
+    /// folders gets through.
+    func removeOutageMessage() {
         if rescanError?.isVolumeAvailabilityError == true {
             rescanError = nil
         }
@@ -221,17 +232,29 @@ extension AppModel {
     ///
     /// If the NAS is away, the folder is checked once it is back (`recoverOnce`). That check
     /// is automatic, so it follows the same rule about messages as the scheduled ones.
+    ///
+    /// - Returns: Whether this folder was checked, or waits for the check that runs. If not,
+    ///   no result of a check will replace the message about the one before.
+    @discardableResult
     func rescanFolderOnOpen(
         _ folderID: Int64,
         isAutomatic: Bool = false,
         using environment: AppEnvironment
-    ) async {
+    ) async -> Bool {
         if currentSnapshot?.volumeStatus?.availability == .unavailable {
             noteUncheckedFolder(folderID)
+        } else if !isAutomatic && shownVolume == .noAnswer {
+            // It could only fail, and say again what the volume message says. `recoverOnce`
+            // checks it once the NAS answers. Its own call is automatic and isn't held back:
+            // a connection check has just passed, but after the launch the library can still
+            // say that nobody knows whether the volume is mounted.
+            noteUncheckedFolder(folderID)
+            return false
         }
         guard canRescanOpenedFolder else {
-            return
+            return false
         }
+        var isWaiting = false
         let hasRescanned = await changeChecks?.during(.openedFolder) {
             // An index job may have started, or the user opened another folder.
             guard canRescanOpenedFolder, selectedFolderID == folderID else {
@@ -243,6 +266,7 @@ extension AppModel {
                 if !isAutomatic || waitingFolderChecks.opened == nil {
                     waitingFolderChecks.opened = check
                 }
+                isWaiting = waitingFolderChecks.opened?.folderID == folderID
                 return false
             }
             await runOpenedFolderChecks(from: check, using: environment)
@@ -251,6 +275,7 @@ extension AppModel {
         if hasRescanned == true {
             await goOnAfterOpenedFolders(using: environment)
         }
+        return hasRescanned == true || isWaiting
     }
 
     /// Checks the folder of a photo soon, because its picture showed that something happened to the file.

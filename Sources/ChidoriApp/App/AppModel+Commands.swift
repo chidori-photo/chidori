@@ -19,7 +19,7 @@ extension AppModel {
         }
         return LibraryStatus(
             coverage: coverage,
-            volume: snapshot.volumeStatus?.availability ?? .available,
+            volume: shownVolume,
             isIndexing: isIndexing,
             isRescanning: isRescanning,
             progress: indexProgress,
@@ -29,6 +29,24 @@ extension AppModel {
             volumeKind: snapshot.volumeStatus?.identity.kind ?? .network,
             connecting: volume.connecting
         )
+    }
+
+    /// Whether the volume is there, away, or doesn't answer.
+    var shownVolume: VolumeAvailability {
+        let found = currentSnapshot?.volumeStatus?.availability ?? .available
+        return found == .available && volume.watch.isSilent ? .noAnswer : found
+    }
+
+    /// The message about the volume, or nil while there is nothing to say.
+    var volumeMessage: String? {
+        switch shownVolume {
+        case .available:
+            nil
+        case .unavailable:
+            libraryStatus?.text
+        case .noAnswer:
+            LibrarySummaryText.volumeText(.noAnswer, of: currentSnapshot?.volumeStatus?.identity.kind ?? .network)
+        }
     }
 
     /// What helps while the library's volume is away: Connect for a network volume. macOS
@@ -42,7 +60,7 @@ extension AppModel {
         let snapshot = currentSnapshot
         return LibrarySummaryText.subtitle(
             job: snapshot?.coverage?.activeJob,
-            volume: snapshot?.volumeStatus?.availability ?? .available,
+            volume: shownVolume,
             isIndexing: isIndexing,
             progress: indexProgress,
             mark: openFolder.map { folderList.marks.mark(for: $0) },

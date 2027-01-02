@@ -128,6 +128,13 @@ extension AppModel {
             return folderPicker.chooseFolders(
                 inside: URL(fileURLWithPath: rootPath, isDirectory: true)
             ).map(\.path)
+        } catch NASReadError.timedOut {
+            // Not "isn't mounted", which nobody knows. If the volume was last seen as there, a
+            // connection check finds out whether the NAS answers, and the volume message says
+            // it. If it was last seen as unmounted, the window says that already, and the check
+            // waits until it is mounted.
+            suspectNAS()
+            return []
         } catch {
             indexingError = mapIndexingError(error)
             return []
@@ -328,6 +335,9 @@ extension AppModel {
             return false
         } catch {
             let mapped = mapIndexingError(error)
+            if mapped == .volumeDisconnected {
+                suspectNAS()
+            }
             // Without a volume the job didn't resume, so the message about the
             // earlier disconnect still applies. `.volumeUnavailable` would
             // disappear as soon as the volume is back.

@@ -443,6 +443,9 @@ func theMessageAboutAnOutageStaysUntilIDismissItAndIsNotRepeated() async throws 
     #expect(model.rescanError == .volumeDisconnected)
     #expect(changes.value == 0)
     // Nor do those that notice the same outage in another way.
+    // A connection check that still ran here would end with the volume gone. That counts as an
+    // outage of the NAS, and the message would go once it is over.
+    await waitUntil { model.recovery == nil }
     library.mountResolver.setPath(nil)
     await session.look()
     #expect(model.rescanError == .volumeDisconnected)

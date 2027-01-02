@@ -52,10 +52,10 @@ final class HeldReads: @unchecked Sendable {
 /// Stands for macOS. It reports a change only when the test says so.
 final class FakeVolumeMonitor: VolumeMonitor, @unchecked Sendable {
     private final class Observation: Sendable {
-        let onChange: @Sendable () -> Void
+        let onReport: @Sendable (VolumeReport) -> Void
 
-        init(_ onChange: @escaping @Sendable () -> Void) {
-            self.onChange = onChange
+        init(_ onReport: @escaping @Sendable (VolumeReport) -> Void) {
+            self.onReport = onReport
         }
     }
 
@@ -66,8 +66,8 @@ final class FakeVolumeMonitor: VolumeMonitor, @unchecked Sendable {
     private let lock = NSLock()
     private var observations: [WeakObservation] = []
 
-    func observe(_ onChange: @escaping @Sendable () -> Void) -> any Sendable {
-        let observation = Observation(onChange)
+    func observe(_ onReport: @escaping @Sendable (VolumeReport) -> Void) -> any Sendable {
+        let observation = Observation(onReport)
         lock.withLock { observations.append(WeakObservation(observation: observation)) }
         return observation
     }
@@ -75,7 +75,15 @@ final class FakeVolumeMonitor: VolumeMonitor, @unchecked Sendable {
     var isObserved: Bool { lock.withLock { observations.contains { $0.observation != nil } } }
 
     func reportChange() {
-        lock.withLock { observations.compactMap(\.observation) }.forEach { $0.onChange() }
+        report(.volumesChanged)
+    }
+
+    func reportWake() {
+        report(.woke)
+    }
+
+    private func report(_ report: VolumeReport) {
+        lock.withLock { observations.compactMap(\.observation) }.forEach { $0.onReport(report) }
     }
 }
 

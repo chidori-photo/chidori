@@ -1,7 +1,7 @@
 import AppKit
 import ChidoriServices
 
-/// Listens to macOS mounting and unmounting volumes.
+/// Listens to macOS mounting and unmounting volumes, and waking up.
 public struct SystemVolumeMonitor: VolumeMonitor {
     private let center: NotificationCenter
 
@@ -11,8 +11,8 @@ public struct SystemVolumeMonitor: VolumeMonitor {
         self.center = center
     }
 
-    public func observe(_ onChange: @escaping @Sendable () -> Void) -> any Sendable {
-        Observer(center, onChange)
+    public func observe(_ onReport: @escaping @Sendable (VolumeReport) -> Void) -> any Sendable {
+        Observer(center, onReport)
     }
 
     /// Calls a function for each notification. The center holds such an object only
@@ -21,19 +21,24 @@ public struct SystemVolumeMonitor: VolumeMonitor {
     /// The center calls it by the name of its method, which works only for a method that
     /// Objective-C can see (`@objc`) in a subclass of `NSObject`.
     private final class Observer: NSObject, Sendable {
-        private let onChange: @Sendable () -> Void
+        private let onReport: @Sendable (VolumeReport) -> Void
 
-        init(_ center: NotificationCenter, _ onChange: @escaping @Sendable () -> Void) {
-            self.onChange = onChange
+        init(_ center: NotificationCenter, _ onReport: @escaping @Sendable (VolumeReport) -> Void) {
+            self.onReport = onReport
             super.init()
             // Not `willUnmount`, which didn't come when the NAS stopped answering.
             for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
                 center.addObserver(self, selector: #selector(volumesChanged), name: name, object: nil)
             }
+            center.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
         }
 
         @objc private func volumesChanged() {
-            onChange()
+            onReport(.volumesChanged)
+        }
+
+        @objc private func woke() {
+            onReport(.woke)
         }
     }
 }

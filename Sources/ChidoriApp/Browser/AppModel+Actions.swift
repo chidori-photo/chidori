@@ -244,7 +244,11 @@ extension AppModel {
 
     /// The message about a failed action, with the name of the photo, video or folder.
     var mediaActionMessage: String? {
-        mediaActionError.map { error in
+        // The volume message says the same then (`volumeMessage`).
+        if shownVolume == .noAnswer, mediaActionError?.isAboutVolume == true {
+            return nil
+        }
+        return mediaActionError.map { error in
             let message = Self.mediaActionMessage(for: error)
             return mediaActionErrorItemName.map { "“\($0)”: \(message)" } ?? message
         }
@@ -270,6 +274,11 @@ extension AppModel {
     func dismissMediaActionError() {
         mediaActionError = nil
     }
+}
+
+extension MediaItemActionError {
+    /// Whether the NAS not answering, or its volume not being mounted, is all that went wrong.
+    var isAboutVolume: Bool { self == .volumeUnavailable || self == .timedOut }
 }
 
 extension MediaItemBrowserAction {
