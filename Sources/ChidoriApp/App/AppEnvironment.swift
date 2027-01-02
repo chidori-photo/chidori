@@ -189,6 +189,8 @@ struct AppEnvironment: Sendable {
     var getStatistics: GetStatistics? = nil
     /// Nil in previews.
     var checkMoveReadiness: CheckMoveReadiness?
+    /// Nil in previews.
+    var findLosingCollections: FindLosingCollections? = nil
     /// Nil only in tests that make an environment of their own.
     var smartCollections: SmartCollections?
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
@@ -387,6 +389,7 @@ struct AppEnvironment: Sendable {
             countPhotosOfCollections: CountPhotosOfCollections(catalog: database),
             getStatistics: GetStatistics(catalog: database),
             checkMoveReadiness: CheckMoveReadiness(catalog: database, indexer: indexer, clock: clock),
+            findLosingCollections: FindLosingCollections(catalog: database),
             smartCollections: SmartCollections(catalog: database, writer: database),
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,

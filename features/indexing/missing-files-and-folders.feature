@@ -150,6 +150,35 @@ Feature: Missing files and folders
     Then it has the new name soon, and the photo is still selected
     And it is open again after I quit and open chidori
 
+  @ui
+  Scenario: chidori says which smart collections a rename changes
+    Given a smart collection for paths that contain "Rome", and a folder "Rome 2019" with photos
+    When the folder gets the name "Italy 2019" outside chidori, and chidori notices
+    Then a message names "Rome 2019", "Italy 2019" and that smart collection, and how many fewer photos it finds
+    And I can open the smart collection or edit its rules from the message
+    And the message is gone once I dismiss it
+    And chidori has changed no smart collection
+
+  @ui
+  Scenario: The message about smart collections tells only what is new and still true
+    Given a message about smart collections and a renamed folder, which I dismissed
+    When another folder gets another name outside chidori, and chidori notices
+    Then a message names only that folder, and only smart collections that find fewer photos because of it
+    And the message is gone once I change the rules so that they find those photos again
+
+  @services
+  Scenario: A rename isn't forgotten if the check ends early
+    Given a folder that got another name outside chidori
+    When a check gives it that name and then loses the NAS
+    Then chidori still says which smart collections find fewer photos
+
+  @services
+  Scenario: Only smart collections that find fewer photos are named
+    Given smart collections with rules about paths, some of which use others or leave photos out
+    When a folder gets another name, with a renamed folder inside it
+    Then those that find fewer photos are named
+    And those that find as many or more aren't
+
   @services
   Scenario: A file has the name of a folder, or the other way round
     Given an indexed folder and an indexed photo

@@ -28,6 +28,8 @@ public struct FoundChanges: Equatable, Sendable {
     /// forget them too. What it knows of an item doesn't always tell, because that can be from before
     /// the photo was read.
     public internal(set) var itemIDsWithNewPictures: Set<Int64> = []
+    /// The folders that took over a new name, in that order.
+    public internal(set) var renamedFolders: [FolderPathChange] = []
 
     /// Whether the window has to read anything again. It doesn't for new pictures alone.
     public var hasCatalogChanges: Bool { hasFolderChanges || !itemFolderIDs.isEmpty }
