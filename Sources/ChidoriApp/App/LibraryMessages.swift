@@ -233,8 +233,7 @@ struct LibraryMessages: View {
                 }
             }
         }
-        if let error = model.indexingError,
-           !(error == .volumeUnavailable && volume == .unavailable) {
+        if let error = model.shownIndexingError {
             let text = error.userMessage(volume: volume)
             LibraryMessage(error.kind, text) {
                 // Every message that names it has its button, if a job can go on now.
@@ -244,9 +243,8 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Indexing Message") { model.dismissIndexingError() }
             }
         }
-        if let error = model.rescanError,
-           !(error == .volumeUnavailable && volume == .unavailable) {
-            LibraryMessage(.problem, error.userMessage) {
+        if let error = model.shownRescanError {
+            LibraryMessage(.problem, error.userMessage(volume: volume)) {
                 dismissButton("Dismiss Check Message") { model.dismissRescanError() }
             }
         }
@@ -281,8 +279,8 @@ struct LibraryMessages: View {
     /// About what the user just did with folders and photos.
     @ViewBuilder
     private var errors: some View {
-        if let error = model.folderListingError {
-            LibraryMessage(.problem, error.userMessage) {
+        if let error = model.shownFolderListingError {
+            LibraryMessage(.problem, error.userMessage(volume: volume)) {
                 dismissButton("Dismiss Folder Message") { model.dismissFolderListingError() }
             }
         }

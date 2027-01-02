@@ -284,6 +284,9 @@ extension AppModel {
                 if rescanError == .volumeUnavailable {
                     rescanError = nil
                 }
+                if folderListingError?.reason == .volumeUnavailable {
+                    folderListingError = nil
+                }
             }
             noteVolume(workspace.snapshot.volumeStatus?.availability, isAnswer: isVolumeCheck)
             pendingRefresh = []

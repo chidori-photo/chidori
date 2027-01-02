@@ -19,6 +19,7 @@ enum FolderOutage: CaseIterable {
 /// chidori with two indexed folders, Photos and Other, on a NAS that can go away.
 @MainActor
 private struct OutageLibrary {
+    static let parentPath = "/Volumes/Test/Library"
     nonisolated static let photosPath = "/Volumes/Test/Library/Photos"
     static let otherPath = "/Volumes/Test/Library/Other"
 
@@ -156,6 +157,47 @@ struct FolderAfterOutageTests {
 
         #expect(library.fileSystem.listedPaths == [OutageLibrary.photosPath])
         #expect(model.rescanError == nil)
+    }
+
+    @Test func whileTheVolumeDoesNotAnswerNoOtherMessageSaysSo() async throws {
+        let library = try await OutageLibrary()
+        defer { library.remove() }
+        let model = library.model
+        let parent = try #require(library.photos.parentID)
+        await library.begin(.stall)
+        library.fileSystem.setFailure(.unavailable, at: OutageLibrary.parentPath)
+        model.suspectNAS()
+        await waitUntil { library.pauses.startedCount == 1 }
+
+        #expect(await !model.listSubfolders(of: parent))
+        _ = await model.rescanIndexedFolders()
+        await model.indexFolders([library.photos.id], again: true)
+
+        #expect(model.volumeMessage != nil)
+        #expect(model.shownFolderListingError == nil)
+        #expect(model.shownRescanError == nil)
+        #expect(model.shownIndexingError == nil)
+
+        library.fileSystem.setFailure(nil, at: OutageLibrary.parentPath)
+        try await library.end(.stall)
+
+        #expect(model.shownFolderListingError == nil)
+        #expect(model.shownRescanError == nil)
+        // The job still waits to be resumed.
+        #expect(model.shownIndexingError == .volumeDisconnected)
+    }
+
+    @Test func aMessageThatAsksToConnectGoesOnceTheVolumeIsMountedAgain() async throws {
+        let library = try await OutageLibrary()
+        defer { library.remove() }
+        let model = library.model
+        await library.begin(.noticed)
+        #expect(await !model.listSubfolders(of: try #require(library.photos.parentID)))
+        #expect(model.shownFolderListingError?.reason == .volumeUnavailable)
+
+        try await library.end(.noticed)
+
+        #expect(model.shownFolderListingError == nil)
     }
 
     @Test func onlyTheFolderThatIsStillOpenIsChecked() async throws {

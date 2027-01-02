@@ -251,6 +251,19 @@ extension AppModel {
         }
     }
 
+    /// Removes what a check or a folder listing said if the outage that just ended can be
+    /// all it was about. What a job said stays, because it still has to be resumed.
+    private func forgetMessagesOfOutage() {
+        if folderListingError?.isAboutVolume == true {
+            folderListingError = nil
+        }
+        // A check of the open folder follows and says itself how it ends. Without its message
+        // now, one that fails too would bring it right back.
+        if outage.folderID == nil || outage.folderID != selectedFolderID {
+            forgetOutage()
+        }
+    }
+
     /// Lets everything load again that couldn't, after a connection check has passed.
     private func nasAnswersAgain(
         _ failedSinceCheck: [OutageLosses.Picture: Bool], using environment: AppEnvironment
@@ -265,6 +278,7 @@ extension AppModel {
             outage.folderTriedAgain = nil
             outage.isAway = false
             outage.endedCount += 1
+            forgetMessagesOfOutage()
         }
         let doubtful = Set(failed.filter(\.value).keys)
         let again = outage.pictures.union(doubtful.subtracting(outage.triedAgain))

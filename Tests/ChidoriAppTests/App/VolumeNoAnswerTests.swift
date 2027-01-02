@@ -522,6 +522,19 @@ struct VolumeNoAnswerTests {
         #expect(library.model.shownVolume == .available)
     }
 
+    @Test func noMessageAsksToConnectAVolumeThatIsMounted() {
+        let listing = AppModel.FolderListingError(folderName: "2020", reason: .volumeDisconnected)
+        let check = AppModel.RescanActionError.volumeDisconnected
+        for mounted in [VolumeAvailability.available, .noAnswer] {
+            #expect(listing.userMessage(volume: mounted)
+                == "The volume disconnected while opening “2020”. Expand the folder again.")
+            #expect(check.userMessage(volume: mounted)
+                == "The volume disconnected during the check. Choose Check for Changes.")
+        }
+        #expect(listing.userMessage(volume: .unavailable).contains("Connect it again"))
+        #expect(check.userMessage(volume: .unavailable).contains("Connect it again"))
+    }
+
     @Test func aFailedIndexJobAsksForAConnectionCheck() async throws {
         let library = try await SilentLibrary()
         defer { library.remove() }

@@ -5,6 +5,40 @@ import ChidoriServices
 
 /// User-facing action errors owned by `AppModel`.
 extension AppModel {
+    // What of a job, a check and a folder listing the window shows. The volume message
+    // (`volumeMessage`) can say the same, and then it is the only one. What failed is kept: a
+    // job still has to be resumed once the NAS answers.
+    var shownIndexingError: IndexingActionError? {
+        indexingError.flatMap {
+            volumeMessageSays(aboutVolume: $0.isAboutVolume, asksToConnect: $0 == .volumeUnavailable) ? nil : $0
+        }
+    }
+
+    var shownRescanError: RescanActionError? {
+        rescanError.flatMap {
+            volumeMessageSays(
+                aboutVolume: $0.isVolumeAvailabilityError, asksToConnect: $0 == .volumeUnavailable
+            ) ? nil : $0
+        }
+    }
+
+    var shownFolderListingError: FolderListingError? {
+        folderListingError.flatMap {
+            volumeMessageSays(aboutVolume: $0.isAboutVolume, asksToConnect: false) ? nil : $0
+        }
+    }
+
+    /// - Parameter aboutVolume: Whether the NAS not answering can be all that went wrong.
+    /// - Parameter asksToConnect: Whether it only says what the Connect button beside the
+    ///   message about an unmounted volume is for.
+    private func volumeMessageSays(aboutVolume: Bool, asksToConnect: Bool) -> Bool {
+        switch shownVolume {
+        case .noAnswer: aboutVolume
+        case .unavailable: asksToConnect
+        case .available: false
+        }
+    }
+
     enum RootFolderActionError: Equatable, Sendable {
         case folderLocation(FolderLocationError)
         case rootAlreadyExists
@@ -58,6 +92,8 @@ extension AppModel {
             }
             return userMessage
         }
+
+        var isAboutVolume: Bool { self == .volumeUnavailable || self == .volumeDisconnected }
 
         var userMessage: String {
             switch self {
@@ -124,6 +160,14 @@ extension AppModel {
             case .failed:
                 return "Couldn't check folders for changes. Check that the folder is still available, then choose Check for Changes."
             }
+        }
+
+        /// A volume that is mounted needs no connecting.
+        func userMessage(volume: VolumeAvailability) -> String {
+            if self == .volumeDisconnected, volume != .unavailable {
+                return "The volume disconnected during the check. Choose Check for Changes."
+            }
+            return userMessage
         }
 
         var isVolumeAvailabilityError: Bool {
