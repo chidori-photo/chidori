@@ -72,9 +72,10 @@ docs_only() {
 }
 
 # True when the commit $2 changes the scripts, the Justfile or what else their
-# tests and ShellCheck read, compared with $1, and also when git can't tell.
+# tests and ShellCheck read, compared with $1, and also when git can't tell. One of them
+# looks for the files in critical-paths.txt, so a source file that is gone counts too.
 scripts_changed() {
-  ! git diff --quiet "$1...$2" -- :/scripts :/Justfile :/.shellcheckrc \
+  ! git diff --quiet --no-renames --diff-filter=D "$1...$2" -- :/Sources || ! git diff --quiet "$1...$2" -- :/scripts :/Justfile :/.shellcheckrc \
     :/Sources/ChidoriApp/App/AppBuild.swift :/Assets/AppIcon/Chidori.icon
 }
 

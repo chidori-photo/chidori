@@ -171,7 +171,7 @@ git init --quiet --initial-branch=main "$template/repo"
 cd "$template/repo"
 git remote add origin ../origin.git
 mkdir scripts Sources
-cp "$scripts/"{merge,checks,slot,changed-paths,check-pr-title,nightly-result}.sh scripts/
+cp "$scripts/"{merge,checks,slot,changed-paths,check-pr-title,nightly-result,critical-file}.sh scripts/
 cat > scripts/red-first.sh <<'SH'
 echo "red-first $(ls Sources | paste -sd ' ' -) against $(git log -1 --format=%s "$1")" >> "$WORK/calls"
 . "$(dirname "$(command -v gh)")/event"
@@ -179,6 +179,7 @@ event red
 if [[ -e red-status ]]; then exit "$(cat red-status)"; fi
 SH
 echo 0 > Sources/0
+printf '%s\n' '# critical' 'Sources/Undo*' > scripts/critical-paths.txt
 echo 0 > shared
 git add .
 git commit --quiet -m base
@@ -222,6 +223,14 @@ pull() {
   : > merged
   echo '[]' > threads
   cd "$WORK/repo"
+}
+# move_away PR FILE — its commit also removes the file.
+move_away() {
+  git checkout --quiet "topic$1"
+  git rm --quiet -- "$2"
+  git commit --quiet --amend --no-edit
+  git push --quiet --force origin "HEAD:refs/pull/$1/head"
+  git checkout --quiet main
 }
 behavior='[{"name":"m3"},{"name":"behavior"}]'
 # at EVENT CODE — runs code in a fake at that moment.
@@ -601,6 +610,82 @@ other_checks() {
   run 1
   expect "but one that nothing ever checks isn't merged" 1 "" "check ffmpeg 0 1" \
     "these checks still aren't done after 5 minutes: Pull request title"
+}
+
+# --- The fast lane ------------------------------------------------------------
+
+fast='[{"name":"m3"},{"name":"fast-lane"}]'
+fast_lane() {
+  fresh
+  pull 1 Sources/1 Sources/Undo1
+  pull 2 Sources/2
+  for i in 1 2; do echo "$fast" > "$WORK/pulls/$i/labels"; done
+  run 1 2
+  expect "a critical file isn't for the fast lane, which is found before the check" 1 "2" "check ffmpeg 0 2" \
+    "#1 not merged: it has the label fast-lane, but Sources/Undo1 is critical"
+  fresh
+  pull 1 Sources/Undo1
+  run 1
+  expect "without the label, nothing is said" 0 "1" "check ffmpeg 0 Undo1"
+  fresh
+  pull 1 Sources/Undo1
+  at check-1 "echo '$fast' > \"\$WORK/pulls/1/labels\""
+  run 1
+  expect "a label that comes during the check" 1 "" "check ffmpeg 0 Undo1" \
+    "1: error it has the label fast-lane, but Sources/Undo1 is critical"
+  # The branch can't decide what is critical.
+  fresh
+  pull 1 Sources/Undo1 "scripts/critical-paths.txt=none"
+  echo "$fast" > "$WORK/pulls/1/labels"
+  run 1
+  expect "main's list counts, not the branch's" 1 "" "" "Sources/Undo1 is critical"
+  # Somebody else's change to a critical file, merged right before.
+  fresh
+  pull 1 Sources/Undo1
+  pull 2 Sources/2
+  echo "$fast" > "$WORK/pulls/2/labels"
+  run 1 2
+  expect "one merged together with a critical change" 0 "1 2" "check ffmpeg 0 2 Undo1"
+  # Git puts the second one's change into the file that the first has moved.
+  fresh
+  pull 1 Sources/Undo0=0
+  move_away 1 Sources/0
+  pull 2 Sources/0=changed
+  echo "$fast" > "$WORK/pulls/2/labels"
+  run 1 2
+  expect "a file that became critical by being moved" 1 "1" "check ffmpeg Undo0;test-scripts Undo0;lint-scripts Undo0" \
+    "1: scripts tested and linted" "2: error it has the label fast-lane, but Sources/Undo0 is critical"
+  # The first also writes the new name into the list, which the second lands on.
+  fresh
+  pull 1 Sources/Moved=0 "scripts/critical-paths.txt=Sources/Moved"
+  move_away 1 Sources/0
+  pull 2 Sources/0=changed
+  echo "$fast" > "$WORK/pulls/2/labels"
+  run 1 2
+  expect "a critical file that was moved together with its line in the list" 1 "1" \
+    "check ffmpeg Moved;test-scripts Moved;lint-scripts Moved" "2: error it has the label fast-lane, but Sources/Moved is critical"
+  # A new list can't let out what the one before it names.
+  fresh
+  pull 1 "scripts/critical-paths.txt=Sources/Other"
+  pull 2 Sources/Undo1
+  echo "$fast" > "$WORK/pulls/2/labels"
+  run 1 2
+  expect "a file that the one before takes off the list" 1 "1" "check ffmpeg 0;test-scripts 0;lint-scripts 0" \
+    "2: error it has the label fast-lane, but Sources/Undo1 is critical"
+  # Without a pattern in it, nobody can tell.
+  fresh
+  echo "# nothing" > scripts/critical-paths.txt
+  git commit --quiet -am "an empty list"
+  git push --quiet origin main
+  pull 1 Sources/1
+  echo "$fast" > "$WORK/pulls/1/labels"
+  run 1
+  expect "an empty list" 1 "$(on_main)" "" "1: error nobody can tell whether it changes a critical file"
+  fresh
+  pull 1 $'Sources/Undo\a1'
+  echo "$fast" > "$WORK/pulls/1/labels"
+  run 1
+  expect "a name with a control character" 1 "" "" "1: but Sources/Undo1 is critical"
 }
 
 # --- Review comments ---------------------------------------------------------
@@ -1195,7 +1280,7 @@ for signal in TERM KILL; do
   done
   wait
 done
-for group in together before left_out other_checks review_comments nightly skipped note changes hesitation unanswered hanging called_twice waiting called_by_git; do
+for group in together before left_out other_checks fast_lane review_comments nightly skipped note changes hesitation unanswered hanging called_twice waiting called_by_git; do
   in_background "$group" "$group"
 done
 wait
