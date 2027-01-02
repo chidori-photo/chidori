@@ -329,8 +329,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         return try base.renameFolder(folderID, from: old, to: new, compared: compared, absent: absent)
     }
 
-    func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders {
-        try base.addSubfolders(listed, to: folderID)
+    func addSubfolders(
+        _ listed: [ListedSubfolder], ifUnchanged known: FolderWithSubfolders
+    ) throws -> FolderWithSubfolders? {
+        try base.addSubfolders(listed, ifUnchanged: known)
     }
 
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {

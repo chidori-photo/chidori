@@ -451,9 +451,8 @@ private func aCopyGetsNoLabelIfItsPhotoMovesToAPlaceThatWasLookedUp(_ departure:
         try await library.open("Library")
     case .expandedFolder:
         nas.remove("Library/Last")
-        _ = try await library.indexer.updateKnownSubfolders(from: SubfolderListing(
-            folder: library.folder("Library"), subfolders: [], changed: [], absent: [library.folder("Library/Last")]
-        ))
+        _ = try await library.indexer.updateKnownSubfolders(
+            from: library.listing(of: "Library", absent: "Library/Last"))
     case .indexing:
         _ = try queueFolders(library.catalog, [library.folder("Library/Last").id])
         _ = try await library.indexer.runNextJob()
@@ -514,9 +513,7 @@ private func aCopyGetsTheLabelOfAPhotoFromOutsideOnlyIfTheSameCheckGoesOn(_ cont
         await #expect(throws: IndexingError.self) { try await library.open("Library/Later") }
     case .outageInExpandedFolder:
         nas.setMounted(false)
-        let listing = try SubfolderListing(
-            folder: library.folder("Library"), subfolders: [], changed: [], absent: [library.folder("Library/Last")]
-        )
+        let listing = try library.listing(of: "Library", absent: "Library/Last")
         await #expect(throws: IndexingError.self) { try await library.indexer.updateKnownSubfolders(from: listing) }
     case .outageWhileLabeling:
         nas.setMounted(false)

@@ -77,6 +77,14 @@ struct MoveLibrary {
         return true
     }
 
+    /// What a listing of a folder that was just saved says, if it didn't show `absent`.
+    func listing(of path: String, absent: String) throws -> SubfolderListing {
+        let folder = try folder(path)
+        return SubfolderListing(
+            folder: folder, subfolders: try catalog.database.folderWithSubfolders(folder.id).subfolders,
+            changed: [], absent: [try self.folder(absent)])
+    }
+
     /// The same for an action of `nas`. It holds up the thread of the read or lookup during which that happens.
     func expandMeanwhile(_ folderID: Int64) {
         let gate = TestGate()

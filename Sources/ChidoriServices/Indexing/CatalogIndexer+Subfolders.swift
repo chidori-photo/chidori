@@ -7,11 +7,11 @@ extension CatalogIndexer {
     /// missing, and those that are really gone are (sections 3 and 5 of decision
     /// 0017).
     ///
-    /// The listing may be older than what an index job or rescan found out since.
-    /// So each of these folders is looked up again first; otherwise one that was
-    /// deleted meanwhile would come back. If the listed folder itself went missing
-    /// since, nothing is looked up: it has to be found again before what is in it, by
-    /// expanding the folder above it or by a scheduled rescan.
+    /// A check can save something between the listing and this. Then nothing is
+    /// done, because what the listing doesn't show may only have another name by
+    /// now (`FolderWithSubfolders.isUnchanged`). That check looks after the
+    /// folder. The NAS can also have changed, so each of these folders is looked
+    /// up again first; otherwise one that was deleted meanwhile would come back.
     ///
     /// Does nothing while an index job or rescan runs, because it may be reading
     /// these folders. Expanding the folder again later catches up, and so does a
@@ -32,7 +32,7 @@ extension CatalogIndexer {
             stopWaiting(for: folderID)
             return false
         }
-        guard try store.folder(id: folderID)?.isMissing == false,
+        guard try isAsListed(listing),
               // A job that a crash left `running` is resumed first.
               try store.activeIndexJob()?.status != .running else {
             return false
@@ -58,5 +58,13 @@ extension CatalogIndexer {
         // Otherwise a check has to find out the rest.
         if gone.folders.count == listing.absent.count { stopWaiting(for: folderID) }
         return !found.isEmpty || !gone.folders.isEmpty
+    }
+
+    /// Whether the catalog still has what it had when the listing was saved.
+    private func isAsListed(_ listing: SubfolderListing) throws -> Bool {
+        guard let folder = try store.folder(id: listing.folder.id) else { return false }
+        let present = try store.childFolders(parentID: folder.id).filter { !$0.isMissing }
+        return FolderWithSubfolders(folder: folder, subfolders: present)
+            .isUnchanged(since: FolderWithSubfolders(folder: listing.folder, subfolders: listing.subfolders))
     }
 }

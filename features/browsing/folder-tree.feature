@@ -144,6 +144,57 @@ Feature: Explore folders before they are indexed
     Then the subfolder stays missing
 
   @services
+  Scenario: A folder renamed while it was being listed doesn't come back under its old name
+    Given I expand a folder while the NAS is slow, and it has said what is in it
+    When a subfolder is renamed on the NAS and a check notices it before I see the result
+    Then I see the subfolder under its new name only, with its color label
+
+  @services
+  Scenario: A folder renamed and renamed back while it was being listed doesn't appear twice
+    Given I expand a folder while the NAS is slow, and it has said what is in it
+    When checks notice that a subfolder got another name and then its old one again
+    Then I see the subfolder once, under its old name
+
+  @services
+  Scenario: Opening a folder while it is being listed doesn't bring back what is gone
+    Given I expand a folder while the NAS is slow, and it has said what is in it
+    When a subfolder is deleted or gets its old name back on the NAS, and I open the folder before I see the result
+    Then I see only the subfolders that the folder has now
+
+  @ui
+  Scenario: A folder that a check indexes while I expand it shows what the check found
+    Given I expand a folder while the NAS is slow
+    When a check finds a new subfolder in it, and is still under way when the folder has been listed
+    Then I see the new subfolder without waiting for the check
+    And I see what the check finds later, too
+
+  @ui
+  Scenario: A folder that turns out to have no subfolders while I expand it can't be expanded
+    Given I expand a folder while the NAS is slow
+    When an index job finds no subfolders in it before the folder has been listed
+    Then the folder isn't shown as expanded with nothing in it
+
+  @services
+  Scenario: A folder renamed after it was listed isn't marked as missing
+    Given I expand a folder while one of its subfolders is somewhere else
+    When the subfolder is back under a new name and a check notices it before chidori looks it up
+    Then the subfolder isn't missing
+
+  @services
+  Scenario: A folder that is deleted while it is being listed is left to the check
+    Given I expand a folder while the NAS is slow, and it has said what is in it
+    When the folder is deleted and a check notices it before I see the result
+    Then the folder stays missing
+    And I'm not told that something went wrong
+
+  @services @ui
+  Scenario: A folder that changes each time it is listed can be expanded again
+    Given a folder whose subfolders change each time chidori lists it
+    When I expand it
+    Then chidori lists it three times, and then tells me to expand it again
+    And nothing is added from what it listed
+
+  @services
   Scenario: A subfolder doesn't come back without the folder it is in
     Given I expand a folder, and a deleted subfolder of it is back
     When chidori notices that the folder itself was deleted, before it has looked up the subfolder

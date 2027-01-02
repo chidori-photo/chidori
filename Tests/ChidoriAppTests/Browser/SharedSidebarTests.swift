@@ -11,8 +11,10 @@ import ChidoriServices
 /// makes the tree higher.
 private func folderList(rows count: Int) throws -> FolderList {
     func row(_ id: Int, _ parent: Int64?, _ path: String, depth: Int) throws -> LibraryFolderRow {
+        // Indexed, so that expanding one asks nobody: the catalog has other folders with these numbers,
+        // and the tree would be read from there again.
         LibraryFolderRow(folder: try Folder(
-            id: Int64(id), volumeID: 1, parentID: parent, path: RelativePath(path), indexState: .notIndexed), depth: depth)
+            id: Int64(id), volumeID: 1, parentID: parent, path: RelativePath(path), indexState: .indexed, lastCheckedAt: 0, subfoldersKnown: true), depth: depth)
     }
     var rows = [try row(1, nil, "Library", depth: 0)]
     for number in 1..<count {

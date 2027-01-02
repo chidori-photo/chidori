@@ -118,7 +118,7 @@ public struct ListedSubfolder: Hashable, Sendable {
     }
 }
 
-/// A folder and all its direct subfolders that aren't missing.
+/// A folder and all its direct subfolders that aren't missing, by ID.
 public struct FolderWithSubfolders: Equatable, Sendable {
     public let folder: Folder
     public let subfolders: [Folder]
@@ -126,6 +126,31 @@ public struct FolderWithSubfolders: Equatable, Sendable {
     public init(folder: Folder, subfolders: [Folder]) {
         self.folder = folder
         self.subfolders = subfolders
+    }
+
+    /// Whether this still says what `earlier` did, so that what was read on the NAS in between still counts
+    /// (#1463): the folder is at the same path, didn't go missing, didn't become indexed, has the same time of
+    /// its last complete check and has the same subfolders under the same names.
+    ///
+    /// Every check and index job that finishes a folder makes it indexed, also one that keeps the time, as
+    /// opening the folder does. So that notices what changed and changed back.
+    ///
+    /// Not noticed is a check or job that listed the folder meanwhile, found the same and didn't finish it,
+    /// because it is still under way or was stopped. Nor one that finished it before a later check couldn't
+    /// read it. The catalog would have to keep when each folder was last listed. A subfolder that is gone by
+    /// now can then be saved once more, until the folder is listed again, which marks it as missing. A check
+    /// only lists a folder that a job has finished once (`Folder.canBeRescanned`); otherwise expanding it
+    /// again or an index job does.
+    public func isUnchanged(since earlier: FolderWithSubfolders) -> Bool {
+        folder.path.hasSameDisplaySpelling(as: earlier.folder.path)
+            && folder.isMissing == earlier.folder.isMissing
+            && (earlier.folder.indexState == .indexed || folder.indexState != .indexed)
+            && folder.lastCheckedAt == earlier.folder.lastCheckedAt
+            && subfolders.count == earlier.subfolders.count
+            // Both are sorted by ID, so the same folders are side by side.
+            && zip(subfolders, earlier.subfolders).allSatisfy { now, then in
+                now.id == then.id && now.isListed(as: then.path, otherName: then.otherName)
+            }
     }
 }
 
@@ -296,9 +321,15 @@ public protocol CatalogWriter: Sendable {
     ///
     /// Nothing else about known folders changes, not even their names, and missing
     /// ones stay missing. So this is safe while an index job or rescan works on
-    /// them, and a listing that arrives late can't undo what they found out. A
-    /// missing folder is refused with `CatalogError.invalidFolder`.
-    func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders
+    /// them. A missing folder is refused with `CatalogError.invalidFolder`.
+    ///
+    /// A listing that arrives late could add a folder again under a name that it
+    /// no longer has. So `known` is the folder as it was before the listing
+    /// began. If that isn't so any more (`FolderWithSubfolders.isUnchanged`),
+    /// this saves nothing and returns nil.
+    func addSubfolders(
+        _ listed: [ListedSubfolder], ifUnchanged known: FolderWithSubfolders
+    ) throws -> FolderWithSubfolders?
     /// Upserts a batch of indexed media item drafts, preserving identity on known
     /// paths, which take over the draft's spelling. `KnownFile.owner` decides
     /// which item a file belongs to, from the labels, ratings and keywords in the catalog: a missing item
