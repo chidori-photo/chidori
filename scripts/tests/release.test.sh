@@ -857,6 +857,10 @@ release_all 0.0.3 0.0.4 0.0.5
 mkdir "$releases/0.0.5"
 mv "$app" "$releases/0.0.5/"
 mv "$releases/0.0.3/Chidori.app" "$app"
+# The times in the names only tell seconds, and a fast computer makes two backups in one.
+for backup in "$releases"/*/*-catalog-v20-*.sqlite; do
+  mv "$backup" "${backup%-*}-20260101T000000Z.sqlite"
+done
 sqlite3 "$catalog" "INSERT INTO labels VALUES ('added after going back')"
 release_all 0.0.6
 change_catalog 30

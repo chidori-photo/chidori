@@ -55,6 +55,7 @@ kept_versions() {
 # backup. The newest number is usually that of the catalog in use. The other two backups are
 # the last ones from before a release changed the catalog. The time in the name decides, and
 # not the version: after going back, the newest backup belongs to an older one.
+# Of two backups from the same second, the newer version's counts, hence the stable sort.
 versions_before_changes() {
   local kept old file
   kept=$(kept_versions) || return
@@ -64,7 +65,7 @@ versions_before_changes() {
         echo "${BASH_REMATCH[2]} ${BASH_REMATCH[1]} $old"
       fi
     done
-  done | sort | awk '{ newest[$2] = $3 } END { for (number in newest) print number, newest[number] }' |
+  done | sort -s -k 1,1 | awk '{ newest[$2] = $3 } END { for (number in newest) print number, newest[number] }' |
     sort -rn | awk 'NR <= 3 { print $2 }'
 }
 
