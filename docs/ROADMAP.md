@@ -142,6 +142,7 @@ In the versions between 0.3 and 0.4, decided by the maintainer on 2026-12-30 ([#
 
 ### Made
 - A folder that got another name outside chidori keeps its label and everything in it: a check compares names, sizes and times, and reads only photos with a label, a rating or keywords. Until it is decided, for a day at most, both names wait, by the agent on 2027-01-01 for [#643](https://github.com/nledford/chidori/issues/643): [decision 0017](decisions/0017/missing-files.md#renamed-folders).
+- Until 0.5, the data lane has a critical and a standard part, and the changed files decide which, by the maintainer on 2027-01-02 ([#1505](https://github.com/nledford/chidori/issues/1505)): [decision 0029](decisions/0029-two-lanes-until-1-0.md#faster-until-05).
 - Connect has macOS connect the share of the library, which alone asks for and keeps the password, in place of Check Volume Again, by the agent on 2027-01-01 finishing [#1456](https://github.com/nledford/chidori/issues/1456): [decision 0035](decisions/0035-connecting-the-volume.md).
 - 1.0 comes after 0.8 and includes one-click fixes and cropping, and no version waits for two weeks of daily use, by the maintainer on 2027-01-01 ([#1417](https://github.com/nledford/chidori/issues/1417)).
 - Compiler warnings fail the build, and `swift format lint` stays out of the checks, by the agent on 2026-12-31 finishing [#86](https://github.com/nledford/chidori/issues/86): [decision 0034](decisions/0034-warnings-as-errors-and-swift-format.md).

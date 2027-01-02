@@ -95,6 +95,11 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 - **Fast lane:** what is only looked at, such as layout, messages, zoom and motion. Pull requests get the label `fast-lane` instead of `behavior`. No scenario, failing test first, mutants or separate review; the main session reads the diff and looks at pictures in light and dark. Logic in the core still gets tests; new window tests come once a feature has settled.
 - In doubt, or if a change belongs to both: data lane.
 
+**Until 0.5, the data lane has two parts** ([decision 0029](docs/decisions/0029-two-lanes-until-1-0.md#faster-until-05), which also limits spikes, unfinished features and work on the process):
+
+- **Critical:** every change to a file in [`scripts/critical-paths.txt`](scripts/critical-paths.txt), even if it only looks like layout, and whatever else can lose or misplace what he added. All rules below count. At most two at a time, and one migration that isn't released yet.
+- **Standard:** other behavior, such as messages and the state of the volume. Scenario, failing test first and an independent review, but no mutants, and two rounds of review at most. What the second finds is fixed with a failing test, or the change isn't merged.
+
 In the data lane:
 
 1. **Scenario first.** A user-visible behavior starts as Given/When/Then in `features/<area>/*.feature`, in the [glossary](docs/GLOSSARY.md)'s words. Say what the user sees ("my selection stays"), not how the code does it. New terms go into the glossary first.

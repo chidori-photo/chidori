@@ -41,13 +41,38 @@ Approved by the maintainer on 2027-01-01, after an audit of the process ([#1416]
 
 **Given up:** some missing tests are noticed later, and a pull request can wait a while. **Comes back:** 1 and 3 before 0.5, 2 and 4 with the steps before 1.0.
 
+## Faster until 0.5
+
+Approved by the maintainer on 2027-01-02 ([#1505](https://github.com/nledford/chidori/issues/1505)). In the 200 pull requests merged from December 28 to January 2, the median from the first commit to the merge was 2.8 hours in the data lane (13 looked at) and 0.6 hours in the fast lane (10). 76 of the 200 were documents, tests, CI or refactoring. Three changes to messages, the folder tree and the state of the volume took three or four reviews each. Nearly every review found a real fault, and several were new in the fix before.
+
+**The data lane has two parts:**
+
+- **Critical:** what can lose or misplace a label, rating or keyword, writes or migrates the catalog, touches backups, decides which photo is shown, selected or changed, which file a picture came from or what is missing, changes files on the NAS, and the scripts that merge, release or check. All rules stay as they are. Every change to a file in [`scripts/critical-paths.txt`](../../scripts/critical-paths.txt) is critical, and so is any other change that does one of these things. The files decide, not the title, because such faults look harmless: Loupe view seems to be layout, but reports which photo is shown, and labels rely on that. If a critical file only gets another look, there is no behavior to test first, but the independent review stays.
+- **Standard:** other behavior, such as the state of the volume, messages and what is under way. A scenario, a failing test first and one independent review. No mutants.
+
+**In Standard, two rounds of review:** one of the change, one of the fixes. What the second finds is fixed with a failing test and without a third, or the change isn't merged. If a fix touches something critical, the change is critical.
+
+**Besides:**
+
+1. **About one pull request in five** is for the process, CI, documents or refactoring. Tests that protect data, and moves that prepare a feature, don't count.
+2. **No new window tests** in the fast lane until a feature is two weeks old.
+3. **Spikes** answer a question in two hours at most, with a prototype that is never merged, on temporary catalogs and without writing to the NAS. The result is to drop it or to rebuild it.
+4. **An unfinished feature** may be merged if it is compiled out of releases. It has an issue with the date on which it is finished or removed, adds no migration and never writes the catalog. What it changes in other files follows their lane.
+5. **Rare findings from reading the code** go into one list for each area instead of an issue each, unless they are critical.
+6. **One release a day** at most, except for a fix. Who approves it stays as it is.
+7. **Two critical changes** at a time, and one migration that isn't released yet.
+
+**Given up:** some faults in messages and states are found in use. **Ends before 0.5,** with the list of critical files kept as long as there are two lanes.
+
+**Rejected:** judging by the title or the label alone, because nobody notices a mistake in it; and a limit for reviews of critical changes, because those of these days found two ways to label a photo or folder wrongly that were older than the changes ([#1498](https://github.com/nledford/chidori/issues/1498), [#1500](https://github.com/nledford/chidori/issues/1500)).
+
 ## Not relaxed
 
 The [invariants](../ARCHITECTURE.md#system-invariants), a backup before a release that changes the catalog, migrations that are never edited, tests in temporary folders, and Swift 6's strict concurrency without warnings.
 
 ## Back to full rigor
 
-**Before 0.5,** the first version that renames files: 1 and 3 of [what is lighter until then](#lighter-until-05) end, and every file operation is in the data lane, with a trial on copies.
+**Before 0.5,** the first version that renames files: 1 and 3 of [what is lighter until then](#lighter-until-05) and [what is faster](#faster-until-05) end, and every file operation is in the data lane, with a trial on copies.
 
 **Before 1.0,** in this order:
 

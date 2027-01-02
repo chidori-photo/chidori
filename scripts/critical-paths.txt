@@ -1,0 +1,71 @@
+# The critical files of decision 0029 (docs/decisions/0029-two-lanes-until-1-0.md): a mistake in
+# one of them can lose or misplace a label, rating or keyword, or harm the catalog, a backup or a
+# photo. A change to one gets the full rigor, however harmless it looks.
+#
+# One pattern a line, as in the shell's `case`: * also stands for folders, and ! takes files out
+# again. Files that aren't here can still be critical. When in doubt, they are.
+
+# Which photo is shown, where its picture came from, and which photos a command reaches
+Sources/ChidoriApp/Browser/AnnotationKey.swift
+Sources/ChidoriApp/Browser/AppModel+Actions.swift
+Sources/ChidoriApp/Browser/AppModel+ItemPaging.swift
+Sources/ChidoriApp/Browser/AppModel+Labels.swift
+Sources/ChidoriApp/Browser/AppModel+Ordering.swift
+Sources/ChidoriApp/Browser/AppModel+Selection.swift
+Sources/ChidoriApp/Browser/LoadedMediaItems.swift
+Sources/ChidoriApp/Browser/PhotosInMenu.swift
+Sources/ChidoriApp/Browser/PhotosToChange.swift
+Sources/ChidoriApp/Browser/RefusedChange.swift
+Sources/ChidoriApp/Browser/ReplacedItems.swift
+Sources/ChidoriApp/Browser/SeenPhotos.swift
+Sources/ChidoriApp/Browser/SeenSelection.swift
+Sources/ChidoriApp/Browser/SelectionCommands.swift
+Sources/ChidoriApp/Loupe/AppModel+Loupe.swift
+Sources/ChidoriApp/Loupe/LoupeView.swift
+Sources/ChidoriApp/Thumbnails/ThumbnailGridView+Coordinator.swift
+Sources/ChidoriApp/Thumbnails/ThumbnailsInMemory.swift
+Sources/ChidoriApp/Thumbnails/WaitingClick.swift
+Sources/ChidoriServices/LargePhotos/*
+Sources/ChidoriServices/NASReads/*
+Sources/ChidoriServices/Thumbnails/*
+Sources/ChidoriPersistence/ThumbnailCache/*
+
+# Labels, ratings, keywords and undo
+Sources/ChidoriApp/Keywords/AppModel+KeywordChanges.swift
+Sources/ChidoriApp/Keywords/AppModel+Keywords.swift
+Sources/ChidoriApp/Keywords/KeywordsOfActivePhoto.swift
+Sources/ChidoriApp/Keywords/MoveKeyword.swift
+Sources/ChidoriApp/Ratings/AppModel+Ratings.swift
+Sources/ChidoriApp/Undo/*
+Sources/ChidoriDomain/Annotations/*
+Sources/ChidoriDomain/Collections/CollectionUndo.swift
+Sources/ChidoriDomain/Library/*
+Sources/ChidoriServices/Catalog/MediaItemActions.swift
+Sources/ChidoriServices/Catalog/PhotoKeywords.swift
+Sources/ChidoriServices/Catalog/UndoableChanges.swift
+
+# The catalog and its backups. Statistics only read.
+!Sources/ChidoriPersistence/Catalog/CatalogDatabase+Statistics.swift
+Sources/CatalogNumber/*
+Sources/ChidoriPersistence/Catalog/*
+Sources/ChidoriApp/Backups/AppModel+CatalogBackups.swift
+Sources/ChidoriApp/Backups/CatalogBackupRun.swift
+Sources/ChidoriApp/Backups/CatalogBackupSettingsStores.swift
+Sources/ChidoriDomain/Backups/*
+Sources/ChidoriServices/Backups/*
+
+# What is on the NAS: which file is which, what is missing, and file operations
+Sources/ChidoriDomain/Folders/*
+Sources/ChidoriDomain/Indexing/*
+Sources/ChidoriDomain/Paths/*
+Sources/ChidoriDomain/Volumes/*
+Sources/ChidoriFileSystem/*
+Sources/ChidoriServices/Catalog/ListSubfolders.swift
+Sources/ChidoriServices/Indexing/*
+
+# Which build opens the real catalog
+Sources/ChidoriApp/App/AppBuild.swift
+
+# Scripts that merge, release or decide what is checked
+Justfile
+scripts/*
