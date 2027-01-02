@@ -19,6 +19,12 @@ Feature: A volume that doesn't answer
     Then I see that the volume doesn't answer, and not that I have to connect it
 
   @ui
+  Scenario: I choose folders to index while nobody knows whether the volume is mounted
+    Given chidori has just opened while the NAS doesn't answer
+    When I choose folders to index
+    Then I see that the volume doesn't answer, and not that it isn't mounted
+
+  @ui
   Scenario: The message has no buttons
     Given the volume doesn't answer
     Then one message says so, and it has neither Dismiss nor Connect

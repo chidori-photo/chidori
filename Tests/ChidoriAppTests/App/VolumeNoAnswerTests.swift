@@ -594,3 +594,27 @@ extension WindowTests {
     }
 }
 #endif
+
+/// Nobody knows whether the volume is mounted, so nothing asks to connect it.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func choosingFoldersDuringAStallDoesNotSayThatTheVolumeIsNotMounted() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let resolver = StalledMountResolver()
+    defer { resolver.gate.open() }
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: FakeFileSystem(["/Volumes/Test/Library": []]),
+        mountResolver: resolver)
+    try addLibraryRoot(to: environment)
+    let model = AppModel(openEnvironment: { environment }, scheduledRescansEnabled: false)
+    await model.start()
+
+    await model.chooseFoldersToIndex()
+
+    #expect(model.indexingError == nil)
+    #expect(model.volumeMessage == noAnswerText)
+    // A stall that nothing had noticed yet would be found this way.
+    #expect(model.recovery != nil)
+}

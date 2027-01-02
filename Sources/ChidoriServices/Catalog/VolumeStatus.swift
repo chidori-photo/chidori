@@ -235,10 +235,11 @@ public struct GetVolumeStatus: Sendable {
     }
 
     /// Returns the root folder's absolute path, or nil while its volume isn't
-    /// mounted. Throws the same errors as `execute()`.
+    /// mounted. Throws the same errors as `execute()`, and `NASReadError.timedOut` if a
+    /// slow lookup doesn't tell in time, because then nobody knows whether it is mounted.
     public func rootFolderPath() async throws -> String? {
         let (root, volume) = try rootFolderAndVolume()
-        return await lookup.mountPath(for: volume, using: mountResolver).map {
+        return try await lookup.findMountPath(for: volume, using: mountResolver).map {
             VolumeMountPath.absolutePath(mountPath: $0, relative: root.path)
         }
     }

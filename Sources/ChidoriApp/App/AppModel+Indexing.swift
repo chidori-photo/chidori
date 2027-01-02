@@ -128,6 +128,11 @@ extension AppModel {
             return folderPicker.chooseFolders(
                 inside: URL(fileURLWithPath: rootPath, isDirectory: true)
             ).map(\.path)
+        } catch NASReadError.timedOut {
+            // Not "isn't mounted", which nobody knows. If the NAS doesn't answer, the check
+            // finds out and the volume message says it.
+            suspectNAS()
+            return []
         } catch {
             indexingError = mapIndexingError(error)
             return []
