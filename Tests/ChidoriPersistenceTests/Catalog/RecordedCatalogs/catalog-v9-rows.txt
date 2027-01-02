@@ -1,0 +1,54 @@
+folders: id=1, volume_id=1, parent_id=NULL, display_name='Library', display_path='Library', canonical_key='library', other_name=NULL, index_state='notIndexed', last_checked_at=NULL, failure=NULL, is_missing=0, subfolders_known=0, is_chosen=0, color_label=NULL
+folders: id=2, volume_id=1, parent_id=1, display_name='Trips', display_path='Library/Trips', canonical_key='library/trips', other_name='TRIPS', index_state='indexed', last_checked_at=5, failure=NULL, is_missing=0, subfolders_known=1, is_chosen=1, color_label='red'
+grdb_migrations: identifier='v1_chosen_folders'
+grdb_migrations: identifier='v2_known_subfolders'
+grdb_migrations: identifier='v3_no_random_keys'
+grdb_migrations: identifier='v4_move_matching'
+grdb_migrations: identifier='v5_one_photo_per_item'
+grdb_migrations: identifier='v6_keywords'
+grdb_migrations: identifier='v7_smart_collections'
+grdb_migrations: identifier='v8_items_to_match'
+grdb_migrations: identifier='v9_collection_folders'
+index_job_folders: job_id=1, folder_id=2
+index_jobs: id=1, scope_kind='folders', status='interrupted', is_automatic=1
+keywords: id=1, parent_id=NULL, name='Italy', canonical_name='italy'
+keywords: id=2, parent_id=1, name='Rome', canonical_name='rome'
+media_item_keywords: item_id=1, keyword_id=2
+media_items: id=1, folder_id=2, kind='photo', display_name='A.jpg', canonical_name='a.jpg', other_name='a.JPG', capture_date=100, width=40, height=30, orientation=6, duration_ms=NULL, codec=NULL, file_size=10, modified_at=20, date_added=30, quick_hash=X'3030303030303030303030303030303030303030303030303030303030303031', is_missing=0, is_provisional=0, color_label='red'
+smart_collection_uses: collection_id=2, used_id=1
+smart_collection_uses: collection_id=4, used_id=1
+smart_collection_uses: collection_id=4, used_id=2
+smart_collection_uses: collection_id=6, used_id=4
+smart_collection_uses: collection_id=7, used_id=6
+smart_collections: id=1, name='Rome', rules='{"label": "red"}', folder_id=NULL, canonical_name='rome'
+smart_collections: id=2, name='rome 3', rules='{"not": {"collection": 1}}', folder_id=NULL, canonical_name='rome 3'
+smart_collections: id=4, name='Rome 2', rules='{"any": [{"collection": 2}, {"collection": 1}]}', folder_id=NULL, canonical_name='rome 2'
+smart_collections: id=5, name='ROME 4', rules='{"label": "red"}', folder_id=NULL, canonical_name='rome 4'
+smart_collections: id=6, name=text X'434146C389', rules='{"collection": 4}', folder_id=NULL, canonical_name=text X'636166C3A9'
+smart_collections: id=7, name=text X'636166C3A92032', rules='{"rating": 3, "collection": 6}', folder_id=NULL, canonical_name=text X'636166C3A92032'
+smart_collections: id=8, name='Cafe', rules='{"noSuchRule": 1}', folder_id=NULL, canonical_name='cafe'
+smart_collections: id=9, name='Rome ', rules='{"label": "blue"}', folder_id=NULL, canonical_name=NULL
+smart_collections: id=10, name='Rome  2', rules='{"label": "blue"}', folder_id=NULL, canonical_name=NULL
+smart_collections: id=11, name=text X'43616665CC81', rules='{"label": "blue"}', folder_id=NULL, canonical_name=NULL
+smart_collections: id=12, name=text X'526F6D65FF', rules='{"label": "blue"}', folder_id=NULL, canonical_name=NULL
+smart_collections: id=13, name=text X'E2808B', rules='{"label": "blue"}', folder_id=NULL, canonical_name=NULL
+smart_collections: id=14, name='Rome 2 2', rules='{"label": "green"}', folder_id=NULL, canonical_name='rome 2 2'
+smart_collections: id=15, name='New York', rules='{"label": "red"}', folder_id=NULL, canonical_name='new york'
+smart_collections: id=16, name='NewYork', rules='{"label": "red"}', folder_id=NULL, canonical_name='newyork'
+smart_collections: id=17, name='new york 2', rules='{"label": "red"}', folder_id=NULL, canonical_name='new york 2'
+smart_collections: id=18, name=text X'E29DA4', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'E29DA4'
+smart_collections: id=19, name=text X'E29DA4EFB88F2032', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'E29DA42032'
+smart_collections: id=20, name=text X'43616665E2808DCC812033', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'636166C3A92033'
+smart_collections: id=21, name=text X'F09F8FB4F3A081A7F3A081A2F3A081A5F3A081AEF3A081A7F3A081BF', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'F09F8FB4F3A081A7F3A081A2F3A081A5F3A081AEF3A081A7F3A081BF'
+smart_collections: id=22, name=text X'F09F8FB4', rules='{"label": "red"}', folder_id=NULL, canonical_name=text X'F09F8FB4'
+smart_collections: id=23, name=text X'506172076973', rules='{"label": "red"}', folder_id=NULL, canonical_name=NULL
+smart_collections: id=24, name=text X'4C6173095665676173', rules='{"label": "red"}', folder_id=NULL, canonical_name=NULL
+smart_collections: id=25, name=text X'426572E2808C6C696E', rules='{"label": "red"}', folder_id=NULL, canonical_name='berlin'
+smart_collections: id=26, name=text X'E2808D', rules='{"label": "red"}', folder_id=NULL, canonical_name=NULL
+sqlite_sequence: name='folders', seq=2
+sqlite_sequence: name='index_jobs', seq=1
+sqlite_sequence: name='keywords', seq=2
+sqlite_sequence: name='media_items', seq=1
+sqlite_sequence: name='smart_collections', seq=30
+sqlite_sequence: name='volumes', seq=1
+volumes: id=1, identity_key='nas.local/photos', kind='network', last_rescan_at=7

@@ -1,0 +1,51 @@
+collection_folders: id=1, parent_id=NULL, name='Trips', canonical_name='trips'
+folders: id=1, volume_id=1, parent_id=NULL, display_name='Library', display_path='Library', canonical_key='library', other_name=NULL, index_state='notIndexed', last_checked_at=NULL, failure=NULL, is_missing=0, subfolders_known=0, is_chosen=0, color_label=NULL
+folders: id=2, volume_id=1, parent_id=1, display_name='Here', display_path='Library/Here', canonical_key='library/here', other_name='HERE', index_state='indexed', last_checked_at=5, failure=NULL, is_missing=0, subfolders_known=1, is_chosen=1, color_label='red'
+folders: id=3, volume_id=1, parent_id=1, display_name='Gone', display_path='Library/Gone', canonical_key='library/gone', other_name='GONE', index_state='stale', last_checked_at=5, failure=NULL, is_missing=1, subfolders_known=1, is_chosen=1, color_label='green'
+folders: id=4, volume_id=1, parent_id=3, display_name='Indexed', display_path='Library/Gone/Indexed', canonical_key='library/gone/indexed', other_name=NULL, index_state='stale', last_checked_at=5, failure=NULL, is_missing=1, subfolders_known=0, is_chosen=1, color_label='blue'
+folders: id=5, volume_id=1, parent_id=3, display_name='HasItem', display_path='Library/Gone/HasItem', canonical_key='library/gone/hasitem', other_name=NULL, index_state='stale', last_checked_at=NULL, failure=NULL, is_missing=1, subfolders_known=0, is_chosen=1, color_label=NULL
+folders: id=6, volume_id=1, parent_id=3, display_name='Was', display_path='Library/Gone/Was', canonical_key='library/gone/was', other_name=NULL, index_state='stale', last_checked_at=5, failure=NULL, is_missing=1, subfolders_known=0, is_chosen=1, color_label=NULL
+folders: id=7, volume_id=1, parent_id=3, display_name='First', display_path='Library/Gone/First', canonical_key='library/gone/first', other_name=NULL, index_state='notIndexed', last_checked_at=NULL, failure=NULL, is_missing=1, subfolders_known=0, is_chosen=1, color_label=NULL
+folders: id=8, volume_id=1, parent_id=4, display_name='New', display_path='Library/Gone/Indexed/New', canonical_key='library/gone/indexed/new', other_name=NULL, index_state='notIndexed', last_checked_at=NULL, failure='permissionDenied', is_missing=1, subfolders_known=0, is_chosen=0, color_label=NULL
+folders: id=9, volume_id=1, parent_id=8, display_name='Stale', display_path='Library/Gone/Indexed/New/Stale', canonical_key='library/gone/indexed/new/stale', other_name=NULL, index_state='stale', last_checked_at=6, failure='unreadable', is_missing=1, subfolders_known=0, is_chosen=1, color_label='yellow'
+folders: id=10, volume_id=1, parent_id=3, display_name='Already', display_path='Library/Gone/Already', canonical_key='library/gone/already', other_name='ALREADY', index_state='stale', last_checked_at=5, failure=NULL, is_missing=1, subfolders_known=1, is_chosen=1, color_label=NULL
+folders: id=11, volume_id=1, parent_id=3, display_name='HadItem', display_path='Library/Gone/HadItem', canonical_key='library/gone/haditem', other_name=NULL, index_state='stale', last_checked_at=NULL, failure=NULL, is_missing=1, subfolders_known=0, is_chosen=1, color_label=NULL
+folders: id=12, volume_id=1, parent_id=2, display_name='Below', display_path='Library/Here/Below', canonical_key='library/here/below', other_name='BELOW', index_state='indexing', last_checked_at=NULL, failure=NULL, is_missing=0, subfolders_known=1, is_chosen=1, color_label=NULL
+grdb_migrations: identifier='v10_missing_folder_contents'
+grdb_migrations: identifier='v1_chosen_folders'
+grdb_migrations: identifier='v2_known_subfolders'
+grdb_migrations: identifier='v3_no_random_keys'
+grdb_migrations: identifier='v4_move_matching'
+grdb_migrations: identifier='v5_one_photo_per_item'
+grdb_migrations: identifier='v6_keywords'
+grdb_migrations: identifier='v7_smart_collections'
+grdb_migrations: identifier='v8_items_to_match'
+grdb_migrations: identifier='v9_collection_folders'
+index_job_folders: job_id=1, folder_id=2
+index_job_folders: job_id=1, folder_id=5
+index_job_folders: job_id=1, folder_id=7
+index_jobs: id=1, scope_kind='folders', status='interrupted', is_automatic=1
+keywords: id=1, parent_id=NULL, name='Italy', canonical_name='italy'
+keywords: id=2, parent_id=1, name='Rome', canonical_name='rome'
+media_item_keywords: item_id=1, keyword_id=1
+media_item_keywords: item_id=4, keyword_id=2
+media_items: id=1, folder_id=2, kind='photo', display_name='a.jpg', canonical_name='a.jpg', other_name='A.jpg', capture_date=100, width=40, height=30, orientation=6, duration_ms=NULL, codec=NULL, file_size=10, modified_at=20, date_added=30, quick_hash=X'3030303030303030303030303030303030303030303030303030303030303031', is_missing=0, is_provisional=0, color_label='red'
+media_items: id=2, folder_id=2, kind='photo', display_name='b.jpg', canonical_name='b.jpg', other_name='B.jpg', capture_date=101, width=41, height=31, orientation=1, duration_ms=NULL, codec=NULL, file_size=11, modified_at=21, date_added=31, quick_hash=NULL, is_missing=1, is_provisional=0, color_label='blue'
+media_items: id=3, folder_id=3, kind='photo', display_name='c.jpg', canonical_name='c.jpg', other_name='C.jpg', capture_date=102, width=42, height=32, orientation=2, duration_ms=NULL, codec=NULL, file_size=12, modified_at=22, date_added=32, quick_hash=NULL, is_missing=1, is_provisional=0, color_label='yellow'
+media_items: id=4, folder_id=3, kind='video', display_name='d.mov', canonical_name='d.mov', other_name=NULL, capture_date=103, width=43, height=33, orientation=NULL, duration_ms=5000, codec='hvc1', file_size=13, modified_at=23, date_added=33, quick_hash=NULL, is_missing=1, is_provisional=1, color_label='green'
+media_items: id=5, folder_id=4, kind='photo', display_name='e.jpg', canonical_name='e.jpg', other_name=NULL, capture_date=104, width=44, height=34, orientation=3, duration_ms=NULL, codec=NULL, file_size=14, modified_at=24, date_added=34, quick_hash=X'3030303030303030303030303030303030303030303030303030303030303035', is_missing=1, is_provisional=0, color_label='purple'
+media_items: id=6, folder_id=5, kind='unsupported', display_name='f.raw', canonical_name='f.raw', other_name=NULL, capture_date=NULL, width=NULL, height=NULL, orientation=NULL, duration_ms=NULL, codec=NULL, file_size=15, modified_at=25, date_added=35, quick_hash=NULL, is_missing=1, is_provisional=0, color_label=NULL
+media_items: id=7, folder_id=9, kind='photo', display_name='g.jpg', canonical_name='g.jpg', other_name=NULL, capture_date=106, width=46, height=36, orientation=4, duration_ms=NULL, codec=NULL, file_size=16, modified_at=26, date_added=36, quick_hash=NULL, is_missing=1, is_provisional=0, color_label=NULL
+media_items: id=8, folder_id=11, kind='photo', display_name='h.jpg', canonical_name='h.jpg', other_name='H.jpg', capture_date=107, width=47, height=37, orientation=5, duration_ms=NULL, codec=NULL, file_size=17, modified_at=27, date_added=37, quick_hash=NULL, is_missing=1, is_provisional=0, color_label=NULL
+media_items: id=9, folder_id=12, kind='photo', display_name='i.jpg', canonical_name='i.jpg', other_name='I.jpg', capture_date=108, width=48, height=38, orientation=7, duration_ms=NULL, codec=NULL, file_size=18, modified_at=28, date_added=38, quick_hash=NULL, is_missing=0, is_provisional=1, color_label=NULL
+smart_collection_uses: collection_id=2, used_id=1
+smart_collections: id=1, name='Red', rules='{"label": "red"}', folder_id=1, canonical_name='red'
+smart_collections: id=2, name='Both', rules='{"collection": 1}', folder_id=NULL, canonical_name='both'
+sqlite_sequence: name='collection_folders', seq=1
+sqlite_sequence: name='folders', seq=12
+sqlite_sequence: name='index_jobs', seq=1
+sqlite_sequence: name='keywords', seq=2
+sqlite_sequence: name='media_items', seq=9
+sqlite_sequence: name='smart_collections', seq=2
+sqlite_sequence: name='volumes', seq=1
+volumes: id=1, identity_key='nas.local/photos', kind='network', last_rescan_at=7
