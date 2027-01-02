@@ -23,6 +23,13 @@ Feature: Large photos
       | ahead of my view |
 
   @services
+  Scenario: Another photo takes the place of one that still waits to be loaded
+    Given a photo waits for its turn to be loaded
+    When a photo with the same size and modification time takes its place, and chidori notices that
+    Then it is loaded once, and I see the new photo without doing anything
+    And it isn't kept, so it is loaded again the next time it is needed
+
+  @services
   Scenario: A third photo takes the place while a photo is loaded once more
     Given another photo took the place of one that was being loaded
     When a third one takes that place while it is loaded once more

@@ -193,7 +193,8 @@ struct LargePhotosTests {
         #expect(loader.reads.count == 4)
     }
 
-    /// It notes what it reads when it reads, not when it asks for its turn.
+    /// It reads once, but nobody knows yet which item the file is now, so it isn't kept: it was asked
+    /// for before the file was replaced.
     @Test func aPhotoReplacedWhileItsReadWaitsForItsTurnIsReadOnce() async throws {
         let mountLookup = StalledReads()
         defer {
@@ -218,8 +219,10 @@ struct LargePhotosTests {
 
         #expect(try await asked.task.value.fullSize == PixelSize(width: 80, height: 60))
         try await other.value
-        _ = try await photos.show(item, fitting: Self.box)
         #expect(loader.reads == ["0.jpg"])
+        #expect(await photos.cachedBytes == 0)
+        _ = try await photos.show(item, fitting: Self.box)
+        #expect(loader.reads == ["0.jpg", "0.jpg"])
     }
 
     /// Twice is enough for one call, or files that change all the time would keep it going for ever.

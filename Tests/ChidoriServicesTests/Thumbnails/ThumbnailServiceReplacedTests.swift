@@ -137,7 +137,8 @@ struct ThumbnailServiceReplacedTests {
         #expect(try setup.cached == jpeg(tag: 3))
     }
 
-    /// It notes what it reads when it reads, not when it is asked for.
+    /// It reads once, but nobody knows yet which item the file is now, so it isn't kept: it was asked
+    /// for before the file was replaced.
     @Test func aPhotoThatWasReplacedBeforeItsTurnCameIsReadOnce() async throws {
         let setup = try Setup(maxConcurrentGenerations: 1)
         defer { setup.stall.open() }
@@ -152,13 +153,19 @@ struct ThumbnailServiceReplacedTests {
 
         #expect(try await asked.task.value.data == jpeg(tag: 2))
         _ = try await other.value
-        #expect(try setup.cached == jpeg(tag: 2))
+        #expect(try setup.cached == nil)
         #expect(setup.generator.calls().count == 2)
+
+        #expect(try await setup.ask().task.value.data == jpeg(tag: 2))
+        #expect(try setup.cached == jpeg(tag: 2))
     }
 
     /// A check forgets the pictures before it saves that the labeled photo is gone and that the file is another
     /// one's. Whatever is read for the labeled one from then on may show that other photo.
-    @Test func aLabeledPhotoThatGoesMissingWhileItsThumbnailIsMadeDoesNotGetTheNewOne() async throws {
+    @Test(arguments: [false, true])
+    func aLabeledPhotoThatGoesMissingWhileItsThumbnailIsMadeDoesNotGetTheNewOne(
+        isWaitingForItsTurn: Bool
+    ) async throws {
         let stall = StalledReads()
         defer { stall.open() }
         let twins = try await TwinLibrary("ac", labels: ["a": .red, "c": .blue])
@@ -174,14 +181,25 @@ struct ThumbnailServiceReplacedTests {
             fileStore: TestFileStore(),
             cacheIndex: TestCacheIndex(),
             clock: FakeClock(),
-            budget: try budget(high: 1_000_000, low: 500_000)
+            budget: try budget(high: 1_000_000, low: 500_000),
+            reader: NASReader(maxReads: 1)
         )
+        // Holds the only read, so that the labeled photo's thumbnail has to wait for its turn.
+        var other: Task<ThumbnailResult, any Error>?
+        if isWaitingForItsTurn {
+            other = Task { try await thumbnails.requestThumbnail(for: request(itemID: 99, path: "b.jpg")) }
+            try await stall.waitForBlocked(1)
+        }
         let wanted = try await ThumbnailRequestBuilder(
             store: library.catalog.database,
             mountResolver: FakeMountResolver(path: testMountPath, of: library.catalog.identity)
         ).makeRequest(for: library.item(path))
         let asked = Task { try await thumbnails.requestThumbnail(for: wanted) }
-        try await stall.waitForBlocked(1)
+        if isWaitingForItsTurn {
+            try await waitUntil { await thumbnails.queuedJobCount == 1 }
+        } else {
+            try await stall.waitForBlocked(1)
+        }
 
         nas.remove(path)
         nas.addTwin(path, "b")
@@ -189,15 +207,19 @@ struct ThumbnailServiceReplacedTests {
         let indexer = makeIndexer(
             catalog: library.catalog, fileSystem: nas, decoder: nas.decoder, connection: nas,
             contentHasher: nas, clock: library.clock,
-            forgetPictures: { await thumbnails.forgetThumbnail(of: $0) }
+            forgetPictures: { item in
+                await thumbnails.forgetThumbnail(of: item)
+                // The thumbnail is made now, before the check saves what it found.
+                stall.open()
+                _ = await asked.result
+            }
         )
         // It looks for `c` in the places of its twins, and reads the file in the place of `a`.
         var rescan = ScheduledRescan(ofFolders: [try library.folder("Library/c").id])
         try await indexer.rescanScheduledFolders(&rescan)
         let missing = try #require(try library.items(path).first { $0.isMissing })
         try #require(missing.id == wanted.itemID)
-        stall.letNewReadsPass()
-        stall.release(1)
+        _ = try await other?.value
 
         // Whoever waited is shown what is in the file.
         #expect(try await asked.value.data == jpeg(tag: UInt8(ascii: "b")))

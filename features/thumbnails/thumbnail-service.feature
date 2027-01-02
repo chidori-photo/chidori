@@ -179,12 +179,24 @@ Feature: Thumbnail service
     Then the thumbnail is made once more, and I see the new photo without doing anything
     And neither of the two is kept, so it is made again the next time it is needed
 
+  @services
+  Scenario: Another photo takes the place while the thumbnail still waits to be made
+    Given the thumbnail of a photo waits for its turn
+    When a photo with the same size and modification time takes its place, and chidori notices that
+    Then it is made once, and I see the new photo without doing anything
+    And it isn't kept, so it is made again the next time it is needed
+
   @services @persistence
-  Scenario: A labeled photo goes missing while its thumbnail is being made
-    Given the thumbnail of a labeled photo is being made
+  Scenario Outline: A labeled photo goes missing before its thumbnail is made
+    Given the thumbnail of a labeled photo is <progress>
     When another photo with the same size and modification time takes its place
     And chidori notices that before it counts the labeled photo as missing
     Then the missing labeled photo doesn't get the thumbnail of the other photo
+
+    Examples:
+      | progress             |
+      | being made           |
+      | waiting for its turn |
 
   @services
   Scenario: A third photo takes the place while the thumbnail is made once more
