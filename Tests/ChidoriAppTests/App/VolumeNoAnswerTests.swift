@@ -23,7 +23,10 @@ private struct SilentLibrary {
     let model: AppModel
     let grid: SmallGrid
 
-    init(failing errors: [String: ImageDecodingError] = [:], checksWhenDue: Bool = false) async throws {
+    init(
+        failing errors: [String: ImageDecodingError] = [:], checksWhenDue: Bool = false,
+        holdingChecks gate: AppTestGate? = nil
+    ) async throws {
         for (name, error) in errors {
             nas.fail(name, with: error)
         }
@@ -42,6 +45,7 @@ private struct SilentLibrary {
         try addLibraryRoot(to: environment)
         _ = try environment.chooseIndexScope.execute(.everything)
         _ = try await environment.indexer.runNextJob()
+        nas.hold(with: gate)
         let (pauses, looks) = (pauses, looks)
         model = AppModel(
             openEnvironment: { environment }, scheduledRescansEnabled: checksWhenDue,
@@ -208,13 +212,24 @@ struct VolumeNoAnswerTests {
     }
 
     @Test func aSlowPhotoAloneSaysNothingAboutTheVolume() async throws {
-        let library = try await SilentLibrary(failing: ["000.jpg": .timedOut])
+        let gate = AppTestGate()
+        defer { gate.open() }
+        // Held, so that every thumbnail has ended before the check passes. Which of the two came
+        // first was a matter of chance.
+        let library = try await SilentLibrary(failing: ["000.jpg": .timedOut], holdingChecks: gate)
         defer { library.remove() }
+        await waitUntil { gate.isBlocking }
+        gate.open()
 
         // It is tried once more, so it can be loading at first.
         let tooSlow: Set = ["\(ThumbnailFailure.photo(.tooSlow))"]
-        await waitUntil { library.model.recovery == nil && library.shownFailures == tooSlow }
+        await waitUntil {
+            // The check forgets the failure, and this grid has no SwiftUI that would ask again.
+            library.grid.update()
+            return library.model.recovery == nil && library.shownFailures == tooSlow
+        }
 
+        #expect(library.nas.askedNames.count { $0 == "000.jpg" } == 2)
         #expect(library.model.shownVolume == .available)
         #expect(library.model.volumeMessage == nil)
         #expect(library.pauses.startedCount == 0)
