@@ -200,6 +200,18 @@ struct FolderAfterOutageTests {
         #expect(model.shownFolderListingError == nil)
     }
 
+    @Test func aFolderInTheTreeThatLosesTheVolumeAsksForAConnectionCheck() async throws {
+        let library = try await OutageLibrary()
+        defer { library.remove() }
+        library.nas.setAnswers(false)
+        library.fileSystem.setFailure(.unavailable, at: OutageLibrary.parentPath)
+
+        #expect(await !library.model.listSubfolders(of: try #require(library.photos.parentID)))
+        await waitUntil { library.pauses.startedCount == 1 }
+
+        #expect(library.model.shownVolume == .noAnswer)
+    }
+
     @Test func onlyTheFolderThatIsStillOpenIsChecked() async throws {
         let library = try await OutageLibrary()
         defer { library.remove() }

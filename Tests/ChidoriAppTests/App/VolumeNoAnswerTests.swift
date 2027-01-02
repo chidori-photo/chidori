@@ -535,6 +535,19 @@ struct VolumeNoAnswerTests {
         #expect(check.userMessage(volume: .unavailable).contains("Connect it again"))
     }
 
+    // No thumbnail fails here, which would ask for the check too.
+    @Test func aCheckForChangesThatLosesTheVolumeAsksForAConnectionCheck() async throws {
+        let library = try await SilentLibrary()
+        defer { library.remove() }
+        library.nas.setAnswers(false)
+        library.fileSystem.setFailure(.unavailable, at: "/Volumes/Test/Library")
+
+        _ = await library.model.rescanIndexedFolders()
+        await waitUntil { library.pauses.startedCount == 1 }
+
+        library.expectShown(noAnswerTitle, message: noAnswerText)
+    }
+
     @Test func aFailedIndexJobAsksForAConnectionCheck() async throws {
         let library = try await SilentLibrary()
         defer { library.remove() }
