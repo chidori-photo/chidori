@@ -116,6 +116,38 @@ struct LibraryMessages: View {
         }
     }
 
+    /// Open and Edit Rules for the smart collections that a message is about, as menus if there are several.
+    @ViewBuilder
+    private func collectionButtons(_ collections: [CollectionReference]) -> some View {
+        if let only = collections.first, collections.count == 1 {
+            Button("Open") { open(only) }
+            Button(CollectionText.editRules) { editRules(only) }
+                .disabled(!model.canEditCollections)
+        } else {
+            Menu("Open") {
+                ForEach(collections, id: \.id) { collection in
+                    Button(CollectionText.name(collection.name)) { open(collection) }
+                }
+            }
+            .fixedSize()
+            Menu("Edit Rules") {
+                ForEach(collections, id: \.id) { collection in
+                    Button(CollectionText.name(collection.name) + "…") { editRules(collection) }
+                }
+            }
+            .fixedSize()
+            .disabled(!model.canEditCollections)
+        }
+    }
+
+    private func open(_ collection: CollectionReference) {
+        Task { await model.openCollection(collection.id) }
+    }
+
+    private func editRules(_ collection: CollectionReference) {
+        Task { await model.editRules(of: collection) }
+    }
+
     private var volume: VolumeAvailability {
         snapshot.volumeStatus?.availability ?? .available
     }
@@ -125,13 +157,14 @@ struct LibraryMessages: View {
     /// the first button in the window. So while an order can be canceled, Escape
     /// has to be only for that. In Loupe view it goes back to the grid first.
     ///
-    /// - Parameter isAboutFolder: Without Escape then. Nearly every folder of a library that is
-    ///   partly indexed has such a message, and it would go for good instead of the selection.
-    ///   The Library menu has an item for it (`AppModel.dismissFolderMessage`).
+    /// - Parameter leavesEscape: Without Escape then, for a message that isn't the result of what the user
+    ///   just did. Nearly every folder of a library that is partly indexed has one about it, and it would go
+    ///   for good instead of the selection. The Library menu has an item for that one
+    ///   (`AppModel.dismissFolderMessage`).
     private func dismissButton(
-        _ accessibilityLabel: String, isAboutFolder: Bool = false, action: @escaping @MainActor () -> Void
+        _ accessibilityLabel: String, leavesEscape: Bool = false, action: @escaping @MainActor () -> Void
     ) -> some View {
-        let hasEscape = !isAboutFolder && model.orderProgress == nil && model.loupe == nil
+        let hasEscape = !leavesEscape && model.orderProgress == nil && model.loupe == nil
         return Button("Dismiss", action: action)
             .keyboardShortcut(hasEscape ? .cancelAction : nil)
             .help(hasEscape ? "Dismiss this message (Esc)" : "Dismiss this message")
@@ -155,14 +188,14 @@ struct LibraryMessages: View {
                 if notice.offersRetry, let folder = model.shownContents?.folder {
                     TryFolderAgainButton(model: model, folder: folder)
                 }
-                dismissButton("Dismiss Message about This Folder", isAboutFolder: true) {
+                dismissButton("Dismiss Message about This Folder", leavesEscape: true) {
                     model.problems.dismiss(notice.message, of: notice.folderID)
                 }
             }
         }
         if let folderID = model.folderWithFilterWarning {
             LibraryMessage(.note, FilterText.mayLackPhotos) {
-                dismissButton("Dismiss Message about Lacking Photos", isAboutFolder: true) {
+                dismissButton("Dismiss Message about Lacking Photos", leavesEscape: true) {
                     model.filtering.dismissedWarnings.insert(folderID)
                 }
             }
@@ -212,6 +245,14 @@ struct LibraryMessages: View {
            !(error == .volumeUnavailable && volume == .unavailable) {
             LibraryMessage(.problem, error.userMessage) {
                 dismissButton("Dismiss Check Message") { model.dismissRescanError() }
+            }
+        }
+        if let renamed = model.renamedCollectionsMessage {
+            LibraryMessage(.note, renamed.text) {
+                collectionButtons(renamed.collections)
+                dismissButton("Dismiss Message about Smart Collections", leavesEscape: true) {
+                    model.collections.renamed.dismiss()
+                }
             }
         }
         if let result = model.shownCheck.result {

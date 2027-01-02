@@ -3,21 +3,61 @@ import ChidoriDomain
 import ChidoriServices
 
 /// The folder names that changed outside chidori and the smart collections that find fewer photos because of
-/// them, until the user dismisses that.
+/// them, until the user dismisses that. Only the names and the numbers are kept, and only in memory.
 @MainActor
 @Observable
 final class RenamedCollections {
+    /// The renames that `losses` is about, each from the first name to the latest. The two only change together,
+    /// so that the message never has the names of one count and the numbers of another.
     private(set) var counted: [FolderPathChange] = []
     private(set) var losses = CollectionLosses()
+    /// All renames since the user last dismissed the message, also those that aren't counted yet.
+    @ObservationIgnored private var changes: [FolderPathChange] = []
+    @ObservationIgnored private var find: FindLosingCollections?
+    @ObservationIgnored private var counting: Task<Void, Never>?
 
+    /// Counts again with these renames too, without making whoever found them wait. A failure leaves the
+    /// message as it is: the folders have their new names anyway.
+    ///
+    /// If no collection finds fewer photos, these renames are done with. Otherwise one that the user makes later
+    /// would count as having lost something.
+    ///
+    /// - Parameter found: Called when `losses` is new.
     func add(
         _ renames: [FolderPathChange], using find: FindLosingCollections,
         found: @escaping @MainActor (CollectionLosses) -> Void
-    ) { found(losses) }
+    ) {
+        changes = renames.reduce(changes) { $0.adding($1) }
+        self.find = find
+        count { [self] losses in
+            if losses.isEmpty { changes = [] }
+            found(losses)
+        }
+    }
 
-    func countAgain() {}
+    /// After the user changed smart collections, whose rules may find those photos again.
+    func countAgain() { count { _ in } }
 
-    func dismiss() {}
+    /// Renames that the message didn't tell yet stay, from the names that it told.
+    func dismiss() {
+        changes = changes.removing(counted)
+        counted = []
+        losses = CollectionLosses()
+        countAgain()
+    }
+
+    /// - Parameter found: Called after a count that no newer one replaced.
+    private func count(found: @escaping @MainActor (CollectionLosses) -> Void) {
+        counting?.cancel()
+        guard let find, !changes.isEmpty else { return }
+        let changes = changes.removing([])
+        counting = Task {
+            // Canceling happens on the main actor too, so nothing comes between this and the new values.
+            guard let losses = try? await find.execute(changes), !Task.isCancelled else { return }
+            (counted, self.losses) = (changes, losses)
+            found(losses)
+        }
+    }
 }
 
 /// What the message about them says.
@@ -26,8 +66,36 @@ struct RenamedCollectionsMessage: Equatable {
     /// The collections that it is about, which the user can open and edit.
     let collections: [CollectionReference]
 
+    /// Names this many folders and collections, and counts the others.
+    private static let namedFolders = 2
+    private static let namedCollections = 3
+
+    /// - Parameters:
+    ///   - changes: Those that are a reason.
+    ///   - collections: At least one, each with how many photos fewer it finds.
     init(changes: [FolderPathChange], collections: [(reference: CollectionReference, count: Int)]) {
-        self.init(text: "", collections: [])
+        var renames = changes.prefix(Self.namedFolders).map {
+            "“\($0.from.lastComponent)” is now called “\($0.to.lastComponent)”"
+        }
+        let otherFolders = changes.count - renames.count
+        if otherFolders > 0 {
+            let others = ShownCheck.count(otherFolders, "other folder", "other folders")
+            renames.append(others + (otherFolders == 1 ? " has a new name" : " have new names"))
+        }
+        func fewer(_ count: Int) -> String { ShownCheck.count(count, "fewer photo", "fewer photos") }
+        let found: String
+        if let only = collections.first, collections.count == 1 {
+            found = "The smart collection “\(CollectionText.name(only.reference.name))” finds \(fewer(only.count)) now."
+        } else {
+            var names = collections.prefix(Self.namedCollections).map {
+                "“\(CollectionText.name($0.reference.name))” (\(fewer($0.count)))"
+            }
+            if collections.count > names.count { names.append("\(collections.count - names.count) more") }
+            found = "\(collections.count) smart collections find fewer photos now: "
+                + names.formatted(.list(type: .and)) + "."
+        }
+        text = renames.formatted(.list(type: .and)) + ". " + found
+        self.collections = collections.map(\.reference)
     }
 
     init(text: String, collections: [CollectionReference]) {
@@ -38,5 +106,24 @@ struct RenamedCollectionsMessage: Equatable {
 
 extension AppModel {
     /// Nil while there is nothing to say.
-    var renamedCollectionsMessage: RenamedCollectionsMessage? { nil }
+    var renamedCollectionsMessage: RenamedCollectionsMessage? {
+        let losses = collections.renamed.losses
+        // With the name that each has now, and without those that the user deleted since.
+        let named = losses.collections.compactMap { lost -> (reference: CollectionReference, count: Int)? in
+            guard let tree = collections.tree else { return (lost.reference, lost.count) }
+            return tree.collections.first { $0.id == lost.reference.id }.map { ($0, lost.count) }
+        }
+        guard !named.isEmpty else { return nil }
+        return RenamedCollectionsMessage(
+            changes: collections.renamed.counted.filter { losses.folderIDs.contains($0.folderID) }, collections: named)
+    }
+
+    /// Starts to find out what the new names change, without waiting for the answer.
+    func findCollectionsLosingPhotos(_ renames: [FolderPathChange], using environment: AppEnvironment) {
+        guard !renames.isEmpty, let find = environment.findLosingCollections else { return }
+        collections.renamed.add(renames, using: find) { [weak self] losses in
+            guard let self, !losses.isEmpty, let text = renamedCollectionsMessage?.text else { return }
+            say(MessageKind.note.spoken(text))
+        }
+    }
 }

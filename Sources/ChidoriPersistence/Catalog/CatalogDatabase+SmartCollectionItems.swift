@@ -27,7 +27,7 @@ extension CatalogDatabase {
     }
 
     /// The same, and the collections that it is made of: this one and all that it uses.
-    private static func queryAndCollections(
+    static func queryAndCollections(
         _ db: Database, forSmartCollection id: Int64
     ) throws -> (query: SmartCollectionQuery, collections: [SmartCollection]) {
         let reference = try fetchReference(db, id: id)

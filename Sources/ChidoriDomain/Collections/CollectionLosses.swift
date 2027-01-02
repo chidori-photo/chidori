@@ -15,11 +15,45 @@ public struct FolderPathChange: Hashable, Sendable {
 extension [FolderPathChange] {
     /// The same changes and `later`, which came after them.
     public func adding(_ later: FolderPathChange) -> [FolderPathChange] {
-        self
+        let index = firstIndex { $0.folderID == later.folderID }
+        var from = later.from
+        if let index {
+            from = self[index].from
+        } else if let above = filter({ later.from.isInside($0.to) })
+            .max(by: { $0.to.displayPath.utf8.count < $1.to.displayPath.utf8.count }),
+            let path = later.from.moved(from: above.to, to: above.from) {
+            // The names above it are still the ones from before.
+            from = path
+        }
+        var changes = map { change in
+            guard let to = change.to.moved(from: later.from, to: later.to) else { return change }
+            return FolderPathChange(folderID: change.folderID, from: change.from, to: to)
+        }
+        let added = FolderPathChange(folderID: later.folderID, from: from, to: later.to)
+        if let index { changes[index] = added } else { changes.append(added) }
+        return changes
     }
 
-    /// What changed after `shown`, each from the path that it had then.
-    public func removing(_ shown: [FolderPathChange]) -> [FolderPathChange] { self }
+    /// What changed after `shown`, each from the path that it had then. What only has another path because of a
+    /// folder above it that is in the result too is left out, and so is what has its old path again.
+    ///
+    /// - Parameter shown: These changes as they were before the last ones were added, or none.
+    public func removing(_ shown: [FolderPathChange]) -> [FolderPathChange] {
+        let later = map { change in
+            let seen = shown.first { $0.folderID == change.folderID }?.to ?? shown.newPath(of: change.from)
+            return FolderPathChange(folderID: change.folderID, from: seen, to: change.to)
+        }
+        return later.filter { change in
+            later.filter { $0.folderID != change.folderID }.newPath(of: change.from) != change.to
+        }
+    }
+
+    /// Where a folder that isn't in these changes is after them: inside the nearest one that is.
+    private func newPath(of path: RelativePath) -> RelativePath {
+        filter { path.isInside($0.from) }
+            .max { $0.from.displayPath.utf8.count < $1.from.displayPath.utf8.count }
+            .flatMap { path.moved(from: $0.from, to: $0.to) } ?? path
+    }
 }
 
 /// The smart collections that find fewer photos after folders got new names.
@@ -50,11 +84,29 @@ public struct CollectionLosses: Equatable, Sendable {
 /// The rule for which smart collections are named, from how many photos each finds in each renamed folder
 /// with the old path and with the new one.
 public struct CollectionLossCount: Sendable {
+    private var collections: [CollectionReference] = []
+    /// For each collection, how many fewer it finds in each folder. Less than 0 if it finds more.
+    private var fewer: [CollectionReference: [Int64: Int]] = [:]
+
     public init() {}
 
-    public mutating func add(_ collection: CollectionReference, in folderID: Int64, before: Int, after: Int) {}
+    public mutating func add(_ collection: CollectionReference, in folderID: Int64, before: Int, after: Int) {
+        if fewer[collection] == nil { collections.append(collection) }
+        fewer[collection, default: [:]][folderID, default: 0] += before - after
+    }
 
     /// A collection is named if it finds fewer photos, counting all renamed folders together. The
     /// collections are in the order in which they were first added.
-    public var losses: CollectionLosses { CollectionLosses() }
+    public var losses: CollectionLosses {
+        var named: [CollectionLosses.Collection] = []
+        var folderIDs: Set<Int64> = []
+        for collection in collections {
+            let folders = fewer[collection, default: [:]]
+            let count = folders.values.reduce(0, +)
+            guard count > 0 else { continue }
+            named.append(CollectionLosses.Collection(reference: collection, count: count))
+            folderIDs.formUnion(folders.filter { $0.value > 0 }.keys)
+        }
+        return CollectionLosses(collections: named, folderIDs: folderIDs)
+    }
 }

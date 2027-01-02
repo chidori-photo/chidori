@@ -162,6 +162,14 @@ public struct RuleTree: Hashable, Sendable {
     /// same items.
     public func hasSameRules(as other: RuleTree) -> Bool { root.canonicalKey == other.root.canonicalKey }
 
+    /// Whether a rule about the path can find something else in one of these folders, or in one inside them, than
+    /// it would with other names for them and the folders above them (`PathText.isAbout`).
+    ///
+    /// - Parameter paths: As for `PathText.isAbout`, each folder's with its old names and with its new ones.
+    public func hasPathRule(aboutFoldersAt paths: [String]) -> Bool {
+        pathTexts.contains { text in paths.contains(where: text.isAbout) }
+    }
+
     /// The texts that the rules look for in paths.
     var pathTexts: [PathText] {
         func texts(_ rule: CollectionRule) -> [PathText] {

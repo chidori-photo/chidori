@@ -36,23 +36,31 @@ struct SmartCollectionQuery {
     /// Each layer adds the answers of some collections as columns to the items.
     private var layers: [[Column]] = []
     private var collections: [Int64: Condition] = [:]
+    /// A folder whose path, and that of all inside it, is read as this instead of as the catalog has it.
+    private var renamedFolder: (id: Int64, path: RelativePath)?
     private let result: Condition
 
     /// - Parameter ordered: The collection whose items are wanted comes last, and each one
     ///   after those that it uses. It is a programming error if one of them is missing.
-    init(_ ordered: [SmartCollection]) {
+    /// - Parameter renamedFolder: A folder whose path counts as this one, in it and in all folders inside it.
+    ///   Other folders' paths are then wrong, so the items have to be restricted to those (`inFolders`).
+    init(_ ordered: [SmartCollection], renamedFolder: (id: Int64, path: RelativePath)? = nil) {
         guard let opened = ordered.last else { preconditionFailure("There is always one to open") }
-        self.init(opened.rules, using: ordered.dropLast())
+        self.init(opened.rules, using: ordered.dropLast(), renamedFolder: renamedFolder)
     }
 
     /// - Parameters:
     ///   - rules: Those whose items are wanted.
     ///   - used: The collections that they need, each one after those that it uses. It is a
     ///     programming error if one of them is missing.
-    init(_ rules: RuleTree, using used: some Collection<SmartCollection>) {
+    init(
+        _ rules: RuleTree, using used: some Collection<SmartCollection>,
+        renamedFolder: (id: Int64, path: RelativePath)? = nil
+    ) {
         // An initializer can't call methods before all properties have values, so the work
         // happens on a second one.
         var builder = SmartCollectionQuery()
+        builder.renamedFolder = renamedFolder
         var useCounts: [Int64: Int] = [:]
         for collection in used { Self.countUses(collection.rules.root, in: &useCounts) }
         Self.countUses(rules.root, in: &useCounts)
@@ -97,9 +105,10 @@ struct SmartCollectionQuery {
     ///   - joined: Other tables, each with `CROSS JOIN`, so that the items stay first.
     ///   - order: What to sort by.
     ///   - newerThan: Only items with a higher ID.
+    ///   - folderIDs: Only items directly in one of these folders, which are read folder by folder.
     func statement(
         selecting selected: String, columns: Set<String> = [], joining joined: String = "",
-        orderedBy order: String? = nil, newerThan itemID: Int64? = nil
+        orderedBy order: String? = nil, newerThan itemID: Int64? = nil, inFolders folderIDs: [Int64]? = nil
     ) -> (sql: String, arguments: StatementArguments) {
         // Each layer passes on only what those after it still read. From the last one back,
         // because that is where it is known.
@@ -117,6 +126,15 @@ struct SmartCollectionQuery {
         // smaller index for shuffling has all these columns too, but is in the order of the
         // folders, where looking up keywords took several times as long.
         var source = "media_items AS items NOT INDEXED"
+        var arguments = arguments + (itemID.map { [$0] } ?? [])
+        if let folderIDs {
+            arguments.append("[\(folderIDs.map(String.init).joined(separator: ","))]")
+            // Only their items are read, however large the library is.
+            source = """
+                json_each(?\(arguments.count)) AS chosen
+                CROSS JOIN media_items AS items INDEXED BY idx_media_items_shuffle ON items.folder_id = chosen.value
+                """
+        }
         for (number, layer) in layers.enumerated() {
             // `iif` stops at the first rule that decides, as `WHERE` does. For an AND that is
             // only a value, SQLite 3.54 skips subqueries, but works out all other parts.
@@ -129,13 +147,13 @@ struct SmartCollectionQuery {
                 """)
             source = "layer\(number) AS items"
         }
-        let isNewer = itemID == nil ? "" : "items.id > ?\(arguments.count + 1) AND "
+        let isNewer = itemID == nil ? "" : "items.id > ?\(self.arguments.count + 1) AND "
         let sql = """
             \(lists.isEmpty ? "" : "WITH RECURSIVE \(lists.joined(separator: ",\n"))")
             SELECT \(selected) FROM \(source) \(joined) WHERE \(isNewer)\(result.sql)
             \(order.map { "ORDER BY \($0)" } ?? "")
             """
-        return (sql, StatementArguments(arguments + (itemID.map { [$0] } ?? [])))
+        return (sql, StatementArguments(arguments))
     }
 
     private static func countUses(_ rule: CollectionRule, in counts: inout [Int64: Int]) {
@@ -286,9 +304,16 @@ struct SmartCollectionQuery {
     /// such as `/winter/day/`. For the root folder, that is only a slash.
     private mutating func isInFolder(where conditions: (_ path: String) -> [String]) -> String {
         let name = "list\(lists.count)"
+        var key = "folders.canonical_key"
+        if let renamedFolder {
+            key = """
+                (\(argument(renamedFolder.path.canonicalKey)) || substr(folders.canonical_key,
+                    (SELECT length(canonical_key) + 1 FROM folders WHERE id = \(argument(renamedFolder.id)))))
+                """
+        }
         // `substr` counts from 1, so this starts right after the path of the root folder.
         let path = """
-            (substr(folders.canonical_key,
+            (substr(\(key),
                 (SELECT length(root.canonical_key) + 1 FROM folders AS root WHERE root.parent_id IS NULL)) || '/')
             """
         lists.append("\(name)(id) AS (SELECT folders.id FROM folders WHERE \(conditions(path).joined(separator: " OR ")))")

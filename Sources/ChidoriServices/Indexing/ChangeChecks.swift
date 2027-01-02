@@ -78,7 +78,7 @@ public actor ChangeChecks {
         /// Something to show. It can come several times. After a failure, what wasn't
         /// told yet is left out, because everything has to be read again then. Only what a
         /// check without ffprobe found comes right before its end, and so do the items with new
-        /// pictures after any failure, because reading everything again doesn't show those.
+        /// pictures and the renamed folders after any failure, because reading everything again doesn't show those.
         case found(FoundChanges)
         case ended(End)
         /// What a check of chosen folders found, if it looked at all of them. Comes after it is over,
@@ -396,8 +396,8 @@ public actor ChangeChecks {
                     giveUp(rescan)
                     end = .failed(error)
                 }
-                let newPictures = rescan.takeNewPictures()
-                if !newPictures.isEmpty { await report(.found(newPictures)) }
+                let onlyKnownHere = rescan.takeWhatOnlyTheCheckKnows()
+                if !onlyKnownHere.isEmpty { await report(.found(onlyKnownHere)) }
                 break parts
             }
         }

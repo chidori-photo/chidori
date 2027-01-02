@@ -19,6 +19,7 @@ extension AppModel {
         collections.couldNotRead = read == nil
         if let read {
             collections.tree = read
+            collections.renamed.countAgain()
             collections.editor?.show(read)
             // The title has its name.
             if case .collection(let old)? = folderContents?.opened, let new = collections.collection(old.id), new != old {

@@ -97,6 +97,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
 | `PhotoCountCatalog` | Counts the photos and videos directly in each folder, for all folders at once, those of all keywords, those that the rules of a smart collection find, and those of the photos that are shown of one | GRDB + SQLite (WAL) |
 | `MoveReadinessCatalog` | Says whether a folder can be moved outside chidori without losing a label, a rating or keywords (`MoveReadinessCount` has the rules) | GRDB + SQLite (WAL) |
+| `CollectionLossCatalog` | Says which smart collections find fewer photos because folders got new names, by the query that finds their photos, with the old paths and the new ones. `CollectionLossCount` has the rule | GRDB + SQLite (WAL) |
 | `LabelNameCatalog` | Reads the user's names for the color labels. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `SmartCollectionCatalog` | Reads smart collections and their folders, and finds the items of a collection. `CatalogWriter` changes collections and folders | GRDB + SQLite (WAL) |
 | `StatisticsCatalog` | Reads the totals, keyword and folder counts and file-size statistics of the statistics window, all as of one moment | GRDB + SQLite (WAL) |
@@ -124,7 +125,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Adapter | Implements |
 |---|---|
-| GRDB + SQLite (WAL) | `CatalogStore`, `CatalogLookup`, `ConnectionCheckCatalog`, `MoveMatchingCatalog`, `KeywordCatalog`, `FilterCatalog`, `PhotoCountCatalog`, `MoveReadinessCatalog`, `SmartCollectionCatalog`, `StatisticsCatalog`, `LabelNameCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
+| GRDB + SQLite (WAL) | `CatalogStore`, `CatalogLookup`, `ConnectionCheckCatalog`, `MoveMatchingCatalog`, `KeywordCatalog`, `FilterCatalog`, `PhotoCountCatalog`, `MoveReadinessCatalog`, `SmartCollectionCatalog`, `CollectionLossCatalog`, `StatisticsCatalog`, `LabelNameCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
 | `EventLogDatabase` | `EventLogStore`; the only database besides the thumbnail index that is replaced when it is damaged |
 | `FileManager`, `openat` and `statfs` | `FileSystem` |
 | `LocalFileMover` | `FileMover`; checks the mount and both folders with `fstatfs`, then `renameatx_np` with `RENAME_EXCL` |

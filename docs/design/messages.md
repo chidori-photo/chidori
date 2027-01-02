@@ -30,6 +30,7 @@ A change of keywords gets one while the panel that shows them is hidden.
 Adding keywords gets one with the panel too if it reached 100 photos or more, or some that weren't in view: it takes the place of a question, so it stays when another folder opens ([decision 0021](../decisions/0021-keywords-in-the-catalog.md)), so the number of photos comes first, and then how many of them weren't in view.
 It has Undo, for that change only, stays when another folder opens, and is gone with the next one.
 Labels, ratings and taking a keyword away overwrite something, so they ask before that many photos.
+After a folder got a new name outside chidori, one says which smart collections find fewer photos because of it: the old and the new name, up to three collections with how many fewer, Open and Edit Rules, as menus if there are several, and Dismiss. It changes or goes with the rules of the smart collections.
 If some of the selected photos have changed on the NAS, none gets a label, rating or keyword, and the message says how many of how many those were and that they are no longer selected ([#1390](https://github.com/nledford/chidori/issues/1390)).
 One button makes the same change for the photos that are still selected, and its title says what that is and for how many: Label the Other 57, Rate the Other 57, Add to the Other 57.
 It is there only as long as these photos are what the user has in front of him: once he selects something else or chooses another filter or order, it is gone for good and the message stays; with another folder, both go.
@@ -64,6 +65,7 @@ Of a message that changes, it says only what is new.
 ## The Details First Rule
 
 Above the photos stands only what matters there: what is about the open folder or smart collection, and the result of what the user just did.
+That includes what a folder's new name, given outside chidori, takes from smart collections.
 What is wrong with the library as a whole, such as folders that couldn't be read, names in two spellings or a missing backup, is in the details, which begin with it.
 It has no Dismiss there and goes once it is solved.
 The arrow keys go through the folders as soon as the details open, `Return` opens the highlighted one, and `Esc` closes the details before it dismisses a message.
