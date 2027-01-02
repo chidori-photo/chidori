@@ -897,9 +897,9 @@ extension WindowTests {
     }
 
     /// The title of the window must stay readable.
-    @Test(.enabled(if: PretendWindow.canBePictured, "The display is asleep"))
-    func theButtonComesFromBehindTheToolbar() async throws {
-        let app = try await HostedApp.open()
+    @Test(.enabled(if: PretendWindow.canBePictured, "The display is asleep"), arguments: [NSScroller.Style.overlay, .legacy])
+    func theButtonComesFromBehindTheToolbar(scrollBars: NSScroller.Style) async throws {
+        let app = try await HostedApp.open(scrollBars: scrollBars)
         defer { app.close() }
         try await app.show(4_900...5_300)
         let button = try #require(try app.newPhotosButton()).frame
@@ -907,14 +907,19 @@ extension WindowTests {
         let area = app.window.contentLayoutRect.maxY
         let toolbar = NSRect(x: button.minX, y: area + 1, width: button.width, height: 40)
         let title = NSRect(x: try app.gridFrame().minX, y: area, width: 200, height: 40)
-        let before = try await app.window.picture(showing: [title])
         let scale = Motion.timeScale
         defer { Motion.timeScale = scale }
         Motion.timeScale = (Motion.stopped, 0)
         try await app.show(4_800...5_300, settles: false)
         await waitUntil { (try? app.newPhotosButton()) != nil }
         let now = try await app.window.picture(showing: [title])
-        #expect(now.largestDifference(from: before, in: toolbar) < 20)
+        // The photos behind the toolbar shine through, so the same ones have to be there.
+        Motion.timeScale = scale
+        app.model.forgetNewPhotos()
+        await waitUntil { (try? app.newPhotosButton()) == nil }
+        await app.settle()
+        let without = try await app.window.picture(showing: [title])
+        #expect(now.largestDifference(from: without, in: toolbar) < 20)
     }
 
     @Test(.enabled(if: PretendWindow.canBePictured, "The display is asleep"), arguments: [NSAppearance.Name.aqua, .darkAqua])
