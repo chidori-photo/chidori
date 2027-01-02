@@ -76,6 +76,7 @@ Sources/ChidoriServices/Backups/*
 
 # What is on the NAS: which file is which, what is missing, and file operations
 Sources/ChidoriApp/App/AppModel+Rescan.swift
+Sources/ChidoriApp/App/UserDefaultsWaitingFolderStore.swift
 Sources/ChidoriDomain/Folders/*
 Sources/ChidoriDomain/Indexing/*
 Sources/ChidoriDomain/Paths/*
