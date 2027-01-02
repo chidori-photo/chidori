@@ -161,6 +161,19 @@ Feature: Explore folders before they are indexed
     When a subfolder is deleted or gets its old name back on the NAS, and I open the folder before I see the result
     Then I see only the subfolders that the folder has now
 
+  @ui
+  Scenario: A folder that a check indexes while I expand it shows what the check found
+    Given I expand a folder while the NAS is slow
+    When a check finds a new subfolder in it, and is still under way when the folder has been listed
+    Then I see the new subfolder without waiting for the check
+    And I see what the check finds later, too
+
+  @ui
+  Scenario: A folder that turns out to have no subfolders while I expand it can't be expanded
+    Given I expand a folder while the NAS is slow
+    When an index job finds no subfolders in it before the folder has been listed
+    Then the folder isn't shown as expanded with nothing in it
+
   @services
   Scenario: A folder renamed after it was listed isn't marked as missing
     Given I expand a folder while one of its subfolders is somewhere else

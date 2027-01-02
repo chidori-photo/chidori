@@ -322,6 +322,97 @@ private struct NewLibrary {
     #expect(model.folderListingError == nil)
 }
 
+/// A long check tells the window what it found only once a part of it is done. Until then, only the catalog has
+/// it, and the listing that the user waits for is thrown away, because the check has indexed the folder.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func folderThatACheckIndexedWhileItWasExpandedShowsWhatTheCheckFound() async throws {
+    let library = try await NewLibrary()
+    defer { library.remove() }
+    let model = library.model
+    let fileSystem = library.fileSystem
+    fileSystem.setListing([], at: libraryPath + "/Trip/Day")
+    await model.indexEverything()
+    let tripID = try library.id("Library/Trip")
+    let store = library.environment.catalogStore
+    // As after a check that couldn't read it. So expanding it lists it.
+    _ = try #require(store as? any CatalogWriter).markFolderStale(folderID: tripID)
+    await model.loadLibrary(using: library.environment, refreshing: .folderList)
+    fileSystem.setListing([folder("Day"), folder("New"), photo("t.jpg")], at: libraryPath + "/Trip")
+    fileSystem.setListing([], at: libraryPath + "/Trip/New")
+    // The check finds this one after the folder, and tells the window itself.
+    fileSystem.setListing([folder("Later"), photo("w.jpg")], at: libraryPath + "/Work")
+    fileSystem.setListing([], at: libraryPath + "/Work/Later")
+    let expansion = AppTestGate()
+    let check = AppTestGate()
+    defer {
+        expansion.open()
+        check.open()
+    }
+    let tripListings = OpenCounter()
+    let workListings = OpenCounter()
+    fileSystem.setBeforeListing { path in
+        if path.hasSuffix("/Trip") {
+            tripListings.increment()
+            if tripListings.value == 1 { expansion.blockUntilOpen() }
+        } else if path.hasSuffix("/Work") {
+            workListings.increment()
+            check.blockUntilOpen()
+        }
+    }
+
+    let expanding = Task { await model.listSubfolders(of: tripID) }
+    await waitUntil { tripListings.value == 1 }
+    let checking = Task { await model.rescanIndexedFolders() }
+    await waitUntil { workListings.value == 1 }
+    #expect(try store.folder(id: tripID)?.indexState == .indexed)
+    #expect(!library.rows.contains("2 Library/Trip/New"))
+
+    expansion.open()
+    #expect(await expanding.value)
+    #expect(library.rows.contains("2 Library/Trip/New"))
+    #expect(model.isScheduledRescanning)
+
+    check.open()
+    #expect(await checking.value)
+    #expect(library.rows.contains("2 Library/Work/Later"))
+}
+
+/// The same for a folder whose subfolders nobody had looked for, with an index job. If it turns out to have
+/// none, its triangle must not stay open with nothing below.
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: [[], ["New"]])
+func folderIndexedWhileItWasExpandedShowsItsSubfoldersOrLosesItsTriangle(names: [String]) async throws {
+    let library = try await NewLibrary()
+    defer { library.remove() }
+    let model = library.model
+    #expect(await model.listSubfolders(of: try library.id("Library")))
+    let workID = try library.id("Library/Work")
+    library.fileSystem.setListing(names.map(folder) + [photo("w.jpg")], at: libraryPath + "/Work")
+    library.fileSystem.setListing([], at: libraryPath + "/Work/New")
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let listings = OpenCounter()
+    library.fileSystem.setBeforeListing { path in
+        guard path.hasSuffix("/Work") else { return }
+        listings.increment()
+        if listings.value == 1 { gate.blockUntilOpen() }
+    }
+
+    let expanding = Task { await model.listSubfolders(of: workID) }
+    await waitUntil { listings.value == 1 }
+    // Without the window, which hears of it later.
+    _ = try library.environment.chooseIndexScope.execute(.folders([workID]))
+    _ = try await library.environment.indexer.runNextJob()
+    #expect(model.folderNodes.first?.children.last?.mayHaveChildren == true)
+    gate.open()
+    #expect(await expanding.value)
+
+    let work = try #require(model.folderNodes.first?.children.last)
+    #expect(work.children.map(\.title) == names)
+    #expect(!work.mayHaveChildren)
+}
+
 /// The triangle comes back when the folder above is listed.
 @MainActor
 @Test func folderThatWasEmptyCanBeExpandedAgain() async throws {

@@ -50,6 +50,11 @@ extension AppModel {
         do {
             // `execute` isn't bound to an actor, so it leaves the main thread.
             guard let listing = try await environment.listSubfolders.execute(folderID: folderID) else {
+                // Nil although the tree offers to list the folder: a check or job has indexed it or found it
+                // missing, and may tell the window only much later. So the tree reads it now (#1463).
+                if folderList.known([folderID]).first?.isListedWhenExpanded == true {
+                    await loadLibrary(using: environment, refreshing: .folderList)
+                }
                 return true
             }
             let listBefore = folderList

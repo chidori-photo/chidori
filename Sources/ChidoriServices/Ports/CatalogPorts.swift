@@ -138,7 +138,9 @@ public struct FolderWithSubfolders: Equatable, Sendable {
     /// Not noticed is a check or job that listed the folder meanwhile, found the same and didn't finish it,
     /// because it is still under way or was stopped. Nor one that finished it before a later check couldn't
     /// read it. The catalog would have to keep when each folder was last listed. A subfolder that is gone by
-    /// now can then be saved once more, until a check lists the folder again and marks it as missing.
+    /// now can then be saved once more, until the folder is listed again, which marks it as missing. A check
+    /// only lists a folder that a job has finished once (`Folder.canBeRescanned`); otherwise expanding it
+    /// again or an index job does.
     public func isUnchanged(since earlier: FolderWithSubfolders) -> Bool {
         folder.path.hasSameDisplaySpelling(as: earlier.folder.path)
             && folder.isMissing == earlier.folder.isMissing
