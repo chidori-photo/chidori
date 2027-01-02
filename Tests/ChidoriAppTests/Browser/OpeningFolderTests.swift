@@ -748,9 +748,11 @@ extension WindowTests {
         let model = browser.model
         // It isn't indexed, so the filter may lack photos.
         let writer = try #require(browser.store.base as? any CatalogWriter)
+        let trip = try #require(try browser.store.base.folder(id: browser.trip.id))
         _ = try writer.addSubfolders(
             [ListedSubfolder(path: browser.day.path), ListedSubfolder(path: try RelativePath("Library/Trip/New"))],
-            to: browser.trip.id)
+            ifUnchanged: FolderWithSubfolders(
+                folder: trip, subfolders: try browser.store.base.childFolders(parentID: trip.id)))
         _ = try writer.markFolderStale(folderID: browser.trip.id)
         await model.refreshLibrary()
         let first: Int64 = try #require(browser.ids(in: browser.day).first)

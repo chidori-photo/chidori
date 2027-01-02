@@ -64,6 +64,7 @@ Decided and built on 2026-12-27 ([#859](https://github.com/chidori-photo/chidori
 - Expanding shows the stored subfolders at once and lists the folder again in the background, following [sections 3](missing-files.md#3-missing-files-and-folders) and [5](missing-files.md#5-names-that-differ-only-by-case-or-unicode-form).
 - It also forgets that the subfolders are known of each `notIndexed` folder directly inside it that has none. Such a folder may have got some since, and can be expanded again.
 - A failed listing changes nothing.
+- A listing can take long, so it counts only if nothing newer was saved since it began: the folder has the same path, isn't missing, wasn't completely read by a check or index job, and has the same subfolders under the same names. Otherwise it could add a renamed folder again under its old name ([#1463](https://github.com/chidori-photo/chidori/issues/1463)). The folder is then listed again, three times at most; after that chidori says that it couldn't look inside, and expanding it again tries once more. The same rule holds for what is looked up after the listing was saved: if something changed, nothing is done.
 - Marking a folder missing forgets that its subfolders are known.
 
 ## 9. An index job changes a few folders at a time

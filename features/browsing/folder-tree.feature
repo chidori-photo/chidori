@@ -168,7 +168,7 @@ Feature: Explore folders before they are indexed
     Then the folder stays missing
     And I'm not told that something went wrong
 
-  @services
+  @services @ui
   Scenario: A folder that changes each time it is listed can be expanded again
     Given a folder whose subfolders change each time chidori lists it
     When I expand it

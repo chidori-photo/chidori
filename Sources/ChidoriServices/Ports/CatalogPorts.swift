@@ -118,7 +118,7 @@ public struct ListedSubfolder: Hashable, Sendable {
     }
 }
 
-/// A folder and all its direct subfolders that aren't missing.
+/// A folder and all its direct subfolders that aren't missing, by ID.
 public struct FolderWithSubfolders: Equatable, Sendable {
     public let folder: Folder
     public let subfolders: [Folder]
@@ -126,6 +126,22 @@ public struct FolderWithSubfolders: Equatable, Sendable {
     public init(folder: Folder, subfolders: [Folder]) {
         self.folder = folder
         self.subfolders = subfolders
+    }
+
+    /// Whether this still says what `earlier` did: the folder is at the same path, didn't go missing and
+    /// wasn't completely read since, and has the same subfolders under the same names. Only then does what
+    /// was read on the NAS in between still count, because a check may know better by now (#1463).
+    ///
+    /// The time of the last check also notices subfolders that changed and changed back.
+    public func isUnchanged(since earlier: FolderWithSubfolders) -> Bool {
+        folder.path.hasSameDisplaySpelling(as: earlier.folder.path)
+            && folder.isMissing == earlier.folder.isMissing
+            && folder.lastCheckedAt == earlier.folder.lastCheckedAt
+            && subfolders.count == earlier.subfolders.count
+            // Both are sorted by ID, so the same folders are side by side.
+            && zip(subfolders, earlier.subfolders).allSatisfy { now, then in
+                now.id == then.id && now.isListed(as: then.path, otherName: then.otherName)
+            }
     }
 }
 
@@ -294,9 +310,15 @@ public protocol CatalogWriter: Sendable {
     ///
     /// Nothing else about known folders changes, not even their names, and missing
     /// ones stay missing. So this is safe while an index job or rescan works on
-    /// them, and a listing that arrives late can't undo what they found out. A
-    /// missing folder is refused with `CatalogError.invalidFolder`.
-    func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders
+    /// them. A missing folder is refused with `CatalogError.invalidFolder`.
+    ///
+    /// A listing that arrives late could add a folder again under a name that it
+    /// no longer has. So `known` is the folder as it was before the listing
+    /// began. If that isn't so any more (`FolderWithSubfolders.isUnchanged`),
+    /// this saves nothing and returns nil.
+    func addSubfolders(
+        _ listed: [ListedSubfolder], ifUnchanged known: FolderWithSubfolders
+    ) throws -> FolderWithSubfolders?
     /// Upserts a batch of indexed media item drafts, preserving identity on known
     /// paths, which take over the draft's spelling. `KnownFile.owner` decides
     /// which item a file belongs to, from the labels, ratings and keywords in the catalog: a missing item

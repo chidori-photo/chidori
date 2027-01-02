@@ -608,9 +608,10 @@ extension CatalogDatabase {
     /// that were empty may be listed again.
     public func addSubfolders(
         _ listed: [ListedSubfolder],
-        to folderID: Int64
-    ) throws -> FolderWithSubfolders {
-        try writeCatalog { db in
+        ifUnchanged earlier: FolderWithSubfolders
+    ) throws -> FolderWithSubfolders? {
+        let folderID = earlier.folder.id
+        return try writeCatalog { db in
             guard let row = try Row.fetchOne(
                 db,
                 sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
@@ -619,6 +620,12 @@ extension CatalogDatabase {
                 throw CatalogError.folderNotFound(folderID)
             }
             var folder = try Self.decodeFolder(row)
+            // In the same transaction as the writes, so that nothing can be saved in between.
+            let children = try Self.fetchChildFolders(db, parentID: folderID)
+            let now = FolderWithSubfolders(folder: folder, subfolders: children.filter { !$0.isMissing })
+            guard now.isUnchanged(since: earlier) else {
+                return nil
+            }
             try folder.markSubfoldersKnown()
             try Self.saveFolderIndexState(db, folder)
 
@@ -633,9 +640,7 @@ extension CatalogDatabase {
                     """,
                 arguments: [folderID]
             )
-            let known = Set(
-                try Self.fetchChildFolders(db, parentID: folderID).map(\.path.canonicalKey)
-            )
+            let known = Set(children.map(\.path.canonicalKey))
             for subfolder in listed where !known.contains(subfolder.path.canonicalKey) {
                 _ = try Self.upsertFolder(
                     db,

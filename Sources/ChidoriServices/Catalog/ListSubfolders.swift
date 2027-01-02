@@ -45,6 +45,9 @@ public struct SubfoldersKeptChanging: Error, Equatable, Sendable {
 /// disturb them, such as a new spelling or a folder that was deleted or came
 /// back, is left to `CatalogIndexer.updateKnownSubfolders`.
 ///
+/// A listing can take long, and a check can save something newer meanwhile. Then
+/// the listing is thrown away and the folder is listed again (#1463).
+///
 /// If the listing fails, takes too long or is canceled, the catalog stays as it
 /// was.
 public struct ListSubfolders: Sendable {
@@ -68,34 +71,59 @@ public struct ListSubfolders: Sendable {
         self.reader = reader
     }
 
+    /// How often a folder is listed, if something new is saved about it during each listing.
+    private static let mostListings = 3
+
     /// Lists a folder and adds the subfolders that aren't in the catalog yet.
     ///
     /// Returns nil without reading anything if the folder isn't listed when it is
-    /// expanded (`Folder.isListedWhenExpanded`).
-    /// - Throws: `IndexingError` if the volume or the folder can't be read, or
-    ///   `CancellationError`.
+    /// expanded (`Folder.isListedWhenExpanded`), and also if it went missing while
+    /// it was listed.
+    /// - Throws: `IndexingError` if the volume or the folder can't be read,
+    ///   `SubfoldersKeptChanging`, or `CancellationError`.
     public func execute(folderID: Int64) async throws -> SubfolderListing? {
-        guard let folder = try store.folder(id: folderID) else {
-            throw CatalogError.folderNotFound(folderID)
-        }
+        var folder = try knownFolder(folderID)
         guard folder.isListedWhenExpanded else {
             return nil
         }
+        for _ in 1...Self.mostListings {
+            if let listing = try await list(folder) {
+                return listing
+            }
+            folder = try knownFolder(folderID)
+            // Whoever found that out looks after it. A folder that was indexed meanwhile is listed all the same.
+            guard !folder.isMissing else {
+                return nil
+            }
+        }
+        throw SubfoldersKeptChanging(folderID: folderID)
+    }
+
+    private func knownFolder(_ id: Int64) throws -> Folder {
+        guard let folder = try store.folder(id: id) else {
+            throw CatalogError.folderNotFound(id)
+        }
+        return folder
+    }
+
+    /// Lists the folder once. Returns nil, and saves nothing, if something new was saved about it meanwhile.
+    private func list(_ folder: Folder) async throws -> SubfolderListing? {
         guard let volume = try store.volume(id: folder.volumeID) else {
             throw CatalogError.invalidStoredData
         }
+        // Before the listing, so that the catalog can tell whether something was saved since.
+        let children = try store.childFolders(parentID: folder.id)
+        let before = FolderWithSubfolders(folder: folder, subfolders: children.filter { !$0.isMissing })
         let entries = try await listEntries(of: folder, on: volume)
         try Task.checkCancellation()
 
-        let known = Dictionary(
-            uniqueKeysWithValues: try store.childFolders(parentID: folderID).map {
-                ($0.path.canonicalKey, $0)
-            }
-        )
+        let known = Dictionary(uniqueKeysWithValues: children.map { ($0.path.canonicalKey, $0) })
         let listed = CatalogIndexer.listedEntries(entries, of: .directory, in: folder) {
             known[$0]?.path
         }.map { ListedSubfolder(path: $0.path, otherName: $0.otherName) }
-        let result = try writer.addSubfolders(listed, to: folderID)
+        guard let result = try writer.addSubfolders(listed, ifUnchanged: before) else {
+            return nil
+        }
 
         let present = Dictionary(
             uniqueKeysWithValues: result.subfolders.map { ($0.path.canonicalKey, $0) }

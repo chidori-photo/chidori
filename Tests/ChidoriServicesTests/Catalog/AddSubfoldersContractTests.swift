@@ -165,6 +165,100 @@ private struct Library {
     let before = try library.catalog.folders()
 
     #expect(throws: CatalogError.invalidFolder) { try library.add("Library/A/Day", to: a.id) }
-    #expect(throws: CatalogError.folderNotFound(99)) { try library.add("Library/A/Day", to: 99) }
+    let unknown = try Folder(
+        id: 99, volumeID: a.volumeID, parentID: library.root.id, path: a.path, indexState: .notIndexed)
+    #expect(throws: CatalogError.folderNotFound(99)) {
+        try library.catalog.addSubfolders([], ifUnchanged: FolderWithSubfolders(folder: unknown, subfolders: []))
+    }
     #expect(try library.catalog.folders() == before)
+}
+
+// MARK: - A listing that arrives late
+
+/// What can be saved about a folder or its subfolders while it is listed.
+enum SavedMeanwhile: CaseIterable, Sendable {
+    case subfolderAdded, subfolderRespelled, subfolderGotASecondName, subfolderWentMissing, subfolderCameBack
+    case folderRespelled, folderChecked
+}
+
+@Test(arguments: SavedMeanwhile.allCases)
+func listingIsRefusedIfSomethingWasSavedSinceItBegan(saved: SavedMeanwhile) throws {
+    let library = try Library()
+    _ = try library.add("Library/P")
+    let p = try library.folder("Library/P")
+    _ = try library.add(["Library/P/a", "Library/P/gone"], to: p.id)
+    _ = try library.catalog.markFolderMissing(folderID: library.folder("Library/P/gone").id)
+    try library.index(p)
+    let earlier = try library.catalog.folderWithSubfolders(p.id)
+    func upsert(_ path: String, in parent: Int64, otherName: String? = nil) throws {
+        _ = try library.catalog.upsertFolder(
+            volumeID: p.volumeID, parentID: parent, path: try RelativePath(path), otherName: otherName,
+            foundBy: .other)
+    }
+
+    switch saved {
+    case .subfolderAdded: try upsert("Library/P/b", in: p.id)
+    case .subfolderRespelled: try upsert("Library/P/A", in: p.id)
+    case .subfolderGotASecondName: try upsert("Library/P/a", in: p.id, otherName: "A")
+    case .subfolderWentMissing:
+        _ = try library.catalog.markFolderMissing(folderID: library.folder("Library/P/a").id)
+    case .subfolderCameBack: try upsert("Library/P/gone", in: p.id)
+    case .folderRespelled: try upsert("Library/p", in: library.root.id)
+    case .folderChecked:
+        _ = try library.catalog.recordFolderCheck(folderID: p.id, checkedAt: 2_000, listedModifiedAt: nil)
+    }
+    let before = try library.catalog.folders()
+    // In the folder's spelling of then, which by now may be the wrong one.
+    let listed = [ListedSubfolder(path: try RelativePath("Library/P/late"))]
+
+    #expect(try library.catalog.addSubfolders(listed, ifUnchanged: earlier) == nil)
+    #expect(try library.catalog.folders() == before)
+}
+
+/// Without subfolders, nothing but the folder itself shows that it is gone. That is no error: whoever
+/// listed it just doesn't save anything.
+@Test func listingOfAFolderThatWentMissingIsRefused() throws {
+    let library = try Library()
+    _ = try library.add("Library/P")
+    let p = try library.folder("Library/P")
+    let earlier = try library.catalog.folderWithSubfolders(p.id)
+    _ = try library.catalog.markFolderMissing(folderID: p.id)
+    let before = try library.catalog.folders()
+
+    #expect(try library.catalog.addSubfolders([], ifUnchanged: earlier) == nil)
+    #expect(try library.catalog.folders() == before)
+}
+
+/// Only its own path tells then. The listed paths are inside the path that it had, so saving them would fail.
+@Test func listingOfAFolderWithAnotherPathByNowIsRefused() throws {
+    let library = try Library()
+    _ = try library.add("Library/P")
+    let p = try library.folder("Library/P")
+    let earlier = try library.catalog.folderWithSubfolders(p.id)
+    _ = try library.catalog.upsertFolder(
+        volumeID: p.volumeID, parentID: library.root.id, path: try RelativePath("Library/p"), otherName: nil,
+        foundBy: .other)
+    let before = try library.catalog.folders()
+    let listed = [ListedSubfolder(path: try RelativePath("Library/P/late"))]
+
+    #expect(try library.catalog.addSubfolders(listed, ifUnchanged: earlier) == nil)
+    #expect(try library.catalog.folders() == before)
+}
+
+/// None of this changes which subfolders there are. A running job writes states all the time.
+@Test func listingCountsThoughLabelsAndStatesChangedSinceItBegan() throws {
+    let library = try Library()
+    _ = try library.add("Library/P")
+    let p = try library.folder("Library/P")
+    _ = try library.add(["Library/P/a"], to: p.id)
+    let a = try library.folder("Library/P/a")
+    let earlier = try library.catalog.folderWithSubfolders(p.id)
+    _ = try library.catalog.setFolderColorLabel(folderID: p.id, label: .red)
+    _ = try library.catalog.setFolderColorLabel(folderID: a.id, label: .green)
+    _ = try ChooseIndexScope(store: library.catalog, writer: library.catalog).execute(.folders([p.id]))
+    let listed = [ListedSubfolder(path: a.path), ListedSubfolder(path: try RelativePath("Library/P/b"))]
+
+    let result = try library.catalog.addSubfolders(listed, ifUnchanged: earlier)
+
+    #expect(result?.subfolders.map(\.displayName) == ["a", "b"])
 }
