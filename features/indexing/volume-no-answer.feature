@@ -102,6 +102,12 @@ Feature: A volume that doesn't answer
     Then a connection check is made at once
 
   @ui
+  Scenario: The volume is unmounted before a check has failed
+    Given a thumbnail took too long, and the connection check hasn't ended
+    When the volume is unmounted
+    Then the thumbnail says that the NAS is away, and not that it took too long
+
+  @ui
   Scenario: I close the window while the volume doesn't answer
     Given the volume doesn't answer
     When I close the window

@@ -62,6 +62,11 @@ struct OutageLosses {
 /// check (decision 0016), which is repeated until one passes, less and less often
 /// (`ConnectionWatch`). There is none unless something failed.
 extension AppModel {
+    /// Whether nothing can be read from the NAS, as far as chidori knows: its volume isn't
+    /// mounted, or doesn't answer. One can turn into the other at any time, so whoever only
+    /// cares that nothing can be read asks this.
+    private var isNASAway: Bool { shownVolume != .available }
+
     /// Remembers a thumbnail that failed, if the NAS can be the reason.
     func noteFailedThumbnail(_ itemID: Int64, _ error: any Error) {
         switch error {
@@ -73,7 +78,7 @@ extension AppModel {
         default:
             return
         }
-        if volume.watch.isSilent {
+        if isNASAway {
             thumbnails.noteAway([itemID])
         }
         recover()
@@ -234,7 +239,7 @@ extension AppModel {
         outage.pictures.formUnion(failed.keys)
         outage.triedAgain.subtract(failed.keys)
         outage.isAway = true
-        if volume.watch.isSilent {
+        if isNASAway {
             // Also those that failed while the check ran.
             thumbnails.noteAway(outage.pictures.union(outage.unexplained.keys).compactMap(\.thumbnailID))
         }

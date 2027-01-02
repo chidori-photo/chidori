@@ -165,6 +165,31 @@ struct VolumeNoAnswerTests {
         #expect(library.shownFailures == ["\(ThumbnailFailure.photo(.disconnected))"])
     }
 
+    @Test func aThumbnailThatTookTooLongSaysThatTheNASIsAwayOnceTheVolumeIsUnmounted() async throws {
+        let library = try await SilentLibrary()
+        defer { library.remove() }
+        let gate = AppTestGate()
+        defer { gate.open() }
+        for number in 0..<100 {
+            library.nas.fail(String(format: "%03d.jpg", number), with: .timedOut)
+        }
+        // The thumbnails take too long, and the check that this leads to doesn't end yet.
+        library.nas.hold(with: gate)
+        library.grid.scroll(toOffset: 2_000)
+        await waitUntil { gate.isBlocking }
+        await library.waitUntilShownSettled()
+        #expect(library.shownFailures == ["\(ThumbnailFailure.photo(.tooSlow))"])
+
+        library.nas.setMounted(false)
+        library.monitor.reportChange()
+        await waitUntil { library.model.shownVolume == .unavailable }
+        library.nas.hold(with: nil)
+        gate.open()
+        await waitUntil { library.model.recovery == nil }
+
+        #expect(library.shownFailures == ["\(ThumbnailFailure.photo(.disconnected))"])
+    }
+
     @Test func aSlowPhotoAloneSaysNothingAboutTheVolume() async throws {
         let library = try await SilentLibrary(failing: ["000.jpg": .timedOut])
         defer { library.remove() }
