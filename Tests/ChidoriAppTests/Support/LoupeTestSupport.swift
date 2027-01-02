@@ -25,7 +25,8 @@ final class NumberedPhotoLoader: LargePhotoLoader, @unchecked Sendable {
     var reads: [String] { lock.withLock { readNames } }
     var decodedSizes: [LargePhotoSize] { lock.withLock { sizes } }
 
-    func block(with gate: AppTestGate) {
+    /// Nil lets the reads that begin from now on go through.
+    func block(with gate: AppTestGate?) {
         lock.withLock { self.gate = gate }
     }
 

@@ -292,7 +292,9 @@ extension AppModel {
             case .largePhoto(let itemID):
                 // One that is being loaded again already says itself if that fails.
                 if itemID == selectedItemID, outage.largePhotoLoad == nil {
-                    // The file is large, so it is read only once for each outage.
+                    // The file is large, so chidori asks for it by itself only once for each
+                    // outage. A volume message that comes or goes reads it again as well,
+                    // because it gives the photo another size.
                     outage.triedAgain.insert(picture)
                     loadLoupePhotoAgain()
                 }

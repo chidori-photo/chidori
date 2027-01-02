@@ -153,13 +153,37 @@ extension WindowTests {
         loupe.nas.setMounted(true)
         loupe.monitor.reportChange()
         await waitUntil { loupe.availability == .available && loupe.pauses.startedCount == paused + 1 }
-        // Once as the mount takes the message away, and maybe once as the next one comes.
         await waitUntil { loupe.readCount(10) >= 1 }
         await loupe.app.settle()
+        // Once as the mount takes the message away, and once more as the next one comes, because
+        // each gives the photo another size. Only once if both happen before it is laid out.
+        #expect((1...2).contains(loupe.readCount(10)))
         #expect(loupe.says(.disconnected))
 
         await loupe.end(.stall)
         #expect(loupe.app.sharpNumber == 10)
+    }
+
+    /// The volume message gives the photo another size as it comes and goes, and each time a read
+    /// for that size takes the place of one that still hangs.
+    @Test func aReadThatHangsWhileTheVolumeMessageComesAndGoesEndsWithThePhoto() async throws {
+        let loupe = try await LoupeOnNAS()
+        defer { loupe.close() }
+        let gate = AppTestGate()
+        defer { gate.open() }
+        loupe.loader.block(with: gate)
+        await loupe.begin(.stall)
+        try loupe.show(10)
+        await waitUntil { loupe.readCount(10) == 1 }
+
+        loupe.model.suspectNAS()
+        await waitUntil { loupe.model.volumeMessage != nil && loupe.readCount(10) == 2 }
+
+        // The reads before still hang. The next one answers.
+        loupe.loader.block(with: nil)
+        await loupe.end(.stall)
+        await waitUntil { loupe.app.sharpNumber == 10 }
+        #expect(loupe.readCount(10) == 3)
     }
 
     /// The first two say something about the photo, and the last one comes from a check that
