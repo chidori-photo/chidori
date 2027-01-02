@@ -57,6 +57,7 @@ Sources/ChidoriApp/Keywords/MoveKeyword.swift
 Sources/ChidoriApp/Ratings/AppModel+Ratings.swift
 Sources/ChidoriApp/Undo/*
 Sources/ChidoriDomain/Annotations/*
+Sources/ChidoriDomain/Collections/CollectionName.swift
 Sources/ChidoriDomain/Collections/CollectionUndo.swift
 Sources/ChidoriDomain/Library/*
 Sources/ChidoriServices/Catalog/MediaItemActions.swift
