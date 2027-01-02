@@ -14,6 +14,9 @@ public actor ThumbnailService {
         let request: ThumbnailRequest
         let waiters: Waiters
         let task: Task<ThumbnailResult, Error>
+        /// For a job that reads its file a second time: how often that had been replaced when it began
+        /// to (`ReplacedFiles`). Nil before.
+        var replacementsAtReread: Int?
     }
 
     /// The requests that wait for one job, and how urgent each of them is.
@@ -75,6 +78,7 @@ public actor ThumbnailService {
     private var nextWaiterID = 0
     private var jobs: [Int: Job] = [:]
     private var jobIDByKey: [ThumbnailKey: Int] = [:]
+    private let replacedFiles = ReplacedFiles()
     private var pendingAccessKeys: [ThumbnailKey] = []
     private var pendingAccessSet: Set<ThumbnailKey> = []
     private var accessesSinceFlush = 0
@@ -235,8 +239,10 @@ public actor ThumbnailService {
         let waiterID = nextWaiterID
         nextWaiterID += 1
         let job: Job
-        // One for another item may show the photo that was in this place before.
-        if let existing = jobIDByKey[key].flatMap({ jobs[$0] }), existing.request.itemID == request.itemID {
+        // One for another item may show the photo that was in this place before. So may one that reads a
+        // second time, if the file was replaced once more since.
+        if let existing = jobIDByKey[key].flatMap({ jobs[$0] }), existing.request.itemID == request.itemID,
+           existing.replacementsAtReread.map({ $0 == replacedFiles.count(of: request.itemID) }) ?? true {
             job = existing
         } else {
             job = startJob(for: request, key: key)
@@ -265,8 +271,15 @@ public actor ThumbnailService {
         let id = nextJobID
         nextJobID += 1
         let waiters = Waiters()
+        // Noted now, not when the read gets its turn: that may be long after another photo took the
+        // file's place, and before the catalog has saved which item it is now.
+        let replacementsAtStart = replacedFiles.count(of: request.itemID)
         // Runs on this actor too, so it can't begin before the job is registered below.
-        let task = Task { try await self.runJob(jobID: id, key: key, request: request, waiters: waiters) }
+        let task = Task {
+            try await self.runJob(
+                jobID: id, key: key, request: request, waiters: waiters,
+                replacementsAtStart: replacementsAtStart)
+        }
         let job = Job(id: id, key: key, request: request, waiters: waiters, task: task)
         jobs[id] = job
         jobIDByKey[key] = id
@@ -288,10 +301,14 @@ public actor ThumbnailService {
         }
     }
 
-    /// Removes the thumbnail of an item from the cache, because the item is about to stand for
-    /// another photo with the same path, size and time (`CatalogIndexer`, issue #513). If that
-    /// fails, the thumbnail stays wrong until its place in the cache is needed.
+    /// Removes the thumbnail of an item from the cache, because another photo with the same path,
+    /// size and time turned out to be in its file (`CatalogIndexer`, issue #513). Either the item is
+    /// about to stand for that photo, or the photo gets an item of its own and this one goes missing.
+    /// If removing fails, the thumbnail stays wrong until its place in the cache is needed. One that
+    /// was asked for before and isn't made yet, whether it is being read or still waits for its turn,
+    /// is shown but never kept (`runJob`).
     public func forgetThumbnail(of item: MediaItem) {
+        replacedFiles.note(item.id)
         logFailure(of: "removing the thumbnail of another photo") {
             let key = try ThumbnailKey.make(
                 spec: spec,
@@ -424,7 +441,8 @@ public actor ThumbnailService {
         jobID: Int,
         key: ThumbnailKey,
         request: ThumbnailRequest,
-        waiters: Waiters
+        waiters: Waiters,
+        replacementsAtStart: Int
     ) async throws -> ThumbnailResult {
         defer {
             // Unless it was canceled. Then another one may have its key by now.
@@ -433,16 +451,27 @@ public actor ThumbnailService {
             }
         }
         let spec = self.spec
-        let (data, source) = try await generate(request, key: key, spec: spec, waiters: waiters)
+        var read = try await generate(request, key: key, spec: spec, waiters: waiters)
+        // Another photo took the file's place since this read began (`forgetThumbnail`), so it may show
+        // the earlier one. Once more, and no further: files that change all the time would keep it going
+        // for ever.
+        if read.replacements != replacedFiles.count(of: request.itemID) {
+            jobs[jobID]?.replacementsAtReread = replacedFiles.count(of: request.itemID)
+            read = try await generate(request, key: key, spec: spec, waiters: waiters)
+        }
         try Task.checkCancellation()
-        guard Self.isCompleteJPEG(data) else {
+        guard Self.isCompleteJPEG(read.picture) else {
             throw ThumbnailServiceError.invalidThumbnailData
         }
 
-        if source == .knownFile {
-            cache(data, for: request, key: key, spec: spec)
+        // If the file was replaced since the job began, what was read is only shown, whether that took
+        // one reading or two. The catalog may not have saved yet that the file is another item's now,
+        // and this one is missing: it must not keep the newcomer's picture. No `await` between this
+        // and the write, so nothing can be forgotten in between.
+        if read.source == .knownFile, replacedFiles.count(of: request.itemID) == replacementsAtStart {
+            cache(read.picture, for: request, key: key, spec: spec)
         }
-        return ThumbnailResult(data: data, key: key, cacheHit: false, source: source)
+        return ThumbnailResult(data: read.picture, key: key, cacheHit: false, source: read.source)
     }
 
     /// Generates a thumbnail on a thread of its own. When the request is canceled
@@ -452,13 +481,19 @@ public actor ThumbnailService {
     /// Another photo may have taken the file's name since the last check of the folder. Its
     /// thumbnail is shown until the next check, as the file is what the user would open. But it
     /// isn't kept, or the item would still show that photo once it is missing itself.
+    ///
+    /// - Returns: Also how often the file had been replaced when reading it began (`ReplacedFiles`).
     private func generate(
         _ request: ThumbnailRequest, key: ThumbnailKey, spec: ThumbnailSpec, waiters: Waiters
-    ) async throws -> (picture: Data, source: PictureSource) {
+    ) async throws -> (picture: Data, source: PictureSource, replacements: Int) {
         let cancellation = ReadCancellation()
         do {
-            return try await reader.read(wantedSince: { waiters.visibleSince }) { [generator, fileSystem] in
-                try PictureSource.reading(request.knownFile) {
+            return try await reader.read(
+                wantedSince: { waiters.visibleSince }
+            ) { [generator, fileSystem, replacedFiles] in
+                // Only now, as this may have waited long for its turn.
+                let replacements = replacedFiles.count(of: request.itemID)
+                let (picture, source) = try PictureSource.reading(request.knownFile) {
                     try generator.thumbnailJPEG(
                         atPath: request.absolutePath,
                         kind: request.kind,
@@ -468,6 +503,7 @@ public actor ThumbnailService {
                 } lookUp: {
                     Self.source(of: request, key: key, in: fileSystem)
                 }
+                return (picture, source, replacements)
             }
         } catch {
             cancellation.cancel()
