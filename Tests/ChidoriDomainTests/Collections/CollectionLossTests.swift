@@ -51,6 +51,20 @@ private func collection(_ id: Int64) -> CollectionReference {
     #expect(try changes.last == change(3, "L/A/x/z", "L/B/y/w"))
 }
 
+/// The catalog respells a folder that only changed its case or Unicode form without telling anybody, so the next
+/// rename spells a name above differently than the changes from before do.
+@Test func aNameAboveThatWasRespelledInBetweenIsStillTheSameOne() throws {
+    let childFirst = try [change(2, "L/Rome/x", "L/Rome/y")].adding(change(1, "L/ROME", "L/Italy"))
+    #expect(try childFirst == [change(2, "L/Rome/x", "L/Italy/y"), change(1, "L/ROME", "L/Italy")])
+    let parentFirst = try [change(1, "L/A", "L/Caf\u{E9}")].adding(change(2, "L/CAF\u{C9}/x", "L/CAF\u{C9}/y"))
+    #expect(try parentFirst.last == change(2, "L/A/x", "L/CAF\u{C9}/y"))
+    // Also when it leaves out what the user has seen.
+    let later = try [change(1, "L/A", "L/Rome")].adding(change(1, "L/ROME", "L/Italy"))
+    #expect(try later.removing([change(1, "L/A", "L/Rome")]) == [change(1, "L/Rome", "L/Italy")])
+    let inside = try [change(2, "L/rome/x", "L/rome/y")]
+    #expect(try inside.adding(change(1, "L/ROME", "L/Italy")).removing(inside) == [change(1, "L/ROME", "L/Italy")])
+}
+
 @Test func whatTheUserHasSeenIsToldOnlyFromTheNameThatHeSawLast() throws {
     let shown = try [change(1, "L/A", "L/B"), change(2, "L/C", "L/D")]
     let all = try shown
