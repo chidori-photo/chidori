@@ -387,7 +387,7 @@ struct BadFolderTests {
         connection.setResult(.gone)
         connection.setResult(.succeeded, atPath: absolute("Library/Other/photo.jpg"))
 
-        #expect(await indexer.nasAnswers())
+        #expect(await indexer.checkNAS() == .answers)
     }
 
     /// A file that could never be read says nothing about the connection.

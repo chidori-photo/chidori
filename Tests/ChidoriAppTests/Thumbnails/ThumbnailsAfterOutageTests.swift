@@ -37,7 +37,7 @@ private struct OutageFolder {
         let pauses = pauses
         model = AppModel(
             openEnvironment: { environment }, scheduledRescansEnabled: false,
-            pauseBetweenConnectionChecks: { try await pauses.pause() })
+            pauseBetweenConnectionChecks: { try await pauses.pause(for: $0) })
         await model.start()
         grid = SmallGrid(model: model)
         grid.update()

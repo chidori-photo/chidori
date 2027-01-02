@@ -87,14 +87,16 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
 final class ManualPauses: @unchecked Sendable {
     private let lock = NSLock()
     private var current: AsyncStream<Void>.Continuation?
-    private var started = 0
+    private var lengths: [Duration] = []
 
-    var startedCount: Int { lock.withLock { started } }
+    var startedCount: Int { lock.withLock { lengths.count } }
+    /// How long each pause was meant to take.
+    var waits: [Duration] { lock.withLock { lengths } }
 
-    func pause() async throws {
+    func pause(for wait: Duration) async throws {
         let (stream, continuation) = AsyncStream<Void>.makeStream()
         lock.withLock {
-            started += 1
+            lengths.append(wait)
             current = continuation
         }
         for await _ in stream {}

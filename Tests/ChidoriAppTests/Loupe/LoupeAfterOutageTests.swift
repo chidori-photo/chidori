@@ -53,7 +53,7 @@ private struct LoupeOnNAS {
         let pauses = pauses
         let model = AppModel(
             openEnvironment: { environment }, scheduledRescansEnabled: false,
-            pauseBetweenConnectionChecks: { try await pauses.pause() })
+            pauseBetweenConnectionChecks: { try await pauses.pause(for: $0) })
         await model.start()
         app = await HostedApp(model, size: NSSize(width: 1_000, height: 700))
     }

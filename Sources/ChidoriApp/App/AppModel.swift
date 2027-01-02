@@ -581,7 +581,7 @@ public final class AppModel {
     /// Waits before `ChangeChecks` looks whether a check is due.
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
     /// Waits between two connection checks while the NAS is away (`recoverOnce`).
-    @ObservationIgnored let pauseBetweenConnectionChecks: @Sendable () async throws -> Void
+    @ObservationIgnored let pauseBetweenConnectionChecks: @Sendable (Duration) async throws -> Void
     /// Makes up for what an outage kept from loading. Nil while there is nothing to make up for.
     @ObservationIgnored var recovery: Task<Void, Never>?
     @ObservationIgnored var outage = OutageLosses()
@@ -705,8 +705,8 @@ public final class AppModel {
         pauseBetweenPhotoCounts: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: .seconds(5))
         },
-        pauseBetweenConnectionChecks: @escaping @Sendable () async throws -> Void = {
-            try await Task.sleep(for: .seconds(30))
+        pauseBetweenConnectionChecks: @escaping @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
         },
         thumbnailMemoryByteLimit: Int64 = 512 << 20,
         thumbnailMemoryCountLimit: Int = 4096,
