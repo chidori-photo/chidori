@@ -233,6 +233,22 @@ struct LogTest: Sendable {
         #expect(await test.events() == [.indexJob(LoggedIndexJob(folderCount: 1))])
     }
 
+    @Test func aStartThatDoesntFitIsNotCountedAsAMissingEntry() async throws {
+        let test = LogTest(limits: .init(waitingEvents: 2))
+        test.first.hang()
+        test.log.record(LogTest.labels(0))
+        await test.first.waitUntilItHangs()
+        for change in 1...2 { test.log.record(LogTest.labels(change)) }
+        let work = test.log.begin(.indexJob(LoggedIndexJob()))
+        test.first.goOn()
+        await test.log.waitUntilSaved()
+        test.log.end(work, .done, .indexJob(LoggedIndexJob(folderCount: 1)))
+
+        #expect(await test.events() == [
+            LogTest.labels(0), LogTest.labels(1), LogTest.labels(2), .indexJob(LoggedIndexJob(folderCount: 1)),
+        ])
+    }
+
     @Test func anEndThatWaitsAndMakesRoomForAWarningIsKept() async throws {
         let test = LogTest(limits: .init(waitingEvents: 2))
         let work = test.log.begin(.indexJob(LoggedIndexJob()))
