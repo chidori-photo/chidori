@@ -25,6 +25,16 @@ public struct SubfolderListing: Equatable, Sendable {
     }
 }
 
+/// Something new was saved about the folder or its subfolders during each listing, so none of them
+/// could be saved. Listing it again later works.
+public struct SubfoldersKeptChanging: Error, Equatable, Sendable {
+    public let folderID: Int64
+
+    public init(folderID: Int64) {
+        self.folderID = folderID
+    }
+}
+
 /// Use case: find the direct subfolders of a folder that the user expands in the
 /// folder tree (#158, decision 0017 section 6).
 ///

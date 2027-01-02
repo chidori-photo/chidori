@@ -9,6 +9,7 @@ import TestSupport
 /// A NAS with the root folder `Library`, of which the catalog knows nothing yet.
 private struct Library {
     let nas = FakeNAS()
+    let clock = FakeClock()
     let catalog: TestCatalog
     let mountResolver = FakeMountResolver(path: testMountPath)
     /// Only for the mount. Everything else is read from `nas`.
@@ -29,7 +30,8 @@ private struct Library {
             decoder: decoder ?? nas.decoder,
             connection: nas,
             maxReads: maxReads,
-            contentHasher: nas
+            contentHasher: nas,
+            clock: clock
         )
         let timeLimit = timeLimit
         listSubfolders = ListSubfolders(
@@ -60,6 +62,33 @@ private struct Library {
     func index(_ path: String) async throws {
         _ = try ChooseIndexScope(store: database, writer: database).execute(.folders([folder(path).id]))
         _ = try await indexer.runNextJob()
+    }
+
+    /// "Library/B" with the subfolder "a", both indexed, and "Library/B" is stale. So expanding it
+    /// lists it, and a check notices what happens to "a".
+    func addStaleFolder() async throws {
+        nas.addFolders("Library/A", "Library/B", "Library/B/a")
+        nas.addFile("Library/A/a.jpg")
+        nas.addFile("Library/B/a/photo.jpg", size: 200, modified: 2_000, content: "p")
+        try await expand("Library")
+        try await expand("Library/B")
+        try await index("Library/A")
+        try await index("Library/B")
+        try await check()
+        try markStale("Library/B")
+    }
+
+    /// As after a check that couldn't read the folder. The next one makes it indexed again.
+    func markStale(_ path: String) throws {
+        let folder = try folder(path)
+        guard folder.indexState != .stale else { return }
+        _ = try database.markFolderStale(folderID: folder.id)
+    }
+
+    /// A check for changes, some time after what came before.
+    func check() async throws {
+        clock.advance(by: 60_000)
+        try await indexer.rescanScheduledFolders()
     }
 }
 
@@ -373,6 +402,166 @@ struct ListSubfoldersTests {
         #expect(try library.folder("Library/B/Day").isMissing)
         try await library.expand("Library/B")
         #expect(try !library.folder("Library/B/Day").isMissing)
+    }
+
+    // MARK: - A listing that arrives late
+
+    @Test func lateListingDoesNotAddAFolderUnderItsOldName() async throws {
+        let library = try Library()
+        try await library.addStaleFolder()
+        _ = try library.database.setFolderColorLabel(folderID: library.folder("Library/B/a").id, label: .red)
+        let a = try library.folder("Library/B/a")
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
+        let expanding = Task { try await library.expand("Library/B") }
+        try await held.waitForRead(1)
+        held.letNewReadsPass()
+
+        library.nas.move("Library/B/a", to: "Library/B/b")
+        try await library.check()
+        #expect(try library.folder("Library/B/b").id == a.id)
+        held.open()
+        let listing = try await expanding.value
+
+        #expect(listing.subfolders.map(\.displayName) == ["b"])
+        #expect(try library.paths() == ["Library", "Library/A", "Library/B", "Library/B/b"])
+        #expect(try library.folder("Library/B/b").colorLabel == .red)
+    }
+
+    /// The check renames the folder after the listing was saved, and before the indexer looks up
+    /// what the listing didn't show.
+    @Test func lateListingDoesNotMarkARenamedFolderMissing() async throws {
+        let library = try Library()
+        try await library.addStaleFolder()
+        library.nas.move("Library/B/a", to: "Library/away")
+        let b = try library.folder("Library/B").id
+        let listing = try #require(try await library.listSubfolders.execute(folderID: b))
+        #expect(listing.absent.map(\.displayName) == ["a"])
+
+        library.nas.move("Library/away", to: "Library/B/c")
+        try await library.check()
+        #expect(try library.folder("Library/B/c").isMissing == false)
+
+        #expect(try await library.indexer.updateKnownSubfolders(from: listing) == false)
+        #expect(try library.folder("Library/B/c").isMissing == false)
+    }
+
+    /// The catalog ends up with the same names as before. Only the checks in between tell.
+    @Test func lateListingDoesNotAddAFolderThatWasRenamedAndRenamedBack() async throws {
+        let library = try Library()
+        try await library.addStaleFolder()
+        library.nas.move("Library/B/a", to: "Library/B/b")
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
+        let expanding = Task { try await library.expand("Library/B") }
+        try await held.waitForRead(1)
+        held.letNewReadsPass()
+
+        try await library.check()
+        library.nas.move("Library/B/b", to: "Library/B/a")
+        try await library.check()
+        held.open()
+        _ = try await expanding.value
+
+        #expect(try library.paths() == ["Library", "Library/A", "Library/B", "Library/B/a"])
+    }
+
+    @Test func listingOfAFolderThatWentMissingMeanwhileChangesNothing() async throws {
+        let library = try Library()
+        try await library.addStaleFolder()
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
+        let listing = Task { try await library.listSubfolders.execute(folderID: library.folder("Library/B").id) }
+        try await held.waitForRead(1)
+        held.letNewReadsPass()
+
+        library.nas.remove("Library/B")
+        try await library.check()
+        #expect(try library.folder("Library/B").isMissing)
+        held.open()
+
+        #expect(try await listing.value == nil)
+        #expect(try library.folder("Library/B/a").isMissing)
+    }
+
+    @Test func listingIsGivenUpOnIfTheFolderKeepsChanging() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Known")
+        try await library.expand("Library")
+        library.nas.addFolders("Library/Unsaved")
+        let root = try library.folder("Library")
+        // As if something else saved another subfolder during each listing.
+        library.nas.setAfterListing { [database = library.database, nas = library.nas] _ in
+            _ = try? database.upsertFolder(
+                volumeID: root.volumeID, parentID: root.id,
+                path: RelativePath("Library/Saved\(nas.listings.count)"), otherName: nil, foundBy: .other
+            )
+        }
+        let listingsBefore = library.nas.listings.count
+
+        await #expect(throws: SubfoldersKeptChanging(folderID: root.id)) {
+            try await library.expand("Library")
+        }
+        #expect(library.nas.listings.count - listingsBefore == 3)
+        #expect(try library.paths().contains("Library/Known"))
+        #expect(try !library.paths().contains("Library/Unsaved"))
+    }
+
+    /// Subfolders change in every way while a listing is held, each time with whatever saves that.
+    /// Afterwards the catalog has what the NAS has, and no more.
+    @Test(arguments: 0..<24) func lateListingSavesNothingThatChangedSince(seed: UInt64) async throws {
+        var random = SplitMix64(seed: seed)
+        let library = try Library()
+        try await library.addStaleFolder()
+        var folders: Set<String> = ["a"]
+        var gone: [String] = []
+        var names = ["b", "c", "d", "e", "f", "g", "h"]
+        /// Changes the NAS, and lets a check save that.
+        func change() async throws {
+            let existing = folders.sorted().randomElement(using: &random)
+            switch Int.random(in: 0..<4, using: &random) {
+            case 0:
+                guard let old = existing else { return }
+                let new = names.removeFirst()
+                library.nas.move("Library/B/\(old)", to: "Library/B/\(new)")
+                folders.remove(old)
+                folders.insert(new)
+            case 1:
+                guard let old = existing else { return }
+                library.nas.remove("Library/B/\(old)")
+                folders.remove(old)
+                gone.append(old)
+            case 2:
+                guard let back = gone.popLast() else { return }
+                library.nas.addFolders("Library/B/\(back)")
+                folders.insert(back)
+            default:
+                let new = names.removeFirst()
+                library.nas.addFolders("Library/B/\(new)")
+                folders.insert(new)
+            }
+            try await library.check()
+        }
+        // Some changes before the listing, so that it can be about more than one folder.
+        for _ in 0..<2 { try await change() }
+        try library.markStale("Library/B")
+
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
+        let expanding = Task { try await library.expand("Library/B") }
+        try await held.waitForRead(1)
+        held.letNewReadsPass()
+        for _ in 0..<Int.random(in: 1...3, using: &random) { try await change() }
+        held.open()
+        _ = try await expanding.value
+
+        let b = try library.folder("Library/B").id
+        let present = try library.database.childFolders(parentID: b).filter { !$0.isMissing }
+        #expect(Set(present.map(\.displayName)) == folders, "seed \(seed)")
     }
 
     /// A check finds out that a folder is missing while the user chooses a new one in it.

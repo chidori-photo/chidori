@@ -291,6 +291,37 @@ private struct NewLibrary {
     #expect(library.rows == ["0 Library", "1 Library/Work"])
 }
 
+/// Something new is saved about the folder during each listing, so none of them counts. The subfolders
+/// that are known stay, and the user can try again.
+@MainActor
+@Test func folderThatKeepsChangingCanBeExpandedAgain() async throws {
+    let library = try await NewLibrary()
+    defer { library.remove() }
+    let model = library.model
+    #expect(await model.listSubfolders(of: try library.id("Library")))
+    let tripID = try library.id("Library/Trip")
+    #expect(await model.listSubfolders(of: tripID))
+    let store = library.environment.catalogStore
+    let writer = try #require(store as? any CatalogWriter)
+    let trip = try #require(try store.folder(id: tripID))
+    let saved = OpenCounter()
+    library.fileSystem.setBeforeListing { path in
+        guard path.hasSuffix("/Trip"), let new = try? RelativePath("Library/Trip/Saved\(saved.value)") else { return }
+        saved.increment()
+        _ = try? writer.upsertFolder(
+            volumeID: trip.volumeID, parentID: trip.id, path: new, otherName: nil, foundBy: .other)
+    }
+
+    #expect(await model.listSubfolders(of: tripID) == false)
+    #expect(model.folderListingError?.userMessage
+        == "Couldn't look inside “Trip”. Expand it again to try once more.")
+    #expect(library.rows.contains("2 Library/Trip/Day"))
+
+    library.fileSystem.setBeforeListing { _ in }
+    #expect(await model.listSubfolders(of: tripID))
+    #expect(model.folderListingError == nil)
+}
+
 /// The triangle comes back when the folder above is listed.
 @MainActor
 @Test func folderThatWasEmptyCanBeExpandedAgain() async throws {
