@@ -50,6 +50,10 @@ extension AppModel {
         } else if availability == .unavailable {
             noteVolumeIsGone()
         }
+        // For the next report of macOS to compare with (`noticeNewMount`).
+        if availability == .available, volume.mount == nil {
+            Task { [weak self] in await self?.noticeNewMount() }
+        }
     }
 
     /// - Parameter folderID: The folder that couldn't be opened or loaded.

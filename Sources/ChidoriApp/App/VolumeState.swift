@@ -20,6 +20,8 @@ final class VolumeState {
     var watch = ConnectionWatch()
     /// Tells when macOS mounted or unmounted a volume. Works for as long as this holds it.
     @ObservationIgnored var observer: (any Sendable)?
+    /// How the volume was mounted when that was last asked, while it is there.
+    @ObservationIgnored var mount: VolumeMount?
     /// What the last look found, until the library shows it.
     @ObservationIgnored var found: VolumeAvailability?
 

@@ -28,6 +28,15 @@ extension CatalogIndexer {
         }
     }
 
+    /// How the root folder's volume is mounted now, or nil if it isn't or if nothing says so in
+    /// time. A different answer than before means that the volume was gone in between.
+    public func currentMount() async -> VolumeMount? {
+        guard let root = try? store.rootFolder(), let volume = try? store.volume(id: root.volumeID) else {
+            return nil
+        }
+        return try? await connect(to: volume, rootID: root.id).mount
+    }
+
     /// Finds the volume and notes how it is mounted now, for later checks in the
     /// same run.
     func connect(to volume: Volume, rootID: Int64) async throws -> RunConnection {

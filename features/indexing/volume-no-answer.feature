@@ -114,6 +114,12 @@ Feature: A volume that doesn't answer
     Then a connection check is made at once
 
   @ui
+  Scenario: The volume is unmounted and mounted again before chidori looks
+    Given the volume doesn't answer, and the next check is still waiting
+    When it is unmounted and mounted again at once
+    Then a connection check is made at once
+
+  @ui
   Scenario: I close the window while the volume doesn't answer
     Given the volume doesn't answer
     When I close the window

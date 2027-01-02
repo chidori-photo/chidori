@@ -355,7 +355,8 @@ struct VolumeNoAnswerTests {
         #expect(library.model.librarySubtitle == "Volume unavailable")
         let checks = library.nas.checkReadCount
         await library.scroll(to: 6_000)
-        #expect(library.model.recovery == nil)
+        // The failed thumbnails ask for a check, which ends without one.
+        await waitUntil { library.model.recovery == nil }
         #expect(library.nas.checkReadCount == checks)
         #expect(library.pauses.startedCount == 1)
 
@@ -482,9 +483,29 @@ struct VolumeNoAnswerTests {
         library.monitor.reportChange()
         await waitUntilMainThreadIsIdle()
         await library.model.lookAtVolume()
+        await library.model.noticeNewMount()
 
         #expect(library.nas.checkReadCount == checks)
         #expect(library.pauses.startedCount == 1)
+    }
+
+    @Test func aVolumeThatWasMountedAgainBetweenTwoLooksIsCheckedAtOnce() async throws {
+        let library = try await SilentLibrary()
+        defer { library.remove() }
+        let normal = library.model.librarySubtitle
+        await waitUntil { library.model.volume.mount != nil }
+        await library.stopAnswering()
+
+        // The check would pass now, but the next one is still waiting.
+        library.nas.setAnswers(true)
+        library.nas.mountAnew()
+        library.monitor.reportChange()
+        await waitUntil { library.model.recovery == nil }
+        await library.waitUntilShownSettled()
+
+        #expect(library.pauses.startedCount == 1)
+        library.expectShown(normal, message: nil)
+        #expect(library.showsAllThumbnails)
     }
 
     @Test func theChecksGoOnWhileTheWindowIsClosed() async throws {

@@ -130,6 +130,8 @@ extension AppModel {
         // or a check noticed, so nothing else would ask for a check once the volume is back.
         outage.isSuspected = outage.isSuspected || volume.watch.isUnsettled
         volume.watch.unmounted()
+        // Its return is news by itself, so there is nothing to compare the next mount with.
+        volume.mount = nil
         checkSooner(after: .zero)
     }
 

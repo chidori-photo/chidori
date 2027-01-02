@@ -9,6 +9,7 @@ import TestSupport
 final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendable {
     private let lock = NSLock()
     private var isMounted = true
+    private var sessionID: UInt64 = 1
     private var answers = true
     private var errors: [String: any Error] = [:]
     private var results: [String: UncachedReadResult] = [:]
@@ -28,6 +29,9 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
             mountResolver.setPath(value ? "/Volumes/Test" : nil)
         }
     }
+
+    /// Unmounts the volume and mounts it again at once, so that no look finds it gone.
+    func mountAnew() { lock.withLock { sessionID += 1 } }
 
     /// Without an answer, every read fails although the volume is mounted.
     func setAnswers(_ value: Bool) { lock.withLock { answers = value } }
@@ -67,7 +71,7 @@ final class UnsteadyNAS: VolumeConnection, ThumbnailGenerator, @unchecked Sendab
     func currentMount(of volume: Volume) -> VolumeMount? {
         lock.withLock {
             checks += 1
-            return isMounted ? VolumeMount(path: "/Volumes/Test", sessionID: 1) : nil
+            return isMounted ? VolumeMount(path: "/Volumes/Test", sessionID: sessionID) : nil
         }
     }
 

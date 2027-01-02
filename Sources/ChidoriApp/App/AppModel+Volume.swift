@@ -14,7 +14,10 @@ extension AppModel {
         volume.observer = environment?.volumeMonitor?.observe { [weak self] report in
             Task {
                 switch report {
-                case .volumesChanged: await self?.lookAtVolume()
+                case .volumesChanged:
+                    if await self?.lookAtVolume() == .available {
+                        await self?.noticeNewMount()
+                    }
                 case .woke: await self?.noteWake()
                 }
             }
@@ -34,6 +37,21 @@ extension AppModel {
             identity, with: mounter,
             isShown: { currentSnapshot?.volumeStatus?.identity == identity },
             look: { await lookAtVolume() })
+    }
+
+    /// Notices that the volume was mounted again since this last asked.
+    ///
+    /// It can be unmounted and mounted between two looks, which then both find it there. Only
+    /// the mount itself tells that it is another one.
+    func noticeNewMount() async {
+        guard let mount = await environment?.indexer.currentMount() else {
+            return
+        }
+        let before = volume.mount
+        volume.mount = mount
+        if let before, before != mount {
+            noteVolumeIsBack()
+        }
     }
 
     /// Looks whether the volume is there, and refreshes the library if that has changed.
