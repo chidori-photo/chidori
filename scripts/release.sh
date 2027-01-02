@@ -51,6 +51,23 @@ kept_versions() {
   fi
 }
 
+# For each of the three newest catalog numbers in the kept backups, the version with the newest
+# backup. The newest number is usually that of the catalog in use. The other two backups are
+# the last ones from before a release changed the catalog. The time in the name decides, and
+# not the version: after going back, the newest backup belongs to an older one.
+versions_before_changes() {
+  local kept old file
+  kept=$(kept_versions) || return
+  for old in $kept; do
+    for file in "$releases/$old/chidori-$old-catalog-v"*.sqlite; do
+      if [[ "${file##*/}" =~ -catalog-v([0-9]+)-([0-9]+T[0-9]+Z) ]]; then
+        echo "${BASH_REMATCH[2]} ${BASH_REMATCH[1]} $old"
+      fi
+    done
+  done | sort | awk '{ newest[$2] = $3 } END { for (number in newest) print number, newest[number] }' |
+    sort -rn | awk 'NR <= 3 { print $2 }'
+}
+
 # plist_value APP KEY
 plist_value() {
   plutil -extract "$2" raw -o - "$1/Contents/Info.plist"
@@ -349,17 +366,25 @@ keep_symbols() {
 }
 keep_symbols || echo "Couldn't keep all crash symbols. chidori itself is installed." >&2
 
-# Keep the version just replaced, even if it is an old one I went back to, and
-# the two newest others. Remove only what a release put there.
+# Keep the version just replaced, even if it is an old one I went back to, the two newest
+# others, and those from before the catalog changed. Remove only what a release put there.
 if [[ -n "$installed" ]]; then
-  kept_versions |
-    awk -v replaced="$installed" '$0 != replaced { v[++n] = $0 } END { for (i = 1; i <= n - 2; i++) print v[i] }' |
-    while read -r old; do
-      rm -rf "$releases/$old/Chidori.app"
-      rm -rf "$releases/$old/Chidori.app.dSYM"
-      rm -f "$releases/$old/chidori-$old-catalog-v"*.sqlite
-      rmdir "$releases/$old" || echo "Left your own files in $releases/$old."
-    done || echo "Couldn't remove an old version from $releases. The next release tries again." >&2
+  # Without knowing which ones those are, nothing may go.
+  if before_changes=$(versions_before_changes); then
+    kept_versions |
+      awk -v replaced="$installed" -v also="${before_changes//$'\n'/ }" '
+        BEGIN { split(also, a, " "); for (i in a) keep[a[i]] = 1 }
+        $0 != replaced { v[++n] = $0 }
+        END { for (i = 1; i <= n - 2; i++) if (!(v[i] in keep)) print v[i] }' |
+      while read -r old; do
+        rm -rf "$releases/$old/Chidori.app"
+        rm -rf "$releases/$old/Chidori.app.dSYM"
+        rm -f "$releases/$old/chidori-$old-catalog-v"*.sqlite
+        rmdir "$releases/$old" || echo "Left your own files in $releases/$old."
+      done || echo "Couldn't remove an old version from $releases. The next release tries again." >&2
+  else
+    echo "Couldn't read which catalog the kept versions have, so none was removed." >&2
+  fi
 fi
 
 publish

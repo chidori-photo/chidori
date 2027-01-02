@@ -44,7 +44,7 @@ Release when something merged is worth using, not after every merge. `just relea
 1. Check that the checkout is clean, that its commit is the latest `origin/main` after a fetch, whatever the branch is called, and that `just check` passes, or that `just merge` noted on this Mac that it passed for the same files and tools.
 2. Build `Chidori.app` in the release configuration and sign it with the same local certificate each time, so that macOS keeps its permissions, such as access to the NAS.
 3. Ask the user to quit chidori if it is running, and back up the catalog to a local folder with SQLite's backup function, never by copying the file. The backup is named after the installed version and its catalog number. This happens for every release, because the daily backup to the NAS may be up to a day old.
-4. Install the app in Applications. Keep the three previous versions and their backups.
+4. Install the app in Applications. Keep the three previous versions and their backups, and also the one with the newest backup from before each of the two newest changes of the catalog: a fault of a migration can show only weeks and many releases later. It goes once two later releases have changed the catalog too.
 5. Tag the commit and create a GitHub release with the catalog number and notes generated from the pull request titles. No app is attached.
 
 A failed step stops the release and leaves the installed app working. If only step 5 failed, running it again for the same version and commit only does that step. The [roadmap](../ROADMAP.md#summary) says when agents may run it.
